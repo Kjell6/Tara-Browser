@@ -923,6 +923,10 @@ struct MiniBrowserView: View {
 
                 if showOverview {
                     overview
+                        // A split runs the browser under the status bar; the
+                        // deck ignores the safe area anyway, but its Settings
+                        // button keeps out of it, so it gets the strip back.
+                        .safeAreaPadding(.top, splitShowing ? safeTop : 0)
                         .id(deckGeneration)
                         .allowsHitTesting(expandingCardID == nil && !overviewHoldsCards)
                         .zIndex(1)
