@@ -45,6 +45,9 @@ struct MiniBrowserRepresentable: UIViewRepresentable {
     /// clips its own top corners to this curve.
     var topCornerRadius: CGFloat = 0
     var clipsTop = false
+    /// Extra top inset the page lays out below while its host already starts
+    /// at the screen's top edge (a split pane).
+    var contentTopInset: CGFloat = 0
 
     func makeUIView(context: Context) -> PageHostView {
         PageHostView()
@@ -62,6 +65,7 @@ struct MiniBrowserRepresentable: UIViewRepresentable {
             slidingColor: slidingColor,
             topOverflow: topOverflow
         )
+        host.contentTopInset = contentTopInset
         // Carried by the SwiftUI animation that changed it, so the corners
         // round, and the strip goes, in step with the page shrinking into its card.
         if #available(iOS 18.0, *) {
@@ -111,6 +115,10 @@ struct MiniBrowserRepresentable: UIViewRepresentable {
 final class PageHostView: UIView {
     /// Space between two pages while they slide past each other.
     static let pageGap: CGFloat = 12
+
+    /// A split pane's page starts below the status bar while its host fills
+    /// the screen from the top edge.
+    var contentTopInset: CGFloat = 0
 
     private var current: WKWebView?
     private var previousPeek: PeekingPage?
@@ -301,8 +309,9 @@ final class PageHostView: UIView {
         let step = bounds.width + Self.pageGap
         previousPeek?.webView?.frame = page.offsetBy(dx: -step, dy: 0)
         nextPeek?.webView?.frame = page.offsetBy(dx: step, dy: 0)
+        let clearance = max(webViewOverflow, contentTopInset)
         for view in [current, previousPeek?.webView, nextPeek?.webView] {
-            (view as? MiniBrowserWebView)?.setTopClearance(webViewOverflow)
+            (view as? MiniBrowserWebView)?.setTopClearance(clearance)
         }
         let screen = Self.screen(bounds, overflow: topOverflow)
         currentBacking.frame = Self.screen(bounds, overflow: currentTopOverflow)

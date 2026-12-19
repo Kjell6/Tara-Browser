@@ -337,15 +337,18 @@ struct SpacesBrowserView: View {
             DrawerCardShadow(drawer: drawer, travel: travel)
 
             // In the tree from the first frame and never removed: every page
-            // opens in this one browser.
+            // opens in this one browser. A split spans the screen's edges, so
+            // it gives up the side safe-area strip on phones held sideways.
+            let splitFillsScreen = openPages.isSettingUpSplit
+                || openPages.activeTab?.isSplit == true
             miniBrowser
                 .environment(\.spacesDrawer, drawer)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 // Fixed, so they move with the card: the browser keeps clear
                 // of the housing exactly as it does at rest, wherever the
                 // card stands, and its backdrop runs out to the card's edges.
-                .safeAreaPadding(.leading, sideInsets.leading)
-                .safeAreaPadding(.trailing, sideInsets.trailing)
+                .safeAreaPadding(.leading, splitFillsScreen ? 0 : sideInsets.leading)
+                .safeAreaPadding(.trailing, splitFillsScreen ? 0 : sideInsets.trailing)
                 .modifier(DrawerCardLayer(drawer: drawer, travel: travel, fullScreen: fullScreen))
         }
         // Never pinned to the width the geometry reader reported: a fixed

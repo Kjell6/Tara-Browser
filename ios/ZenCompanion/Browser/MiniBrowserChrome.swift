@@ -257,6 +257,13 @@ struct MiniBrowserChrome<NavBar: View>: View {
     var onSheetPullStart: () -> Void = {}
     var onSheetPullChange: (CGSize) -> Void = { _ in }
     var onSheetPullEnd: (PagePullEnd) -> Void = { _ in }
+    /// The active tab is a split: the dock becomes the split's one-row bar
+    /// with a compact address pill in place of the new-page button.
+    var splitBar = false
+    /// The page menu's Split View row was tapped.
+    var onSplitView: () -> Void = {}
+    /// The split's minimized bar was tapped open.
+    var onExpandMinimized: () -> Void = {}
     /// The navigation bar. It stays in place while the menu grows above it.
     @ViewBuilder var navBar: () -> NavBar
     /// The address sheet's width: the window's, so it reaches both edges even
@@ -470,7 +477,10 @@ struct MiniBrowserChrome<NavBar: View>: View {
                 }
             }
 
-            if !addressEditing, !minimized {
+            if splitBar, minimized, !addressEditing {
+                splitMinimizedPill
+                    .transition(.opacity.combined(with: .scale(scale: 0.9)))
+            } else if !addressEditing, !minimized {
                 dockRow
                     // Sinks and fades under the bar that shrinks into its place.
                     .transition(dockTransition)
@@ -810,6 +820,65 @@ struct MiniBrowserChrome<NavBar: View>: View {
         .accessibilityLabel(Text("kept.new_page"))
     }
 
+    /// The split bar's middle: the active pane's domain in a compact glass
+    /// pill, where the ordinary dock has the new-page button. A tap edits the
+    /// address as the full bar does.
+    private var splitAddressButton: some View {
+        let symbol = MiniBrowserTopBar.symbol(
+            for: model.pageError == nil ? model.effectiveURL : nil,
+            notSecure: model.loadedUnderCertificateException
+        )
+        return Button(action: dockTap(onBeginAddressEdit)) {
+            HStack(spacing: 5) {
+                if let symbol {
+                    Image(systemName: symbol)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(ink.opacity(0.6))
+                }
+                Text(verbatim: MiniBrowserTopBar.addressText(for: model))
+                    .zenFont(15, weight: .semibold, design: .rounded)
+                    .foregroundStyle(ink)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 16)
+            .frame(minWidth: 96, maxWidth: 220)
+            .frame(height: MiniBrowserChromeMetrics.dockHeight)
+            .contentShape(Capsule())
+            .floatingGlassCapsule()
+        }
+        .buttonStyle(GlassPressStyle())
+        .accessibilityLabel(Text(verbatim: MiniBrowserTopBar.accessibilityTitle(for: model)))
+    }
+
+    /// The split bar scrolled away: just the domain, small, as the browser's
+    /// minimized bar. A tap brings the full split bar back.
+    private var splitMinimizedPill: some View {
+        let symbol = MiniBrowserTopBar.symbol(
+            for: model.pageError == nil ? model.effectiveURL : nil,
+            notSecure: model.loadedUnderCertificateException
+        )
+        return Button(action: dockTap(onExpandMinimized)) {
+            HStack(spacing: 5) {
+                if let symbol {
+                    Image(systemName: symbol)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(ink.opacity(0.6))
+                }
+                Text(verbatim: MiniBrowserTopBar.addressText(for: model))
+                    .zenFont(13, weight: .semibold, design: .rounded)
+                    .foregroundStyle(ink)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, MiniBrowserChromeMetrics.minimizedBarPadding)
+            .frame(height: MiniBrowserChromeMetrics.minimizedBarHeight)
+            .contentShape(Capsule())
+            .floatingGlassCapsule()
+        }
+        .buttonStyle(GlassPressStyle())
+        .accessibilityLabel(Text(verbatim: MiniBrowserTopBar.accessibilityTitle(for: model)))
+        .accessibilityAddTraits(.isButton)
+    }
+
     /// One piece of glass that prints the page's control or the overview's.
     /// Only the one in use exists: VoiceOver does not honour
     /// `accessibilityHidden` on controls inside glass, so a faded-out twin
@@ -831,7 +900,9 @@ struct MiniBrowserChrome<NavBar: View>: View {
     /// spaces behind the browser it opens a new page, the same in both modes.
     @ViewBuilder
     private var middleControl: some View {
-        if spacesDrawer != nil {
+        if splitBar && !overviewShown {
+            splitAddressButton
+        } else if spacesDrawer != nil {
             newPageButton
                 .floatingGlassCapsule()
         } else {
@@ -844,17 +915,21 @@ struct MiniBrowserChrome<NavBar: View>: View {
     /// so the plus stays centred in the row.
     @ViewBuilder
     private var trailingControl: some View {
-        pageOrOverview {
-            if spacesDrawer != nil {
-                pageMenuButton
-            } else {
-                closeButton
-            }
-        } overview: {
-            if spacesDrawer != nil {
-                spacesButton
-            } else {
-                closeButton
+        if splitBar && !overviewShown {
+            pageMenuButton
+        } else {
+            pageOrOverview {
+                if spacesDrawer != nil {
+                    pageMenuButton
+                } else {
+                    closeButton
+                }
+            } overview: {
+                if spacesDrawer != nil {
+                    spacesButton
+                } else {
+                    closeButton
+                }
             }
         }
     }
@@ -1277,6 +1352,8 @@ struct MiniBrowserChrome<NavBar: View>: View {
                     rowDivider
                     translateRow
                 }
+                rowDivider
+                splitViewRow
             }
             .padding(.horizontal, 14)
             .menuCard(scheme)
@@ -1592,6 +1669,35 @@ struct MiniBrowserChrome<NavBar: View>: View {
             )
         }
         .frame(minHeight: 44)
+    }
+
+    /// Starts a split with this page in the first pane and the picker in the
+    /// second. Same shape as the other rows in the tools card.
+    private var splitViewRow: some View {
+        Button {
+            closeMenu(then: onSplitView)
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "rectangle.split.1x2")
+                    .font(.system(size: 16, weight: .semibold))
+                    .frame(width: 24)
+                    .foregroundStyle(Color.primary)
+                Text(verbatim: SplitViewText.splitView)
+                    .zenFont(16, weight: .medium, design: .rounded)
+                    .menuRowText()
+                    .foregroundStyle(Color.primary)
+                Spacer(minLength: 0)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(CardPressStyle())
+        .disabled(model.effectiveURL == nil || activePageAlreadySplit)
+    }
+
+    private var activePageAlreadySplit: Bool {
+        guard let id = pages.activeID else { return true }
+        return pages.split(containing: id) != nil
     }
 
     private func zoomStepButton(
