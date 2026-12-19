@@ -48,6 +48,13 @@ struct MiniBrowserRepresentable: UIViewRepresentable {
     /// Extra top inset the page lays out below while its host already starts
     /// at the screen's top edge (a split pane).
     var contentTopInset: CGFloat = 0
+    /// While the split's handle is dragged the pane changes size every frame.
+    /// Giving the page this fixed size instead and clipping it to the pane
+    /// keeps WebKit from laying the document out again on every frame.
+    var contentSize: CGSize?
+    /// A finger came down on this page. The split moves its active pane and
+    /// bar here alongside the touch, never instead of it.
+    var onTouchDown: (() -> Void)?
 
     func makeUIView(context: Context) -> PageHostView {
         PageHostView()
@@ -58,6 +65,8 @@ struct MiniBrowserRepresentable: UIViewRepresentable {
         host.isLocked = { [weak model] in
             PrivateTabLock.shared.isLocked(page: model?.privateLockID)
         }
+        host.contentSize = contentSize
+        host.onTouch = onTouchDown
         host.show(
             current: model.webView,
             previous: previous,
@@ -120,6 +129,28 @@ final class PageHostView: UIView {
     /// the screen from the top edge.
     var contentTopInset: CGFloat = 0
 
+    /// Fixed size the current page lays out at while a split handle drags.
+    /// The host keeps its own (moving) bounds and clips the page, so dragging
+    /// never relayouts the document frame by frame.
+    var contentSize: CGSize? {
+        didSet {
+            guard contentSize != oldValue else { return }
+            clipsToBounds = contentSize != nil || hasTopClip
+            setNeedsLayout()
+            layoutIfNeeded()
+        }
+    }
+
+    /// The host rounds its own top corners while a page flies as a card.
+    private var hasTopClip = false
+
+    /// The finger came down on this host's page.
+    var onTouch: (() -> Void)? {
+        didSet { touchObserver.onTouch = onTouch }
+    }
+
+    private let touchObserver = PaneTouchRecognizer()
+
     private var current: WKWebView?
     private var previousPeek: PeekingPage?
     private var nextPeek: PeekingPage?
@@ -149,6 +180,7 @@ final class PageHostView: UIView {
     override init(frame: CGRect) {
         super.init(frame: frame)
         clipsToBounds = false
+        addGestureRecognizer(touchObserver)
         lockCover.backgroundColor = UIColor(Palette.background(.dark))
         lockCover.isHidden = true
         lockCover.isUserInteractionEnabled = false
@@ -274,10 +306,11 @@ final class PageHostView: UIView {
     /// A flying page has no strip above it, so the host rounds its top
     /// corners itself; nil lets the page and its neighbours reach past it again.
     func setTopClip(_ radius: CGFloat?) {
+        hasTopClip = radius != nil
         layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
         layer.cornerCurve = .continuous
         layer.cornerRadius = radius ?? 0
-        clipsToBounds = radius != nil
+        clipsToBounds = hasTopClip || contentSize != nil
     }
 
     /// How far the current page's color reaches up into the status bar.
@@ -304,7 +337,10 @@ final class PageHostView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let page = Self.screen(bounds, overflow: webViewOverflow)
+        // A fixed content size keeps the page anchored at the host's top-left
+        // while the pane's moving edge clips or reveals the rest.
+        let pageSize = contentSize ?? bounds.size
+        let page = Self.screen(CGRect(origin: .zero, size: pageSize), overflow: webViewOverflow)
         current?.frame = page
         let step = bounds.width + Self.pageGap
         previousPeek?.webView?.frame = page.offsetBy(dx: -step, dy: 0)
@@ -326,10 +362,61 @@ final class PageHostView: UIView {
         }
         // The web views now hold their new width: a page zoom is laid out
         // against it, so a rotation has to reach the page's model.
-        if bounds.width > 0, abs(bounds.width - laidOutWidth) > 0.5 {
-            laidOutWidth = bounds.width
-            pageWidthDidChange?(bounds.width)
+        if pageSize.width > 0, abs(pageSize.width - laidOutWidth) > 0.5 {
+            laidOutWidth = pageSize.width
+            pageWidthDidChange?(pageSize.width)
         }
+    }
+}
+
+/// Reports the first finger down on a page without taking anything from the
+/// page. It recognizes alongside WebKit's own tap, pan and pinch gestures and
+/// never cancels touches, so the first touch in an inactive split pane both
+/// reaches the page and moves the active pane there.
+private final class PaneTouchRecognizer: UIGestureRecognizer, UIGestureRecognizerDelegate {
+    var onTouch: (() -> Void)?
+    private var fired = false
+
+    init() {
+        super.init(target: nil, action: nil)
+        cancelsTouchesInView = false
+        delaysTouchesBegan = false
+        delaysTouchesEnded = false
+        delegate = self
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard !fired else { return }
+        fired = true
+        state = .began
+        onTouch?()
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        state = .ended
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+        state = .cancelled
+    }
+
+    override func reset() {
+        super.reset()
+        fired = false
+    }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+    ) -> Bool {
+        true
+    }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldBeRequiredToFailBy other: UIGestureRecognizer
+    ) -> Bool {
+        false
     }
 }
 

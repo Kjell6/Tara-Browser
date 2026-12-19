@@ -13,13 +13,15 @@ page menu and real tab switcher); it is not the throwaway prototype.
 - **Layout.** Portrait stacks the two pages; landscape places them side by
   side. A black 14 pt gap sits between them. The gap has a white capsule
   handle (40 × 5 pt at 50% opacity; 56 pt long and 85% opacity while dragging;
-  fully white when armed). Vertical capsule when side by side. Outer corners
-  where a pane meets the display use `DisplayCorners.radius`; the corners
-  meeting the gap are 36 pt continuous. The active pane gets a 1.5 pt white
-  22% outline. Sideways, each pane's page content, split bar, address editor
-  and picker keep clear of the side safe-area strips (the sensor housing and
-  home indicator), as a normal page does; the pane color still fills out to
-  the screen edges.
+  fully white when armed), vertical when side by side. Its touch target is a
+  52 pt strip across the split line and the full span of the screen, reaching
+  into both pages' edges, with no long-press menu. Outer corners where a pane
+  meets the display use `DisplayCorners.radius`; the corners meeting the gap
+  are 36 pt continuous. The active pane gets a 1.5 pt white 22% outline.
+  Sideways, each pane's page content, split bar, address editor and picker
+  keep clear of the side safe-area strips (the sensor housing and home
+  indicator), as a normal page does; the pane color still fills out to the
+  screen edges.
 - **Handle drag / close.** Between 20% and 80% the split follows the finger.
   Past either end the squeezed pane resists: only 25% of the extra travel
   moves, capped at 40 pt. After 60 pt of extra finger travel releasing closes
@@ -30,21 +32,26 @@ page menu and real tab switcher); it is not the throwaway prototype.
   its bar when it is the active pane. Rigid haptic when arming, light when
   disarming. Reduce Motion replaces the springs with short eases and drops the
   blur/armed spring.
-- **Long-press handle menu.** `Swap` swaps the two panes while the active side
-  stays the same; `Equal Size` sets the ratio to 0.5; `Separate Tabs` ends the
-  split and keeps both pages as normal tabs.
-- **Controls.** Only the active pane shows the browser bar, at the bottom of
-  that pane (the top pane's bar sits just above the gap). Tapping the other
-  pane makes it active and moves the bar there (`PageDismissScrim` catches the
-  tap without stealing page gestures from the active pane). The split bar uses
-  the minimal-style single dock row: page count on the left, a compact address
+- **Split actions in the page menu.** The page menu has its own split card,
+  separate from the page tools. Out of a split it holds `Split View`, which
+  starts a split with the current page in the first pane. In a split it holds
+  `Swap` (swaps the two panes while the active side stays the same), `Equal
+  Size` (ratio 0.5) and `Separate Tabs` (ends the split and keeps both pages
+  as normal tabs). The handle has no long-press or context menu.
+- **Controls.** Both pages work at once: any touch in either pane reaches its
+  page on the first touch (scrolling, taps, fields, links, zoom) while also
+  making that pane active and moving the browser bar there. A passive
+  `PaneTouchRecognizer` on each page host recognizes simultaneously with
+  WebKit's gestures, never delays or cancels touches, and never overlays the
+  page. Only the active pane shows the browser bar, at the bottom of that
+  pane (the top pane's bar sits just above the gap). The split bar uses the
+  minimal-style single dock row: page count on the left, a compact address
   pill in the middle, `⋯` on the right. It shrinks to the small address pill
   while scrolling down (`barMinimized`) and comes back on tap/scroll. The
   existing dock gestures work on it: address-bar swipe to neighbouring tabs
   (split counts as one tab), pull up to the tab switcher, edge back/forward on
   the live pages, pull to refresh on the active page. `⋯` opens the real page
-  menu sheet for the active page with its navigation row. The page menu's
-  tools card has a new `Split View` row.
+  menu sheet for the active page with its navigation row.
 - **Starting a split.** `Split View` puts the current page in the first pane
   and a picker in the second: other open pages as picture cards, most recent
   first, plus a search field (`Search or enter address`, resolved with
@@ -122,13 +129,66 @@ loopback by the test runner):
    the side safe-area strip. The editor is covered for top and bottom panes
    upright and left/right panes sideways.
 
-**Open points.** UI tests cover taps, typing and keyboards in both panes,
-scrolling, links, address edit/search/cancel, separate tabs, closing a half by
-handle drag, the tab switcher and a new tab; pull-to-refresh and interactive
-back/forward edge swipes still rely on the unchanged live `WKWebView` and are
-not separately automated. The first tap on an inactive pane still only
-activates it and moves the bar (documented behaviour), so a field there needs
-the next tap to focus. Android parity remains deferred.
+## Fixes after the second device test (19 Dec 2026)
+
+The maintainer tried the build on an iPhone 17 Pro; six issues were fixed at
+the root and covered with `SplitViewUITests`:
+
+1. **One page had to be switched on before it took a touch.** The inactive
+   pane had a `PageDismissScrim` tap overlay that ate the first touch just to
+   move the active bar; links, fields and scrolling in the inactive pane
+   needed a second touch. The overlay is gone. Each pane's `PageHostView`
+   carries a passive `PaneTouchRecognizer`: recognizes simultaneously with
+   WebKit's tap, pan and pinch recognizers, has `cancelsTouchesInView = false`
+   and never delays touches, and reports the first finger down alongside the
+   touch. Both panes scroll, focus fields and follow links on the first touch.
+2. **The handle was hard to hit.** Its touch frame is now a 52 pt strip across
+   the split line covering the full screen span and reaching into both pages'
+   edges, while the visible gap stays 14 pt and the capsule look is unchanged.
+   A drag starting 15 pt above or below the visible gap always moves the split
+   and never reaches the page beneath.
+3. **Resizing moved the page content.** Every drag frame used to resize each
+   `WKWebView` to the live pane frame, relaying out the page and shifting its
+   scroll position. `PageHostView` now takes a stable `contentSize` while the
+   handle is dragged and clips it to the moving pane, anchored at the pane's
+   top-left edge. Portrait keeps the page at the largest pane height (so
+   growing a pane reveals content instead of an empty strip); sideways keeps
+   the width it started with (so text does not rewrap every frame). On
+   release the page takes its final size once, before the snap only moves the
+   panes' clipping edges, so there is no jump; scroll positions stay put. The
+   same freeze is used for Equal Size. Smoothness was checked in a recorded
+   slow drag.
+4. **The handle showed a context menu.** The handle's `.contextMenu` (and the
+   long-press hold it needed) is removed completely. Split actions now live in
+   the page menu.
+5. **Swap left the upper page blank/unusable.** The split stage used two fixed
+   positional pane slots, so swapping `firstID`/`secondID` made both
+   `PageHostView`s swap live `WKWebView`s out from under each other; the
+   hand-off could leave one web view detached with no host to bring it back
+   (reloading could not help because the model still owned that web view). The
+   two panes are now rendered as a `ForEach` keyed by page id, so each page's
+   view and live web view stay in the same host and only its side/frame
+   changes. Swap takes a snapshot of each old page, swaps the live pages
+   unseen underneath, then slides the old pictures out into the gap over
+   0.24 s, uncovering the already-swapped pages; Reduce Motion swaps without
+   the slide. Both pages remain usable and take typing on the first touch
+   after the swap. Old pictures are dropped if a snapshot cannot be taken.
+6. **Split actions were in the page tools card / only on the handle.** The
+   page menu now has its own split card, separate from the tools card: one
+   `Split View` row out of a split, or `Swap`, `Equal Size` and
+   `Separate Tabs` in a split, using the existing texts and row styling.
+
+**Open points.** UI tests cover first-touch scrolling, fields, links and
+typing in both panes (portrait and landscape), the enlarged handle hit target
+15 pt on either side of the gap, unchanged scroll positions after resizing,
+no handle context menu, the split actions in and out of a split, Swap followed
+by typing in both pages, the split picker, address edit/search/cancel,
+separate tabs, closing a half by handle drag, the tab switcher and a new tab;
+pull-to-refresh and interactive back/forward edge swipes still rely on the
+unchanged live `WKWebView` and are not separately automated. The swapped-pages
+slide was recorded and checked in portrait; landscape uses the same snapshot
+code with a horizontal slide and has a resize/scroll UI test, not a recorded
+swap. Android parity remains deferred.
 
 ## iOS-only for now
 
@@ -162,26 +222,36 @@ Everything below needs an Android equivalent when the parity change lands:
 - **Layout and visuals**:
   - portrait top/bottom, landscape left/right; 14 dp black gap; pill handle
     40×5 at 50% white, 56 long/85% while dragging, 100% armed, vertical
-    sideways;
+    sideways; 52 dp full-span touch target reaching into both pages' edges;
+    no handle context/long-press menu;
   - display corner radius on screen-edge corners, 36 dp continuous on the gap
     side; 1.5 dp white 22% active outline;
   - drag rule: 20%…80% follow, rubber-band 25% capped 40 dp, 60 dp extra arms
     close; snap to 1/3, 1/2, 2/3 within 0.05; squeezed pane dim 0.4×progress /
     0.62 armed, blur 4 dp / 10 dp, scale 1−0.04×progress / 0.9, hide its bar;
     haptics rigid/light; respect reduce motion.
-  - long-press handle menu: Swap, Equal Size, Separate Tabs; handle labeled
-    "Split handle".
 - **Browser integration**:
-  - two real live web views, no duplicate web view per page;
-  - active pane only gets the real bottom bar at that pane's bottom; tapping
-    the other pane moves the active state and bar;
+  - two real live web views, no duplicate web view per page; keep each page's
+    live view attached to the same host across swap (key panes by page id);
+  - both pages work at once: any touch reaches the page on the first touch
+    while also activating its pane and moving the bar, via a passive
+    simultaneous touch recognizer that never cancels touches;
+  - active pane only gets the real bottom bar at that pane's bottom;
+  - stable page layout size + clipping during handle drag (anchored pane
+    top-left; final size once on release, no jump; portrait max-height,
+    sideways start-width), same freeze for Equal Size;
   - split bar single-row minimal layout: page count, compact address pill, ⋯;
     minimize to small pill on scroll and expand back; address pill opens the
     real editor;
-  - page menu `Split View` row in the tools card; `Split View` starts with
-    picker in second pane (cards most recent first with pictures, search field
-    `Search or enter address` resolved through browser input/search engine,
-    close cancels), picking/submitting fills it;
+  - page menu has its own split card: `Split View` out of a split; `Swap`,
+    `Equal Size` and `Separate Tabs` in a split (no new texts; separate from
+    the tools card); `Split View` starts with picker in second pane (cards
+    most recent first with pictures, search field `Search or enter address`
+    resolved through browser input/search engine, close cancels),
+    picking/submitting fills it;
+  - `Swap` keeps the active side, swaps live pages unseen and slides old page
+    snapshots out into the gap (horizontal sideways; reduce motion swaps
+    without the slide);
   - link preview extra `Open in Split View` button (no picker) using the live
     preview;
   - all existing active-chrome gestures: swipe bar to neighbouring tabs (split
@@ -194,7 +264,7 @@ Everything below needs an Android equivalent when the parity change lands:
     split; closing removes both pages; fly-in/out smoothly from/to the split.
 - **Texts and accessibility**:
   - same exact English strings in one constants object; VoiceOver labels for
-    handle and panes, TalkBack actions for the handle menu and panes.
+    handle and panes, accessibility actions on the handle and panes.
 - **Fixes to mirror**:
   - pane hit testing limited to the pane's own positioned bounds; picker pane
     same shape ordering; both panes accept taps, text fields, scrolling and
@@ -210,12 +280,21 @@ Everything below needs an Android equivalent when the parity change lands:
   - landscape panes keep content, bar/editor and picker clear of side
     safe-area strips (sensor housing/home indicator) while pane color fills to
     the edges;
-  - tab-switcher grid close and new-tab from a split keep the deck still.
+  - tab-switcher grid close and new-tab from a split keep the deck still;
+  - passive simultaneous touch activation in both panes (no tap overlay);
+  - 52 dp full-span handle touch target without context menu;
+  - stable-size/clip resize during handle drag with final size on release and
+    no scroll shift;
+  - swap keeps page web views in their own hosts (keyed by page id) and
+    animates old page snapshots sliding into the gap.
 - **Tests**:
   - port store tests: make split, add address, detach from old split, ratio
     clamp, swap active side, separate, close half active/inactive, close tab
     both, order in deck/neighbours/switching, persistence/ratio/one-half
     survival, preview-into-split, handle drag math/snap/arm.
-  - add UI tests with local pages for both panes' fields/keyboards, scrolling
-    and links, address search/cancel in portrait and landscape, separate,
-    handle-drag close and tab-switcher transitions.
+  - add UI tests with local pages for first-touch scrolling/fields/typing in
+    both panes, links, address search/cancel in portrait and landscape,
+    handle hit target 15 pt either side of the gap, unchanged scroll positions
+    after resize, no handle long-press menu, split menu card in and out of a
+    split, swap then typing in both pages, separate, handle-drag close and
+    tab-switcher transitions.

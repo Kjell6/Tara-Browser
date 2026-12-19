@@ -262,6 +262,10 @@ struct MiniBrowserChrome<NavBar: View>: View {
     var splitBar = false
     /// The page menu's Split View row was tapped.
     var onSplitView: () -> Void = {}
+    /// The page menu's split rows while the active tab is a split.
+    var onSwapSplit: () -> Void = {}
+    var onEqualSizeSplit: () -> Void = {}
+    var onSeparateSplit: () -> Void = {}
     /// The split's minimized bar was tapped open.
     var onExpandMinimized: () -> Void = {}
     /// The navigation bar. It stays in place while the menu grows above it.
@@ -1355,11 +1359,13 @@ struct MiniBrowserChrome<NavBar: View>: View {
                     rowDivider
                     translateRow
                 }
-                rowDivider
-                splitViewRow
             }
             .padding(.horizontal, 14)
             .menuCard(scheme)
+
+            // The split's own card: starting one, or acting on the split
+            // that is on screen.
+            splitSection
 
             actionRow
 
@@ -1674,18 +1680,54 @@ struct MiniBrowserChrome<NavBar: View>: View {
         .frame(minHeight: 44)
     }
 
+    /// The split group, separate from the page tools: one row to start a
+    /// split, or the split's Swap, Equal Size and Separate Tabs rows while
+    /// the active tab is one.
+    @ViewBuilder
+    private var splitSection: some View {
+        VStack(spacing: 0) {
+            if activePageAlreadySplit {
+                splitRow(SplitViewText.swap, systemImage: "arrow.up.arrow.down") {
+                    onSwapSplit()
+                }
+                rowDivider
+                splitRow(SplitViewText.equalSize, systemImage: "rectangle.split.1x2") {
+                    onEqualSizeSplit()
+                }
+                rowDivider
+                splitRow(SplitViewText.separateTabs, systemImage: "rectangle.split.2x1") {
+                    onSeparateSplit()
+                }
+            } else {
+                splitViewRow
+            }
+        }
+        .padding(.horizontal, 14)
+        .menuCard(scheme)
+    }
+
     /// Starts a split with this page in the first pane and the picker in the
-    /// second. Same shape as the other rows in the tools card.
+    /// second. Same shape as the other rows in the menu cards.
     private var splitViewRow: some View {
+        splitRow(SplitViewText.splitView, systemImage: "rectangle.split.1x2") {
+            onSplitView()
+        }
+        .disabled(model.effectiveURL == nil || activePageAlreadySplit)
+    }
+
+    /// One row of the split card. Closes the menu, then runs its action.
+    private func splitRow(
+        _ title: String, systemImage: String, action: @escaping () -> Void
+    ) -> some View {
         Button {
-            closeMenu(then: onSplitView)
+            closeMenu(then: action)
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: "rectangle.split.1x2")
+                Image(systemName: systemImage)
                     .font(.system(size: 16, weight: .semibold))
                     .frame(width: 24)
                     .foregroundStyle(Color.primary)
-                Text(verbatim: SplitViewText.splitView)
+                Text(verbatim: title)
                     .zenFont(16, weight: .medium, design: .rounded)
                     .menuRowText()
                     .foregroundStyle(Color.primary)
@@ -1695,11 +1737,10 @@ struct MiniBrowserChrome<NavBar: View>: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(CardPressStyle())
-        .disabled(model.effectiveURL == nil || activePageAlreadySplit)
     }
 
     private var activePageAlreadySplit: Bool {
-        guard let id = pages.activeID else { return true }
+        guard let id = pages.activeID else { return false }
         return pages.split(containing: id) != nil
     }
 

@@ -1,6 +1,12 @@
 import SwiftUI
 import WebKit
 
+/// Holds the two page pictures while Swap's snapshot callbacks complete.
+private final class SplitSwapCaptureBox {
+    var first: UIImage?
+    var second: UIImage?
+}
+
 /// In-app mini-browser. The page stays full-bleed behind the floating glass
 /// bar, but its layout viewport ends above the bar while the bar is up, so
 /// page content is never trapped under the glass.
@@ -146,6 +152,10 @@ struct MiniBrowserView: View {
     @State private var splitMorphEpoch = 0
     /// The status bar's top inset, for a split pane's page layout.
     @State private var safeTop: CGFloat = MiniBrowserView.windowSafeTop()
+    /// Swap's old page pictures sliding out over the already-swapped pages.
+    @State private var splitSwapSnapshot: SplitSwapSnapshot?
+    @State private var splitSwapSlide: CGFloat = 0
+    @State private var splitSwapEpoch = 0
     /// The side safe-area strips, where the sensor housing sits sideways.
     @State private var safeLeft: CGFloat = MiniBrowserView.windowSafeLeft()
     @State private var safeRight: CGFloat = MiniBrowserView.windowSafeRight()
@@ -657,6 +667,9 @@ struct MiniBrowserView: View {
                 onSheetPullEnd: { endPagePull($0, closesMenu: true) },
                 splitBar: splitBar,
                 onSplitView: beginSplitSetup,
+                onSwapSplit: swapSplit,
+                onEqualSizeSplit: equalizeSplit,
+                onSeparateSplit: separateSplit,
                 onExpandMinimized: expandFromPill,
                 navBar: {
                     MiniBrowserTopBar(
@@ -1262,10 +1275,14 @@ struct MiniBrowserView: View {
                 morphProgress: splitMorphProgress,
                 morphTarget: singlePageVisibleFrame(),
                 morphBackground: sheetBackground,
-                pane: { page, side, active, expanding, sideBySide in
+                swapSnapshot: splitSwapSnapshot,
+                swapSlide: splitSwapSlide,
+                onSwapSnapshotAppear: beginSwapSlide,
+                pane: { page, side, active, expanding, sideBySide, contentSize, onTouch in
                     splitPaneContent(
                         page, side: side, active: active,
-                        expanding: expanding, sideBySide: sideBySide
+                        expanding: expanding, sideBySide: sideBySide,
+                        contentSize: contentSize, onTouch: onTouch
                     )
                 },
                 picker: {
@@ -1302,7 +1319,8 @@ struct MiniBrowserView: View {
     }
 
     private func splitPaneContent(
-        _ page: OpenPage, side: SplitPane, active: Bool, expanding: CGFloat, sideBySide: Bool
+        _ page: OpenPage, side: SplitPane, active: Bool, expanding: CGFloat, sideBySide: Bool,
+        contentSize: CGSize?, onTouch: @escaping () -> Void
     ) -> some View {
         let paneModel = page.model
         let isActive = pages.activeID == page.id
@@ -1334,7 +1352,9 @@ struct MiniBrowserView: View {
                 cornerRadius: 0,
                 topCornerRadius: 0,
                 clipsTop: false,
-                contentTopInset: topInset
+                contentTopInset: topInset,
+                contentSize: contentSize,
+                onTouchDown: onTouch
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.leading, leading)
@@ -1507,16 +1527,82 @@ struct MiniBrowserView: View {
     }
 
     private func swapSplit() {
-        guard let split = activeSplit, splitMorphPane == nil else { return }
-        withAnimation(reduceMotion ? nil : .snappy) {
-            pages.swapSplit(split.id)
+        guard let split = activeSplit, splitMorphPane == nil, splitSwapSnapshot == nil else { return }
+        splitSwapEpoch += 1
+        let epoch = splitSwapEpoch
+        guard !reduceMotion else {
+            var placed = Transaction()
+            placed.disablesAnimations = true
+            withTransaction(placed) { pages.swapSplit(split.id) }
+            return
+        }
+        let firstModel = pages.page(split.firstID)?.model
+        let secondModel = pages.page(split.secondID)?.model
+        let group = DispatchGroup()
+        let box = SplitSwapCaptureBox()
+        for (isFirst, model) in [(true, firstModel), (false, secondModel)] {
+            group.enter()
+            guard let webView = model?.webView, webView.bounds.width > 0, webView.bounds.height > 0 else {
+                group.leave()
+                continue
+            }
+            let config = WKSnapshotConfiguration()
+            config.rect = webView.bounds
+            config.afterScreenUpdates = false
+            webView.takeSnapshot(with: config) { image, _ in
+                DispatchQueue.main.async {
+                    if isFirst { box.first = image } else { box.second = image }
+                    group.leave()
+                }
+            }
+        }
+        group.notify(queue: .main) { [self] in
+            guard splitSwapEpoch == epoch else { return }
+            let snapshot = SplitSwapSnapshot(first: box.first, second: box.second)
+            guard snapshot.first != nil || snapshot.second != nil else {
+                var placed = Transaction()
+                placed.disablesAnimations = true
+                withTransaction(placed) { pages.swapSplit(split.id) }
+                return
+            }
+            // Lay the old pictures over the panes and swap the live pages
+            // under them unseen; once they are on screen they slide away.
+            splitSwapSnapshot = snapshot
+            splitSwapSlide = 0
+            var placed = Transaction()
+            placed.disablesAnimations = true
+            withTransaction(placed) {
+                pages.swapSplit(split.id)
+            }
+        }
+    }
+
+    /// The swap pictures are on screen at their resting offset: slide them
+    /// out towards the handle to uncover the already-swapped pages.
+    private func beginSwapSlide() {
+        guard splitSwapSnapshot != nil else { return }
+        let epoch = splitSwapEpoch
+        // One frame later, so the resting pictures are on screen before the
+        // slide starts and the offset can animate from zero.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.016) { [self] in
+            guard splitSwapEpoch == epoch, splitSwapSnapshot != nil else { return }
+            withAnimation(.easeOut(duration: 0.24)) {
+                splitSwapSlide = 1
+            } completion: {
+                guard self.splitSwapEpoch == epoch else { return }
+                self.splitSwapSnapshot = nil
+                self.splitSwapSlide = 0
+            }
         }
     }
 
     private func equalizeSplit() {
         guard let split = activeSplit, splitMorphPane == nil else { return }
+        let epoch = splitController.freezeContent(at: 0.5)
         withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.3, dampingFraction: 0.82)) {
             splitController.ratio = 0.5
+        } completion: {
+            splitController.endContentFreeze(epoch)
         }
         pages.setSplitRatio(0.5, for: split.id)
     }

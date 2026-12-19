@@ -22,6 +22,10 @@ enum SplitStyle {
     static let handleThickness: CGFloat = 5
     static let handleRestLength: CGFloat = 40
     static let handleDragLength: CGFloat = 56
+    /// How far the handle's touch target reaches across the split line, into
+    /// both pages, and along the screen's full span. 52 pt leaves a touch
+    /// starting 15 pt beyond the 14 pt gap comfortably inside the target.
+    static let handleHitSpan: CGFloat = 52
     /// Past this share the squeezed pane resists and counts towards closing.
     static let minRatio: CGFloat = 0.2
     /// Finger travel past the smallest size that arms closing.
@@ -215,10 +219,23 @@ struct SplitGeometry {
         )
     }
 
+    /// The gap between the two pages.
     var handleFrame: CGRect {
         sideBySide
             ? CGRect(x: firstLength, y: 0, width: gap, height: size.height)
             : CGRect(x: 0, y: firstLength, width: size.width, height: gap)
+    }
+
+    /// The handle's touch target: at least 44 pt across the split line and
+    /// the full span of the screen, reaching a little way into both pages.
+    var handleHitFrame: CGRect {
+        let span = max(gap, SplitStyle.handleHitSpan)
+        if sideBySide {
+            let center = firstLength + gap / 2
+            return CGRect(x: center - span / 2, y: 0, width: span, height: size.height)
+        }
+        let center = firstLength + gap / 2
+        return CGRect(x: 0, y: center - span / 2, width: size.width, height: span)
     }
 
     func pane(at point: CGPoint) -> SplitPane? {
@@ -249,6 +266,10 @@ final class SplitController {
     /// Full-screen size the split covers, in screen points.
     var size: CGSize = .zero
     var sideBySide = false
+    /// The ratio the pages keep their layout size at while the handle is
+    /// dragged or settling. Nil when the pages fill their live pane frames.
+    private(set) var contentRatio: CGFloat?
+    private var contentEpoch = 0
 
     func reset(ratio: CGFloat) {
         self.ratio = ratio
@@ -259,6 +280,8 @@ final class SplitController {
         armed = false
         closing = false
         closeShut = 0
+        contentEpoch += 1
+        contentRatio = nil
     }
 
     func beginDrag() {
@@ -269,6 +292,21 @@ final class SplitController {
         armed = false
         closing = false
         closeShut = 0
+        contentEpoch += 1
+        contentRatio = dragStartRatio
+    }
+
+    /// Keeps the pages laid out at this ratio while the split settles onto it.
+    @discardableResult
+    func freezeContent(at ratio: CGFloat) -> Int {
+        contentEpoch += 1
+        contentRatio = ratio
+        return contentEpoch
+    }
+
+    func endContentFreeze(_ epoch: Int) {
+        guard contentEpoch == epoch else { return }
+        contentRatio = nil
     }
 
     func apply(_ state: SplitHandleDrag) {
@@ -286,6 +324,8 @@ final class SplitController {
         guard let pane = closingPane else { return }
         closing = true
         dragging = false
+        contentEpoch += 1
+        contentRatio = nil
         // Keep `closingPane` so its dim and blur stay through the slide.
         _ = pane
     }
@@ -297,12 +337,21 @@ final class SplitController {
         closeProgress = 0
         armed = false
         closeShut = 0
+        contentEpoch += 1
+        contentRatio = nil
     }
 
     var geometry: SplitGeometry {
         let gap = SplitStyle.gap * (1 - closeShut)
         return SplitGeometry(size: size, ratio: ratio, sideBySide: sideBySide, gap: gap)
     }
+}
+
+/// A picture of each pane taken just before Swap. The old pictures lie over
+/// the swapped-in pages and slide out into the gap while those stay put.
+struct SplitSwapSnapshot {
+    var first: UIImage?
+    var second: UIImage?
 }
 
 /// Both pages of a split cut into one card, on black. Used by the deck, the
@@ -417,9 +466,19 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
     /// The page's own color, taking over the split's black as a pane fills
     /// the screen.
     var morphBackground: Color = .black
+    /// Pictures of both pages just before Swap, laid over the swapped-in
+    /// pages while the old ones slide out towards the handle.
+    var swapSnapshot: SplitSwapSnapshot? = nil
+    var swapSlide: CGFloat = 0
+    /// The picture laid over the pages just appeared at rest; start sliding.
+    var onSwapSnapshotAppear: () -> Void = {}
     /// The page view for one pane: real web view, its own overlays. The
-    /// last number is how far this pane has grown into the whole page.
-    @ViewBuilder var pane: (OpenPage, SplitPane, Bool, CGFloat, Bool) -> Pane
+    /// last number is how far this pane has grown into the whole page; the
+    /// size is the stable page layout while the handle is dragged, and the
+    /// closure reports a finger landing on the page.
+    @ViewBuilder var pane: (
+        OpenPage, SplitPane, Bool, CGFloat, Bool, CGSize?, @escaping () -> Void
+    ) -> Pane
     /// What the second pane shows while a new split waits for its page.
     @ViewBuilder var picker: () -> Picker
     var onActivate: (OpenPage) -> Void
@@ -432,17 +491,12 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
     var onEqualSize: () -> Void
     var onSeparate: () -> Void
 
-    var animatableData: CGFloat {
-        get { morphProgress }
-        set { morphProgress = newValue }
-    }
-
-    private var activeSide: SplitPane? {
-        guard let activeID else { return nil }
-        if split?.firstID == activeID { return .first }
-        if split?.secondID == activeID { return .second }
-        if second == nil { return .first }
-        return nil
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(morphProgress, swapSlide) }
+        set {
+            morphProgress = newValue.first
+            swapSlide = newValue.second
+        }
     }
 
     var body: some View {
@@ -462,16 +516,27 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
                 if morphPane != nil, morphProgress > 0 {
                     morphBackground.opacity(Double(min(1, max(0, morphProgress))))
                 }
-                paneView(.first, page: first, geo: geo, sideBySide: sideBySide)
-                    .zIndex(morphPane == .first ? 2 : 0)
                 if let second {
-                    paneView(.second, page: second, geo: geo, sideBySide: sideBySide)
-                        .zIndex(morphPane == .second ? 2 : 0)
+                    // Keyed by the page, not its slot: swapping the panes moves
+                    // each page's own live web view to the other side, so no
+                    // web view is ever handed between two hosts.
+                    ForEach(paneEntries(second: second)) { entry in
+                        paneView(
+                            entry.side, page: entry.page, geo: geo, sideBySide: sideBySide,
+                            contentSize: pageContentSize(entry.side, proxy: proxy, geo: geo)
+                        )
+                        .zIndex(morphPane == entry.side ? 2 : 0)
+                    }
                 } else {
+                    paneView(.first, page: first, geo: geo, sideBySide: sideBySide, contentSize: nil)
+                        .zIndex(morphPane == .first ? 2 : 0)
                     pickerPane(geo)
                 }
+                if let swapSnapshot {
+                    swapSnapshotView(swapSnapshot, geo: geo, sideBySide: sideBySide)
+                        .onAppear { onSwapSnapshotAppear() }
+                }
                 handleView(geo)
-                inactiveTapCatcher(geo: geo, sideBySide: sideBySide)
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
             .onAppear {
@@ -507,9 +572,53 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
 
     // MARK: - Panes
 
+    private struct PaneEntry: Identifiable {
+        let page: OpenPage
+        let side: SplitPane
+        var id: String { page.id }
+    }
+
+    private func paneEntries(second: OpenPage) -> [PaneEntry] {
+        [
+            PaneEntry(page: first, side: .first),
+            PaneEntry(page: second, side: .second),
+        ]
+    }
+
+    /// The stable size a pane's page keeps while the handle is dragged. In a
+    /// portrait stack the height may grow to the largest pane share, so
+    /// widening one pane reveals content instead of an empty strip; sideways
+    /// the width stays at the drag's start because changing it would rewrap
+    /// the document on every frame. Once the finger lifts the pages take
+    /// their final size and the snap only moves the clipping edges.
+    private func pageContentSize(
+        _ side: SplitPane, proxy: GeometryProxy, geo: SplitGeometry
+    ) -> CGSize? {
+        guard let ratio = controller.contentRatio, morphPane == nil, !controller.closing else {
+            return nil
+        }
+        if geo.sideBySide {
+            let frozen = SplitGeometry(
+                size: proxy.size, ratio: ratio, sideBySide: true, gap: geo.gap
+            )
+            return frozen.paneFrame(side).size
+        }
+        let height: CGFloat
+        if controller.dragging {
+            height = geo.usable * (1 - SplitStyle.minRatio)
+        } else {
+            let settled = SplitGeometry(
+                size: proxy.size, ratio: ratio, sideBySide: false, gap: geo.gap
+            )
+            height = settled.paneFrame(side).height
+        }
+        return CGSize(width: proxy.size.width, height: height)
+    }
+
     @ViewBuilder
     private func paneView(
-        _ side: SplitPane, page: OpenPage, geo: SplitGeometry, sideBySide: Bool
+        _ side: SplitPane, page: OpenPage, geo: SplitGeometry, sideBySide: Bool,
+        contentSize: CGSize?
     ) -> some View {
         let frame = geo.paneFrame(side)
         let morphing = morphPane == side
@@ -527,7 +636,12 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
             : (side == .first ? .bottom : .top)
 
         ZStack {
-            pane(page, side, active, expanding, geo.sideBySide)
+            pane(page, side, active, expanding, geo.sideBySide, contentSize) {
+                guard controller.closingPane == nil, morphPane == nil, !controller.closing else {
+                    return
+                }
+                onActivate(page)
+            }
         }
         .frame(width: max(0, frame.width), height: max(0, frame.height))
         .blur(radius: reduceMotion ? 0 : blur)
@@ -554,27 +668,6 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
         .accessibilityAddTraits(active ? .isSelected : [])
     }
 
-    /// The pane out of use has no controls of its own: the first touch makes
-    /// it the active pane, and its bar moves there. UIKit, like the menu
-    /// scrim, because a SwiftUI gesture over a live web view would not answer
-    /// the tap; on top of both panes and the handle.
-    @ViewBuilder
-    private func inactiveTapCatcher(geo: SplitGeometry, sideBySide: Bool) -> some View {
-        if let second, let active = activeSide, controller.closingPane == nil,
-           morphPane == nil, !controller.closing {
-            let side: SplitPane = active == .first ? .second : .first
-            let page = side == .first ? first : second
-            let frame = geo.paneFrame(side)
-            let shape = SplitStyle.paneRadii(side: side, sideBySide: sideBySide).shape
-            PageDismissScrim { onActivate(page) }
-                .frame(width: max(0, frame.width), height: max(0, frame.height))
-                .clipShape(shape)
-                .contentShape(shape)
-                .position(x: frame.midX, y: frame.midY)
-                .accessibilityHidden(true)
-        }
-    }
-
     private func pickerPane(_ geo: SplitGeometry) -> some View {
         let frame = geo.paneFrame(.second)
         let shape = SplitStyle.paneRadii(side: .second, sideBySide: geo.sideBySide).shape
@@ -589,34 +682,49 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
     // MARK: - Handle
 
     @ViewBuilder
-    private func handleView(_ geo: SplitGeometry) -> some View {
-        if second != nil {
-            handle(geo)
-                .contextMenu {
-                    Button {
-                        onSwap()
-                    } label: {
-                        Label(SplitViewText.swap, systemImage: "arrow.up.arrow.down")
-                    }
-                    Button {
-                        onEqualSize()
-                    } label: {
-                        Label(SplitViewText.equalSize, systemImage: "rectangle.split.1x2")
-                    }
-                    Divider()
-                    Button(role: .destructive) {
-                        onSeparate()
-                    } label: {
-                        Label(SplitViewText.separateTabs, systemImage: "rectangle.split.2x1")
-                    }
-                }
-        } else {
-            handle(geo)
+    private func swapSnapshotView(
+        _ snapshots: SplitSwapSnapshot, geo: SplitGeometry, sideBySide: Bool
+    ) -> some View {
+        if let image = snapshots.first {
+            swapSnapshotPane(image, side: .first, geo: geo, sideBySide: sideBySide)
+        }
+        if let image = snapshots.second {
+            swapSnapshotPane(image, side: .second, geo: geo, sideBySide: sideBySide)
         }
     }
 
+    /// One old page picture clipped to its pane and sliding into the gap,
+    /// uncovering the page already swapped in underneath.
+    private func swapSnapshotPane(
+        _ image: UIImage, side: SplitPane, geo: SplitGeometry, sideBySide: Bool
+    ) -> some View {
+        let frame = geo.paneFrame(side)
+        let shape = SplitStyle.paneRadii(side: side, sideBySide: sideBySide).shape
+        let travel = (sideBySide ? frame.width : frame.height) + geo.gap
+        let direction: CGFloat = side == .first ? 1 : -1
+        let dx = sideBySide ? direction * travel * swapSlide : 0
+        let dy = sideBySide ? 0 : direction * travel * swapSlide
+        return ZStack {
+            Image(uiImage: image)
+                .resizable()
+                .frame(width: max(0, frame.width), height: max(0, frame.height))
+                .offset(x: dx, y: dy)
+        }
+        .frame(width: max(0, frame.width), height: max(0, frame.height))
+        .clipShape(shape)
+        .position(x: frame.midX, y: frame.midY)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder
+    private func handleView(_ geo: SplitGeometry) -> some View {
+        handle(geo)
+    }
+
     private func handle(_ geo: SplitGeometry) -> some View {
-        let frame = geo.handleFrame
+        let frame = geo.handleHitFrame
+        let gapFrame = geo.handleFrame
         let sideBySide = geo.sideBySide
         let dragging = controller.dragging
         let armed = controller.armed
@@ -625,14 +733,15 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
         let height = sideBySide ? length : SplitStyle.handleThickness
         return ZStack {
             Color.black
+                .frame(width: max(0, gapFrame.width), height: max(0, gapFrame.height))
             Capsule()
                 .fill(Color.white.opacity(armed ? 1 : dragging ? 0.85 : 0.5))
                 .frame(width: width, height: height)
         }
         .frame(width: max(0, frame.width), height: max(0, frame.height))
-        .contentShape(Rectangle().inset(by: -12))
+        .contentShape(Rectangle())
         .opacity(controller.closing ? 0 : (morphPane != nil ? max(0, 1 - morphProgress) : (controller.closeShut > 0.01 ? 0 : 1)))
-        .position(x: frame.midX + (sideBySide ? 0 : 0), y: frame.midY)
+        .position(x: frame.midX, y: frame.midY)
         .animation(.snappy, value: dragging)
         .allowsHitTesting(morphPane == nil && !controller.closing)
         .gesture(handleGesture(geo))
@@ -645,13 +754,16 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
     }
 
     private func handleGesture(_ geo: SplitGeometry) -> some Gesture {
-        // A few points of movement before the drag takes over leaves a still
-        // finger to the handle's long-press menu.
-        DragGesture(minimumDistance: 4, coordinateSpace: .global)
+        // The whole 44 pt strip belongs to the handle, so a drag that begins
+        // there never reaches the page underneath.
+        DragGesture(minimumDistance: 0, coordinateSpace: .global)
             .onChanged { value in
                 guard !controller.closing else { return }
-                if !controller.dragging { controller.beginDrag() }
                 let move = geo.sideBySide ? value.translation.width : value.translation.height
+                if !controller.dragging {
+                    guard move != 0 else { return }
+                    controller.beginDrag()
+                }
                 let usable = geo.usable
                 let raw = controller.dragStartRatio + move / max(usable, 1)
                 if second == nil {
@@ -675,6 +787,9 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
                     return
                 }
                 let snapped = SplitHandleDrag.snap(controller.ratio)
+                // Give the pages their final layout size once, as the finger
+                // lifts; the snap then only moves the panes' clipping edges.
+                let epoch = controller.freezeContent(at: snapped)
                 withAnimation(
                     reduceMotion
                         ? .easeOut(duration: 0.15)
@@ -685,6 +800,8 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
                     controller.closingPane = nil
                     controller.closeProgress = 0
                     controller.armed = false
+                } completion: {
+                    controller.endContentFreeze(epoch)
                 }
                 if split != nil { onRatioCommit(snapped) }
             }

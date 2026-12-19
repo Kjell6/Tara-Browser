@@ -53,13 +53,12 @@ final class SplitViewUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Split handle"].exists)
         attach("split")
 
-        // (a) The top pane (Page B) takes a touch: the first activates it, the
-        // second focuses its field and typing goes into the site.
+        // (a) The top pane (Page B) takes a touch: the first touch both
+        // activates it and focuses its field, and typing goes into the site.
         let topField = app.textFields["Bottom input"]
         topField.tap()
-        XCTAssertTrue(app.buttons["Page B"].waitForExistence(timeout: 4), "Top pane should become active")
-        topField.tap()
-        XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 5), "Keyboard should come up for the top field")
+        XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 5), "First touch focuses the top field")
+        XCTAssertTrue(app.buttons["Page B"].waitForExistence(timeout: 4), "Top pane becomes active alongside the touch")
         topField.typeText("hello top")
         attach("top-typing")
         XCTAssertEqual(topField.value as? String, "hello top")
@@ -70,9 +69,8 @@ final class SplitViewUITests: XCTestCase {
         // (b) The bottom pane (Page A) does the same.
         let bottomField = app.textFields["Top input"]
         bottomField.tap()
-        XCTAssertTrue(app.buttons["Page A"].waitForExistence(timeout: 4), "Bottom pane should become active")
-        bottomField.tap()
-        XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 5), "Keyboard should come up for the bottom field")
+        XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 5), "First touch focuses the bottom field")
+        XCTAssertTrue(app.buttons["Page A"].waitForExistence(timeout: 4), "Bottom pane becomes active alongside the touch")
         bottomField.typeText("hello bottom")
         attach("bottom-typing")
         XCTAssertEqual(bottomField.value as? String, "hello bottom")
@@ -109,11 +107,14 @@ final class SplitViewUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Split handle"].waitForExistence(timeout: 5), app.debugDescription)
         attach("split-before-separate")
 
-        // (d1) Separate Tabs from the handle menu.
-        app.buttons["Split handle"].press(forDuration: 1.2)
-        let separate = app.buttons["Separate Tabs"]
-        XCTAssertTrue(separate.waitForExistence(timeout: 4), app.debugDescription)
-        separate.tap()
+        // (d1) Separate Tabs from the split group in the page menu.
+        app.buttons["More"].tap()
+        XCTAssertTrue(app.buttons["Separate Tabs"].waitForExistence(timeout: 4), app.debugDescription)
+        XCTAssertTrue(app.buttons["Swap"].exists)
+        XCTAssertTrue(app.buttons["Equal Size"].exists)
+        XCTAssertFalse(app.buttons["Split View"].exists, "The split card replaces Split View while in a split")
+        attach("split-menu")
+        app.buttons["Separate Tabs"].tap()
         XCTAssertTrue(waitForDisappearance(app.buttons["Split handle"], timeout: 4), "Split should end")
         XCTAssertTrue(app.staticTexts["Page A"].waitForExistence(timeout: 4), "Active bottom page stays on screen")
         attach("after-separate")
@@ -192,21 +193,19 @@ final class SplitViewUITests: XCTestCase {
         XCTAssertEqual(top.frame.midY, bottom.frame.midY, accuracy: 40)
         attach("landscape-split")
 
-        // Typing in both panes works sideways too.
+        // Typing in both panes works sideways too, both on the first touch.
         let leftField = app.textFields["Bottom input"]
         leftField.tap()
-        XCTAssertTrue(app.buttons["Page B"].waitForExistence(timeout: 4), "Left pane becomes active")
-        leftField.tap()
-        XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 5), "First touch focuses the left field")
+        XCTAssertTrue(app.buttons["Page B"].waitForExistence(timeout: 4), "Left pane becomes active alongside the touch")
         leftField.typeText("left")
         XCTAssertEqual(leftField.value as? String, "left")
         attach("landscape-left-typing")
         dismissKeyboardIfNeeded()
         let rightField = app.textFields["Top input"]
         rightField.tap()
-        XCTAssertTrue(app.buttons["Page A"].waitForExistence(timeout: 4), "Right pane becomes active")
-        rightField.tap()
-        XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 5), "First touch focuses the right field")
+        XCTAssertTrue(app.buttons["Page A"].waitForExistence(timeout: 4), "Right pane becomes active alongside the touch")
         rightField.typeText("right")
         XCTAssertEqual(rightField.value as? String, "right")
         attach("landscape-right-typing")
@@ -355,6 +354,230 @@ final class SplitViewUITests: XCTestCase {
         attach("new-tab-from-split")
     }
 
+    func testInactivePaneFirstTouchScrollsAndTypes() throws {
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Page B"].waitForExistence(timeout: 20))
+        openSplitWithPageA()
+        XCTAssertTrue(app.buttons["Page A"].waitForExistence(timeout: 4), "Bottom pane starts active")
+
+        // First touch on the inactive top pane's field focuses it and moves
+        // the active bar there in the same touch.
+        let topField = app.textFields["Bottom input"]
+        topField.tap()
+        XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 5), "Inactive field takes the first touch")
+        XCTAssertTrue(app.buttons["Page B"].waitForExistence(timeout: 4), "Top pane becomes active alongside the touch")
+        topField.typeText("first")
+        XCTAssertEqual(topField.value as? String, "first")
+        attach("first-touch-types-inactive-top")
+        dismissKeyboardIfNeeded()
+
+        // Scroll the inactive bottom pane on the first touch.
+        let bottomHeading = app.staticTexts["Page A"].firstMatch
+        let bottomStart = bottomHeading.frame.minY
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.58)))
+        XCTAssertLessThan(bottomHeading.frame.minY, bottomStart - 10, "Inactive bottom page scrolls on the first touch")
+        XCTAssertTrue(app.buttons["Page A"].waitForExistence(timeout: 4), "Bottom pane becomes active alongside the scroll")
+        attach("first-touch-scrolls-inactive-bottom")
+
+        // Scroll the now-inactive top pane on the first touch.
+        let topHeading = app.staticTexts["Page B"].firstMatch
+        let topStart = topHeading.frame.minY
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.34))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.20)))
+        XCTAssertLessThan(topHeading.frame.minY, topStart - 10, "Inactive top page scrolls on the first touch")
+        XCTAssertTrue(app.buttons["Page B"].waitForExistence(timeout: 4), "Top pane becomes active alongside the scroll")
+        attach("first-touch-scrolls-inactive-top")
+    }
+
+    func testHandleHitTargetAndResizeKeepsContentStill() throws {
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Page B"].waitForExistence(timeout: 20))
+        openSplitWithPageA()
+        let handle = app.buttons["Split handle"]
+        XCTAssertTrue(handle.waitForExistence(timeout: 5), app.debugDescription)
+
+        // Scroll both pages a little so a reset would be visible.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.34))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.22)))
+        Thread.sleep(forTimeInterval: 0.6)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.80))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.70)))
+        Thread.sleep(forTimeInterval: 0.8)
+        XCTAssertTrue(app.buttons["Page A"].waitForExistence(timeout: 4), "Bottom pane active")
+
+        let topField = app.textFields["Bottom input"]
+        let bottomField = app.textFields["Top input"]
+        XCTAssertTrue(topField.exists)
+        XCTAssertTrue(bottomField.exists)
+        let handleCenter0 = handle.frame.midY
+        let topY0 = topField.frame.minY
+        let bottomOffset0 = bottomField.frame.minY - (handleCenter0 + SplitGap.half)
+        attach("resize-before")
+
+        // Start 15 pt below the visible gap, in the lower page's edge: the
+        // drag must move the split, not scroll the page under it.
+        let below = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(
+            dx: app.frame.midX, dy: handleCenter0 + SplitGap.half + 15
+        ))
+        below.press(forDuration: 0.15, thenDragTo: below.withOffset(CGVector(dx: 0, dy: 60)))
+        Thread.sleep(forTimeInterval: 0.8)
+        let handleCenter1 = handle.frame.midY
+        XCTAssertGreaterThan(handleCenter1, handleCenter0 + 30, "A drag 15 pt below the gap moves the handle")
+        XCTAssertEqual(topField.frame.minY, topY0, accuracy: 3, "The upper page stayed at its scroll position")
+        let bottomOffset1 = bottomField.frame.minY - (handleCenter1 + SplitGap.half)
+        XCTAssertEqual(bottomOffset1, bottomOffset0, accuracy: 3, "The lower page stayed at its scroll position")
+        attach("resize-drag-below-gap")
+
+        // Start 15 pt above the visible gap, in the upper page's edge: same.
+        let above = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(
+            dx: app.frame.midX, dy: handleCenter1 - SplitGap.half - 15
+        ))
+        above.press(forDuration: 0.15, thenDragTo: above.withOffset(CGVector(dx: 0, dy: 40)))
+        Thread.sleep(forTimeInterval: 0.8)
+        let handleCenter2 = handle.frame.midY
+        XCTAssertGreaterThan(handleCenter2, handleCenter1 + 15, "A drag 15 pt above the gap moves the handle")
+        XCTAssertEqual(topField.frame.minY, topY0, accuracy: 3, "The upper page did not scroll during the second resize")
+        let bottomOffset2 = bottomField.frame.minY - (handleCenter2 + SplitGap.half)
+        XCTAssertEqual(bottomOffset2, bottomOffset0, accuracy: 3, "The lower page did not scroll during the second resize")
+        attach("resize-drag-above-gap")
+
+        // Equal Size from the split menu brings the handle back to the middle.
+        // Scrolling left the split bar minimized; its pill brings it back.
+        if !app.buttons["More"].waitForExistence(timeout: 1) {
+            let pill = app.buttons["Page A"]
+            if pill.waitForExistence(timeout: 2) { pill.tap() }
+        }
+        XCTAssertTrue(app.buttons["More"].waitForExistence(timeout: 3), app.debugDescription)
+        app.buttons["More"].tap()
+        let equal = app.buttons["Equal Size"]
+        XCTAssertTrue(equal.waitForExistence(timeout: 5), app.debugDescription)
+        equal.tap()
+        Thread.sleep(forTimeInterval: 1.0)
+        XCTAssertEqual(handle.frame.midY, handleCenter0, accuracy: 4, "Equal Size restores the half split")
+        attach("equal-size")
+    }
+
+    func testSwapFromMenuAndBothPagesKeepWorking() throws {
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Page B"].waitForExistence(timeout: 20))
+
+        // Out of a split the page menu has Split View in its own group and no
+        // split actions.
+        app.buttons["More"].tap()
+        let splitView = app.buttons["Split View"]
+        XCTAssertTrue(splitView.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(app.buttons["Swap"].exists)
+        XCTAssertFalse(app.buttons["Equal Size"].exists)
+        XCTAssertFalse(app.buttons["Separate Tabs"].exists)
+        attach("menu-out-of-split")
+        splitView.tap()
+        let card = app.buttons["Page A"]
+        XCTAssertTrue(card.waitForExistence(timeout: 5), app.debugDescription)
+        card.tap()
+        let handle = app.buttons["Split handle"]
+        XCTAssertTrue(handle.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.buttons["Page A"].waitForExistence(timeout: 4), "Page A starts active in the bottom pane")
+
+        // In a split the same card offers Swap, Equal Size and Separate Tabs.
+        app.buttons["More"].tap()
+        let swap = app.buttons["Swap"]
+        XCTAssertTrue(swap.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.buttons["Equal Size"].exists)
+        XCTAssertTrue(app.buttons["Separate Tabs"].exists)
+        XCTAssertFalse(app.buttons["Split View"].exists, "Split View is replaced by the split actions")
+        attach("menu-in-split")
+        swap.tap()
+
+        let topHeading = app.staticTexts["Page A"].firstMatch
+        let bottomHeading = app.staticTexts["Page B"].firstMatch
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline {
+            if topHeading.exists, bottomHeading.exists,
+               topHeading.frame.midY < bottomHeading.frame.midY {
+                break
+            }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        let topY = topHeading.exists ? topHeading.frame.midY : .infinity
+        let bottomY = bottomHeading.exists ? bottomHeading.frame.midY : -.infinity
+        XCTAssertLessThan(topY, bottomY, "Swap moves Page A to the upper pane")
+        XCTAssertTrue(app.buttons["Page B"].waitForExistence(timeout: 4), "The active side stays the bottom one, now Page B")
+        attach("swap-after")
+
+        // Both pages work after the swap, each on the first touch.
+        let topField = app.textFields["Top input"]
+        topField.tap()
+        XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 5), "Upper page takes the first touch after swap")
+        XCTAssertTrue(app.buttons["Page A"].waitForExistence(timeout: 4), "Upper page becomes active on the first touch")
+        topField.typeText("after swap top")
+        XCTAssertEqual(topField.value as? String, "after swap top")
+        attach("swap-type-top")
+        dismissKeyboardIfNeeded()
+
+        let bottomField = app.textFields["Bottom input"]
+        bottomField.tap()
+        XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 5), "Lower page takes the first touch after swap")
+        XCTAssertTrue(app.buttons["Page B"].waitForExistence(timeout: 4), "Lower page becomes active on the first touch")
+        bottomField.typeText("after swap bottom")
+        XCTAssertEqual(bottomField.value as? String, "after swap bottom")
+        attach("swap-type-bottom")
+        dismissKeyboardIfNeeded()
+    }
+
+    func testLongPressHandleShowsNoMenu() throws {
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Page B"].waitForExistence(timeout: 20))
+        openSplitWithPageA()
+        let handle = app.buttons["Split handle"]
+        XCTAssertTrue(handle.waitForExistence(timeout: 5), app.debugDescription)
+        handle.press(forDuration: 1.4)
+        Thread.sleep(forTimeInterval: 0.4)
+        XCTAssertFalse(app.buttons["Swap"].exists, "The handle has no long-press menu")
+        XCTAssertFalse(app.buttons["Equal Size"].exists)
+        XCTAssertFalse(app.buttons["Separate Tabs"].exists)
+        attach("handle-long-press")
+    }
+
+    func testLandscapeInactiveScrollAndResize() throws {
+        XCUIDevice.shared.orientation = .landscapeLeft
+        addTeardownBlock { XCUIDevice.shared.orientation = .portrait }
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Page B"].waitForExistence(timeout: 20))
+        openSplitWithPageA()
+        let handle = app.buttons["Split handle"]
+        XCTAssertTrue(handle.waitForExistence(timeout: 5), app.debugDescription)
+
+        // Scroll the inactive left pane on the first touch.
+        let leftHeading = app.staticTexts["Page B"].firstMatch
+        let leftStart = leftHeading.frame.minY
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.65))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.38)))
+        XCTAssertLessThan(leftHeading.frame.minY, leftStart - 10, "Inactive left page scrolls on the first touch")
+        XCTAssertTrue(app.buttons["Page B"].waitForExistence(timeout: 4), "Left pane becomes active alongside the scroll")
+        attach("landscape-inactive-scrolled")
+
+        // Drag the handle from 15 pt left of the visible gap (inside the
+        // left page's edge); the right page keeps its content anchored at
+        // its left edge and stays at its scroll position.
+        let rightField = app.textFields["Top input"]
+        XCTAssertTrue(rightField.exists)
+        let handleCenter0 = handle.frame.midX
+        let rightOffset0 = rightField.frame.minX - (handleCenter0 + SplitGap.half)
+        let leftY0 = leftHeading.frame.minY
+        let start = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(
+            dx: handleCenter0 - SplitGap.half - 15, dy: app.frame.midY
+        ))
+        start.press(forDuration: 0.15, thenDragTo: start.withOffset(CGVector(dx: -70, dy: 0)))
+        Thread.sleep(forTimeInterval: 0.8)
+        let handleCenter1 = handle.frame.midX
+        XCTAssertLessThan(handleCenter1, handleCenter0 - 35, "A drag 15 pt left of the gap moves the handle")
+        XCTAssertEqual(leftHeading.frame.minY, leftY0, accuracy: 3, "The left page did not scroll during the resize")
+        let rightOffset1 = rightField.frame.minX - (handleCenter1 + SplitGap.half)
+        XCTAssertEqual(rightOffset1, rightOffset0, accuracy: 3, "The right page keeps its scroll position at its left edge")
+        attach("landscape-resized")
+    }
+
     // MARK: - Helpers
 
     private func attach(_ name: String) {
@@ -393,6 +616,11 @@ final class SplitViewUITests: XCTestCase {
             if done.exists, done.isHittable { done.tap() }
         }
     }
+}
+
+/// Half of the split's 14 pt black gap between the panes.
+private enum SplitGap {
+    static let half: CGFloat = 7
 }
 
 /// Serves the split tests' pages from the test runner on loopback.
