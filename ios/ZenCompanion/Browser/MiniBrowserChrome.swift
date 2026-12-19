@@ -267,8 +267,10 @@ struct MiniBrowserChrome<NavBar: View>: View {
     /// The navigation bar. It stays in place while the menu grows above it.
     @ViewBuilder var navBar: () -> NavBar
     /// The address sheet's width: the window's, so it reaches both edges even
-    /// where the bar sits inside the safe area's side insets.
+    /// where the bar sits inside the safe area's side insets. In a split it is
+    /// the active pane's, starting at `screenMinX`.
     var screenWidth: CGFloat = 0
+    var screenMinX: CGFloat = 0
     /// The essentials row of the search layer, already resolved from its
     /// source. Empty when the row is off or the source has none.
     var essentials: [SearchEssential] = []
@@ -465,7 +467,8 @@ struct MiniBrowserChrome<NavBar: View>: View {
                         // keyboard, so the keyboard sits in it like in a system
                         // sheet instead of the list floating above the keys.
                         let reach = MiniBrowserChromeMetrics.sheetReach(
-                            barFrame: sheetFrame, windowWidth: screenWidth
+                            barFrame: sheetFrame.offsetBy(dx: -screenMinX, dy: 0),
+                            windowWidth: screenWidth
                         )
                         suggestionGlass
                             .padding(.top, -Self.suggestionTopInset)
