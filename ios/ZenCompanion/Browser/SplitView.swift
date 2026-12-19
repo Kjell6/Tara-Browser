@@ -1,0 +1,731 @@
+import SwiftUI
+import UIKit
+
+/// The split view's few new user-facing texts, in one place until approved.
+enum SplitViewText {
+    static let splitView = "Split View"
+    static let searchPlaceholder = "Search or enter address"
+    static let swap = "Swap"
+    static let equalSize = "Equal Size"
+    static let separateTabs = "Separate Tabs"
+    static let openInSplitView = "Open in Split View"
+    static let handle = "Split handle"
+}
+
+/// The split's measurements and motion values, kept apart from the views.
+enum SplitStyle {
+    /// Black between the two pages.
+    static let gap: CGFloat = 14
+    /// Where the two pages meet, before scaling to a card.
+    static let innerCorner: CGFloat = 36
+    /// The handle's pill while resting and under a finger.
+    static let handleThickness: CGFloat = 5
+    static let handleRestLength: CGFloat = 40
+    static let handleDragLength: CGFloat = 56
+    /// Past this share the squeezed pane resists and counts towards closing.
+    static let minRatio: CGFloat = 0.2
+    /// Finger travel past the smallest size that arms closing.
+    static let closeTravel: CGFloat = 60
+    /// Only this share of extra travel moves the handle, up to the cap.
+    static let overshootGive: CGFloat = 0.25
+    static let overshootCap: CGFloat = 40
+    /// Where the handle settles on release when close enough.
+    static let snapStops: [CGFloat] = [1 / 3, 0.5, 2 / 3]
+    static let snapDistance: CGFloat = 0.05
+    /// The active pane's outline.
+    static let outlineWidth: CGFloat = 1.5
+    static let outlineOpacity: Double = 0.22
+    /// How the squeezed pane darkens, blurs and shrinks.
+    static let closeDim: Double = 0.4
+    static let closeArmedDim: Double = 0.62
+    static let closeBlur: CGFloat = 4
+    static let closeArmedBlur: CGFloat = 10
+    static let closeScale: CGFloat = 0.04
+    static let closeArmedScale: CGFloat = 0.9
+    /// The corner a grid card has.
+    static let cardOuterCorner: CGFloat = 16
+
+    /// The panes' corners in a split: the display's where a pane meets the
+    /// screen edge, `innerCorner` where the two panes meet.
+    @MainActor
+    static func paneShape(side: SplitPane, sideBySide: Bool) -> UnevenRoundedRectangle {
+        let screen = DisplayCorners.radius
+        let inner = innerCorner
+        switch (side, sideBySide) {
+        case (.first, false):
+            return UnevenRoundedRectangle(
+                topLeadingRadius: screen, bottomLeadingRadius: inner,
+                bottomTrailingRadius: inner, topTrailingRadius: screen,
+                style: .continuous
+            )
+        case (.second, false):
+            return UnevenRoundedRectangle(
+                topLeadingRadius: inner, bottomLeadingRadius: screen,
+                bottomTrailingRadius: screen, topTrailingRadius: inner,
+                style: .continuous
+            )
+        case (.first, true):
+            return UnevenRoundedRectangle(
+                topLeadingRadius: screen, bottomLeadingRadius: screen,
+                bottomTrailingRadius: inner, topTrailingRadius: inner,
+                style: .continuous
+            )
+        case (.second, true):
+            return UnevenRoundedRectangle(
+                topLeadingRadius: inner, bottomLeadingRadius: inner,
+                bottomTrailingRadius: screen, topTrailingRadius: screen,
+                style: .continuous
+            )
+        }
+    }
+}
+
+/// One step of the handle's drag, as plain numbers.
+struct SplitHandleDrag: Equatable {
+    var ratio: CGFloat
+    var closingPane: SplitPane?
+    var closeProgress: CGFloat
+    var armed: Bool
+
+    /// Between the smallest shares the handle follows the finger. Past them
+    /// the squeezed pane resists, and the pull counts towards closing it.
+    static func compute(rawRatio: CGFloat, usable: CGFloat) -> SplitHandleDrag {
+        guard usable > 0 else {
+            return SplitHandleDrag(
+                ratio: min(max(rawRatio, SplitStyle.minRatio), 1 - SplitStyle.minRatio),
+                closingPane: nil, closeProgress: 0, armed: false
+            )
+        }
+        let minR = SplitStyle.minRatio
+        let maxR = 1 - minR
+        var side: SplitPane?
+        var overshoot: CGFloat = 0
+        if rawRatio < minR {
+            side = .first
+            overshoot = (minR - rawRatio) * usable
+        } else if rawRatio > maxR {
+            side = .second
+            overshoot = (rawRatio - maxR) * usable
+        }
+        let give = min(overshoot * SplitStyle.overshootGive, SplitStyle.overshootCap) / usable
+        let ratio: CGFloat
+        if side == .first {
+            ratio = minR - give
+        } else if side == .second {
+            ratio = maxR + give
+        } else {
+            ratio = rawRatio
+        }
+        let progress = min(overshoot / SplitStyle.closeTravel, 1)
+        return SplitHandleDrag(
+            ratio: ratio,
+            closingPane: side,
+            closeProgress: progress,
+            armed: progress >= 1
+        )
+    }
+
+    /// Clamps to the pane's shares and lands on a third, a half or two thirds
+    /// when the handle is close enough.
+    static func snap(_ ratio: CGFloat) -> CGFloat {
+        let clamped = min(max(ratio, SplitStyle.minRatio), 1 - SplitStyle.minRatio)
+        let near = SplitStyle.snapStops.min {
+            abs($0 - clamped) < abs($1 - clamped)
+        } ?? clamped
+        return abs(near - clamped) < SplitStyle.snapDistance ? near : clamped
+    }
+}
+
+/// The split's geometry at one moment: where the two panes, the gap and the
+/// handle sit in the screen's own coordinates.
+struct SplitGeometry {
+    let size: CGSize
+    let ratio: CGFloat
+    let sideBySide: Bool
+    let gap: CGFloat
+
+    var usable: CGFloat { max(0, (sideBySide ? size.width : size.height) - gap) }
+    var firstLength: CGFloat { usable * min(max(ratio, 0), 1) }
+    var secondLength: CGFloat { max(0, usable - firstLength) }
+
+    func paneFrame(_ side: SplitPane) -> CGRect {
+        if sideBySide {
+            return side == .first
+                ? CGRect(x: 0, y: 0, width: firstLength, height: size.height)
+                : CGRect(x: firstLength + gap, y: 0, width: secondLength, height: size.height)
+        }
+        return side == .first
+            ? CGRect(x: 0, y: 0, width: size.width, height: firstLength)
+            : CGRect(x: 0, y: firstLength + gap, width: size.width, height: secondLength)
+    }
+
+    var handleFrame: CGRect {
+        sideBySide
+            ? CGRect(x: firstLength, y: 0, width: gap, height: size.height)
+            : CGRect(x: 0, y: firstLength, width: size.width, height: gap)
+    }
+
+    func pane(at point: CGPoint) -> SplitPane? {
+        let first = paneFrame(.first)
+        let second = paneFrame(.second)
+        if first.contains(point) { return .first }
+        if second.contains(point) { return .second }
+        return nil
+    }
+}
+
+/// The split's live state, shared by the panes, the handle and the browser's
+/// chrome placement. One controller lives in the browser view.
+@MainActor
+@Observable
+final class SplitController {
+    /// The handle's current place. During a drag this includes the resisted
+    /// overshoot; otherwise it is the split's saved ratio.
+    var ratio: CGFloat = 0.5
+    var dragging = false
+    var dragStartRatio: CGFloat = 0.5
+    var closingPane: SplitPane?
+    var closeProgress: CGFloat = 0
+    var armed = false
+    /// The release has gone past arming: the squeezed pane slides shut.
+    var closing = false
+    var closeShut: CGFloat = 0
+    /// Full-screen size the split covers, in screen points.
+    var size: CGSize = .zero
+    var sideBySide = false
+
+    func reset(ratio: CGFloat) {
+        self.ratio = ratio
+        dragging = false
+        dragStartRatio = ratio
+        closingPane = nil
+        closeProgress = 0
+        armed = false
+        closing = false
+        closeShut = 0
+    }
+
+    func beginDrag() {
+        dragStartRatio = ratio
+        dragging = true
+        closingPane = nil
+        closeProgress = 0
+        armed = false
+        closing = false
+        closeShut = 0
+    }
+
+    func apply(_ state: SplitHandleDrag) {
+        ratio = state.ratio
+        closingPane = state.closingPane
+        closeProgress = state.closeProgress
+        let wasArmed = armed
+        armed = state.armed
+        if armed != wasArmed {
+            UIImpactFeedbackGenerator(style: armed ? .rigid : .light).impactOccurred()
+        }
+    }
+
+    func beginClosing() {
+        guard let pane = closingPane else { return }
+        closing = true
+        dragging = false
+        // Keep `closingPane` so its dim and blur stay through the slide.
+        _ = pane
+    }
+
+    func finishClosing() {
+        closing = false
+        dragging = false
+        closingPane = nil
+        closeProgress = 0
+        armed = false
+        closeShut = 0
+    }
+
+    var geometry: SplitGeometry {
+        let gap = SplitStyle.gap * (1 - closeShut)
+        return SplitGeometry(size: size, ratio: ratio, sideBySide: sideBySide, gap: gap)
+    }
+}
+
+/// Both pages of a split cut into one card, on black. Used by the deck, the
+/// grid and the grid's flight into the split.
+struct SplitCardContent: View {
+    let tab: OpenTab
+    let store: OpenPagesStore
+    let split: OpenSplit
+    let sideBySide: Bool
+    let innerCorner: CGFloat
+    let gap: CGFloat
+
+    var body: some View {
+        GeometryReader { proxy in
+            let size = proxy.size
+            let usable = sideBySide
+                ? max(0, size.width - gap)
+                : max(0, size.height - gap)
+            let first = usable * min(max(split.ratio, 0), 1)
+            let second = max(0, usable - first)
+            Group {
+                if sideBySide {
+                    HStack(spacing: 0) {
+                        half(tab.pages[0], width: first, height: size.height, side: .first, sideBySide: true)
+                        Color.black.frame(width: gap)
+                        half(tab.pages[1], width: second, height: size.height, side: .second, sideBySide: true)
+                    }
+                } else {
+                    VStack(spacing: 0) {
+                        half(tab.pages[0], width: size.width, height: first, side: .first, sideBySide: false)
+                        Color.black.frame(height: gap)
+                        half(tab.pages[1], width: size.width, height: second, side: .second, sideBySide: false)
+                    }
+                }
+            }
+            .frame(width: size.width, height: size.height, alignment: .topLeading)
+        }
+        .background(Color.black)
+        .task {
+            for page in tab.pages { await store.loadShot(of: page) }
+        }
+    }
+
+    @ViewBuilder
+    private func half(
+        _ page: OpenPage, width: CGFloat, height: CGFloat, side: SplitPane, sideBySide: Bool
+    ) -> some View {
+        let shape = cardHalfShape(side: side, sideBySide: sideBySide)
+        Group {
+            if page.model.isPrivate {
+                PrivatePageCover()
+            } else {
+                OpenPageShot(page: page, store: store)
+            }
+        }
+        .frame(width: max(0, width), height: max(0, height))
+        .clipped()
+        .clipShape(shape)
+    }
+
+    private func cardHalfShape(side: SplitPane, sideBySide: Bool) -> UnevenRoundedRectangle {
+        let inner = innerCorner
+        switch (side, sideBySide) {
+        case (.first, false):
+            return UnevenRoundedRectangle(
+                topLeadingRadius: 0, bottomLeadingRadius: inner,
+                bottomTrailingRadius: inner, topTrailingRadius: 0,
+                style: .continuous
+            )
+        case (.second, false):
+            return UnevenRoundedRectangle(
+                topLeadingRadius: inner, bottomLeadingRadius: 0,
+                bottomTrailingRadius: 0, topTrailingRadius: inner,
+                style: .continuous
+            )
+        case (.first, true):
+            return UnevenRoundedRectangle(
+                topLeadingRadius: 0, bottomLeadingRadius: 0,
+                bottomTrailingRadius: inner, topTrailingRadius: inner,
+                style: .continuous
+            )
+        case (.second, true):
+            return UnevenRoundedRectangle(
+                topLeadingRadius: inner, bottomLeadingRadius: inner,
+                bottomTrailingRadius: 0, topTrailingRadius: 0,
+                style: .continuous
+            )
+        }
+    }
+}
+
+/// The real split: two real pages, the gap and its handle, the drag that
+/// resizes or closes a pane, and (for a split being started) the picker in
+/// the second pane. It fills the screen; the browser's chrome sits over the
+/// active pane from outside.
+struct SplitView<Pane: View, Picker: View>: View {
+    let pages: OpenPagesStore
+    let first: OpenPage
+    let second: OpenPage?
+    let split: OpenSplit?
+    let activeID: String?
+    let controller: SplitController
+    let reduceMotion: Bool
+    let safeTop: CGFloat
+    let safeBottom: CGFloat
+    /// The page view for one pane: real web view, its own overlays.
+    @ViewBuilder var pane: (OpenPage, SplitPane, Bool) -> Pane
+    /// What the second pane shows while a new split waits for its page.
+    @ViewBuilder var picker: () -> Picker
+    var onActivate: (OpenPage) -> Void
+    var onClosePane: (OpenPage) -> Void
+    var onRatioCommit: (CGFloat) -> Void
+    var onClosePicker: () -> Void
+    var onPickPage: (OpenPage) -> Void
+    var onPickURL: (URL) -> Void
+    var onSwap: () -> Void
+    var onEqualSize: () -> Void
+    var onSeparate: () -> Void
+
+    private var activeSide: SplitPane? {
+        guard let activeID else { return nil }
+        if split?.firstID == activeID { return .first }
+        if split?.secondID == activeID { return .second }
+        if second == nil { return .first }
+        return nil
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let sideBySide = proxy.size.width > proxy.size.height
+            let geo = SplitGeometry(
+                size: proxy.size,
+                ratio: controller.ratio,
+                sideBySide: sideBySide,
+                gap: StyleGap.current(controller)
+            )
+            ZStack(alignment: .topLeading) {
+                Color.black
+                paneView(.first, page: first, geo: geo, sideBySide: sideBySide)
+                if let second {
+                    paneView(.second, page: second, geo: geo, sideBySide: sideBySide)
+                } else {
+                    pickerPane(geo)
+                }
+                handleView(geo)
+                inactiveTapCatcher(geo: geo, sideBySide: sideBySide)
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height)
+            .onAppear {
+                controller.size = proxy.size
+                controller.sideBySide = sideBySide
+                if let split, !controller.dragging, !controller.closing {
+                    controller.ratio = split.ratio
+                }
+            }
+            .onChange(of: proxy.size) { _, size in
+                controller.size = size
+                controller.sideBySide = size.width > size.height
+            }
+        }
+        .ignoresSafeArea()
+        .onChange(of: split?.id, initial: true) { _, _ in
+            if !controller.dragging, !controller.closing {
+                controller.reset(ratio: split?.ratio ?? 0.5)
+            }
+        }
+        .onChange(of: split?.ratio) { _, ratio in
+            guard let ratio, !controller.dragging, !controller.closing else { return }
+            controller.ratio = ratio
+        }
+    }
+
+    private enum StyleGap {
+        @MainActor
+        static func current(_ controller: SplitController) -> CGFloat {
+            SplitStyle.gap * (1 - controller.closeShut)
+        }
+    }
+
+    // MARK: - Panes
+
+    @ViewBuilder
+    private func paneView(
+        _ side: SplitPane, page: OpenPage, geo: SplitGeometry, sideBySide: Bool
+    ) -> some View {
+        let frame = geo.paneFrame(side)
+        let shape = SplitStyle.paneShape(side: side, sideBySide: sideBySide)
+        let active = activeID == page.id && second != nil
+        let closing = controller.closingPane == side
+        let progress = controller.closeProgress
+        let armed = controller.armed
+        let dim = armed ? SplitStyle.closeArmedDim : SplitStyle.closeDim * Double(progress)
+        let blur = closing ? (armed ? SplitStyle.closeArmedBlur : SplitStyle.closeBlur * progress) : 0
+        let scale = closing ? (armed ? SplitStyle.closeArmedScale : 1 - SplitStyle.closeScale * progress) : 1
+        let anchor: UnitPoint = sideBySide
+            ? (side == .first ? .trailing : .leading)
+            : (side == .first ? .bottom : .top)
+
+        ZStack {
+            pane(page, side, active)
+        }
+        .frame(width: max(0, frame.width), height: max(0, frame.height))
+        .blur(radius: reduceMotion ? 0 : blur)
+        .overlay {
+            if closing {
+                shape.fill(Color.black.opacity(dim)).allowsHitTesting(false)
+            }
+        }
+        .clipShape(shape)
+        .overlay {
+            if active && controller.closingPane == nil {
+                shape
+                    .strokeBorder(Color.white.opacity(SplitStyle.outlineOpacity), lineWidth: SplitStyle.outlineWidth)
+                    .allowsHitTesting(false)
+            }
+        }
+        .scaleEffect(scale, anchor: anchor)
+        .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.62), value: armed)
+        .position(x: frame.midX, y: frame.midY)
+        .contentShape(shape)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(Text(verbatim: page.title))
+        .accessibilityAddTraits(active ? .isSelected : [])
+    }
+
+    /// The pane out of use has no controls of its own: the first touch makes
+    /// it the active pane, and its bar moves there. UIKit, like the menu
+    /// scrim, because a SwiftUI gesture over a live web view would not answer
+    /// the tap; on top of both panes and the handle.
+    @ViewBuilder
+    private func inactiveTapCatcher(geo: SplitGeometry, sideBySide: Bool) -> some View {
+        if let second, let active = activeSide, controller.closingPane == nil {
+            let side: SplitPane = active == .first ? .second : .first
+            let page = side == .first ? first : second
+            let frame = geo.paneFrame(side)
+            let shape = SplitStyle.paneShape(side: side, sideBySide: sideBySide)
+            PageDismissScrim { onActivate(page) }
+                .frame(width: max(0, frame.width), height: max(0, frame.height))
+                .clipShape(shape)
+                .contentShape(shape)
+                .position(x: frame.midX, y: frame.midY)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private func pickerPane(_ geo: SplitGeometry) -> some View {
+        let frame = geo.paneFrame(.second)
+        let shape = SplitStyle.paneShape(side: .second, sideBySide: geo.sideBySide)
+        return picker()
+            .frame(width: max(0, frame.width), height: max(0, frame.height))
+            .clipShape(shape)
+            .position(x: frame.midX, y: frame.midY)
+            .contentShape(shape)
+            .accessibilityElement(children: .contain)
+    }
+
+    // MARK: - Handle
+
+    @ViewBuilder
+    private func handleView(_ geo: SplitGeometry) -> some View {
+        if second != nil {
+            handle(geo)
+                .contextMenu {
+                    Button {
+                        onSwap()
+                    } label: {
+                        Label(SplitViewText.swap, systemImage: "arrow.up.arrow.down")
+                    }
+                    Button {
+                        onEqualSize()
+                    } label: {
+                        Label(SplitViewText.equalSize, systemImage: "rectangle.split.1x2")
+                    }
+                    Divider()
+                    Button(role: .destructive) {
+                        onSeparate()
+                    } label: {
+                        Label(SplitViewText.separateTabs, systemImage: "rectangle.split.2x1")
+                    }
+                }
+        } else {
+            handle(geo)
+        }
+    }
+
+    private func handle(_ geo: SplitGeometry) -> some View {
+        let frame = geo.handleFrame
+        let sideBySide = geo.sideBySide
+        let dragging = controller.dragging
+        let armed = controller.armed
+        let length: CGFloat = dragging ? SplitStyle.handleDragLength : SplitStyle.handleRestLength
+        let width = sideBySide ? SplitStyle.handleThickness : length
+        let height = sideBySide ? length : SplitStyle.handleThickness
+        return ZStack {
+            Color.black
+            Capsule()
+                .fill(Color.white.opacity(armed ? 1 : dragging ? 0.85 : 0.5))
+                .frame(width: width, height: height)
+        }
+        .frame(width: max(0, frame.width), height: max(0, frame.height))
+        .contentShape(Rectangle().inset(by: -12))
+        .opacity(controller.closeShut > 0.01 ? 0 : 1)
+        .position(x: frame.midX + (sideBySide ? 0 : 0), y: frame.midY)
+        .animation(.snappy, value: dragging)
+        .gesture(handleGesture(geo))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: SplitViewText.handle))
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction(named: Text(verbatim: SplitViewText.swap)) { if second != nil { onSwap() } }
+        .accessibilityAction(named: Text(verbatim: SplitViewText.equalSize)) { if second != nil { onEqualSize() } }
+        .accessibilityAction(named: Text(verbatim: SplitViewText.separateTabs)) { if second != nil { onSeparate() } }
+    }
+
+    private func handleGesture(_ geo: SplitGeometry) -> some Gesture {
+        // A few points of movement before the drag takes over leaves a still
+        // finger to the handle's long-press menu.
+        DragGesture(minimumDistance: 4, coordinateSpace: .global)
+            .onChanged { value in
+                guard !controller.closing else { return }
+                if !controller.dragging { controller.beginDrag() }
+                let move = geo.sideBySide ? value.translation.width : value.translation.height
+                let usable = geo.usable
+                let raw = controller.dragStartRatio + move / max(usable, 1)
+                if second == nil {
+                    // While picking there is no pane to close: the picker just resizes.
+                    controller.ratio = min(max(raw, SplitStyle.minRatio), 1 - SplitStyle.minRatio)
+                    controller.closingPane = nil
+                    controller.closeProgress = 0
+                    controller.armed = false
+                    return
+                }
+                controller.apply(SplitHandleDrag.compute(rawRatio: raw, usable: usable))
+            }
+            .onEnded { _ in
+                guard controller.dragging, !controller.closing else { return }
+                if controller.armed, let side = controller.closingPane, second != nil {
+                    let page = side == .first ? first : second
+                    controller.beginClosing()
+                    withAnimation(
+                        reduceMotion
+                            ? .easeOut(duration: 0.12)
+                            : .easeInOut(duration: 0.32)
+                    ) {
+                        controller.closeShut = 1
+                        controller.ratio = side == .first ? 0 : 1
+                    }
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(reduceMotion ? 130 : 340))
+                        if let page { onClosePane(page) }
+                        controller.finishClosing()
+                    }
+                    return
+                }
+                let snapped = SplitHandleDrag.snap(controller.ratio)
+                withAnimation(
+                    reduceMotion
+                        ? .easeOut(duration: 0.15)
+                        : .spring(response: 0.3, dampingFraction: 0.82)
+                ) {
+                    controller.ratio = snapped
+                    controller.dragging = false
+                    controller.closingPane = nil
+                    controller.closeProgress = 0
+                    controller.armed = false
+                }
+                if split != nil { onRatioCommit(snapped) }
+            }
+    }
+}
+
+/// The picker for a split's second pane: other open pages as picture cards,
+/// newest first, and a field for a new address or search.
+struct SplitPagePicker: View {
+    let pages: OpenPagesStore
+    let excluding: String
+    let scheme: ColorScheme
+    let safeBottom: CGFloat
+    var onPickPage: (OpenPage) -> Void
+    var onPickURL: (URL) -> Void
+    var onCancel: () -> Void
+
+    @State private var query = ""
+    @FocusState private var searchFocused: Bool
+
+    private var ink: Color { Palette.ink(scheme) }
+
+    private var choices: [OpenPage] {
+        pages.pages
+            .filter { $0.id != excluding && $0.url != nil }
+            .sorted { $0.lastUsedAt > $1.lastUsedAt }
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            VStack(spacing: 12) {
+                if choices.isEmpty {
+                    Spacer(minLength: 0)
+                } else {
+                    let cardHeight = max(72, proxy.size.height - 92)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(alignment: .top, spacing: 12) {
+                            ForEach(choices) { page in
+                                card(page, height: cardHeight)
+                            }
+                        }
+                        .padding(.horizontal, 18)
+                        .padding(.top, max(16, 28))
+                        .padding(.bottom, 4)
+                    }
+                    .frame(maxHeight: .infinity, alignment: .top)
+                }
+
+                HStack(spacing: 10) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 15, weight: .semibold))
+                            .opacity(0.6)
+                        TextField("", text: $query, prompt: Text(verbatim: SplitViewText.searchPlaceholder))
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .keyboardType(.webSearch)
+                            .submitLabel(.go)
+                            .focused($searchFocused)
+                            .onSubmit { submit() }
+                            .foregroundStyle(ink)
+                    }
+                    .foregroundStyle(ink)
+                    .padding(.horizontal, 16)
+                    .frame(height: 46)
+                    .floatingGlassCapsule()
+                    .accessibilityLabel(Text(verbatim: SplitViewText.searchPlaceholder))
+
+                    Button(action: onCancel) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(ink)
+                            .frame(width: 46, height: 46)
+                            .contentShape(Capsule())
+                            .floatingGlassCapsule()
+                    }
+                    .buttonStyle(GlassPressStyle())
+                    .accessibilityLabel(Text("common.cancel"))
+                }
+                .padding(.horizontal, 18)
+                .padding(.bottom, max(16, safeBottom > 0 ? safeBottom - 8 : 20))
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height)
+        }
+        .background(
+            LinearGradient(
+                colors: [Palette.background(scheme), Palette.paper(scheme)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        )
+    }
+
+    private func card(_ page: OpenPage, height: CGFloat) -> some View {
+        Button {
+            onPickPage(page)
+        } label: {
+            VStack(spacing: 7) {
+                OpenPageShot(page: page, store: pages)
+                    .frame(width: 108, height: max(72, height - 26))
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .shadow(color: .black.opacity(0.22), radius: 8, y: 4)
+                Text(verbatim: page.title)
+                    .zenFont(12, weight: .semibold, design: .rounded)
+                    .foregroundStyle(ink)
+                    .lineLimit(1)
+                    .frame(width: 108)
+            }
+        }
+        .buttonStyle(GlassPressStyle())
+        .task { await pages.loadShot(of: page) }
+    }
+
+    private func submit() {
+        guard let url = BrowserInput.resolve(query, engine: AppServices.searchEngine.current) else { return }
+        onPickURL(url)
+    }
+}

@@ -72,6 +72,63 @@ final class OpenPage: Identifiable {
     }
 }
 
+/// Which half of a split a page sits in. The first is the top page upright
+/// and the left one sideways; the second is the bottom or right page.
+enum SplitPane: Int, Codable, CaseIterable {
+    case first = 0
+    case second = 1
+}
+
+/// One tab made of two open pages. Both pages stay in `OpenPagesStore.pages`
+/// like any others; the split only joins them as one tab in the deck, the
+/// address bar's order and the screen. Local to this phone.
+struct OpenSplit: Identifiable, Equatable {
+    let id: String
+    var firstID: String
+    var secondID: String
+    /// First pane's share of the room left after the gap: 0.2...0.8.
+    var ratio: CGFloat = 0.5
+
+    func pageID(_ side: SplitPane) -> String {
+        side == .first ? firstID : secondID
+    }
+
+    func otherID(than pageID: String) -> String? {
+        if pageID == firstID { return secondID }
+        if pageID == secondID { return firstID }
+        return nil
+    }
+
+    func side(of pageID: String) -> SplitPane? {
+        if pageID == firstID { return .first }
+        if pageID == secondID { return .second }
+        return nil
+    }
+}
+
+/// One card in the tab switcher and one stop in the swipe order: a normal
+/// page, or a split's two pages in their split order.
+struct OpenTab: Identifiable {
+    /// The page id for a normal tab, the split id for a split.
+    let id: String
+    let split: OpenSplit?
+    /// In split order: first (top/left), second (bottom/right).
+    let pages: [OpenPage]
+
+    var primary: OpenPage { pages[0] }
+    var secondary: OpenPage? { pages.count > 1 ? pages[1] : nil }
+    var isSplit: Bool { pages.count == 2 }
+
+    func contains(_ pageID: String?) -> Bool {
+        guard let pageID else { return false }
+        return pages.contains { $0.id == pageID }
+    }
+
+    func page(_ id: String?) -> OpenPage? {
+        pages.first { $0.id == id }
+    }
+}
+
 /// How long a page stays once the user has left it. A month by default.
 enum KeptPageLifetime: String, CaseIterable, Identifiable {
     case twelveHours = "twelve_hours"
@@ -215,11 +272,17 @@ final class OpenPagesStore: MiniBrowserPageHost {
 
     /// Oldest first; new pages join at the end, or right after their opener.
     private(set) var pages: [OpenPage] = []
+    /// Splits joining two pages as one tab. Local like the pages themselves.
+    private(set) var splits: [OpenSplit] = []
     /// The page on screen; nil while the browser is closed.
     private(set) var activeID: String?
     /// A sheet that came up on its own covers the browser: the address field
     /// gives up the keyboard, but its search stays open and goes on after.
     var holdsAddressKeyboard = false
+    /// The current page whose split is waiting for its second pane and page.
+    /// Not persisted: closing the picker ends it.
+    private(set) var pendingSplitFirstID: String?
+    var isSettingUpSplit: Bool { pendingSplitFirstID != nil }
 
     /// A tab from a space, floating over the spaces instead of opening: not a
     /// page yet. It never enters `pages`, is never saved and keeps out of the
@@ -275,7 +338,8 @@ final class OpenPagesStore: MiniBrowserPageHost {
         self.now = now
         self.closedPages = closedPages ?? ClosedPagesStore.shared
         self.makeModel = makeModel
-        pages = Self.read(from: directory).map { saved in
+        let saved = Self.read(from: directory)
+        pages = saved.map { saved in
             let model = makeModel(saved.url)
             model.restore(title: saved.title, zoom: saved.zoom, desktop: saved.desktop)
             // Written before each private page had a store of its own: a fresh one.
@@ -287,6 +351,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
             model.host = self
             return page
         }
+        splits = Self.restoredSplits(from: saved, pages: pages)
         closeExpired()
         // Their sign-ins stay; what an earlier run left without a page goes.
         PrivateBrowsing.startUp(keeping: privateDataIDs)
@@ -312,37 +377,127 @@ final class OpenPagesStore: MiniBrowserPageHost {
         return true
     }
 
+    // MARK: - Tabs and splits
+
+    /// One entry per tab in list order: a split once, in its split order.
+    var tabs: [OpenTab] {
+        var seen = Set<String>()
+        var result: [OpenTab] = []
+        for page in pages {
+            if let split = split(containing: page.id) {
+                guard seen.insert(split.id).inserted else { continue }
+                let members = [self.page(split.firstID), self.page(split.secondID)].compactMap { $0 }
+                if members.count == 2 {
+                    result.append(OpenTab(id: split.id, split: split, pages: members))
+                } else if let only = members.first {
+                    result.append(OpenTab(id: only.id, split: nil, pages: [only]))
+                }
+            } else {
+                result.append(OpenTab(id: page.id, split: nil, pages: [page]))
+            }
+        }
+        return result
+    }
+
+    func tab(id: String) -> OpenTab? {
+        tabs.first { $0.id == id }
+    }
+
+    func tab(containing pageID: String) -> OpenTab? {
+        if let split = split(containing: pageID) {
+            let members = [self.page(split.firstID), self.page(split.secondID)].compactMap { $0 }
+            guard !members.isEmpty else { return nil }
+            if members.count == 2 {
+                return OpenTab(id: split.id, split: split, pages: members)
+            }
+            return OpenTab(id: members[0].id, split: nil, pages: members)
+        }
+        guard let found = page(pageID) else { return nil }
+        return OpenTab(id: found.id, split: nil, pages: [found])
+    }
+
+    var activeTab: OpenTab? {
+        activeID.flatMap { tab(containing: $0) }
+    }
+
+    func tabID(for pageID: String) -> String? {
+        split(containing: pageID)?.id ?? (page(pageID) != nil ? pageID : nil)
+    }
+
+    /// The name a deck card or accessibility label shows for a tab.
+    func title(of tab: OpenTab) -> String {
+        tab.pages.map(\.title).joined(separator: " · ")
+    }
+
+    func split(_ id: String) -> OpenSplit? {
+        splits.first { $0.id == id }
+    }
+
+    func split(containing pageID: String) -> OpenSplit? {
+        splits.first { $0.firstID == pageID || $0.secondID == pageID }
+    }
+
+    /// The page a tab's card and swipes stand for: the active one in the tab
+    /// on screen, otherwise the split's first page.
+    func representative(of tab: OpenTab) -> OpenPage {
+        tab.page(activeID) ?? tab.primary
+    }
+
+    private func lastUsed(_ tab: OpenTab) -> Date {
+        tab.pages.map(\.lastUsedAt).max() ?? .distantPast
+    }
+
+    /// Least recently used first, the tab on screen last: the order of the
+    /// deck, where further right is more recent, as with the running apps.
+    var recencyTabs: [OpenTab] {
+        let active = activeID
+        return tabs.filter { !$0.contains(active) }.sorted { lastUsed($0) < lastUsed($1) }
+            + tabs.filter { $0.contains(active) }
+    }
+
     /// Least recently used first, the page on screen last: the order of the
     /// deck, where further right is more recent, as with the running apps.
     var recencyOrder: [OpenPage] {
-        pages.filter { $0.id != activeID }.sorted { $0.lastUsedAt < $1.lastUsedAt }
-            + pages.filter { $0.id == activeID }
+        recencyTabs.map(representative)
     }
 
     /// The order the deck and the address bar share. It holds still while the
     /// user is switching, so swiping back lands on the page just left and a
     /// page swiped to does not jump to the front of the deck yet.
-    var deckOrder: [OpenPage] {
-        guard let switchingOrder else { return recencyOrder }
-        return switchingOrder.compactMap(page(_:))
-            + pages.filter { !switchingOrder.contains($0.id) }
+    var deckTabs: [OpenTab] {
+        guard let switchingOrder else { return recencyTabs }
+        let known = switchingOrder.compactMap { tabID in tab(id: tabID) }
+        let seen = Set(known.map(\.id))
+        return known + tabs.filter { !seen.contains($0.id) }
     }
 
-    /// The pages either side of the active one, for the address bar swipe:
+    var deckOrder: [OpenPage] {
+        deckTabs.map(representative)
+    }
+
+    /// The tabs either side of the active one, for the address bar swipe:
     /// the same neighbours the deck shows it between.
-    var neighbours: (previous: OpenPage?, next: OpenPage?) {
-        let ordered = deckOrder
-        guard let activeID, let index = ordered.firstIndex(where: { $0.id == activeID }) else { return (nil, nil) }
+    var neighbourTabs: (previous: OpenTab?, next: OpenTab?) {
+        let ordered = deckTabs
+        guard let activeID, let current = tab(containing: activeID),
+              let index = ordered.firstIndex(where: { $0.id == current.id }) else { return (nil, nil) }
         return (
             index > 0 ? ordered[index - 1] : nil,
             index < ordered.count - 1 ? ordered[index + 1] : nil
         )
     }
 
+    /// The pages either side of the active one, for the address bar swipe:
+    /// the same neighbours the deck shows it between.
+    var neighbours: (previous: OpenPage?, next: OpenPage?) {
+        let around = neighbourTabs
+        return (around.previous.map(representative), around.next.map(representative))
+    }
+
     /// A swipe started: the order stays as it is until the user settles.
     func beginSwitching() {
         switchingRelease?.cancel()
-        if switchingOrder == nil { switchingOrder = recencyOrder.map(\.id) }
+        if switchingOrder == nil { switchingOrder = recencyTabs.map(\.id) }
     }
 
     /// A swipe ended. A page stayed on for a moment becomes the most recent
@@ -486,11 +641,143 @@ final class OpenPagesStore: MiniBrowserPageHost {
             order.removeAll { $0 == page.id }
             order.insert(page.id, at: index + 1)
             switchingOrder = order
+        } else if var order = switchingOrder, let openerTab = tabID(for: opener.id),
+                  let index = order.firstIndex(of: openerTab) {
+            order.removeAll { $0 == page.id }
+            order.insert(page.id, at: index + 1)
+            switchingOrder = order
         }
         model.peekingLink = nil
         model.recordVisitOnceAsPage()
         slideTarget = page.id
         return page
+    }
+
+    // MARK: - Split view
+
+    /// Starts a split from this page: the page stays in the first pane while
+    /// the picker waits in the second for a page or an address.
+    func beginSplitSetup(from pageID: String) {
+        guard page(pageID) != nil, split(containing: pageID) == nil else { return }
+        pendingSplitFirstID = pageID
+    }
+
+    func cancelSplitSetup() {
+        pendingSplitFirstID = nil
+    }
+
+    /// Joins two open pages into one split tab. The first is the top/left
+    /// pane, the second is the bottom/right one. Each page leaves any split
+    /// it was in before, whose other half stays open as a normal tab.
+    @discardableResult
+    func makeSplit(firstID: String, secondID: String) -> OpenSplit? {
+        guard firstID != secondID, page(firstID) != nil, page(secondID) != nil else { return nil }
+        pendingSplitFirstID = nil
+        splits.removeAll { split in
+            split.firstID == firstID || split.secondID == firstID
+                || split.firstID == secondID || split.secondID == secondID
+        }
+        let split = OpenSplit(id: UUID().uuidString, firstID: firstID, secondID: secondID)
+        splits.append(split)
+        activate(secondID)
+        return split
+    }
+
+    /// Joins a page with a freshly opened page at `url`, for a split started
+    /// with an address typed into its picker.
+    @discardableResult
+    func makeSplit(firstID: String, adding url: URL, title: String? = nil) -> OpenSplit? {
+        guard let first = page(firstID) else { return nil }
+        pendingSplitFirstID = nil
+        splits.removeAll { split in
+            split.firstID == firstID || split.secondID == firstID
+        }
+        let model = makeModel(url)
+        if let title { model.restore(title: title) }
+        let page = insert(
+            OpenPage(model: model, lastUsedAt: now()),
+            after: first,
+            activates: false
+        )
+        return makeSplit(firstID: firstID, secondID: page.id)
+    }
+
+    /// The link preview becomes the second half of a new split with the page
+    /// it was pressed in, keeping its live web view. Nil when no link's
+    /// preview was up.
+    @discardableResult
+    func openPeekInSplit() -> OpenSplit? {
+        guard case .link(let from) = peekOrigin, let model = peek,
+              let opener = pages.first(where: { $0.model === from }) else { return nil }
+        released(peekOrigin)
+        peek = nil
+        peekOrigin = nil
+        peekAnchor = nil
+        peekOpening = false
+        pendingSplitFirstID = nil
+        let page = insert(
+            OpenPage(model: model, openedFromSpace: false, openerID: opener.id, lastUsedAt: now()),
+            after: opener,
+            activates: false
+        )
+        model.peekingLink = nil
+        model.recordVisitOnceAsPage()
+        return makeSplit(firstID: opener.id, secondID: page.id)
+    }
+
+    /// Swaps the two halves' places. The active pane stays the same side of
+    /// the split, so it now shows the other page.
+    func swapSplit(_ splitID: String) {
+        guard let index = splits.firstIndex(where: { $0.id == splitID }) else { return }
+        let split = splits[index]
+        let activeSide = split.side(of: activeID ?? "")
+        var swapped = split
+        swap(&swapped.firstID, &swapped.secondID)
+        splits[index] = swapped
+        if let activeSide {
+            activeID = swapped.pageID(activeSide)
+        }
+        persist()
+    }
+
+    /// Ends the split, keeping both pages open as normal tabs.
+    func separateSplit(_ splitID: String) {
+        guard splits.contains(where: { $0.id == splitID }) else { return }
+        splits.removeAll { $0.id == splitID }
+        persist()
+    }
+
+    /// Keeps the handle's position on the split. The value is clamped to the
+    /// smallest and largest pane shares.
+    func setSplitRatio(_ ratio: CGFloat, for splitID: String) {
+        guard let index = splits.firstIndex(where: { $0.id == splitID }) else { return }
+        let clamped = min(max(ratio, 0.2), 0.8)
+        guard abs(splits[index].ratio - clamped) > 0.0001 else { return }
+        splits[index].ratio = clamped
+        persist()
+    }
+
+    /// Ends one half of a split as a tab; the other half stays as a normal
+    /// full-screen tab. Same as closing that page.
+    @discardableResult
+    func closeSplitPane(_ pageID: String) -> Bool {
+        close(pageID)
+    }
+
+    /// Closes a whole card in the tab switcher. For a split both pages close
+    /// together.
+    @discardableResult
+    func closeTab(_ tabID: String) -> Bool {
+        if let tab = tab(id: tabID), tab.isSplit {
+            return removePages(tab.pages, closedAs: .manual)
+        }
+        if let page = page(tabID) {
+            return close(page.id)
+        }
+        if let tab = tabs.first(where: { $0.id == tabID }) {
+            return removePages(tab.pages, closedAs: .manual)
+        }
+        return activeID != nil
     }
 
     /// The first half of taking a link's preview into its page: the page
@@ -554,15 +841,29 @@ final class OpenPagesStore: MiniBrowserPageHost {
         return page
     }
 
-    /// Puts a page on screen and leaves the one that was there.
+    /// Puts a page on screen and leaves the tab that was there. Picking the
+    /// other half of the split on screen only moves the controls there.
     func activate(_ id: String) {
         guard let page = page(id) else { return }
-        if let current = active, current.id != id {
-            leaveScreen(current)
+        let target = tab(containing: id)
+        let current = activeID.flatMap { tab(containing: $0) }
+        if let current, current.id != target?.id {
+            for member in current.pages { leaveScreen(member) }
+        } else if let previous = active, previous.id != id {
+            previous.model.commitPendingPinSave()
         }
-        page.lastUsedAt = now()
+        let timestamp = now()
+        if let target {
+            for member in target.pages { member.lastUsedAt = timestamp }
+        } else {
+            page.lastUsedAt = timestamp
+        }
         activeID = id
-        wake(page, onScreen: true)
+        if let target {
+            for member in target.pages { wake(member, onScreen: member.id == id) }
+        } else {
+            wake(page, onScreen: true)
+        }
         trimLivePages()
         persist()
     }
@@ -584,15 +885,17 @@ final class OpenPagesStore: MiniBrowserPageHost {
         }
     }
 
-    /// Wakes the pages either side of the active one, so they can follow the
+    /// Wakes the tabs either side of the active one, so they can follow the
     /// finger as real pages rather than as pictures. They are not the tab in
     /// front, so their automatic translation waits until they are swiped to.
     func prepareNeighbours() {
-        let around = neighbours
-        for page in [around.previous, around.next].compactMap({ $0 }) {
-            // The swipe shows this picture until the woken page paints.
-            Task { await loadShot(of: page) }
-            wake(page, onScreen: false)
+        let around = neighbourTabs
+        for tab in [around.previous, around.next].compactMap({ $0 }) {
+            for page in tab.pages {
+                // The swipe shows this picture until the woken page paints.
+                Task { await loadShot(of: page) }
+                wake(page, onScreen: false)
+            }
         }
     }
 
@@ -645,12 +948,15 @@ final class OpenPagesStore: MiniBrowserPageHost {
         }
     }
 
-    /// Keeps the most recently used pages live.
+    /// Keeps the most recently used pages live. Both halves of the split on
+    /// screen stay awake, whatever the limit.
     private func trimLivePages(limit: Int = OpenPagesStore.liveLimit) {
+        let tabPages = activeTab?.pages ?? []
+        let awake = Set(tabPages.map(\.id))
         let live = pages
-            .filter { $0.model.webView != nil && $0.id != activeID }
+            .filter { $0.model.webView != nil && !awake.contains($0.id) }
             .sorted { $0.lastUsedAt > $1.lastUsedAt }
-        for page in live.dropFirst(max(0, limit - 1)) {
+        for page in live.dropFirst(max(0, limit - tabPages.count)) {
             putToSleep(page)
         }
     }
@@ -717,25 +1023,59 @@ final class OpenPagesStore: MiniBrowserPageHost {
     /// there, before its model and files go.
     @discardableResult
     private func end(_ id: String, closedAs reason: ClosedPageReason?) -> Bool {
-        guard let index = pages.firstIndex(where: { $0.id == id }) else { return activeID != nil }
-        let page = pages[index]
-        let wasActive = activeID == id
-        recordClosed(page, reason: reason)
-        page.model.commitPendingPinSave()
-        page.model.sleep()
-        pages.remove(at: index)
-        removeFiles(of: page)
-        discardPrivateData(of: [page])
-        for other in pages where other.openerID == id {
-            other.openerID = page.openerID
+        guard let page = page(id) else { return activeID != nil }
+        return removePages([page], closedAs: reason)
+    }
+
+    /// Takes pages off the list together. A split they belonged to ends with
+    /// them; a half left behind becomes a normal full-screen tab. When the
+    /// page on screen goes, the other half comes back first, then the opener,
+    /// then the tab used last.
+    @discardableResult
+    private func removePages(_ gone: [OpenPage], closedAs reason: ClosedPageReason?) -> Bool {
+        let goneIDs = Set(gone.map(\.id))
+        guard !gone.isEmpty else { return activeID != nil }
+        let activePage = activeID.flatMap { id in gone.first { $0.id == id } }
+        let activeSplit = activePage.flatMap { split(containing: $0.id) }
+        for page in gone {
+            recordClosed(page, reason: reason)
+            page.model.commitPendingPinSave()
+            page.model.sleep()
         }
-        if wasActive {
-            activeID = nil
-            // The deck runs by recency: the page used last comes back.
-            let next = page.openerID.flatMap(self.page) ?? pages.max { $0.lastUsedAt < $1.lastUsedAt }
-            if let next {
-                activate(next.id)
+        let removedSplitIDs = Set(splits.filter {
+            goneIDs.contains($0.firstID) || goneIDs.contains($0.secondID)
+        }.map(\.id))
+        if !removedSplitIDs.isEmpty {
+            splits.removeAll { removedSplitIDs.contains($0.id) }
+        }
+        pages.removeAll { goneIDs.contains($0.id) }
+        for page in gone { removeFiles(of: page) }
+        for page in pages {
+            var openerID = page.openerID
+            var hops = 0
+            while let id = openerID, goneIDs.contains(id), hops < gone.count + 1 {
+                openerID = gone.first { $0.id == id }?.openerID
+                hops += 1
             }
+            if openerID != page.openerID {
+                page.openerID = openerID.flatMap { goneIDs.contains($0) ? nil : $0 }
+            }
+        }
+        discardPrivateData(of: gone)
+        if let activePage, activeID == activePage.id {
+            activeID = nil
+            var next: OpenPage?
+            if let activeSplit {
+                next = page(activeSplit.otherID(than: activePage.id) ?? "")
+            }
+            if next == nil, let openerID = activePage.openerID {
+                next = page(openerID)
+            }
+            if next == nil {
+                // The deck runs by recency: the tab used last comes back.
+                next = pages.max { $0.lastUsedAt < $1.lastUsedAt }
+            }
+            if let next { activate(next.id) }
         }
         persist()
         return activeID != nil
@@ -750,6 +1090,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
         }
         let gone = pages
         pages = []
+        splits = []
         activeID = nil
         discardPrivateData(of: gone)
         try? FileManager.default.removeItem(at: directory)
@@ -786,6 +1127,8 @@ final class OpenPagesStore: MiniBrowserPageHost {
         }
         let gone = pages.filter { !$0.isKept }
         pages.removeAll { !$0.isKept }
+        let remaining = Set(pages.map(\.id))
+        splits.removeAll { !remaining.contains($0.firstID) || !remaining.contains($0.secondID) }
         discardPrivateData(of: gone)
         // A page's way back ends with the page it led to.
         for page in pages where page.openerID.flatMap(self.page) == nil {
@@ -802,13 +1145,18 @@ final class OpenPagesStore: MiniBrowserPageHost {
         persist()
     }
 
-    /// Pages past the chosen lifetime close by themselves. The page on
-    /// screen is in use, so it is never one of them.
+    /// Tabs past the chosen lifetime close by themselves. The tab on screen
+    /// is in use, so it is never one of them; a split goes as one tab.
     func closeExpired() {
         guard let interval = KeptPageLifetime.stored(in: preferences).interval else { return }
         let deadline = now().addingTimeInterval(-interval)
-        for page in pages where page.isKept && page.id != activeID && page.lastUsedAt <= deadline {
-            closeByItself(page.id)
+        for tab in tabs where !tab.contains(activeID) {
+            guard tab.pages.allSatisfy({ $0.isKept && $0.lastUsedAt <= deadline }) else { continue }
+            if tab.isSplit {
+                removePages(tab.pages, closedAs: .automatic)
+            } else {
+                closeByItself(tab.primary.id)
+            }
         }
     }
 
@@ -1139,11 +1487,14 @@ final class OpenPagesStore: MiniBrowserPageHost {
     private func persist() {
         let saved = pages.compactMap { page -> SavedPage? in
             guard let keptAt = page.keptAt, let url = page.url else { return nil }
+            let split = split(containing: page.id)
+            let part = split.map { $0.firstID == page.id ? 0 : 1 }
             return SavedPage(
                 id: page.id, url: url, title: page.model.pageTitle, keptAt: keptAt,
                 lastUsedAt: page.lastUsedAt, zoom: page.model.pageZoom,
                 desktop: page.model.requestsDesktopSite,
-                privateDataID: page.model.privateDataID, isPrivate: nil
+                privateDataID: page.model.privateDataID, isPrivate: nil,
+                splitID: split?.id, splitPart: part, splitRatio: split.map { Double($0.ratio) }
             )
         }
         ensureDirectory()
@@ -1177,6 +1528,52 @@ final class OpenPagesStore: MiniBrowserPageHost {
         let privateDataID: UUID?
         /// Written by builds before each private page had a store of its own.
         let isPrivate: Bool?
+        /// The split both pages belong to, and which side this one is. Absent
+        /// for a normal page or when only one half stayed.
+        let splitID: String?
+        let splitPart: Int?
+        let splitRatio: Double?
+
+        init(
+            id: String, url: URL?, title: String, keptAt: Date, lastUsedAt: Date,
+            zoom: Double?, desktop: Bool?, privateDataID: UUID?, isPrivate: Bool?,
+            splitID: String? = nil, splitPart: Int? = nil, splitRatio: Double? = nil
+        ) {
+            self.id = id
+            self.url = url
+            self.title = title
+            self.keptAt = keptAt
+            self.lastUsedAt = lastUsedAt
+            self.zoom = zoom
+            self.desktop = desktop
+            self.privateDataID = privateDataID
+            self.isPrivate = isPrivate
+            self.splitID = splitID
+            self.splitPart = splitPart
+            self.splitRatio = splitRatio
+        }
+    }
+
+    /// Rebuilds splits whose two halves both stayed. One half on its own
+    /// comes back as a normal page.
+    private static func restoredSplits(from saved: [SavedPage], pages: [OpenPage]) -> [OpenSplit] {
+        let pageIDs = Set(pages.map(\.id))
+        var order: [String] = []
+        var halves: [String: [Int: String]] = [:]
+        var ratios: [String: Double] = [:]
+        for item in saved {
+            guard let splitID = item.splitID, let part = item.splitPart,
+                  pageIDs.contains(item.id) else { continue }
+            if halves[splitID] == nil { order.append(splitID) }
+            halves[splitID, default: [:]][part] = item.id
+            if let ratio = item.splitRatio { ratios[splitID] = ratio }
+        }
+        return order.compactMap { splitID in
+            guard let first = halves[splitID]?[0], let second = halves[splitID]?[1],
+                  first != second else { return nil }
+            let ratio = CGFloat(min(max(ratios[splitID] ?? 0.5, 0.2), 0.8))
+            return OpenSplit(id: splitID, firstID: first, secondID: second, ratio: ratio)
+        }
     }
 
     private static let fileName = "pages.json"
