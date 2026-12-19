@@ -35,6 +35,20 @@
                ReferencedContainer = "container:ZenCompanion.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
+         <BuildActionEntry
+            buildForTesting = "YES"
+            buildForRunning = "NO"
+            buildForProfiling = "NO"
+            buildForArchiving = "NO"
+            buildForAnalyzing = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "EAA9FBDA353B2A711E85BD63"
+               BuildableName = "ZenCompanionUITests.xctest"
+               BlueprintName = "ZenCompanionUITests"
+               ReferencedContainer = "container:ZenCompanion.xcodeproj">
+            </BuildableReference>
+         </BuildActionEntry>
       </BuildActionEntries>
    </BuildAction>
    <TestAction
@@ -61,6 +75,17 @@
                BlueprintIdentifier = "B37246B9D51C80AF5C35A0FD"
                BuildableName = "ZenCompanionTests.xctest"
                BlueprintName = "ZenCompanionTests"
+               ReferencedContainer = "container:ZenCompanion.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
+         <TestableReference
+            skipped = "NO"
+            parallelizable = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "EAA9FBDA353B2A711E85BD63"
+               BuildableName = "ZenCompanionUITests.xctest"
+               BlueprintName = "ZenCompanionUITests"
                ReferencedContainer = "container:ZenCompanion.xcodeproj">
             </BuildableReference>
          </TestableReference>

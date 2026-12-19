@@ -16,7 +16,10 @@ page menu and real tab switcher); it is not the throwaway prototype.
   fully white when armed). Vertical capsule when side by side. Outer corners
   where a pane meets the display use `DisplayCorners.radius`; the corners
   meeting the gap are 36 pt continuous. The active pane gets a 1.5 pt white
-  22% outline.
+  22% outline. Sideways, each pane's page content, split bar, address editor
+  and picker keep clear of the side safe-area strips (the sensor housing and
+  home indicator), as a normal page does; the pane color still fills out to
+  the screen edges.
 - **Handle drag / close.** Between 20% and 80% the split follows the finger.
   Past either end the squeezed pane resists: only 25% of the extra travel
   moves, capped at 40 pt. After 60 pt of extra finger travel releasing closes
@@ -46,9 +49,22 @@ page menu and real tab switcher); it is not the throwaway prototype.
   and a picker in the second: other open pages as picture cards, most recent
   first, plus a search field (`Search or enter address`, resolved with
   `BrowserInput.resolve` and the user's search engine) and a close button that
-  cancels. Picking a page or submitting the field fills the second pane. A
-  split started from a link preview has no picker: the preview becomes the
-  second pane with its live web view.
+  cancels. The cards have the page's deck proportions (width / height of the
+  page on this screen), the same 16 pt corner and icon-and-name row as the tab
+  switcher's cards, and a top-anchored fill crop. Picking a page or submitting
+  the field fills the second pane. A split started from a link preview has no
+  picker: the preview becomes the second pane with its live web view.
+- **Transitions.** Entering a split shrinks the page from its full page frame
+  into the first pane while the picker is uncovered and the ordinary chrome
+  tucks away. Leaving a split (closing a half by dragging the handle,
+  `Separate Tabs`, or closing a half leaving the other as a tab) grows the
+  remaining pane into the page from where it was and swaps to the ordinary
+  page stage only once the animation has arrived, at the same frame and
+  content clearances; the chrome changes in a short cross-move. The store
+  changes after the animation, so nothing jumps or reflows twice. A split
+  closed from the tab switcher and another tab opened from there leave the
+  remaining card/deck in place. The page's web view is never reloaded by a
+  transition.
 - **Link preview.** `SpacePeekCard` gained one more glass button
   (`rectangle.split.1x2`, accessibility label `Open in Split View`) beside
   `⋯`, open and `✕` for link previews.
@@ -67,6 +83,52 @@ page menu and real tab switcher); it is not the throwaway prototype.
 - **Accessibility.** Handle labelled `Split handle` with Swap/Equal Size/
   Separate Tabs actions; each pane is a labelled container with the page title
   and selected trait on the active pane.
+
+## Fixes after the first device test (19 Dec 2026)
+
+The first build was tried on an iPhone 17 Pro; four root causes were fixed and
+covered with `ZenCompanionUITests/SplitViewUITests` (local pages served on
+loopback by the test runner):
+
+1. **The top pane took no input.** Hit-testing shape was applied after
+   `.position` on a pane, so the shaped view filled the whole split and the
+   second pane's hit area sat over the first; the picker pane had the same
+   ordering bug. The shape now sits on the positioned pane-sized content.
+   Typing in a page field in either pane keeps the screen laid out (the root
+   ignores the keyboard safe area); editing the address raises the pane's bar
+   above the keyboard (`max(panel, keyboardOverlap + 10)`). Both panes scroll,
+   take text fields and follow links.
+2. **Picker cards were stretched tall.** Card height was derived from the
+   pane's height with a fixed 108 pt width, cropping the screenshot sideways.
+   Cards now use the page's deck aspect ratio, a capped width derived from the
+   available pane height, the tab switcher's 16 pt corner and favicon/title
+   row, and `OpenPageShot` fills from the top without distortion.
+3. **Leaving a split jumped.** The split stage and the ordinary page swapped
+   view trees in one step, so the web view was moved to a new host with
+   different top safe-area overflow, corner shape and chrome, and the exit was
+   not animated. `SplitView` is now `Animatable` over one morph progress. A
+   pane grows into the page frame (radii, top/bottom content clearances and
+   side safe-area insets interpolate), the store changes only on completion
+   and the next page frame is set before the swap so the web view keeps the
+   same global frame and clearance. Entry uses the same morph in reverse.
+   Tab-switcher closing/opening and new-tab paths were checked to leave the
+   deck still.
+4. **Address editing/search from a pane.** With the top pane reachable, the
+   editor is the normal editor for the active page: full page URL selection,
+   suggestions, keyboard with Go, submit loading that pane only and cancel
+   restoring the split unchanged. In a split the suggestion sheet is bounded
+   to the active pane (`screenMinX` / pane width), the bar lifts above the
+   keyboard for the bottom/right pane, and sideways the editor stays inside
+   the side safe-area strip. The editor is covered for top and bottom panes
+   upright and left/right panes sideways.
+
+**Open points.** UI tests cover taps, typing and keyboards in both panes,
+scrolling, links, address edit/search/cancel, separate tabs, closing a half by
+handle drag, the tab switcher and a new tab; pull-to-refresh and interactive
+back/forward edge swipes still rely on the unchanged live `WKWebView` and are
+not separately automated. The first tap on an inactive pane still only
+activates it and moves the bar (documented behaviour), so a field there needs
+the next tap to focus. Android parity remains deferred.
 
 ## iOS-only for now
 
@@ -133,8 +195,27 @@ Everything below needs an Android equivalent when the parity change lands:
 - **Texts and accessibility**:
   - same exact English strings in one constants object; VoiceOver labels for
     handle and panes, TalkBack actions for the handle menu and panes.
+- **Fixes to mirror**:
+  - pane hit testing limited to the pane's own positioned bounds; picker pane
+    same shape ordering; both panes accept taps, text fields, scrolling and
+    links;
+  - picker cards in deck proportions with top-anchored fill crop and the tab
+    switcher card look;
+  - one morph animation for entering/leaving a split (closing a half, Separate
+    Tabs), interpolating pane frame, corner radii, top/bottom clearances and
+    side safe-area insets, with the model change committed only at the end;
+  - split address editor/search: real editor for the active pane, suggestions
+    bounded to the pane, bar lifted above the keyboard, submit loads that pane,
+    cancel/back returns to the split unchanged;
+  - landscape panes keep content, bar/editor and picker clear of side
+    safe-area strips (sensor housing/home indicator) while pane color fills to
+    the edges;
+  - tab-switcher grid close and new-tab from a split keep the deck still.
 - **Tests**:
   - port store tests: make split, add address, detach from old split, ratio
     clamp, swap active side, separate, close half active/inactive, close tab
     both, order in deck/neighbours/switching, persistence/ratio/one-half
     survival, preview-into-split, handle drag math/snap/arm.
+  - add UI tests with local pages for both panes' fields/keyboards, scrolling
+    and links, address search/cancel in portrait and landscape, separate,
+    handle-drag close and tab-switcher transitions.

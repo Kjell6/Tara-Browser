@@ -180,6 +180,18 @@ targets:
         MARKETING_VERSION: "2.1"
         CURRENT_PROJECT_VERSION: "1"
         SKIP_INSTALL: true
+  ZenCompanionUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: ZenCompanionUITests
+    dependencies:
+      - target: ZenCompanion
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: de.kjell.zencompanion.uitests
+        GENERATE_INFOPLIST_FILE: true
+        TEST_TARGET_NAME: ZenCompanion
   TaraWidgets:
     type: app-extension
     platform: iOS
@@ -267,6 +279,7 @@ schemes:
       targets:
         ZenCompanion: all
         ZenCompanionTests: [test]
+        ZenCompanionUITests: [test]
     run:
       config: Debug
       storeKitConfiguration: Config/Tips.storekit
@@ -274,3 +287,4 @@ schemes:
       config: Debug
       targets:
         - ZenCompanionTests
+        - ZenCompanionUITests
