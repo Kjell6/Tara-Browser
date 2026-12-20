@@ -58,9 +58,11 @@ enum MiniBrowserChromeMetrics {
 
     /// The minimized pill sits lower than the full chrome, just above the
     /// home indicator: it reaches into the safe area, leaving the indicator
-    /// its own strip.
+    /// its own strip. An iPad's safe area (20pt) is hardly more than that
+    /// strip, so there the pill stays above nearly all of it.
+    @MainActor
     static func minimizedBottomPadding(safeBottom: CGFloat) -> CGFloat {
-        max(10, safeBottom - 17)
+        max(10, safeBottom - (UIDevice.current.userInterfaceIdiom == .pad ? 3 : 17))
     }
 
     /// The widest the chrome gets. Wider than any iPhone, narrower than the

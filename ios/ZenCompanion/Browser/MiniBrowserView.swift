@@ -457,8 +457,9 @@ struct MiniBrowserView: View {
 
     /// Air between the controls and the physical bottom. The home indicator
     /// occupies the bottom of the safe area; the controls sit just above it.
+    /// An iPad's safe area is only as tall as the indicator needs.
     private var chromeBottomPadding: CGFloat {
-        max(8, safeBottom - 14)
+        max(8, safeBottom - (UIDevice.current.userInterfaceIdiom == .pad ? 0 : 14))
     }
 
     /// The bar tucks away while the page scrolls down and returns on the way
@@ -690,10 +691,10 @@ struct MiniBrowserView: View {
         return pages.page(split.pageID(side == .first ? .second : .first))
     }
 
-    /// The resting half's pill is out of the way while its page moves or the
-    /// address is edited.
+    /// The resting half's pill is out of the way while its page moves, the
+    /// address is edited or the menu, which can reach over it, is open.
     private var restingBarHidden: Bool {
-        addressEditing || showOverview || pageFloats || splitFlight != nil || peeking || pageSwipe != 0
+        addressEditing || model.menuExpanded || showOverview || pageFloats || splitFlight != nil || peeking || pageSwipe != 0
             || splitMorphPane != nil || splitController.closingPane != nil || splitController.closing
     }
 
