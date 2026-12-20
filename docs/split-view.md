@@ -281,6 +281,11 @@ the small pill with its address, as after scrolling. Touching a half (or its
 pill) opens its bar while the other one folds, so nothing travels between them.
 Both pages keep clear of their bar. The resting pill hides while the address is
 edited, the split flies to its card, tabs are swiped or a half is pulled shut.
+It fades in when the split lands from its card.
+
+A half that goes to the background (separated, or its partner taken into another
+split) is laid out once as a whole page behind the browser and pictured again;
+its card would otherwise show the half's picture, cropped and far too large.
 
 ## For Android later
 

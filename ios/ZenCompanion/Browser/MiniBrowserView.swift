@@ -162,6 +162,10 @@ struct MiniBrowserView: View {
     /// Which of the two bars belongs to the active page. Each half of a split
     /// keeps its own, so activating the other one only trades their sizes.
     @State private var frontBarSlot = 0
+    /// The resting half's pill has faded in. Not read straight from
+    /// `restingBarHidden`: the split lands from its card in a cut, which
+    /// would make the pill pop up.
+    @State private var restingBarShown = false
     /// The side safe-area strips, where the sensor housing sits sideways.
     @State private var safeLeft: CGFloat = MiniBrowserView.windowSafeLeft()
     @State private var safeRight: CGFloat = MiniBrowserView.windowSafeRight()
@@ -665,6 +669,15 @@ struct MiniBrowserView: View {
             guard splitBar != wanted else { return }
             withAnimation(barMotion) { splitBar = wanted }
         }
+        .onChange(of: barSlots.count > 1 && !restingBarHidden, initial: true) { _, shown in
+            withAnimation(shown ? .easeOut(duration: 0.3) : .easeOut(duration: 0.12)) { restingBarShown = shown }
+        }
+        .onChange(of: pages.splits) { old, new in
+            let halves = Set(new.flatMap { [$0.firstID, $0.secondID] })
+            for id in old.flatMap({ [$0.firstID, $0.secondID] }) where !halves.contains(id) && id != pages.activeID {
+                pictureSeparatedPage(id)
+            }
+        }
     }
 
     private var barSlots: [Int] {
@@ -710,7 +723,7 @@ struct MiniBrowserView: View {
             splitController.pullOffset($0.pane, staying: splitMorphPane, progress: splitMorphProgress)
         } ?? .zero
         let xOffset = (splitLayout.map { $0.frame.midX - $0.size.width / 2 } ?? 0) + pulled.width
-        let hidden = isFront ? chromeHidden || splitClosingActive : restingBarHidden
+        let hidden = isFront ? chromeHidden || splitClosingActive : !restingBarShown
         // Hung from an empty layer: with the keyboard up and a full list of
         // suggestions the column is taller than the screen, and laid out as a
         // sibling it would stretch the whole browser, page and bar with it.
@@ -816,7 +829,6 @@ struct MiniBrowserView: View {
             .environment(\.browserInk, model.isPrivate && !overviewControls ? .white : nil)
             // Trading places with the other half's bar: one opens, one folds.
             .animation(barMotion, value: isFront)
-            .animation(.easeOut(duration: 0.12), value: !isFront && hidden)
         }
     }
 
@@ -1811,7 +1823,10 @@ struct MiniBrowserView: View {
         let remaining: SplitPane = squeezed == .first ? .second : .first
         // The bar left the squeezed pane; it comes back on the growing one.
         if pages.activeID == page.id {
-            withAnimation(.easeOut(duration: 0.2)) { pages.activate(split.pageID(remaining)) }
+            withAnimation(.easeOut(duration: 0.2)) {
+                frontBarSlot = 1 - frontBarSlot
+                pages.activate(split.pageID(remaining))
+            }
         }
         startExitMorph(remaining: remaining) {
             if SplitStyle.pullShutCloses {
@@ -1832,6 +1847,34 @@ struct MiniBrowserView: View {
         startExitMorph(remaining: side) {
             self.pages.separateSplit(split.id)
             self.splitController.finishClosing()
+        }
+    }
+
+    /// A half that goes to the background has only ever been pictured at its
+    /// half's size, which its card would show cropped and far too large. It is
+    /// laid out as a whole page once, behind the browser, for a new picture.
+    private func pictureSeparatedPage(_ id: String) {
+        Task { @MainActor in
+            // The split's own host lets go of the page first.
+            try? await Task.sleep(for: .milliseconds(50))
+            guard let page = pages.page(id), !page.model.isPrivate, pages.activeID != id,
+                  pages.split(containing: id) == nil,
+                  let webView = page.model.webView, webView.window == nil,
+                  let window = Self.keyWindow else { return }
+            let frame = singlePageHostFrame()
+            let host = PageHostView(frame: frame)
+            host.isUserInteractionEnabled = false
+            host.accessibilityElementsHidden = true
+            window.insertSubview(host, at: 0)
+            host.show(current: webView, previous: nil, next: nil, slidingColor: nil, topOverflow: frame.minY)
+            // The page lays itself out for its new size.
+            try? await Task.sleep(for: .milliseconds(200))
+            // Opened meanwhile, it has moved to the browser's own host.
+            if webView.superview === host {
+                await pages.capture(page)
+                if webView.superview === host { webView.removeFromSuperview() }
+            }
+            host.removeFromSuperview()
         }
     }
 
