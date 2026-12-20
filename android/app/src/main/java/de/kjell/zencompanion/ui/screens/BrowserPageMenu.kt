@@ -40,6 +40,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddBox
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.CallSplit
+import androidx.compose.material.icons.outlined.HorizontalSplit
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.IndeterminateCheckBox
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
@@ -185,6 +188,11 @@ internal fun BrowserPageMenu(
      */
     addressRow: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
+    /** The active tab is a split: its card offers Swap and Separate Tabs. */
+    splitActive: Boolean = false,
+    onSplitView: () -> Unit = {},
+    onSwapSplit: () -> Unit = {},
+    onSeparateSplit: () -> Unit = {},
 ) {
     val density = LocalDensity.current
     var dragOffset by remember { mutableFloatStateOf(0f) }
@@ -271,6 +279,10 @@ internal fun BrowserPageMenu(
                             onTranslateRow = onTranslateRow,
                             onDismiss = onDismiss,
                             addressRow = addressRow,
+                            splitActive = splitActive,
+                            onSplitView = onSplitView,
+                            onSwapSplit = onSwapSplit,
+                            onSeparateSplit = onSeparateSplit,
                         )
                     }
                 }
@@ -306,6 +318,10 @@ private fun MenuPage(
     onTranslateRow: () -> Unit,
     onDismiss: () -> Unit,
     addressRow: (@Composable () -> Unit)?,
+    splitActive: Boolean,
+    onSplitView: () -> Unit,
+    onSwapSplit: () -> Unit,
+    onSeparateSplit: () -> Unit,
 ) {
     // Opening the menu re-reads the active source: the setting, or the Zen
     // tree, may have changed since the page loaded.
@@ -329,6 +345,38 @@ private fun MenuPage(
                 enabled = canOpenSiteSettings,
                 onClick = onOpenSiteSettings,
             )
+        }
+
+        // The split actions, in a card of their own, apart from the page tools.
+        ZenListGroup {
+            if (splitActive) {
+                MenuRow(
+                    icon = Icons.Outlined.SwapHoriz,
+                    title = SplitViewText.swap,
+                    onClick = {
+                        onDismiss()
+                        onSwapSplit()
+                    },
+                )
+                MenuRow(
+                    icon = Icons.Outlined.HorizontalSplit,
+                    title = SplitViewText.separateTabs,
+                    onClick = {
+                        onDismiss()
+                        onSeparateSplit()
+                    },
+                )
+            } else {
+                MenuRow(
+                    icon = Icons.Outlined.CallSplit,
+                    title = SplitViewText.splitView,
+                    enabled = state.currentUrl.isNotEmpty() && state.pageError == null,
+                    onClick = {
+                        onDismiss()
+                        onSplitView()
+                    },
+                )
+            }
         }
 
         if (canSendToDevice) {

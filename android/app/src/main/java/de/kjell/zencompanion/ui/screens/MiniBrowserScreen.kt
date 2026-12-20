@@ -2,8 +2,10 @@ package de.kjell.zencompanion.ui.screens
 
 import androidx.compose.material3.FilledTonalIconButton
 import de.kjell.zencompanion.data.KeptPageLifetime
+import de.kjell.zencompanion.data.SearchEngines
 import de.kjell.zencompanion.data.SearchEssential
 import de.kjell.zencompanion.data.SearchEssentialsStore
+import de.kjell.zencompanion.data.SearchSuggestions
 import de.kjell.zencompanion.ui.browser.PictureInPicture
 import de.kjell.zencompanion.ui.browser.PeekOrigin
 import de.kjell.zencompanion.ui.browser.PrivateBrowsing
@@ -398,6 +400,8 @@ fun MiniBrowserScreen(
         pages.updateSpaces(allSpaces, currentSpace.id)
     }
     val openPages by pages.store.pages.collectAsState()
+    val splits by pages.store.splits.collectAsState()
+    val tabCount = remember(openPages, splits) { pages.store.tabs().size }
     val session = pages.active
     // Minimal controls remove the page's upper row: the deck and the cards below
     // it then leave only the dock's height free, the same as the page does.
@@ -438,6 +442,26 @@ fun MiniBrowserScreen(
     /** The status bar's strip above the page: a card leaves it out. */
     val topBand = statusBars.getTop(density).toFloat()
     var screen by remember { mutableStateOf(Size.Zero) }
+    val layoutDirection = LocalLayoutDirection.current
+    val windowSize = LocalWindowInfo.current.containerSize
+    val splitScreenPx = if (screen.width > 0f && screen.height > 0f) {
+        screen
+    } else {
+        Size(windowSize.width.toFloat(), windowSize.height.toFloat())
+    }
+    val splitLayout = SplitCardLayout(
+        screen = Size(
+            splitScreenPx.width / density.density,
+            splitScreenPx.height / density.density,
+        ),
+        top = topBand / density.density,
+        leading = with(density) {
+            WindowInsets.safeDrawing.getLeft(this, layoutDirection).toDp().value
+        },
+        trailing = with(density) {
+            WindowInsets.safeDrawing.getRight(this, layoutDirection).toDp().value
+        },
+    )
 
     val startsOnPage = showsPageOnFirstFrame(showOverview)
     /**
@@ -1131,7 +1155,7 @@ fun MiniBrowserScreen(
                     pages = pages,
                     signedIn = signedIn,
                     pageVisible = !showOverview,
-                    pageCount = openPages.size,
+                    pageCount = tabCount,
                     currentSpace = currentSpace,
                     allSpaces = allSpaces,
                     browserRepository = browserRepository,
@@ -1198,7 +1222,9 @@ fun MiniBrowserScreen(
                         aheadReveal = { aheadReveal.value },
                         topInsetPx = topBand,
                         bottomBandPx = bottomBand,
+                        splitLayout = splitLayout,
                         onOpen = ::closeOverview,
+                        onOpenTab = { tab -> closeOverview(pages.store.representative(tab)) },
                         onPin = { page, destination ->
                             scope.launch {
                                 try {
@@ -1214,6 +1240,28 @@ fun MiniBrowserScreen(
                                     }
                                     Haptics.perform(context, Haptics.Kind.CONFIRM)
                                     pages.close(page.id)
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    pinErrorRes = FriendlyError.messageRes(e)
+                                }
+                            }
+                        },
+                        onPinTab = { tab, page, destination ->
+                            scope.launch {
+                                try {
+                                    // Leaving the browser must not cut the write off.
+                                    withContext(NonCancellable) {
+                                        browserRepository.addTab(
+                                            url = page.url,
+                                            title = PageTitle.headline(page.title, page.url),
+                                            spaceId = destination.spaceId,
+                                            folderId = if (saveKind == SaveKind.NORMAL) null else destination.folderId,
+                                            kind = saveKind,
+                                        )
+                                    }
+                                    Haptics.perform(context, Haptics.Kind.CONFIRM)
+                                    if (tab.isSplit) pages.closeTab(tab.id) else pages.close(page.id)
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (e: Exception) {
@@ -1276,7 +1324,7 @@ fun MiniBrowserScreen(
         if (showOverview && dockAlpha > 0f) {
             OverviewDock(
                 morph = if (dockHandoff) dockMorph.value else 0f,
-                pageCount = openPages.size,
+                pageCount = tabCount,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .zIndex(3f)
@@ -1649,6 +1697,7 @@ private fun BrowserPageScreen(
     }
     val startingSplitId = pendingSplitFirstId?.takeIf { it == session.id && activeSplit == null }
     val splitShowing = activeSplit != null || startingSplitId != null
+    val tabCount = remember(openPages, splits) { pages.store.tabs().size }
     val splitUi = rememberSplitUiState()
     val splitController = splitUi.controller
     val reduceMotion = rememberReducedMotion()
@@ -1874,30 +1923,6 @@ private fun BrowserPageScreen(
         }
     }
 
-    // Back handling. The spaces close first; while they are open the system
-    // back belongs to them, not to the page.
-    BackHandler(enabled = !drawerOpen) {
-        when {
-            state.findVisible -> viewModel.closeFind()
-            // The menu sits over everything, the reader too: it closes first.
-            // Site Settings is a page inside the menu: back returns to the
-            // menu's own page, not out of the browser.
-            state.menuSiteSettings -> viewModel.closeSiteSettings()
-            state.menuExpanded -> viewModel.collapseMenu()
-            state.readerArticle != null -> viewModel.closeReader()
-            else -> when (viewModel.onBackPressed(webView?.canGoBack() == true)) {
-                MiniBrowserViewModel.BackAction.Handled -> Unit
-                // The edit ended: a new page nothing was typed into ends with
-                // it (see the effect below).
-                MiniBrowserViewModel.BackAction.ClearAddressFocus -> focusManager.clearFocus()
-                MiniBrowserViewModel.BackAction.GoBack -> goBackPastError(webView, state, viewModel)
-                MiniBrowserViewModel.BackAction.Dismiss ->
-                    // A page a link opened ends, and its opener comes back.
-                    if (pages.canReturnToOpener(session.id)) pages.close(session.id) else onLeave()
-            }
-        }
-    }
-
     val essentialsState by SearchEssentialsStore.state.collectAsState()
     val effectiveUrl = state.failedUrl.takeIf { state.pageError != null && it.isNotEmpty() }
         ?: webView?.url
@@ -1949,6 +1974,7 @@ private fun BrowserPageScreen(
             editedAddress = true
         } else if (editedAddress) {
             editedAddress = false
+            if (splitUi.searchingForSplit) splitUi.searchingForSplit = false
             closeIfStillEmpty()
         }
     }
@@ -2059,6 +2085,40 @@ private fun BrowserPageScreen(
             splitController.reset(split.ratio)
         } else {
             cancelSplitPicker()
+        }
+    }
+
+    /** Ends the picker's search editor; a target fills the second half, none returns to the picker. */
+    fun finishSplitSearch(url: String?) {
+        splitUi.searchingForSplit = false
+        finishAddressEdit()
+        if (!url.isNullOrEmpty()) completeSplitWithUrl(url)
+    }
+
+    // Back handling. A split search returns to the picker, and Back on the
+    // picker returns to the single page; then the spaces close first, while
+    // they are open the system back belongs to them, not to the page.
+    BackHandler(enabled = !drawerOpen) {
+        when {
+            splitUi.searchingForSplit && state.isAddressFocused -> finishSplitSearch(null)
+            startingSplitId != null && !state.isAddressFocused -> cancelSplitPicker()
+            state.findVisible -> viewModel.closeFind()
+            // The menu sits over everything, the reader too: it closes first.
+            // Site Settings is a page inside the menu: back returns to the
+            // menu's own page, not out of the browser.
+            state.menuSiteSettings -> viewModel.closeSiteSettings()
+            state.menuExpanded -> viewModel.collapseMenu()
+            state.readerArticle != null -> viewModel.closeReader()
+            else -> when (viewModel.onBackPressed(webView?.canGoBack() == true)) {
+                MiniBrowserViewModel.BackAction.Handled -> Unit
+                // The edit ended: a new page nothing was typed into ends with
+                // it (see the effect below).
+                MiniBrowserViewModel.BackAction.ClearAddressFocus -> focusManager.clearFocus()
+                MiniBrowserViewModel.BackAction.GoBack -> goBackPastError(webView, state, viewModel)
+                MiniBrowserViewModel.BackAction.Dismiss ->
+                    // A page a link opened ends, and its opener comes back.
+                    if (pages.canReturnToOpener(session.id)) pages.close(session.id) else onLeave()
+            }
         }
     }
 
@@ -2578,6 +2638,8 @@ private fun BrowserPageScreen(
             val ridesKeyboard = state.isAddressFocused || keyboardCarriesBar
             val splitScreenDp = Size(maxWidth.value, maxHeight.value)
             val splitUiSideBySide = splitScreenDp.width > splitScreenDp.height
+            val splitPageAspect = splitScreenDp.width /
+                maxOf(1f, splitScreenDp.height - splitTopInsetDp)
             val wantsSplitBar = activeSplit != null && startingSplitId == null &&
                 !(splitUi.morphPane != null && splitUi.morphProgress > 0f)
             val splitGeometry = SplitGeometry(
@@ -2768,11 +2830,15 @@ private fun BrowserPageScreen(
                         onUnlockPage = unlockPageFor,
                         picker = {
                             startingSplitId?.let { firstId ->
-                                SplitPickerPlaceholder(
+                                SplitPagePicker(
                                     pages = pages,
                                     excluding = firstId,
-                                    openPages = openPages,
-                                    onPickPage = ::completeSplit,
+                                    pageAspect = splitPageAspect,
+                                    safeTop = if (splitUiSideBySide) splitTopInsetDp else 0f,
+                                    safeBottom = splitNavigationInsetDp,
+                                    safeLeading = 0f,
+                                    safeTrailing = splitRightInsetDp,
+                                    onPickPage = { pageId -> completeSplit(pageId) },
                                     onSearch = {
                                         if (!splitUi.searchingForSplit) {
                                             splitUi.searchingForSplit = true
@@ -3119,6 +3185,10 @@ private fun BrowserPageScreen(
                         },
                         splitBar = wantsSplitBar,
                         onPillDrag = activePillDrag,
+                        splitActive = activeSplit != null,
+                        onSplitView = ::beginSplitSetup,
+                        onSwapSplit = ::swapSplit,
+                        onSeparateSplit = ::separateSplit,
                         state = state,
                         viewModel = viewModel,
                         signedIn = signedIn,
@@ -3146,7 +3216,7 @@ private fun BrowserPageScreen(
                             viewModel.collapseMenu()
                             sendTarget = effectiveUrl to state.currentTitle
                         },
-                        pageCount = pageCount,
+                        pageCount = tabCount,
                         onOpenPages = onOpenOverview,
                         canReturnToOpener = pages.canReturnToOpener(session.id),
                         onReturnToOpener = { pages.close(session.id) },
@@ -3159,6 +3229,9 @@ private fun BrowserPageScreen(
                         onAddressFocusedChange = viewModel::onAddressFocusChange,
                         onBeginAddressEdit = { if (!barGesture) viewModel.beginAddressEdit() },
                         onCancelAddressEdit = {
+                            if (splitUi.searchingForSplit) {
+                                splitUi.searchingForSplit = false
+                            }
                             AddressEditClose.run(
                                 hideKeyboard = ::hideAddressKeyboard,
                                 then = {
@@ -3168,10 +3241,14 @@ private fun BrowserPageScreen(
                             )
                         },
                         onSubmitAddress = { input ->
-                            val target = viewModel.submitAddress(input)
-                            addressSubmitted = target.isNotEmpty()
-                            openAddressTarget(target)
-                            finishAddressEdit()
+                            if (splitUi.searchingForSplit) {
+                                finishSplitSearch(formatBrowserInput(input))
+                            } else {
+                                val target = viewModel.submitAddress(input)
+                                addressSubmitted = target.isNotEmpty()
+                                openAddressTarget(target)
+                                finishAddressEdit()
+                            }
                         },
                         isPrivate = session.isPrivate.takeIf {
                             PrivateBrowsing.isSupported && session.isBlank(state)
@@ -3180,24 +3257,36 @@ private fun BrowserPageScreen(
                         permissions = session.permissions,
                         translationRules = session.translationRules,
                         onPickSuggestion = { suggestion ->
-                            val target = viewModel.selectSuggestion(suggestion)
-                            addressSubmitted = target.isNotEmpty()
-                            openAddressTarget(target)
-                            finishAddressEdit()
+                            if (splitUi.searchingForSplit) {
+                                finishSplitSearch(SearchSuggestions.target(suggestion, SearchEngines.current))
+                            } else {
+                                val target = viewModel.selectSuggestion(suggestion)
+                                addressSubmitted = target.isNotEmpty()
+                                openAddressTarget(target)
+                                finishAddressEdit()
+                            }
                         },
                         onPickVisit = { visit ->
-                            val target = viewModel.selectVisit(visit)
-                            addressSubmitted = target.isNotEmpty()
-                            openAddressTarget(target)
-                            finishAddressEdit()
+                            if (splitUi.searchingForSplit) {
+                                finishSplitSearch(visit.url)
+                            } else {
+                                val target = viewModel.selectVisit(visit)
+                                addressSubmitted = target.isNotEmpty()
+                                openAddressTarget(target)
+                                finishAddressEdit()
+                            }
                         },
                         // A private page shows none: they belong to the normal profile.
                         essentials = if (session.isPrivate) emptyList() else essentials,
                         onOpenEssential = { url ->
-                            val target = viewModel.submitAddress(url)
-                            addressSubmitted = target.isNotEmpty()
-                            openAddressTarget(target)
-                            finishAddressEdit()
+                            if (splitUi.searchingForSplit) {
+                                finishSplitSearch(url)
+                            } else {
+                                val target = viewModel.submitAddress(url)
+                                addressSubmitted = target.isNotEmpty()
+                                openAddressTarget(target)
+                                finishAddressEdit()
+                            }
                         },
                         onRemoveEssential = { essential ->
                             essential.customId?.let { SearchEssentialsStore.removeCustom(context, it) }

@@ -379,6 +379,11 @@ internal fun MiniBrowserBar(
     splitBar: Boolean = false,
     /** A drag that starts on a split's pill moves the handle (upper half only). */
     onPillDrag: ((SplitPillDrag) -> Unit)? = null,
+    /** The active tab is a split: the menu card offers Swap/Separate Tabs. */
+    splitActive: Boolean = false,
+    onSplitView: () -> Unit = {},
+    onSwapSplit: () -> Unit = {},
+    onSeparateSplit: () -> Unit = {},
     /** A new page still flying in: its search sheet waits below the screen. */
     searchHeld: Boolean = false,
     /** The page's answers: a private page's never reach the phone's. */
@@ -652,6 +657,10 @@ internal fun MiniBrowserBar(
                 onDismiss = viewModel::collapseMenu,
                 onOpenSiteSettings = viewModel::openSiteSettings,
                 onBackToMenu = viewModel::closeSiteSettings,
+                splitActive = splitActive,
+                onSplitView = onSplitView,
+                onSwapSplit = onSwapSplit,
+                onSeparateSplit = onSeparateSplit,
             )
         }
 
