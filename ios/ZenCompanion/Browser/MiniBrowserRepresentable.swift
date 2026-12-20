@@ -343,6 +343,10 @@ final class PageHostView: UIView {
         // A fixed content size keeps the page anchored at the host's top-left
         // while the pane's moving edge clips or reveals the rest.
         let pageSize = contentSize ?? bounds.size
+        // A new host takes over a live page before it has a size of its own.
+        // The page keeps its last one until then: laid out at no width, it
+        // would show itself wrapped into a narrow column for a moment.
+        guard pageSize.width > 0, pageSize.height > 0 else { return }
         let page = Self.screen(CGRect(origin: .zero, size: pageSize), overflow: webViewOverflow)
         current?.frame = page
         let step = bounds.width + Self.pageGap
@@ -365,7 +369,7 @@ final class PageHostView: UIView {
         }
         // The web views now hold their new width: a page zoom is laid out
         // against it, so a rotation has to reach the page's model.
-        if pageSize.width > 0, abs(pageSize.width - laidOutWidth) > 0.5 {
+        if abs(pageSize.width - laidOutWidth) > 0.5 {
             laidOutWidth = pageSize.width
             pageWidthDidChange?(pageSize.width)
         }

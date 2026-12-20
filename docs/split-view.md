@@ -71,9 +71,10 @@ page menu and real tab switcher); it is not the throwaway prototype.
   menu sheet for the active page with its navigation row.
 - **Starting a split.** `Split View` puts the current page in the first pane
   and a picker in the second: other open pages as picture cards, most recent
-  first, plus a search field (`Search or enter address`, resolved with
-  `BrowserInput.resolve` and the user's search engine) and a close button that
-  cancels. The cards have the page's deck proportions (width / height of the
+  first, plus a search field (`Search or enter address`) and a close button that
+  cancels. The field opens the browser's own address editor, empty, with its
+  essentials and suggestions; what is typed or picked there opens in the
+  second pane (`searchesForSplit`), and closing it goes back to the picker. The cards have the page's deck proportions (width / height of the
   page on this screen), the same 16 pt corner and icon-and-name row as the tab
   switcher's cards, and a top-anchored fill crop. Picking a page or submitting
   the field fills the second pane. A split started from a link preview has no
@@ -251,6 +252,10 @@ The store change at the end of leaving a split (and at the start of one) is
 never animated: the browser's root stops or starts running under the status
 bar there, and animating that slid the whole page by the strip's height.
 
+Address editing in a split: the editor sits right above the keyboard for
+either half, and the receding split is cut to the display's corners, so the
+black behind its halves does not show in them.
+
 ## iOS-only for now
 
 The feature and tests are iOS only; Android has not been changed yet. The
@@ -316,8 +321,8 @@ Everything below needs an Android equivalent when the parity change lands:
     and `Separate Tabs` in a split (no new texts; separate from
     the tools card); `Split View` starts with picker in second pane (cards
     most recent first with pictures, search field `Search or enter address`
-    resolved through browser input/search engine, close cancels),
-    picking/submitting fills it;
+    which opens the browser's own empty address editor with suggestions for
+    the second pane, close cancels), picking/submitting fills it;
   - `Swap` keeps the active side, swaps live pages unseen and slides old page
     snapshots out into the gap (horizontal sideways; reduce motion swaps
     without the slide);

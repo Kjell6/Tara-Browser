@@ -66,6 +66,9 @@ struct MiniBrowserView: View {
     /// a submitted address leaves the page alone, a field that went by itself
     /// (a tap off it, the keyboard swiped down) cancels the edit.
     @State private var addressEnding: AddressEnding?
+    /// The address field is open for a new split's second half: what is picked
+    /// or typed opens there, not in the page already on screen.
+    @State private var searchesForSplit = false
     /// Chrome springs stay off while the sheet presents, so the address bar
     /// rides the sheet instead of running a second animation.
     @State private var animateAddressChrome = false
@@ -288,6 +291,15 @@ struct MiniBrowserView: View {
     /// The receded card's corner on screen.
     private static let recededCorner: CGFloat = 40
 
+    /// What the page layer is cut to. A split's halves end in the display's
+    /// own corners on black, so its card needs at least those: a smaller
+    /// corner would leave black showing in them. At rest the display's
+    /// corners hide the cut.
+    private var pageLayerCorner: CGFloat {
+        let receded = pageRecedes ? Self.recededCorner / recededScale : 0
+        return splitShowing ? max(receded, DisplayCorners.radius + 1) : receded
+    }
+
     /// Behind the receded page: the tab switcher's fog.
     private var recededBackdrop: some View { NebelwaldBackground(drifts: pageRecedes) }
 
@@ -486,7 +498,7 @@ struct MiniBrowserView: View {
     /// stays on screen.
     private var chromeHidden: Bool {
         (barCollapsed && !barMinimized) || (model.findBarShown && !showOverview)
-            || (startingSplitPage != nil && !showOverview)
+            || (startingSplitPage != nil && !showOverview && !addressEditing)
     }
 
     private var privateChrome: Bool { model.isPrivate && !overviewControls }
@@ -649,7 +661,8 @@ struct MiniBrowserView: View {
             : MiniBrowserChromeMetrics.maxWidth)
         let bottomInset: CGFloat = splitLayout.map {
             let panel = ($0.size.height - $0.frame.maxY) + splitBarBottomPadding(for: $0)
-            return addressEditing ? max(panel, keyboardOverlap + 10) : panel
+            // Right above the keyboard, whichever half is edited.
+            return addressEditing ? chromeBottomInset : panel
         } ?? (chromeBottomInset + (overviewControls ? MiniBrowserChromeMetrics.overviewDockLift : 0))
         // The bar goes with its pane while the two tabs are pulled apart.
         let pulled = splitLayout.map {
@@ -978,7 +991,7 @@ struct MiniBrowserView: View {
                         .accessibilityLabel(Text("common.cancel"))
                 }
             }
-            .clipShape(RecedingPageClip(radius: pageRecedes ? Self.recededCorner / recededScale : 0))
+            .clipShape(RecedingPageClip(radius: pageLayerCorner))
             .scaleEffect(pageRecedes ? recededScale : 1, anchor: .top)
             .offset(y: pageRecedes ? 6 : 0)
 
@@ -1362,7 +1375,7 @@ struct MiniBrowserView: View {
                         safeLeading: 0,
                         safeTrailing: safeRight,
                         onPickPage: { completeSplit(with: $0) },
-                        onPickURL: { completeSplit(with: $0) },
+                        onSearch: beginSplitSearch,
                         onCancel: cancelSplitPicker
                     )
                 },
@@ -2057,6 +2070,7 @@ private extension MiniBrowserView {
         keyboardOverlap = 0
         guard model.opensWithSearch else {
             holdChromeAnimation()
+            searchesForSplit = false
             editingAddress = false
             startsInSearch = false
             model.restoreAddressDisplay()
@@ -2803,6 +2817,7 @@ private extension MiniBrowserView {
     /// The edit ended and the field let go: the composer goes, and the short
     /// label comes back once the editor is gone.
     private func finishAddressEditing() {
+        searchesForSplit = false
         editingAddress = false
         startsInSearch = false
         DispatchQueue.main.async {
@@ -2890,7 +2905,36 @@ private extension MiniBrowserView {
         )
     }
 
+    /// The picker's search field: the browser's own address editor with its
+    /// suggestions, empty, for the split's second half.
+    private func beginSplitSearch() {
+        guard startingSplitPage != nil, !addressEditing else { return }
+        addressEnding = nil
+        model.setScrollHidesBar(false)
+        model.collapseMenu()
+        model.addressText = ""
+        searchesForSplit = true
+        editingAddress = true
+    }
+
+    /// What was typed or picked in the picker's search opens as the second
+    /// half. Nothing to open just goes back to the picker.
+    private func finishSplitSearch(opening url: URL?) {
+        let first = model
+        endAddressEditing(afterSubmit: true)
+        // Once the field has let go, so its page's label is never written
+        // while it is still being edited.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            first.restoreAddressDisplay()
+            if let url, startingSplitPage != nil { completeSplit(with: url) }
+        }
+    }
+
     private func submitAddress() {
+        if searchesForSplit {
+            finishSplitSearch(opening: BrowserInput.resolve(model.addressText, engine: AppServices.searchEngine.current))
+            return
+        }
         // Resolve first. Closing the field clears the "just submitted" latch,
         // and a text change in between must not start a suggest request.
         model.submitAddress()
@@ -2898,6 +2942,10 @@ private extension MiniBrowserView {
     }
 
     private func pickSuggestion(_ suggestion: String) {
+        if searchesForSplit {
+            finishSplitSearch(opening: SearchSuggestions.target(of: suggestion, engine: AppServices.searchEngine.current))
+            return
+        }
         model.selectSuggestion(suggestion)
         endAddressEditing(afterSubmit: true)
     }
@@ -2905,12 +2953,20 @@ private extension MiniBrowserView {
     /// The list's own row for what was typed runs the Return key's path, so
     /// "example.com" opens as an address and a phrase searches.
     private func pickAddress(_ text: String) {
+        if searchesForSplit {
+            finishSplitSearch(opening: BrowserInput.resolve(text, engine: AppServices.searchEngine.current))
+            return
+        }
         model.addressText = text
         model.submitAddress()
         endAddressEditing(afterSubmit: true)
     }
 
     private func pickVisit(_ visit: BrowserVisit) {
+        if searchesForSplit {
+            finishSplitSearch(opening: URL(string: visit.url))
+            return
+        }
         model.openVisit(visit)
         endAddressEditing(afterSubmit: true)
     }

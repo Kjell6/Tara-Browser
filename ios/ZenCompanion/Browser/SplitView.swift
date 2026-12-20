@@ -1138,11 +1138,9 @@ struct SplitPagePicker: View {
     var safeLeading: CGFloat = 0
     var safeTrailing: CGFloat = 0
     var onPickPage: (OpenPage) -> Void
-    var onPickURL: (URL) -> Void
+    /// Opens the browser's address editor for this half.
+    var onSearch: () -> Void
     var onCancel: () -> Void
-
-    @State private var query = ""
-    @FocusState private var searchFocused: Bool
 
     private var ink: Color { Palette.ink(scheme) }
 
@@ -1184,23 +1182,23 @@ struct SplitPagePicker: View {
                 }
 
                 HStack(spacing: 10) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "magnifyingglass")
-                            .font(.system(size: 15, weight: .semibold))
-                            .opacity(0.6)
-                        TextField("", text: $query, prompt: Text(verbatim: SplitViewText.searchPlaceholder))
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .keyboardType(.webSearch)
-                            .submitLabel(.go)
-                            .focused($searchFocused)
-                            .onSubmit { submit() }
-                            .foregroundStyle(ink)
+                    Button(action: onSearch) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "magnifyingglass")
+                                .font(.system(size: 15, weight: .semibold))
+                                .opacity(0.6)
+                            Text(verbatim: SplitViewText.searchPlaceholder)
+                                .lineLimit(1)
+                                .opacity(0.6)
+                            Spacer(minLength: 0)
+                        }
+                        .foregroundStyle(ink)
+                        .padding(.horizontal, 16)
+                        .frame(height: 46)
+                        .contentShape(Capsule())
+                        .floatingGlassCapsule()
                     }
-                    .foregroundStyle(ink)
-                    .padding(.horizontal, 16)
-                    .frame(height: 46)
-                    .floatingGlassCapsule()
+                    .buttonStyle(GlassPressStyle())
                     .accessibilityLabel(Text(verbatim: SplitViewText.searchPlaceholder))
 
                     Button(action: onCancel) {
@@ -1262,10 +1260,5 @@ struct SplitPagePicker: View {
         }
         .buttonStyle(GlassPressStyle())
         .task { await pages.loadShot(of: page) }
-    }
-
-    private func submit() {
-        guard let url = BrowserInput.resolve(query, engine: AppServices.searchEngine.current) else { return }
-        onPickURL(url)
     }
 }

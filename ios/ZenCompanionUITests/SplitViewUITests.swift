@@ -85,8 +85,9 @@ final class SplitViewUITests: XCTestCase {
         app.buttons["Page B"].tap()
         let addressEditor = app.textViews.firstMatch
         XCTAssertTrue(addressEditor.waitForExistence(timeout: 5), app.debugDescription)
-        attach("top-address-editor")
         XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 5))
+        assertEditorSitsOnTheKeyboard(addressEditor)
+        attach("top-address-editor")
         addressEditor.typeText(server.pageC)
         attach("top-address-typed")
         submitAddress()
@@ -155,6 +156,7 @@ final class SplitViewUITests: XCTestCase {
         let editor = app.textViews.firstMatch
         XCTAssertTrue(editor.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 5))
+        assertEditorSitsOnTheKeyboard(editor)
         attach("bottom-address-editor")
         editor.typeText(server.pageC)
         submitAddress()
@@ -562,6 +564,43 @@ final class SplitViewUITests: XCTestCase {
         attach("handle-long-press")
     }
 
+    func testSearchingForTheSecondPaneShowsTheFieldAndOpensItThere() throws {
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Page B"].waitForExistence(timeout: 20))
+        app.buttons["More"].tap()
+        XCTAssertTrue(app.buttons["Split View"].waitForExistence(timeout: 5))
+        app.buttons["Split View"].tap()
+        let search = app.buttons["Search or enter address"]
+        XCTAssertTrue(search.waitForExistence(timeout: 5), app.debugDescription)
+
+        // The field opens above the keyboard; cancelling goes back to picking.
+        search.tap()
+        let editor = app.textViews.firstMatch
+        XCTAssertTrue(editor.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 5))
+        assertEditorSitsOnTheKeyboard(editor)
+        attach("picker-search")
+        app.buttons.matching(NSPredicate(format: "identifier == 'xmark' AND label == 'Cancel'")).allElementsBoundByIndex
+            .last { $0.isHittable }?.tap()
+        XCTAssertTrue(waitForDisappearance(app.keyboards.element, timeout: 5))
+        XCTAssertTrue(app.buttons["Page A"].waitForExistence(timeout: 4), "The picker is still there")
+        attach("picker-after-cancel")
+
+        // An address opens in the second half; the first keeps its page.
+        search.tap()
+        XCTAssertTrue(editor.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 5))
+        editor.typeText(server.pageC)
+        attach("picker-search-typed")
+        submitAddress()
+        XCTAssertTrue(app.buttons["Split handle"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.staticTexts["Page C"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(app.staticTexts["Page B"].exists, "The first half keeps its page")
+        XCTAssertGreaterThan(app.staticTexts["Page C"].frame.midY, app.staticTexts["Page B"].frame.midY)
+        XCTAssertTrue(app.buttons["Page C"].waitForExistence(timeout: 5), "The new half is active")
+        attach("picker-searched")
+    }
+
     func testDoubleTapOnTheHandleSwapsThePanes() throws {
         app.launch()
         XCTAssertTrue(app.staticTexts["Page B"].waitForExistence(timeout: 20))
@@ -680,6 +719,17 @@ final class SplitViewUITests: XCTestCase {
         let predicate = NSPredicate(format: "exists == false")
         let expectation = XCTNSPredicateExpectation(predicate: predicate, object: element)
         return XCTWaiter.wait(for: [expectation], timeout: timeout) == .completed
+    }
+
+    /// The address editor is right above the keyboard, no hole between them.
+    private func assertEditorSitsOnTheKeyboard(
+        _ editor: XCUIElement, file: StaticString = #filePath, line: UInt = #line
+    ) {
+        Thread.sleep(forTimeInterval: 0.8)
+        let gap = app.keyboards.element.frame.minY - editor.frame.maxY
+        XCTAssertGreaterThan(gap, 0, "The editor is above the keyboard", file: file, line: line)
+        // The keyboard's own row of suggestions may count as outside it.
+        XCTAssertLessThan(gap, 90, "The editor sits on the keyboard", file: file, line: line)
     }
 
     private func openSplitWithPageA() {
