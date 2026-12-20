@@ -108,6 +108,15 @@ struct SplitPaneRadii: Equatable {
     var bottomTrailing: CGFloat
     var topTrailing: CGFloat
 
+    func mixed(with other: SplitPaneRadii, _ t: CGFloat) -> SplitPaneRadii {
+        SplitPaneRadii(
+            topLeading: topLeading + (other.topLeading - topLeading) * t,
+            bottomLeading: bottomLeading + (other.bottomLeading - bottomLeading) * t,
+            bottomTrailing: bottomTrailing + (other.bottomTrailing - bottomTrailing) * t,
+            topTrailing: topTrailing + (other.topTrailing - topTrailing) * t
+        )
+    }
+
     var shape: SplitPaneOutline {
         SplitPaneOutline(
             topLeading: topLeading, bottomLeading: bottomLeading,
@@ -430,11 +439,87 @@ final class SplitController {
     }
 }
 
-/// A picture of each pane taken just before Swap. The old pictures lie over
-/// the swapped-in pages and slide out into the gap while those stay put.
+/// One page as it looked just before Swap.
+struct SplitSwapPicture {
+    var image: UIImage?
+    /// The page in its new pane, taking over in flight: another height can
+    /// lay a page out anew, and that must not show after the landing.
+    var settled: UIImage?
+    /// The page's own color, for where the picture does not reach.
+    var color: Color
+    /// Where its web view was on screen, and where it is after the swap.
+    var from: CGRect
+    var to: CGRect
+    /// How far the swap moved the page's content inside its web view: a page
+    /// at its top starts below the status bar only in the upper pane.
+    var shift: CGFloat = 0
+}
+
+/// Both pages just before Swap, by the pane each one leaves. The pictures
+/// fly; the live pages change places unseen underneath.
 struct SplitSwapSnapshot {
-    var first: UIImage?
-    var second: UIImage?
+    var first: SplitSwapPicture
+    var second: SplitSwapPicture
+    /// The pane whose page leaps over the other one.
+    var leaper: SplitPane
+    /// Reduce Motion: the old pictures only fade out where they are.
+    var fadesOnly = false
+}
+
+/// Swap's choreography at one moment, `t` running evenly from 0 to 1: the
+/// leaping page ducks, jumps over the other one and lands with a bounce,
+/// while the other one shrinks back and slides through underneath.
+struct SplitSwapLeap: Equatable {
+    static let duration: TimeInterval = 0.44
+    /// When the page touches down.
+    static let landing: Double = 0.57
+
+    struct Pose: Equatable {
+        /// The way from the old pane to the new one, 0 to 1.
+        var travel: CGFloat = 0
+        /// Landing bounce along the travel, as a share of the screen.
+        var bounce: CGFloat = 0
+        /// The arc out to the side, 0 to 1.
+        var arc: CGFloat = 0
+        var scale: CGFloat = 1
+        /// Degrees in the screen's plane and into its depth.
+        var tilt: Double = 0
+        var pitch: Double = 0
+        var dim: Double = 0
+    }
+
+    var leaper: Pose
+    var other: Pose
+    var handleScale: CGFloat
+    /// The pictures give way to the live pages once everything is at rest.
+    var opacity: Double
+
+    init(_ time: CGFloat) {
+        let t = min(1, max(0, Double(time)))
+        func smooth(_ x: Double) -> Double {
+            let x = min(1, max(0, x))
+            return x * x * (3 - 2 * x)
+        }
+        func bump(_ from: Double, _ to: Double) -> Double {
+            t <= from || t >= to ? 0 : sin(.pi * (t - from) / (to - from))
+        }
+        let run = min(1, max(0, (t - 0.05) / 0.55))
+        let air = bump(0.05, 0.62)
+        let since = t - Self.landing
+        let land = since > 0 ? exp(-since * 12) * sin(since * 22) : 0
+        let behind = bump(0, 0.64)
+        leaper = Pose(
+            travel: smooth(run), bounce: land * 0.016, arc: air,
+            scale: 1 - 0.05 * bump(0, 0.14) + 0.07 * air - 0.05 * land,
+            tilt: 5 * air, pitch: 13 * sin(run * .pi * 2)
+        )
+        other = Pose(
+            travel: smooth((t - 0.03) / 0.55), bounce: land * 0.012,
+            scale: 1 - 0.2 * behind - 0.03 * land, dim: 0.5 * behind
+        )
+        handleScale = max(0, (1 - 1.6 * air) * (1 + 0.35 * land))
+        opacity = 1 - smooth((t - 0.86) / 0.14)
+    }
 }
 
 /// The split between the whole screen and its card, in the screen's own
@@ -638,6 +723,108 @@ private struct SplitPaneWindow: Shape {
     }
 }
 
+/// Swap on screen: the two page pictures change places over the live pages,
+/// which have already done so. A view of its own, so that only the pictures
+/// are laid out anew on each frame.
+private struct SplitSwapFlight: View, Animatable {
+    let snapshot: SplitSwapSnapshot
+    let size: CGSize
+    let geo: SplitGeometry
+    var progress: CGFloat
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    var body: some View {
+        // Standing still, the old pictures just fade.
+        let leap = SplitSwapLeap(snapshot.fadesOnly ? 0 : progress)
+        ZStack(alignment: .topLeading) {
+            Color.black
+            Capsule()
+                .fill(Color.white.opacity(0.5))
+                .frame(
+                    width: geo.sideBySide ? SplitStyle.handleThickness : SplitStyle.handleRestLength,
+                    height: geo.sideBySide ? SplitStyle.handleRestLength : SplitStyle.handleThickness
+                )
+                .scaleEffect(leap.handleScale)
+                .position(x: geo.handleFrame.midX, y: geo.handleFrame.midY)
+            picture(snapshot.leaper == .first ? .second : .first, pose: leap.other)
+            picture(snapshot.leaper, pose: leap.leaper)
+        }
+        .frame(width: size.width, height: size.height)
+        .compositingGroup()
+        .opacity(snapshot.fadesOnly ? 1 - Double(progress) : leap.opacity)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func picture(_ side: SplitPane, pose: SplitSwapLeap.Pose) -> some View {
+        let page = side == .first ? snapshot.first : snapshot.second
+        let target: SplitPane = side == .first ? .second : .first
+        let old = geo.paneFrame(side)
+        let new = geo.paneFrame(target)
+        let t = pose.travel
+        func mix(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * t }
+        let width = max(0, mix(old.width, new.width))
+        let height = max(0, mix(old.height, new.height))
+        let shape = SplitStyle.paneRadii(side: side, sideBySide: geo.sideBySide)
+            .mixed(with: SplitStyle.paneRadii(side: target, sideBySide: geo.sideBySide), t)
+            .shape
+        let along: CGFloat = (side == .first ? 1 : -1) * pose.bounce
+        let x = mix(old.midX, new.midX)
+            + (geo.sideBySide ? along * size.width : pose.arc * size.width * 0.08)
+        let y = mix(old.midY, new.midY)
+            + (geo.sideBySide ? -pose.arc * size.height * 0.09 : along * size.height)
+        // The other way round the page leans and pitches the other way.
+        let way: Double = (side == .first ? 1 : -1) * (geo.sideBySide ? -1 : 1)
+        return ZStack(alignment: .topLeading) {
+            page.color
+            if let image = page.image {
+                Image(uiImage: image)
+                    .resizable()
+                    .frame(
+                        width: max(0, mix(page.from.width, page.to.width)),
+                        height: max(0, page.from.height * mix(1, page.to.width / max(1, page.from.width)))
+                    )
+                    .offset(
+                        x: mix(page.from.minX - old.minX, page.to.minX - new.minX),
+                        y: mix(page.from.minY - old.minY, page.to.minY - new.minY + page.shift)
+                    )
+            }
+            if let settled = page.settled {
+                Image(uiImage: settled)
+                    .resizable()
+                    .frame(
+                        width: max(0, mix(page.from.width, page.to.width)),
+                        height: max(0, page.to.height * mix(page.from.width / max(1, page.to.width), 1))
+                    )
+                    .offset(
+                        x: mix(page.from.minX - old.minX, page.to.minX - new.minX),
+                        y: page.to.minY - new.minY
+                    )
+                    .transition(.opacity)
+            }
+            Color.black.opacity(pose.dim)
+        }
+        .frame(width: width, height: height, alignment: .topLeading)
+        .clipShape(shape)
+        .background {
+            shape.fill(Color.black)
+                .shadow(color: .black.opacity(0.6 * Double(pose.arc)), radius: 26 * pose.arc, y: 18 * pose.arc)
+        }
+        .scaleEffect(pose.scale)
+        .rotation3DEffect(
+            .degrees(-pose.pitch * way),
+            axis: geo.sideBySide ? (x: 0, y: 1, z: 0) : (x: 1, y: 0, z: 0),
+            perspective: 0.3
+        )
+        .rotationEffect(.degrees(pose.tilt * way))
+        .position(x: x, y: y)
+    }
+}
+
 /// The real split: two real pages, the gap and its handle, the drag that
 /// resizes or closes a pane, and (for a split being started) the picker in
 /// the second pane. It fills the screen; the browser's chrome sits over the
@@ -661,7 +848,7 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
     /// The page's own color, taking over the split's black as a pane fills
     /// the screen.
     var morphBackground: Color = .black
-    /// Pictures of both pages just before Swap, laid over the swapped-in
+    /// Pictures of both pages just before Swap, flying over the swapped-in
     /// pages while the old ones slide out towards the handle.
     var swapSnapshot: SplitSwapSnapshot? = nil
     var swapSlide: CGFloat = 0
@@ -692,16 +879,15 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
     /// True while a finger is on the handle, also when the drag is cancelled.
     @GestureState private var handleHeld = false
 
-    var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>, AnimatablePair<CGFloat, AnimatablePair<CGFloat, Double>>> {
+    var animatableData: AnimatablePair<CGFloat, AnimatablePair<CGFloat, AnimatablePair<CGFloat, Double>>> {
         get {
             AnimatablePair(
-                AnimatablePair(morphProgress, swapSlide),
+                morphProgress,
                 AnimatablePair(flight?.lift ?? 0, AnimatablePair(flight?.cut ?? 0, flight?.cover ?? 0))
             )
         }
         set {
-            morphProgress = newValue.first.first
-            swapSlide = newValue.first.second
+            morphProgress = newValue.first
             flight?.lift = newValue.second.first
             flight?.cut = newValue.second.second.first
             flight?.cover = newValue.second.second.second
@@ -763,8 +949,12 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
                         .transition(.identity)
                 }
                 if let swapSnapshot {
-                    swapSnapshotView(swapSnapshot, geo: geo, sideBySide: sideBySide)
-                        .onAppear { onSwapSnapshotAppear() }
+                    SplitSwapFlight(
+                        snapshot: swapSnapshot, size: proxy.size, geo: geo, progress: swapSlide
+                    )
+                    .zIndex(3)
+                    .transition(.identity)
+                    .onAppear { onSwapSnapshotAppear() }
                 }
                 handleView(geo)
             }
@@ -940,42 +1130,6 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
     }
 
     // MARK: - Handle
-
-    @ViewBuilder
-    private func swapSnapshotView(
-        _ snapshots: SplitSwapSnapshot, geo: SplitGeometry, sideBySide: Bool
-    ) -> some View {
-        if let image = snapshots.first {
-            swapSnapshotPane(image, side: .first, geo: geo, sideBySide: sideBySide)
-        }
-        if let image = snapshots.second {
-            swapSnapshotPane(image, side: .second, geo: geo, sideBySide: sideBySide)
-        }
-    }
-
-    /// One old page picture clipped to its pane and sliding into the gap,
-    /// uncovering the page already swapped in underneath.
-    private func swapSnapshotPane(
-        _ image: UIImage, side: SplitPane, geo: SplitGeometry, sideBySide: Bool
-    ) -> some View {
-        let frame = geo.paneFrame(side)
-        let shape = SplitStyle.paneRadii(side: side, sideBySide: sideBySide).shape
-        let travel = (sideBySide ? frame.width : frame.height) + geo.gap
-        let direction: CGFloat = side == .first ? 1 : -1
-        let dx = sideBySide ? direction * travel * swapSlide : 0
-        let dy = sideBySide ? 0 : direction * travel * swapSlide
-        return ZStack {
-            Image(uiImage: image)
-                .resizable()
-                .frame(width: max(0, frame.width), height: max(0, frame.height))
-                .offset(x: dx, y: dy)
-        }
-        .frame(width: max(0, frame.width), height: max(0, frame.height))
-        .clipShape(shape)
-        .position(x: frame.midX, y: frame.midY)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
 
     @ViewBuilder
     private func handleView(_ geo: SplitGeometry) -> some View {

@@ -262,6 +262,26 @@ The feature and tests are iOS only; Android has not been changed yet. The
 existing platform-parity rule is intentionally deferred for this branch until
 Android catches up.
 
+## Fifth round: Swap leaps (20 Dec 2026)
+
+Swap no longer slides the old pictures into the gap. The page of the active
+pane ducks, leaps over the other one and lands with a bounce and a soft tap,
+while the other one shrinks, darkens and slides through underneath
+(`SplitSwapLeap`, 0.44 s, one even clock with the easing inside). Only
+pictures fly; the live pages change places unseen underneath and the pictures
+fade into them at the end. A picture follows its page to the place and scroll
+offset the live one has after the swap, so the status bar inset moving from one
+pane to the other does not make it jump, and in the air it turns into a second
+picture taken in the new pane, since another height can lay a page out anew. Reduce Motion fades in 0.2 s. A page
+behind a lock, in the reader or showing an error swaps without pictures, as its
+web view would show something else.
+
+Both halves have a bar now. The active one is open, the other one is folded to
+the small pill with its address, as after scrolling. Touching a half (or its
+pill) opens its bar while the other one folds, so nothing travels between them.
+Both pages keep clear of their bar. The resting pill hides while the address is
+edited, the split flies to its card, tabs are swiped or a half is pulled shut.
+
 ## For Android later
 
 Everything below needs an Android equivalent when the parity change lands:
@@ -306,7 +326,8 @@ Everything below needs an Android equivalent when the parity change lands:
   - both pages work at once: any touch reaches the page on the first touch
     while also activating its pane and moving the bar, via a passive
     simultaneous touch recognizer that never cancels touches;
-  - active pane only gets the real bottom bar at that pane's bottom;
+  - active pane gets the real bottom bar at that pane's bottom, the other one
+    the small address pill; activating trades them (one opens, one folds);
   - stable page layout size + clipping during handle drag (anchored pane
     top-left; final size once on release, no jump; portrait max-height,
     sideways start-width), same freeze for Equal Size;
@@ -323,9 +344,8 @@ Everything below needs an Android equivalent when the parity change lands:
     most recent first with pictures, search field `Search or enter address`
     which opens the browser's own empty address editor with suggestions for
     the second pane, close cancels), picking/submitting fills it;
-  - `Swap` keeps the active side, swaps live pages unseen and slides old page
-    snapshots out into the gap (horizontal sideways; reduce motion swaps
-    without the slide);
+  - `Swap` keeps the active side, swaps live pages unseen and lets the old
+    page snapshots leap (see "Fifth round"; reduce motion only fades them);
   - link preview extra `Open in Split View` button (no picker) using the live
     preview;
   - all existing active-chrome gestures: swipe bar to neighbouring tabs (split

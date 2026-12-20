@@ -274,6 +274,8 @@ struct MiniBrowserChrome<NavBar: View>: View {
     /// The active tab is a split: the navigation bar sits small in the dock's
     /// middle, in place of the new-page button.
     var splitBar = false
+    /// Drawn for the page in front, not for a split's resting half.
+    var isFront = true
     /// The page menu's Split View row was tapped.
     var onSplitView: () -> Void = {}
     /// The page menu's split rows while the active tab is a split.
@@ -537,11 +539,10 @@ struct MiniBrowserChrome<NavBar: View>: View {
         // Chrome, not content: the rows have fixed 44pt metrics, so type stops
         // at the first accessibility size instead of overflowing the bar.
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-        // The chrome is drawn for the page on screen, and only for it, so its
-        // own appearance — and a switch of tabs — is what tells a page it is
-        // the one in front now.
-        .onChange(of: ObjectIdentifier(model), initial: true) {
-            model.pageDidBecomeActive()
+        // This chrome's appearance, a switch of tabs and, in a split, taking
+        // over from the other half's tell a page it is the one in front now.
+        .onChange(of: isFront ? ObjectIdentifier(model) : nil, initial: true) { _, front in
+            if front != nil { model.pageDidBecomeActive() }
         }
     }
 

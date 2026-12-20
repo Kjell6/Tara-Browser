@@ -106,6 +106,30 @@ final class SplitViewTests: XCTestCase {
         XCTAssertEqual(pages.split(split.id)?.ratio ?? 0, 2 / 3, accuracy: 0.0001)
     }
 
+    func testSwapLeapStartsAndEndsAtRest() {
+        let start = SplitSwapLeap(0)
+        XCTAssertEqual(start.leaper, SplitSwapLeap.Pose())
+        XCTAssertEqual(start.other, SplitSwapLeap.Pose())
+        XCTAssertEqual(start.opacity, 1)
+
+        let end = SplitSwapLeap(1)
+        for pose in [end.leaper, end.other] {
+            XCTAssertEqual(pose.travel, 1, accuracy: 0.0001)
+            XCTAssertEqual(pose.bounce, 0, accuracy: 0.001)
+            XCTAssertEqual(pose.scale, 1, accuracy: 0.001)
+            XCTAssertEqual(pose.arc, 0)
+            XCTAssertEqual(pose.tilt, 0)
+            XCTAssertEqual(pose.pitch, 0, accuracy: 0.0001)
+            XCTAssertEqual(pose.dim, 0)
+        }
+        XCTAssertEqual(end.opacity, 0)
+
+        let middle = SplitSwapLeap(0.4)
+        XCTAssertGreaterThan(middle.leaper.scale, 1, "The leaping page comes forward")
+        XCTAssertLessThan(middle.other.scale, 0.85, "The other one makes room")
+        XCTAssertEqual(middle.opacity, 1)
+    }
+
     func testSwapExchangesPanesAndKeepsTheActiveSide() {
         let pages = store()
         let first = pages.open(url: a)

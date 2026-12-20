@@ -58,7 +58,7 @@ final class SplitViewUITests: XCTestCase {
         let topField = app.textFields["Bottom input"]
         topField.tap()
         XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 5), "First touch focuses the top field")
-        XCTAssertTrue(app.buttons["Page B"].waitForExistence(timeout: 4), "Top pane becomes active alongside the touch")
+        XCTAssertTrue(waitForActive("Page B", timeout: 4), "Top pane becomes active alongside the touch")
         topField.typeText("hello top")
         attach("top-typing")
         XCTAssertEqual(topField.value as? String, "hello top")
@@ -70,7 +70,7 @@ final class SplitViewUITests: XCTestCase {
         let bottomField = app.textFields["Top input"]
         bottomField.tap()
         XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 5), "First touch focuses the bottom field")
-        XCTAssertTrue(app.buttons["Page A"].waitForExistence(timeout: 4), "Bottom pane becomes active alongside the touch")
+        XCTAssertTrue(waitForActive("Page A", timeout: 4), "Bottom pane becomes active alongside the touch")
         bottomField.typeText("hello bottom")
         attach("bottom-typing")
         XCTAssertEqual(bottomField.value as? String, "hello bottom")
@@ -81,7 +81,7 @@ final class SplitViewUITests: XCTestCase {
         // (c) Searching from the top pane's address bar loads the result in
         // that pane and leaves the bottom page alone.
         app.staticTexts["Page B"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["Page B"].waitForExistence(timeout: 4), "Top pane active for address search")
+        XCTAssertTrue(waitForActive("Page B", timeout: 4), "Top pane active for address search")
         app.buttons["Page B"].tap()
         let addressEditor = app.textViews.firstMatch
         XCTAssertTrue(addressEditor.waitForExistence(timeout: 5), app.debugDescription)
@@ -148,7 +148,7 @@ final class SplitViewUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.staticTexts["Page B"].waitForExistence(timeout: 20))
         openSplitWithPageA()
-        XCTAssertTrue(app.buttons["Page A"].waitForExistence(timeout: 5), "Bottom pane is active")
+        XCTAssertTrue(waitForActive("Page A", timeout: 5), "Bottom pane is active")
         attach("bottom-split")
 
         // Search from the bottom pane's address bar.
@@ -200,7 +200,7 @@ final class SplitViewUITests: XCTestCase {
         let leftField = app.textFields["Bottom input"]
         leftField.tap()
         XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 5), "First touch focuses the left field")
-        XCTAssertTrue(app.buttons["Page B"].waitForExistence(timeout: 4), "Left pane becomes active alongside the touch")
+        XCTAssertTrue(waitForActive("Page B", timeout: 4), "Left pane becomes active alongside the touch")
         leftField.typeText("left")
         XCTAssertEqual(leftField.value as? String, "left")
         attach("landscape-left-typing")
@@ -208,7 +208,7 @@ final class SplitViewUITests: XCTestCase {
         let rightField = app.textFields["Top input"]
         rightField.tap()
         XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 5), "First touch focuses the right field")
-        XCTAssertTrue(app.buttons["Page A"].waitForExistence(timeout: 4), "Right pane becomes active alongside the touch")
+        XCTAssertTrue(waitForActive("Page A", timeout: 4), "Right pane becomes active alongside the touch")
         rightField.typeText("right")
         XCTAssertEqual(rightField.value as? String, "right")
         attach("landscape-right-typing")
@@ -216,7 +216,7 @@ final class SplitViewUITests: XCTestCase {
 
         // Search from the left pane's address bar.
         app.staticTexts["Page B"].tap()
-        XCTAssertTrue(app.buttons["Page B"].waitForExistence(timeout: 4))
+        XCTAssertTrue(waitForActive("Page B", timeout: 4))
         app.buttons["Page B"].tap()
         let editor = app.textViews.firstMatch
         XCTAssertTrue(editor.waitForExistence(timeout: 5), app.debugDescription)
@@ -231,7 +231,7 @@ final class SplitViewUITests: XCTestCase {
 
         // Search from the right pane's address bar.
         app.staticTexts["Page A"].tap()
-        XCTAssertTrue(app.buttons["Page A"].waitForExistence(timeout: 4))
+        XCTAssertTrue(waitForActive("Page A", timeout: 4))
         app.buttons["Page A"].tap()
         XCTAssertTrue(editor.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 5))
@@ -317,7 +317,7 @@ final class SplitViewUITests: XCTestCase {
 
         // Top pane (Page B): activate, scroll and follow its own link.
         app.staticTexts["Page B"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["Page B"].waitForExistence(timeout: 4), app.debugDescription)
+        XCTAssertTrue(waitForActive("Page B", timeout: 4), app.debugDescription)
         let topTitle = app.staticTexts["Page B"].firstMatch
         let topStart = topTitle.frame.minY
         let topFrom = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
@@ -390,14 +390,14 @@ final class SplitViewUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.staticTexts["Page B"].waitForExistence(timeout: 20))
         openSplitWithPageA()
-        XCTAssertTrue(app.buttons["Page A"].waitForExistence(timeout: 4), "Bottom pane starts active")
+        XCTAssertTrue(waitForActive("Page A", timeout: 4), "Bottom pane starts active")
 
         // First touch on the inactive top pane's field focuses it and moves
         // the active bar there in the same touch.
         let topField = app.textFields["Bottom input"]
         topField.tap()
         XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 5), "Inactive field takes the first touch")
-        XCTAssertTrue(app.buttons["Page B"].waitForExistence(timeout: 4), "Top pane becomes active alongside the touch")
+        XCTAssertTrue(waitForActive("Page B", timeout: 4), "Top pane becomes active alongside the touch")
         topField.typeText("first")
         XCTAssertEqual(topField.value as? String, "first")
         attach("first-touch-types-inactive-top")
@@ -409,7 +409,7 @@ final class SplitViewUITests: XCTestCase {
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72))
             .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.58)))
         XCTAssertLessThan(bottomHeading.frame.minY, bottomStart - 10, "Inactive bottom page scrolls on the first touch")
-        XCTAssertTrue(app.buttons["Page A"].waitForExistence(timeout: 4), "Bottom pane becomes active alongside the scroll")
+        XCTAssertTrue(waitForActive("Page A", timeout: 4), "Bottom pane becomes active alongside the scroll")
         attach("first-touch-scrolls-inactive-bottom")
 
         // Scroll the now-inactive top pane on the first touch.
@@ -418,7 +418,7 @@ final class SplitViewUITests: XCTestCase {
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.34))
             .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.20)))
         XCTAssertLessThan(topHeading.frame.minY, topStart - 10, "Inactive top page scrolls on the first touch")
-        XCTAssertTrue(app.buttons["Page B"].waitForExistence(timeout: 4), "Top pane becomes active alongside the scroll")
+        XCTAssertTrue(waitForActive("Page B", timeout: 4), "Top pane becomes active alongside the scroll")
         attach("first-touch-scrolls-inactive-top")
     }
 
@@ -436,7 +436,7 @@ final class SplitViewUITests: XCTestCase {
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.80))
             .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.70)))
         Thread.sleep(forTimeInterval: 0.8)
-        XCTAssertTrue(app.buttons["Page A"].waitForExistence(timeout: 4), "Bottom pane active")
+        XCTAssertTrue(waitForActive("Page A", timeout: 4), "Bottom pane active")
 
         let topField = app.textFields["Bottom input"]
         let bottomField = app.textFields["Top input"]
@@ -503,7 +503,7 @@ final class SplitViewUITests: XCTestCase {
         card.tap()
         let handle = app.buttons["Split handle"]
         XCTAssertTrue(handle.waitForExistence(timeout: 5), app.debugDescription)
-        XCTAssertTrue(app.buttons["Page A"].waitForExistence(timeout: 4), "Page A starts active in the bottom pane")
+        XCTAssertTrue(waitForActive("Page A", timeout: 4), "Page A starts active in the bottom pane")
 
         // In a split the same card offers Swap and Separate Tabs.
         app.buttons["More"].tap()
@@ -528,14 +528,14 @@ final class SplitViewUITests: XCTestCase {
         let topY = topHeading.exists ? topHeading.frame.midY : .infinity
         let bottomY = bottomHeading.exists ? bottomHeading.frame.midY : -.infinity
         XCTAssertLessThan(topY, bottomY, "Swap moves Page A to the upper pane")
-        XCTAssertTrue(app.buttons["Page B"].waitForExistence(timeout: 4), "The active side stays the bottom one, now Page B")
+        XCTAssertTrue(waitForActive("Page B", timeout: 4), "The active side stays the bottom one, now Page B")
         attach("swap-after")
 
         // Both pages work after the swap, each on the first touch.
         let topField = app.textFields["Top input"]
         topField.tap()
         XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 5), "Upper page takes the first touch after swap")
-        XCTAssertTrue(app.buttons["Page A"].waitForExistence(timeout: 4), "Upper page becomes active on the first touch")
+        XCTAssertTrue(waitForActive("Page A", timeout: 4), "Upper page becomes active on the first touch")
         topField.typeText("after swap top")
         XCTAssertEqual(topField.value as? String, "after swap top")
         attach("swap-type-top")
@@ -544,7 +544,7 @@ final class SplitViewUITests: XCTestCase {
         let bottomField = app.textFields["Bottom input"]
         bottomField.tap()
         XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 5), "Lower page takes the first touch after swap")
-        XCTAssertTrue(app.buttons["Page B"].waitForExistence(timeout: 4), "Lower page becomes active on the first touch")
+        XCTAssertTrue(waitForActive("Page B", timeout: 4), "Lower page becomes active on the first touch")
         bottomField.typeText("after swap bottom")
         XCTAssertEqual(bottomField.value as? String, "after swap bottom")
         attach("swap-type-bottom")
@@ -685,7 +685,7 @@ final class SplitViewUITests: XCTestCase {
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.65))
             .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.38)))
         XCTAssertLessThan(leftHeading.frame.minY, leftStart - 10, "Inactive left page scrolls on the first touch")
-        XCTAssertTrue(app.buttons["Page B"].waitForExistence(timeout: 4), "Left pane becomes active alongside the scroll")
+        XCTAssertTrue(waitForActive("Page B", timeout: 4), "Left pane becomes active alongside the scroll")
         attach("landscape-inactive-scrolled")
 
         // Drag the handle from 15 pt left of the visible gap (inside the
@@ -710,6 +710,24 @@ final class SplitViewUITests: XCTestCase {
     }
 
     // MARK: - Helpers
+
+    /// Both halves show their address; the active one's stands in the open
+    /// bar, right beside the tabs button.
+    private func waitForActive(_ title: String, timeout: TimeInterval) -> Bool {
+        let address = app.buttons[title].firstMatch
+        let tabs = app.buttons.matching(NSPredicate(format: "label ENDSWITH 'open pages'")).firstMatch
+        let deadline = Date().addingTimeInterval(timeout)
+        repeat {
+            if address.exists, tabs.exists {
+                let across = address.frame.midX - tabs.frame.midX
+                if abs(address.frame.midY - tabs.frame.midY) < 12, across > 0, across < app.frame.width / 2 {
+                    return true
+                }
+            }
+            Thread.sleep(forTimeInterval: 0.1)
+        } while Date() < deadline
+        return false
+    }
 
     private func attach(_ name: String) {
         let attachment = XCTAttachment(screenshot: app.screenshot())
