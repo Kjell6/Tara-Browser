@@ -180,6 +180,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import de.kjell.zencompanion.R
 import de.kjell.zencompanion.data.BrowserVisit
 import de.kjell.zencompanion.data.SitePermissionStore
@@ -371,6 +372,13 @@ internal fun MiniBrowserBar(
      */
     minimized: Boolean = false,
     onExpand: () -> Unit = {},
+    /**
+     * A split's active bar: one row (pages, address pill, menu) that folds into
+     * the 24 dp split pill when [minimized]. Hidden while a picker has no bar.
+     */
+    splitBar: Boolean = false,
+    /** A drag that starts on a split's pill moves the handle (upper half only). */
+    onPillDrag: ((SplitPillDrag) -> Unit)? = null,
     /** A new page still flying in: its search sheet waits below the screen. */
     searchHeld: Boolean = false,
     /** The page's answers: a private page's never reach the phone's. */
@@ -449,6 +457,7 @@ internal fun MiniBrowserBar(
             blockingSettings.isOn(BlockCategory.TRACKERS, blockingHost))
 
     val motion = MaterialTheme.motionScheme
+    val reducedMotion = rememberReducedMotion()
     // 0 with the full bar, 1 with the pill. One spring drives the pill's
     // size, the label's scale, the glyphs' fade and the dock folding away, so
     // they move as one piece and a tap halfway turns it around smoothly.
@@ -709,8 +718,9 @@ internal fun MiniBrowserBar(
                 .drawBehind {
                     val fade = 1f - sheetAlpha
                     // On the browser's own bar the ground under the strip
-                    // (`barGround`) shows through instead.
-                    if (fade > 0f && barGlow == null) drawRect(zen.background, alpha = fade)
+                    // (`barGround`) shows through instead. A split's bar
+                    // floats over its pane, so it paints no strip of its own.
+                    if (!splitBar && fade > 0f && barGlow == null) drawRect(zen.background, alpha = fade)
                     // Under the open menu the controls stand on the sheet's
                     // colour themselves, reaching a hair up under the sheet:
                     // the ground below is laid out in dp and the rows in
@@ -742,15 +752,17 @@ internal fun MiniBrowserBar(
                 .widthIn(max = ZenLayout.MaxContentWidth + 32.dp)
                 // The background starts above the address row: it should not end
                 // hard against it.
-                .padding(start = 16.dp, end = 16.dp, top = TopGap)
+                .padding(start = 16.dp, end = 16.dp, top = if (splitBar) 0.dp else TopGap)
                 .onGloballyPositioned { onControlsTop(it.boundsInWindow().top) },
         ) {
             // The bar turns into the composer in place. In minimal mode the
             // upper slot comes back while the address is edited, and while the
             // menu is open: the bar then reads as in standard mode, over the
-            // page rather than taking room from it.
+            // page rather than taking room from it. A split's active bar only
+            // shows this row while the address is edited: its resting row is
+            // the one-row dock below.
             AnimatedVisibility(
-                visible = !hidesTopBar || state.menuExpanded,
+                visible = if (splitBar) state.isAddressFocused else (!hidesTopBar || state.menuExpanded),
                 enter = fadeIn(motion.fastEffectsSpec()) +
                     expandVertically(motion.defaultSpatialSpec(), expandFrom = Alignment.Bottom),
                 exit = fadeOut(motion.fastEffectsSpec()) +
@@ -781,37 +793,62 @@ internal fun MiniBrowserBar(
                             onTogglePrivate = onTogglePrivate,
                         )
                     } else {
-                        SwipeableNavBar(swipe = swipe, peeks = barFull, swipes = !minimized) {
-                            NavBar(
-                                canGoBack = state.canGoBack || canReturnToOpener,
-                                canGoForward = state.canGoForward,
-                                effectiveUrl = effectiveUrl,
-                                pageFailed = state.pageError != null,
-                                certificateException = state.loadedUnderCertificateException,
-                                title = state.currentTitle,
-                                isLoading = state.isLoading,
-                                progress = state.progress,
-                                onBack = if (state.canGoBack) onBack else onReturnToOpener,
-                                onForward = onForward,
-                                onReload = onReload,
-                                onStop = onStop,
-                                onHardReload = onHardReload,
-                                onReloadWithoutBlocking = if (canReloadWithoutBlocking) {
-                                    onReloadWithoutBlocking
-                                } else {
-                                    null
-                                },
-                                onBeginAddressEdit = onBeginAddressEdit,
-                                barColor = barColor,
-                                mini = mini,
-                                minimized = minimized,
-                                onExpand = onExpand,
-                            )
+                        if (!splitBar) {
+                            SwipeableNavBar(swipe = swipe, peeks = barFull, swipes = !minimized) {
+                                NavBar(
+                                    canGoBack = state.canGoBack || canReturnToOpener,
+                                    canGoForward = state.canGoForward,
+                                    effectiveUrl = effectiveUrl,
+                                    pageFailed = state.pageError != null,
+                                    certificateException = state.loadedUnderCertificateException,
+                                    title = state.currentTitle,
+                                    isLoading = state.isLoading,
+                                    progress = state.progress,
+                                    onBack = if (state.canGoBack) onBack else onReturnToOpener,
+                                    onForward = onForward,
+                                    onReload = onReload,
+                                    onStop = onStop,
+                                    onHardReload = onHardReload,
+                                    onReloadWithoutBlocking = if (canReloadWithoutBlocking) {
+                                        onReloadWithoutBlocking
+                                    } else {
+                                        null
+                                    },
+                                    onBeginAddressEdit = onBeginAddressEdit,
+                                    barColor = barColor,
+                                    mini = mini,
+                                    minimized = minimized,
+                                    onExpand = onExpand,
+                                )
+                            }
                         }
                     }
                 }
             }
 
+            if (splitBar) {
+                if (!state.isAddressFocused) {
+                    SplitActiveBarRow(
+                        minimized = minimized,
+                        state = state,
+                        effectiveUrl = effectiveUrl,
+                        pageCount = pageCount,
+                        onOpenPages = onOpenPages,
+                        onBeginAddressEdit = onBeginAddressEdit,
+                        onToggleMenu = {
+                            if (state.menuExpanded) {
+                                viewModel.collapseMenu()
+                            } else {
+                                beforeMenu { viewModel.toggleMenu() }
+                            }
+                        },
+                        onExpand = onExpand,
+                        onPillDrag = onPillDrag,
+                        swipe = swipe,
+                        reduceMotion = reducedMotion,
+                    )
+                }
+            } else {
             val navigationInset = dockNavigationInset()
             val keyboard = WindowInsets.ime
             val dockAlpha by animateFloatAsState(
@@ -885,6 +922,102 @@ internal fun MiniBrowserBar(
                     }
                 }
             }
+            }
+        }
+    }
+}
+
+/**
+ * The active split bar's one row: page count, the address pill, the page
+ * menu. Scrolled away it folds into the 24 dp pill (tap expands, a drag from
+ * the upper half's pill feeds the handle).
+ */
+@Composable
+private fun SplitActiveBarRow(
+    minimized: Boolean,
+    state: MiniBrowserViewModel.State,
+    effectiveUrl: String,
+    pageCount: Int,
+    onOpenPages: () -> Unit,
+    onBeginAddressEdit: () -> Unit,
+    onToggleMenu: () -> Unit,
+    onExpand: () -> Unit,
+    onPillDrag: ((SplitPillDrag) -> Unit)?,
+    swipe: PageSwipe,
+    reduceMotion: Boolean,
+) {
+    val zen = LocalZenColors.current
+    val domain = if (effectiveUrl.isNotEmpty()) {
+        addressDisplay(effectiveUrl)
+    } else {
+        stringResource(R.string.browser_search_placeholder)
+    }
+    if (minimized) {
+        Box(
+            modifier = Modifier.fillMaxWidth().height(SplitPillHeightDp.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            SplitPill(
+                label = domain,
+                onTap = onExpand,
+                onDrag = onPillDrag,
+                reduceMotion = reduceMotion,
+            )
+        }
+        return
+    }
+    SwipeTouchArea(swipe = swipe, allowsUp = true) {
+        Row(
+            modifier = Modifier.fillMaxWidth().height(SplitActiveBarHeightDp.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val pagesDescription = pluralStringResource(R.plurals.browser_page_count, pageCount, pageCount)
+            DockButton(
+                icon = Icons.Outlined.Add,
+                description = pagesDescription,
+                tint = zen.ink,
+                width = PageDockSide,
+                height = PageDockSide,
+                onClick = onOpenPages,
+                modifier = Modifier.semantics { contentDescription = pagesDescription },
+                container = zen.chrome,
+                face = { color -> PageCountBadge(count = pageCount, color = color, small = true) },
+            )
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .widthIn(min = 96.dp, max = 220.dp)
+                        .height(40.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(zen.chrome)
+                        .clickable(onClick = onBeginAddressEdit)
+                        .padding(horizontal = 16.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = domain,
+                        color = if (effectiveUrl.isEmpty()) zen.ink.copy(alpha = 0.6f) else zen.ink,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            DockButton(
+                icon = if (state.menuExpanded) Icons.Outlined.Close else Icons.Outlined.MoreVert,
+                description = stringResource(
+                    if (state.menuExpanded) R.string.browser_close_menu else R.string.browser_more,
+                ),
+                tint = zen.ink,
+                width = PageDockSide,
+                height = PageDockSide,
+                onClick = onToggleMenu,
+                container = zen.chrome,
+            )
         }
     }
 }

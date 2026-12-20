@@ -2552,7 +2552,7 @@ private fun BrowserPageScreen(
             .then(recededBackdrop),
         color = Color.Transparent,
     ) {
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .then(if (splitShowing) Modifier else Modifier.statusBarsPadding()),
@@ -2576,6 +2576,90 @@ private fun BrowserPageScreen(
                 }
             }
             val ridesKeyboard = state.isAddressFocused || keyboardCarriesBar
+            val splitScreenDp = Size(maxWidth.value, maxHeight.value)
+            val splitUiSideBySide = splitScreenDp.width > splitScreenDp.height
+            val wantsSplitBar = activeSplit != null && startingSplitId == null &&
+                !(splitUi.morphPane != null && splitUi.morphProgress > 0f)
+            val splitGeometry = SplitGeometry(
+                size = splitScreenDp,
+                ratio = splitController.shownRatio,
+                sideBySide = splitUiSideBySide,
+                gap = SplitStyle.gap * (1f - splitController.closeShut),
+                morphPane = splitUi.morphPane,
+                morphProgress = splitUi.morphProgress,
+                morphTarget = Rect(0f, 0f, splitScreenDp.width, splitScreenDp.height),
+            )
+            val activeSplitSide = activeSplit?.sideOf(session.id)
+            val activeBarFrame = if (wantsSplitBar && activeSplitSide != null) {
+                splitChromeFrame(
+                    splitGeometry,
+                    activeSplitSide,
+                    splitUiSideBySide,
+                    splitLeftInsetDp,
+                    splitRightInsetDp,
+                )
+            } else {
+                null
+            }
+            val activeBarPulled = if (activeBarFrame != null && activeSplitSide != null) {
+                splitController.pullOffset(
+                    activeSplitSide,
+                    staying = splitUi.morphPane,
+                    progress = splitUi.morphProgress,
+                )
+            } else {
+                Offset.Zero
+            }
+            val splitTouchesBottom = activeBarFrame?.let { it.bottom >= splitScreenDp.height - 1f } ?: false
+            val splitBarBottomGap = if (barMinimized) {
+                splitPillBottomGap(splitTouchesBottom, splitNavigationInsetDp)
+            } else {
+                splitActiveBottomGap(splitTouchesBottom, splitNavigationInsetDp)
+            }
+            val imeBottomDp = with(density) { keyboard.getBottom(this).toDp().value }
+            val splitPanelBottom = if (activeBarFrame != null) {
+                splitScreenDp.height - activeBarFrame.bottom + splitBarBottomGap
+            } else {
+                0f
+            }
+            val splitBarBottomInset = if (ridesKeyboard) {
+                maxOf(splitPanelBottom, imeBottomDp + 10f)
+            } else {
+                splitPanelBottom
+            }
+            val splitBarWidth = if (activeBarFrame != null) {
+                minOf(activeBarFrame.width, ZenLayout.MaxContentWidth.value + 32f)
+            } else {
+                0f
+            }
+            val splitBarXOffsetDp = if (activeBarFrame != null) {
+                (activeBarFrame.left + activeBarFrame.width / 2f) -
+                    splitScreenDp.width / 2f + activeBarPulled.x
+            } else {
+                0f
+            }
+            val activePillDrag: ((SplitPillDrag) -> Unit)? =
+                if (wantsSplitBar && activeSplitSide == SplitPane.FIRST && !splitUiSideBySide) {
+                    { drag -> splitController.pillDrag = drag }
+                } else {
+                    null
+                }
+            val restingSplitPage = activeSplit?.otherId(session.id)?.let { pages.store.page(it) }
+            val restingSplitSession = remember(restingSplitPage?.id) {
+                restingSplitPage?.let { pages.session(it.id) }
+            }
+            val restingSplitSide = restingSplitPage?.let { activeSplit?.sideOf(it.id) }
+            val restingSplitHidden = state.isAddressFocused || state.menuExpanded ||
+                !pageVisible || splitUi.morphPane != null ||
+                splitController.closingPane != null || splitController.closing ||
+                barGesture || pages.peek != null
+            val activeChromeShown = chromeShown && (startingSplitId == null || state.isAddressFocused)
+            val restingPillDrag: ((SplitPillDrag) -> Unit)? =
+                if (wantsSplitBar && restingSplitSide == SplitPane.FIRST && !splitUiSideBySide) {
+                    { drag -> splitController.pillDrag = drag }
+                } else {
+                    null
+                }
             Box(Modifier.fillMaxSize()) {
             // Page pane: the page ends where the collapsed bar begins. The open
             // menu draws over the page instead of pushing it up.
@@ -3000,18 +3084,32 @@ private fun BrowserPageScreen(
             }
 
             AnimatedVisibility(
-                visible = chromeShown,
+                visible = activeChromeShown,
                 enter = slideInVertically(initialOffsetY = { it }),
                 exit = slideOutVertically(targetOffsetY = { it }),
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .graphicsLayer { alpha = chromeAlpha() }
-                    // Only the address composer rides the keyboard. A page
-                    // field must not push the whole bar up into the page.
-                    .then(if (ridesKeyboard) Modifier.imePadding() else Modifier),
+                modifier = if (wantsSplitBar && activeBarFrame != null) {
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = splitBarBottomInset.dp)
+                        .offset {
+                            IntOffset(
+                                (splitBarXOffsetDp * density.density).roundToInt(),
+                                (activeBarPulled.y * density.density).roundToInt(),
+                            )
+                        }
+                        .width(splitBarWidth.coerceAtLeast(1f).dp)
+                        .graphicsLayer { alpha = chromeAlpha() }
+                } else {
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .graphicsLayer { alpha = chromeAlpha() }
+                        // Only the address composer rides the keyboard. A page
+                        // field must not push the whole bar up into the page.
+                        .then(if (ridesKeyboard) Modifier.imePadding() else Modifier)
+                },
             ) {
                 ZenTheme(darkTheme = chromeIsDark, jumps = colorJumps, systemInk = session.isPrivate) {
-                    CompositionLocalProvider(LocalBarGlow provides barGlow) {
+                    CompositionLocalProvider(LocalBarGlow provides if (splitShowing) null else barGlow) {
                     MiniBrowserBar(
                         searchHeld = session.holdsSearch,
                         minimized = barMinimized,
@@ -3019,6 +3117,8 @@ private fun BrowserPageScreen(
                             barHidden = false
                             scroll.downRun = 0
                         },
+                        splitBar = wantsSplitBar,
+                        onPillDrag = activePillDrag,
                         state = state,
                         viewModel = viewModel,
                         signedIn = signedIn,
@@ -3231,6 +3331,30 @@ private fun BrowserPageScreen(
                     )
                     }
                 }
+            }
+
+            if (
+                wantsSplitBar &&
+                restingSplitPage != null &&
+                restingSplitSession != null &&
+                restingSplitSide != null
+            ) {
+                SplitRestingPillOverlay(
+                    controller = splitController,
+                    side = restingSplitSide,
+                    restingSession = restingSplitSession,
+                    splitInsets = SplitLayoutInsets(
+                        top = splitTopInsetDp,
+                        left = splitLeftInsetDp,
+                        right = splitRightInsetDp,
+                        navigation = splitNavigationInsetDp,
+                        singleClearance = singleClearanceDp,
+                    ),
+                    visible = !restingSplitHidden,
+                    reduceMotion = reduceMotion,
+                    onActivate = { activateSplitHalf(restingSplitPage.id) },
+                    onPillDrag = restingPillDrag,
+                )
             }
 
             if (imeVisible && !ridesKeyboard) {

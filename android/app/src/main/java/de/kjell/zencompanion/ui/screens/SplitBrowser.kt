@@ -1,24 +1,25 @@
 package de.kjell.zencompanion.ui.screens
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.EaseInOut
-import androidx.compose.animation.core.EaseOut
-import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -31,26 +32,47 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import de.kjell.zencompanion.R
 import de.kjell.zencompanion.data.OpenPage
 import de.kjell.zencompanion.data.SplitPane
 import de.kjell.zencompanion.ui.browser.BrowserPages
+import de.kjell.zencompanion.ui.browser.PageSession
 import de.kjell.zencompanion.ui.components.Favicon
 import de.kjell.zencompanion.ui.theme.LocalZenColors
 import de.kjell.zencompanion.ui.theme.chrome
+import kotlin.math.hypot
 import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * State of the split UI while a split (or its picker) is on screen. The store
@@ -75,8 +97,8 @@ class SplitUiState(val controller: SplitController) {
     /** The picker's search uses the first page's address editor for the split. */
     var searchingForSplit by mutableStateOf(false)
 
-    /** The split's bar slots need a resting pill that fades in after landing. */
-    var restingBarShown by mutableStateOf(false)
+    /** A gesture on the bar owns the release, not a tap on the address. */
+    var barGesture by mutableStateOf(false)
 }
 
 @Composable
@@ -143,7 +165,7 @@ internal fun splitPaneContentSize(
     geo: SplitGeometry,
     controller: SplitController,
     morphPane: SplitPane?,
-): androidx.compose.ui.geometry.Size? {
+): Size? {
     val ratio = controller.contentRatio ?: return null
     if (morphPane != null || controller.closing) return null
     if (geo.sideBySide) {
@@ -166,7 +188,211 @@ internal fun splitPaneContentSize(
         )
         settled.paneFrame(side).height
     }
-    return androidx.compose.ui.geometry.Size(geo.size.width, height)
+    return Size(geo.size.width, height)
+}
+
+/**
+ * Where a pane's bar sits sideways: inside the side safe-area strips, the way
+ * iOS trims the split chrome's frame (iOS `splitChromeLayout`).
+ */
+internal fun splitChromeFrame(
+    geo: SplitGeometry,
+    side: SplitPane,
+    sideBySide: Boolean,
+    leftInset: Float,
+    rightInset: Float,
+): Rect {
+    val frame = geo.paneFrame(side)
+    if (!sideBySide) return frame
+    return if (side == SplitPane.FIRST) {
+        val leading = max(frame.left, leftInset)
+        Rect(leading, frame.top, frame.right, frame.bottom)
+    } else {
+        val trailing = min(frame.right, geo.size.width - rightInset)
+        Rect(frame.left, frame.top, trailing, frame.bottom)
+    }
+}
+
+/**
+ * The small 24 dp address pill of a split's bar: the active bar folded away,
+ * or the resting half's address. A tap opens/activates, a drag from the upper
+ * half's pill feeds [SplitPillDrag] to the handle (measured on the screen, since
+ * the pill moves with its pane).
+ */
+@Composable
+internal fun SplitPill(
+    label: String,
+    modifier: Modifier = Modifier,
+    onTap: () -> Unit,
+    onDrag: ((SplitPillDrag) -> Unit)? = null,
+    enabled: Boolean = true,
+    reduceMotion: Boolean = false,
+) {
+    val zen = LocalZenColors.current
+    val density = LocalDensity.current.density
+    var pressed by remember { mutableStateOf(false) }
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 1.1f else 1f,
+        animationSpec = tween(if (reduceMotion) 0 else 110),
+        label = "splitPillPress",
+    )
+    val place = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val tapState = rememberUpdatedState(onTap)
+    val dragState = rememberUpdatedState(onDrag)
+    val enabledState = rememberUpdatedState(enabled)
+    fun rootPoint(local: Offset): Offset =
+        place[0]?.takeIf { it.isAttached }?.localToRoot(local) ?: local
+
+    val gesture = if (enabled) {
+        Modifier
+            .onPlaced { place[0] = it }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    down.consume()
+                    pressed = true
+                    val startRoot = rootPoint(down.position)
+                    val startedAt = down.uptimeMillis
+                    var dragging = false
+                    var movedFar = false
+                    var done = false
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                change.consume()
+                                if (dragging) {
+                                    dragState.value?.invoke(SplitPillDrag.Ended)
+                                } else if (!movedFar && change.uptimeMillis - startedAt <= 550) {
+                                    if (enabledState.value) tapState.value()
+                                }
+                                done = true
+                                break
+                            }
+                            val here = rootPoint(change.position)
+                            val dx = (here.x - startRoot.x) / density
+                            val dy = (here.y - startRoot.y) / density
+                            val distance = hypot(dx.toDouble(), dy.toDouble()).toFloat()
+                            if (!dragging && distance >= 10f && dragState.value != null) {
+                                dragging = true
+                                pressed = false
+                            }
+                            if (!dragging && distance >= 24f) {
+                                movedFar = true
+                                pressed = false
+                            }
+                            if (dragging) {
+                                dragState.value?.invoke(SplitPillDrag.Moved(Size(dx, dy)))
+                            }
+                            change.consume()
+                        }
+                    } finally {
+                        pressed = false
+                        if (!done && dragging) {
+                            dragState.value?.invoke(SplitPillDrag.Cancelled)
+                        }
+                    }
+                }
+            }
+            .semantics { contentDescription = label }
+    } else {
+        Modifier
+    }
+
+    Box(
+        modifier
+            .then(gesture)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
+            .height(SplitPillHeightDp.dp)
+            .widthIn(max = 220.dp)
+            .clip(RoundedCornerShape(50))
+            .background(zen.chrome),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            color = zen.ink,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 10.dp),
+        )
+    }
+}
+
+/**
+ * The resting half's small pill over the split stage: positioned against its
+ * pane's foot, moving with the pane while the tabs are pulled apart, fading in
+ * over 0.3 s after the split lands and hidden while its pane's chrome is out of
+ * the way.
+ */
+@Composable
+internal fun SplitRestingPillOverlay(
+    controller: SplitController,
+    side: SplitPane,
+    restingSession: PageSession,
+    splitInsets: SplitLayoutInsets,
+    visible: Boolean,
+    reduceMotion: Boolean,
+    onActivate: () -> Unit,
+    onPillDrag: ((SplitPillDrag) -> Unit)?,
+) {
+    val state by restingSession.viewModel.state.collectAsState()
+    val url = state.currentUrl.ifEmpty { restingSession.startUrl.ifEmpty { state.failedUrl } }
+    val label = if (url.isEmpty()) {
+        androidx.compose.ui.res.stringResource(R.string.browser_search_placeholder)
+    } else {
+        addressDisplay(url)
+    }
+    val alpha by animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = tween(
+            durationMillis = if (visible) 300 else 120,
+            easing = androidx.compose.animation.core.EaseOut,
+        ),
+        label = "splitRestingPill",
+    )
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val density = LocalDensity.current.density
+        val screen = Size(maxWidth.value, maxHeight.value)
+        val sideBySide = screen.width > screen.height
+        val geo = SplitGeometry(
+            size = screen,
+            ratio = controller.shownRatio,
+            sideBySide = sideBySide,
+            gap = SplitStyle.gap * (1f - controller.closeShut),
+            morphPane = null,
+            morphProgress = 0f,
+        )
+        val frame = splitChromeFrame(geo, side, sideBySide, splitInsets.left, splitInsets.right)
+        val pulled = controller.pullOffset(side, staying = null, progress = 0f)
+        val touchesBottom = frame.bottom >= screen.height - 1f
+        val bottomInset = screen.height - frame.bottom +
+            splitPillBottomGap(touchesBottom, splitInsets.navigation)
+        val centerOffset = (frame.left + frame.width / 2f) - screen.width / 2f + pulled.x
+        SplitPill(
+            label = label,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = bottomInset.dp)
+                .offset {
+                    IntOffset(
+                        (centerOffset * density).roundToInt(),
+                        (pulled.y * density).roundToInt(),
+                    )
+                }
+                .graphicsLayer { this.alpha = alpha },
+            onTap = onActivate,
+            onDrag = onPillDrag,
+            enabled = visible,
+            reduceMotion = reduceMotion,
+        )
+    }
 }
 
 /**
@@ -206,7 +432,11 @@ internal fun SplitPickerPlaceholder(
                 color = zen.ink,
             )
             IconButton(onClick = onCancel) {
-                Icon(Icons.Outlined.Close, contentDescription = stringResourceCancel(), tint = zen.ink)
+                Icon(
+                    Icons.Outlined.Close,
+                    contentDescription = androidx.compose.ui.res.stringResource(R.string.common_cancel),
+                    tint = zen.ink,
+                )
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -219,7 +449,12 @@ internal fun SplitPickerPlaceholder(
                 .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Outlined.Search, contentDescription = null, tint = zen.ink.copy(alpha = 0.6f), modifier = Modifier.size(18.dp))
+            Icon(
+                Icons.Outlined.Search,
+                contentDescription = null,
+                tint = zen.ink.copy(alpha = 0.6f),
+                modifier = Modifier.size(18.dp),
+            )
             Spacer(Modifier.width(8.dp))
             Text(
                 text = SplitViewText.searchPlaceholder,
@@ -262,6 +497,3 @@ internal fun SplitPickerPlaceholder(
         }
     }
 }
-
-@Composable
-private fun stringResourceCancel(): String = androidx.compose.ui.res.stringResource(de.kjell.zencompanion.R.string.common_cancel)
