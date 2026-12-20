@@ -215,6 +215,11 @@ internal fun MiniBrowserWebView(
      * and the page it belongs to with it.
      */
     answerJavaScriptDialogsInline: Boolean = false,
+    /**
+     * A finger came down on the page, observed without consuming: in a split
+     * this makes that pane the active half on the very first touch.
+     */
+    onTouchDown: (() -> Unit)? = null,
 ) {
     // The factory runs once; read the live callbacks instead of the first values.
     val addressFocused by rememberUpdatedState(isAddressFocused)
@@ -232,6 +237,7 @@ internal fun MiniBrowserWebView(
     val hitLongPress by rememberUpdatedState(onHitLongPress)
     val pullRefresh by rememberUpdatedState(onPullRefresh)
     val webViewReleased by rememberUpdatedState(onWebViewReleased)
+    val touchDown by rememberUpdatedState(onTouchDown)
     val translationMessage by rememberUpdatedState(onTranslationMessage)
     val documentLoaded by rememberUpdatedState(onDocumentLoaded)
     val routeChange by rememberUpdatedState(onRouteChange)
@@ -489,6 +495,7 @@ internal fun MiniBrowserWebView(
                             origin[0] + event.x,
                             origin[1] + event.y,
                         )
+                        touchDown?.invoke()
                     }
                     false
                 }
