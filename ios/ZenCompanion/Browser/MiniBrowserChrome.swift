@@ -2307,6 +2307,8 @@ struct BrowserNavigationBar: View {
     /// between the two instead of one bar replacing the other.
     var minimized = false
     var onExpand: () -> Void = {}
+    /// A drag that starts on the pill moves the split's handle (beside its gap).
+    var onPillDrag: ((SplitPillDrag) -> Void)?
     /// The pill was tapped open: the controls wait for the glass to grow
     /// before they show. A scroll keeps the bar's own motion for them.
     var expandsFromTap = false
@@ -2452,7 +2454,8 @@ struct BrowserNavigationBar: View {
                 // low, and a finger landing just beside it should still hit.
                 PillPressTarget(
                     onPressChange: { pillPressed = $0 },
-                    onTap: onExpand
+                    onTap: onExpand,
+                    onDrag: onPillDrag
                 )
                 .padding(.horizontal, -MiniBrowserChromeMetrics.minimizedHitOutset)
                 .padding(.top, -MiniBrowserChromeMetrics.minimizedHitOutset * (splitPlace == nil ? 0.75 : 1))
@@ -2592,6 +2595,8 @@ struct MiniBrowserTopBar: View {
     var minimized = false
     /// A tap on the minimized pill brings the full bar back.
     var onExpand: () -> Void = {}
+    /// A drag that starts on the pill moves the split's handle (beside its gap).
+    var onPillDrag: ((SplitPillDrag) -> Void)?
     /// The bar is opening from a tap on the pill, not from a scroll.
     var expandsFromTap = false
     var onToggleMenu: () -> Void = {}
@@ -2677,6 +2682,7 @@ struct MiniBrowserTopBar: View {
                 offersReloadWithoutBlocking: model.offersReloadWithoutBlocking,
                 minimized: minimized,
                 onExpand: onExpand,
+                onPillDrag: onPillDrag,
                 expandsFromTap: expandsFromTap,
                 splitPlace: splitPlace
             )

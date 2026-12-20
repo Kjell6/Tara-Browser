@@ -784,6 +784,9 @@ struct MiniBrowserView: View {
                         revealsNewPage: revealingNewPage,
                         minimized: minimized,
                         onExpand: isFront ? expandFromPill : { if let page { activateSplitHalf(page) } },
+                        // The upper half's pill lies right above the gap.
+                        onPillDrag: splitLayout.map { $0.pane == .first && !$0.sideBySide } == true
+                            ? { splitController.pillDrag = $0 } : nil,
                         expandsFromTap: expandingFromTap || expandingAfterPeek,
                         onToggleMenu: toggleMenu,
                         isAddressFocused: $isAddressFocused,

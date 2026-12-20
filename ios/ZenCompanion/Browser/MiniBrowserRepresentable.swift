@@ -475,11 +475,17 @@ struct PillPressTarget: UIViewRepresentable {
     /// How far the finger may wander past the edge before the press lets go.
     static let slop: CGFloat = 24
 
+    /// How far the finger moves before a press turns into a drag.
+    static let dragThreshold: CGFloat = 10
+
     var onPressChange: (Bool) -> Void
     var onTap: () -> Void
+    /// Set on a pill beside a split's gap: the pill covers part of the
+    /// handle's strip there, so a drag that starts on it moves the handle.
+    var onDrag: ((SplitPillDrag) -> Void)?
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(onPressChange: onPressChange, onTap: onTap)
+        Coordinator(onPressChange: onPressChange, onTap: onTap, onDrag: onDrag)
     }
 
     func makeUIView(context: Context) -> UIView {
@@ -499,6 +505,7 @@ struct PillPressTarget: UIViewRepresentable {
     func updateUIView(_ uiView: UIView, context: Context) {
         context.coordinator.onPressChange = onPressChange
         context.coordinator.onTap = onTap
+        context.coordinator.onDrag = onDrag
     }
 
     static func dismantleUIView(_ uiView: UIView, coordinator: Coordinator) {
@@ -508,14 +515,22 @@ struct PillPressTarget: UIViewRepresentable {
     final class Coordinator: NSObject {
         var onPressChange: (Bool) -> Void
         var onTap: () -> Void
+        var onDrag: ((SplitPillDrag) -> Void)?
+        /// On the screen, not on the pill: the pill moves along with the handle.
+        private var startPoint: CGPoint = .zero
+        private var dragging = false
         private var startedAt: CFTimeInterval = 0
         /// Still a candidate for a tap: short enough and on the pill.
         private var live = false
         private var timeout: DispatchWorkItem?
 
-        init(onPressChange: @escaping (Bool) -> Void, onTap: @escaping () -> Void) {
+        init(
+            onPressChange: @escaping (Bool) -> Void, onTap: @escaping () -> Void,
+            onDrag: ((SplitPillDrag) -> Void)?
+        ) {
             self.onPressChange = onPressChange
             self.onTap = onTap
+            self.onDrag = onDrag
         }
 
         @objc func pressed(_ recognizer: UILongPressGestureRecognizer) {
@@ -523,17 +538,34 @@ struct PillPressTarget: UIViewRepresentable {
             switch recognizer.state {
             case .began:
                 startedAt = CACurrentMediaTime()
+                startPoint = recognizer.location(in: nil)
                 setLive(true)
                 let work = DispatchWorkItem { [weak self] in self?.setLive(false) }
                 timeout = work
                 DispatchQueue.main.asyncAfter(deadline: .now() + PillPressTarget.tapLimit, execute: work)
             case .changed:
+                if let onDrag {
+                    let point = recognizer.location(in: nil)
+                    let move = CGSize(width: point.x - startPoint.x, height: point.y - startPoint.y)
+                    if !dragging, hypot(move.width, move.height) >= PillPressTarget.dragThreshold {
+                        dragging = true
+                        setLive(false)
+                    }
+                    if dragging {
+                        onDrag(.moved(move))
+                        return
+                    }
+                }
                 let inside = view.bounds
                     .insetBy(dx: -PillPressTarget.slop, dy: -PillPressTarget.slop)
                     .contains(recognizer.location(in: view))
                 if !inside { setLive(false) }
             case .ended:
                 let tapped = live && CACurrentMediaTime() - startedAt <= PillPressTarget.tapLimit
+                if dragging {
+                    dragging = false
+                    onDrag?(.ended)
+                }
                 cancel()
                 if tapped { onTap() }
             default:
@@ -545,6 +577,10 @@ struct PillPressTarget: UIViewRepresentable {
             timeout?.cancel()
             timeout = nil
             setLive(false)
+            if dragging {
+                dragging = false
+                onDrag?(.cancelled)
+            }
         }
 
         private func setLive(_ value: Bool) {

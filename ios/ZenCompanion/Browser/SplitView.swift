@@ -302,11 +302,21 @@ struct SplitGeometry {
     }
 }
 
+/// A drag on the address pill beside the gap, handed on to the handle.
+enum SplitPillDrag: Equatable {
+    /// How far the finger is from where it came down.
+    case moved(CGSize)
+    case ended
+    case cancelled
+}
+
 /// The split's live state, shared by the panes, the handle and the browser's
 /// chrome placement. One controller lives in the browser view.
 @MainActor
 @Observable
 final class SplitController {
+    /// A drag under way on the upper half's pill; the handle follows it.
+    var pillDrag: SplitPillDrag?
     /// The handle's current place. During a drag this includes the resisted
     /// overshoot; otherwise it is the split's saved ratio.
     var ratio: CGFloat = 0.5
@@ -1173,6 +1183,14 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             onSwap()
         })
+        .onChange(of: controller.pillDrag) { _, drag in
+            switch drag {
+            case .moved(let translation): dragHandle(translation, geo: geo)
+            case .ended: releaseHandle()
+            case .cancelled: if controller.axis != nil { settleHandle() }
+            case nil: break
+            }
+        }
         .onChange(of: handleHeld) { _, held in
             guard !held else { return }
             // The system can take a drag away without ending it. After a
@@ -1196,39 +1214,43 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
         // there never reaches the page underneath.
         DragGesture(minimumDistance: 0, coordinateSpace: .global)
             .updating($handleHeld) { _, held, _ in held = true }
-            .onChanged { value in
-                guard !controller.closing else { return }
-                if controller.axis == nil {
-                    guard let axis = SplitHandleAxis.of(value.translation, sideBySide: geo.sideBySide) else { return }
-                    // While picking there is only one tab: nothing to pull apart.
-                    controller.axis = second == nil ? .resize : axis
-                    controller.dragOrigin = value.translation
-                    if controller.axis == .resize { controller.beginDrag() }
-                }
-                let dx = value.translation.width - controller.dragOrigin.width
-                let dy = value.translation.height - controller.dragOrigin.height
-                if controller.axis == .pullApart {
-                    controller.apply(SplitSidePull.compute(travel: geo.sideBySide ? dy : dx))
-                } else {
-                    resize(by: geo.sideBySide ? dx : dy, geo: geo)
-                }
-            }
-            .onEnded { _ in
-                guard controller.axis != nil, !controller.closing else { return }
-                if controller.sideArmed {
-                    controller.axis = nil
-                    // The active page comes back into place and grows into the
-                    // whole screen while the other leaves it.
-                    onSeparate()
-                } else if controller.armed, let side = controller.closingPane, let second {
-                    controller.axis = nil
-                    controller.beginClosing()
-                    // The browser grows the other pane over this one.
-                    onPullShut(side == .first ? first : second)
-                } else {
-                    settleHandle()
-                }
-            }
+            .onChanged { dragHandle($0.translation, geo: geo) }
+            .onEnded { _ in releaseHandle() }
+    }
+
+    private func dragHandle(_ translation: CGSize, geo: SplitGeometry) {
+        guard !controller.closing, morphPane == nil else { return }
+        if controller.axis == nil {
+            guard let axis = SplitHandleAxis.of(translation, sideBySide: geo.sideBySide) else { return }
+            // While picking there is only one tab: nothing to pull apart.
+            controller.axis = second == nil ? .resize : axis
+            controller.dragOrigin = translation
+            if controller.axis == .resize { controller.beginDrag() }
+        }
+        let dx = translation.width - controller.dragOrigin.width
+        let dy = translation.height - controller.dragOrigin.height
+        if controller.axis == .pullApart {
+            controller.apply(SplitSidePull.compute(travel: geo.sideBySide ? dy : dx))
+        } else {
+            resize(by: geo.sideBySide ? dx : dy, geo: geo)
+        }
+    }
+
+    private func releaseHandle() {
+        guard controller.axis != nil, !controller.closing else { return }
+        if controller.sideArmed {
+            controller.axis = nil
+            // The active page comes back into place and grows into the
+            // whole screen while the other leaves it.
+            onSeparate()
+        } else if controller.armed, let side = controller.closingPane, let second {
+            controller.axis = nil
+            controller.beginClosing()
+            // The browser grows the other pane over this one.
+            onPullShut(side == .first ? first : second)
+        } else {
+            settleHandle()
+        }
     }
 
     private func resize(by move: CGFloat, geo: SplitGeometry) {
