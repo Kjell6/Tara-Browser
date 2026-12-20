@@ -10,6 +10,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import de.kjell.zencompanion.data.SplitPane
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.exp
@@ -146,9 +147,6 @@ object SplitStyle {
         )
     }
 }
-
-/** The two panes of a split: top/bottom upright, left/right sideways. */
-enum class SplitPane { FIRST, SECOND }
 
 /** A pane's four corners, interpolated on its way into the whole screen (dp). */
 data class SplitPaneRadii(

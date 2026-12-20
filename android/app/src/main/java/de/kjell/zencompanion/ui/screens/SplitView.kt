@@ -15,8 +15,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -48,7 +48,10 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalContext
+import de.kjell.zencompanion.data.SplitPane
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -477,19 +480,22 @@ private fun SplitPaneSlot(
                     }
                 },
         ) {
-            if (contentSize != null) {
-                Box(
-                    Modifier.requiredSize(
-                        contentSize.width.coerceAtLeast(0f).dp,
-                        contentSize.height.coerceAtLeast(0f).dp,
-                    ),
-                ) {
-                    content(params)
-                }
-            } else {
-                Box(Modifier.fillMaxSize()) {
-                    content(params)
-                }
+            // One call site for both sizes: a second one would build the page's
+            // web view anew as a drag begins. Held to the pane's top left, so a
+            // page larger than its pane never shifts.
+            Box(
+                if (contentSize != null) {
+                    Modifier
+                        .wrapContentSize(Alignment.TopStart, unbounded = true)
+                        .size(
+                            contentSize.width.coerceAtLeast(0f).dp,
+                            contentSize.height.coerceAtLeast(0f).dp,
+                        )
+                } else {
+                    Modifier.fillMaxSize()
+                },
+            ) {
+                content(params)
             }
         }
 
@@ -702,8 +708,14 @@ fun SplitHandle(
         }
     }
 
+    // The strip moves along with the finger, so a drag is measured on the
+    // screen: in the strip's own coordinates it would chase itself.
+    val stripPlace = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    fun onScreen(local: Offset): Offset =
+        stripPlace[0]?.takeIf { it.isAttached }?.localToRoot(local) ?: local
+
     val gestureModifier = if (enabled) {
-        Modifier.pointerInput(enabled, density, viewConfiguration) {
+        Modifier.onPlaced { stripPlace[0] = it }.pointerInput(enabled, density, viewConfiguration) {
             if (!enabled) return@pointerInput
             var lastTapUp = Long.MIN_VALUE
             var lastTapDown = Offset.Zero
@@ -714,7 +726,7 @@ fun SplitHandle(
                         pass = PointerEventPass.Main,
                     )
                     down.consume()
-                    val start = down.position
+                    val start = onScreen(down.position)
                     var moved = false
                     var up: PointerInputChange? = null
                     var released = false
@@ -728,8 +740,9 @@ fun SplitHandle(
                                 up = change
                                 break
                             }
-                            val mdx = change.position.x - start.x
-                            val mdy = change.position.y - start.y
+                            val point = onScreen(change.position)
+                            val mdx = point.x - start.x
+                            val mdy = point.y - start.y
                             if (
                                 !moved &&
                                 hypot(mdx.toDouble(), mdy.toDouble()) > viewConfiguration.touchSlop

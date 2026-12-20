@@ -13,7 +13,7 @@ import de.kjell.zencompanion.ui.screens.SplitFlight
 import de.kjell.zencompanion.ui.screens.SplitHandleAxis
 import de.kjell.zencompanion.ui.screens.SplitHandleDrag
 import de.kjell.zencompanion.ui.screens.SplitHaptic
-import de.kjell.zencompanion.ui.screens.SplitPane
+import de.kjell.zencompanion.data.SplitPane
 import de.kjell.zencompanion.ui.screens.SplitPaneRadii
 import de.kjell.zencompanion.ui.screens.SplitPillDrag
 import de.kjell.zencompanion.ui.screens.SplitSidePull
