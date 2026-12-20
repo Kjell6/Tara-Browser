@@ -1285,6 +1285,8 @@ struct SplitPagePicker: View {
     let excluding: String
     let scheme: ColorScheme
     let safeBottom: CGFloat
+    /// The status bar over this half: an iPad held sideways has one there.
+    var safeTop: CGFloat = 0
     /// The page shape of the screen the split sits on (width / height).
     let pageAspect: CGFloat
     /// The side safe-area strip where the pane meets the screen edge.
@@ -1307,7 +1309,7 @@ struct SplitPagePicker: View {
         GeometryReader { proxy in
             let bottom = max(16, safeBottom > 0 ? safeBottom - 8 : 20)
             let searchHeight: CGFloat = 46
-            let topPadding: CGFloat = 24
+            let topPadding = max(24, safeTop + 12)
             let titleHeight: CGFloat = 18
             let titleGap: CGFloat = 8
             let aspect = max(0.25, min(3, pageAspect))

@@ -1428,6 +1428,7 @@ struct MiniBrowserView: View {
                         excluding: stage.first.id,
                         scheme: scheme,
                         safeBottom: safeBottom,
+                        safeTop: splitPaneTopInset(side: .second),
                         pageAspect: pageCardAspect,
                         safeLeading: 0,
                         safeTrailing: safeRight,
