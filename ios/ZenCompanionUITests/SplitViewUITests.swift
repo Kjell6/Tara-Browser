@@ -370,9 +370,10 @@ final class SplitViewUITests: XCTestCase {
             .withOffset(CGVector(dx: pages.maxX + 30, dy: pages.midY))
 
         beside.press(forDuration: 0.05, thenDragTo: beside.withOffset(CGVector(dx: 60, dy: -300)))
-        // The card of the tab on screen adds that to its label.
-        let card = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label BEGINSWITH %@", "Page B · Page A,")).firstMatch
+        // A card in the deck or a cell in the grid, whichever was used last;
+        // only the deck's adds to its label that its tab is on screen.
+        let card = app.buttons
+            .matching(NSPredicate(format: "label BEGINSWITH %@", "Page B · Page A")).firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 5), app.debugDescription)
         sleep(1)
         card.tap()
@@ -580,8 +581,10 @@ final class SplitViewUITests: XCTestCase {
         XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 5))
         assertEditorSitsOnTheKeyboard(editor)
         attach("picker-search")
+        // The picker's own one lies lower, behind the keyboard.
         app.buttons.matching(NSPredicate(format: "identifier == 'xmark' AND label == 'Cancel'")).allElementsBoundByIndex
-            .last { $0.isHittable }?.tap()
+            .min { $0.frame.minY < $1.frame.minY }?
+            .coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(waitForDisappearance(app.keyboards.element, timeout: 5))
         XCTAssertTrue(app.buttons["Page A"].waitForExistence(timeout: 4), "The picker is still there")
         attach("picker-after-cancel")
@@ -742,11 +745,12 @@ final class SplitViewUITests: XCTestCase {
     }
 
     private func submitAddress() {
-        let go = app.keyboards.buttons["Go"]
-        if go.exists { go.tap(); return }
-        let lower = app.keyboards.buttons["go"]
-        if lower.exists { lower.tap(); return }
-        app.keyboards.buttons["Return"].firstMatch.tap()
+        for name in ["Go", "go", "Return"] {
+            let key = app.keyboards.buttons[name].firstMatch
+            // With a hardware keyboard the keys exist below the screen.
+            if key.exists, app.frame.contains(key.frame) { key.tap(); return }
+        }
+        app.typeText("\n")
     }
 
     private func dismissKeyboardIfNeeded() {

@@ -745,21 +745,22 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
                 if morphPane != nil, morphProgress > 0 {
                     morphBackground.opacity(Double(min(1, max(0, morphProgress))))
                 }
-                if let second {
-                    // Keyed by the page, not its slot: swapping the panes moves
-                    // each page's own live web view to the other side, so no
-                    // web view is ever handed between two hosts.
-                    ForEach(paneEntries(second: second)) { entry in
-                        paneView(
-                            entry.side, page: entry.page, geo: geo, sideBySide: sideBySide,
-                            contentSize: pageContentSize(entry.side, proxy: proxy, geo: geo)
-                        )
-                        .zIndex(morphPane == entry.side ? 2 : 0)
-                    }
-                } else {
-                    paneView(.first, page: first, geo: geo, sideBySide: sideBySide, contentSize: nil)
-                        .zIndex(morphPane == .first ? 2 : 0)
+                // Keyed by the page, not its slot: swapping the panes moves
+                // each page's own live web view to the other side, so no web
+                // view is ever handed between two hosts. The first page keeps
+                // its host, too, when the picker makes way for the second.
+                ForEach(paneEntries) { entry in
+                    paneView(
+                        entry.side, page: entry.page, geo: geo, sideBySide: sideBySide,
+                        contentSize: second == nil ? nil : pageContentSize(entry.side, proxy: proxy, geo: geo)
+                    )
+                    .zIndex(morphPane == entry.side ? 2 : 0)
+                    // Never faded: that would show the black behind it.
+                    .transition(.identity)
+                }
+                if second == nil {
                     pickerPane(geo)
+                        .transition(.identity)
                 }
                 if let swapSnapshot {
                     swapSnapshotView(swapSnapshot, geo: geo, sideBySide: sideBySide)
@@ -809,11 +810,9 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
         var id: String { page.id }
     }
 
-    private func paneEntries(second: OpenPage) -> [PaneEntry] {
-        [
-            PaneEntry(page: first, side: .first),
-            PaneEntry(page: second, side: .second),
-        ]
+    private var paneEntries: [PaneEntry] {
+        [PaneEntry(page: first, side: .first)]
+            + (second.map { [PaneEntry(page: $0, side: .second)] } ?? [])
     }
 
     /// The stable size a pane's page keeps while the handle is dragged. In a
