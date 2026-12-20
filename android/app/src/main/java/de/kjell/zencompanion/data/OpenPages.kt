@@ -76,10 +76,10 @@ enum class SplitPane(val part: Int) {
  */
 data class OpenSplit(
     val id: String,
-    var firstId: String,
-    var secondId: String,
+    val firstId: String,
+    val secondId: String,
     /** First pane's share of the room left after the gap: 0.2...0.8. */
-    var ratio: Float = DEFAULT_RATIO,
+    val ratio: Float = DEFAULT_RATIO,
 ) {
     fun pageId(side: SplitPane): String = if (side == SplitPane.FIRST) firstId else secondId
 
