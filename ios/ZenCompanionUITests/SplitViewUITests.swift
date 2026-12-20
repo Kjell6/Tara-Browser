@@ -11,6 +11,8 @@ final class SplitViewUITests: XCTestCase {
 
     override func setUp() async throws {
         continueAfterFailure = false
+        // Whatever ran on this simulator before may have left it sideways.
+        XCUIDevice.shared.orientation = .portrait
         server = try LocalPages()
         app = XCUIApplication()
         app.launchArguments = [
@@ -711,22 +713,12 @@ final class SplitViewUITests: XCTestCase {
 
     // MARK: - Helpers
 
-    /// Both halves show their address; the active one's stands in the open
-    /// bar, right beside the tabs button.
+    /// Both halves show their address, so only the active one's pane, which
+    /// is marked as selected, tells them apart.
     private func waitForActive(_ title: String, timeout: TimeInterval) -> Bool {
-        let address = app.buttons[title].firstMatch
-        let tabs = app.buttons.matching(NSPredicate(format: "label ENDSWITH 'open pages'")).firstMatch
-        let deadline = Date().addingTimeInterval(timeout)
-        repeat {
-            if address.exists, tabs.exists {
-                let across = address.frame.midX - tabs.frame.midX
-                if abs(address.frame.midY - tabs.frame.midY) < 12, across > 0, across < app.frame.width / 2 {
-                    return true
-                }
-            }
-            Thread.sleep(forTimeInterval: 0.1)
-        } while Date() < deadline
-        return false
+        app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == %@ AND selected == true", title))
+            .firstMatch.waitForExistence(timeout: timeout)
     }
 
     private func attach(_ name: String) {
