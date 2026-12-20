@@ -254,6 +254,34 @@ internal fun Modifier.barGround(glow: BarGlow, dark: Boolean): Modifier {
 }
 
 /**
+ * A split pane's bar ground: the ordinary bar's milky ground and hairline
+ * across the strip under its bar or resting pill. Same look as [barGround],
+ * without the address editor's fade (the ground belongs to the pane).
+ */
+@Composable
+internal fun Modifier.splitBarGround(glow: BarGlow?, dark: Boolean): Modifier {
+    val span = remember { FloatArray(2) }
+    return onGloballyPositioned {
+        val b = it.boundsInWindow()
+        span[0] = b.left
+        span[1] = b.right
+    }.drawBehind {
+        val base = BarGlowLook.ground(dark)
+        val ground = glow?.brush(
+            base, BarGlowLook.groundAmount(dark), span[0], span[1], size.width,
+            BarGlowLook.tone(dark),
+        ) ?: Brush.horizontalGradient(listOf(base, base))
+        drawRect(ground)
+        val hair = 1.dp.toPx()
+        val rimBase = BarGlowLook.rim(dark)
+        val rim = glow?.brush(
+            rimBase, BarGlowLook.rimAmount(dark), span[0], span[1], size.width,
+        ) ?: Brush.horizontalGradient(listOf(rimBase, rimBase))
+        drawRect(rim, size = Size(size.width, hair))
+    }
+}
+
+/**
  * A pane on the bar (the address bar, a dock button): one plain, see-through
  * fill. It takes no cast and no rim of its own; the page's colour shows only
  * through the ground beneath it. Clipped to [shape], so a ripple stays inside.

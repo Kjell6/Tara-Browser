@@ -10,6 +10,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import de.kjell.zencompanion.data.OpenSplit
 import de.kjell.zencompanion.data.SplitPane
 import kotlin.math.PI
 import kotlin.math.abs
@@ -1107,6 +1108,58 @@ fun swapPicturePlacement(
 /** A rectangle from its origin and size, iOS `CGRect(x:y:width:height:)` style. */
 internal fun splitRect(x: Float, y: Float, width: Float, height: Float): Rect =
     Rect(x, y, x + width, y + height)
+
+/**
+ * Where the live split (its page rect [page]) maps onto its tab-switcher
+ * [card] through the browser's scaled page layer. All values are pixels of
+ * the [screen]: [SplitCardPose.x]/[y] are the layer's translation, [scale]
+ * the layer's scale about the screen's bottom centre, [corner] the outer
+ * corner radius inside that scaled layer and [cut] how much of the page's
+ * bottom (layer pixels) the card cuts away.
+ */
+data class SplitCardPose(
+    val x: Float,
+    val y: Float,
+    val scale: Float,
+    val corner: Float,
+    val cut: Float,
+)
+
+/**
+ * The transform that puts the visible split page rectangle onto its card.
+ * Port of the geometry in iOS `cardPose()`/`gridCardPose()` including the
+ * side safe-area strips a split's page stands inside: the page layer scales
+ * and translates as one, while the split's own flight closes its windows in.
+ */
+fun splitCardPoseFor(
+    screen: Size,
+    page: Rect,
+    card: Rect,
+    cardCorner: Float,
+): SplitCardPose {
+    val scale = if (page.width > 0f) card.width / page.width else 1f
+    val cx = screen.width / 2f
+    val x = card.left - cx - (page.left - cx) * scale
+    val y = card.top - screen.height - (page.top - screen.height) * scale
+    val cut = if (scale > 0f) max(0f, page.height - card.height / scale) else 0f
+    val corner = if (scale > 0f) cardCorner / scale else cardCorner
+    return SplitCardPose(x = x, y = y, scale = scale, corner = corner, cut = cut)
+}
+
+/**
+ * Pages that left a split between two store states and are not the active
+ * one: they go to the background and need a whole-page picture for their
+ * card. Port of iOS's `pages.splits` change check.
+ */
+fun pagesLeavingSplits(
+    old: List<OpenSplit>,
+    new: List<OpenSplit>,
+    activeId: String?,
+): List<String> {
+    val oldHalves = old.flatMap { listOf(it.firstId, it.secondId) }
+    val newHalves = new.flatMap { listOf(it.firstId, it.secondId) }.toSet()
+    return oldHalves.filter { it !in newHalves && it != activeId }
+}
 
 private fun Rect.containsPoint(point: Offset): Boolean =
     point.x >= left && point.x < right && point.y >= top && point.y < bottom

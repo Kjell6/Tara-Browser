@@ -31,6 +31,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -349,10 +350,12 @@ internal fun SplitRestingPillOverlay(
     } else {
         addressDisplay(url)
     }
+    var everShown by remember { mutableStateOf(false) }
+    LaunchedEffect(visible) { if (visible) everShown = true }
     val alpha by animateFloatAsState(
-        targetValue = if (visible) 1f else 0f,
+        targetValue = if (visible && everShown) 1f else 0f,
         animationSpec = tween(
-            durationMillis = if (visible) 300 else 120,
+            durationMillis = if (visible && everShown) 300 else 120,
             easing = androidx.compose.animation.core.EaseOut,
         ),
         label = "splitRestingPill",

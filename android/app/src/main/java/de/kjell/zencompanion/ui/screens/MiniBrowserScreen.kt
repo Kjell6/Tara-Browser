@@ -22,6 +22,8 @@ import de.kjell.zencompanion.ui.theme.ZenLayout
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.net.Uri
 import android.os.Build
 import androidx.fragment.app.FragmentActivity
@@ -141,6 +143,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.KeyEventType
@@ -148,8 +151,10 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.graphicsLayer
@@ -207,6 +212,7 @@ import de.kjell.zencompanion.ui.browser.BarGlowSampler
 import de.kjell.zencompanion.ui.browser.BrowserPages
 import de.kjell.zencompanion.ui.browser.LocalBarGlow
 import de.kjell.zencompanion.ui.browser.barGround
+import de.kjell.zencompanion.ui.browser.splitBarGround
 import android.view.ViewTreeObserver
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -237,6 +243,7 @@ import de.kjell.zencompanion.data.ContentBlockingSettings
 import de.kjell.zencompanion.data.ForceDarkSchedule
 import de.kjell.zencompanion.data.OpenPage
 import de.kjell.zencompanion.data.OpenSplit
+import de.kjell.zencompanion.data.OpenTab
 import de.kjell.zencompanion.data.SaveKind
 import de.kjell.zencompanion.data.SplitPane
 import de.kjell.zencompanion.data.TabLayout
@@ -403,6 +410,9 @@ fun MiniBrowserScreen(
     val splits by pages.store.splits.collectAsState()
     val tabCount = remember(openPages, splits) { pages.store.tabs().size }
     val session = pages.active
+    val activeSplitNow = remember(splits, session?.id) {
+        session?.let { active -> splits.firstOrNull { it.firstId == active.id || it.secondId == active.id } }
+    }
     // Minimal controls remove the page's upper row: the deck and the cards below
     // it then leave only the dock's height free, the same as the page does.
     val minimalPageBand = minimalChrome && drawer != null &&
@@ -485,6 +495,8 @@ fun MiniBrowserScreen(
     val poseScale = remember { DragValue(1f) }
     /** How much of the strip under the page has been cut away. */
     val poseBandCut = remember { DragValue(0f) }
+    /** 0 is the page on screen, 1 its card: a split leaves safe-area strips behind. */
+    val poseLift = remember { DragValue(0f) }
     // A page on screen wears its chrome from the first frame, including after the
     // activity is recreated (theme flip, rotation): only a deck that is actually
     // showing has none to show.
@@ -555,11 +567,21 @@ fun MiniBrowserScreen(
     var floatCorner by remember { mutableStateOf(0f) }
     /** The scale of the card the flying page is heading for, or comes from. */
     var floatCardScale by remember { mutableStateOf(1f) }
+    /** The live split is on its way to or from its card in the tab switcher. */
+    val splitFlightActive = activeSplitNow != null && (pageFloats || privateCoverHolds)
+
+    /** The split's visible page rectangle in screen pixels. */
+    fun splitPagePx(): Rect {
+        val d = density.density
+        val page = splitLayout.page
+        return Rect(page.left * d, page.top * d, page.right * d, page.bottom * d)
+    }
 
     fun activeDeckIndex(): Int {
-        val ordered = pages.store.deckOrder()
-        return ordered.indexOfFirst { it.id == pages.active?.id }.takeIf { it >= 0 }
-            ?: (ordered.size - 1).coerceAtLeast(0)
+        val ordered = pages.store.deckTabs()
+        val activeId = pages.active?.id
+        val found = if (activeId != null) ordered.indexOfFirst { it.contains(activeId) } else -1
+        return found.takeIf { it >= 0 } ?: (ordered.size - 1).coerceAtLeast(0)
     }
 
     /**
@@ -570,6 +592,21 @@ fun MiniBrowserScreen(
     fun gridCardPose(): PageCardPose? {
         val id = pages.active?.id ?: return null
         val cell = gridFrames.bounds(id) ?: return null
+        if (activeSplitNow != null) {
+            val pose = splitCardPoseFor(
+                screen = screen,
+                page = splitPagePx(),
+                card = cell,
+                cardCorner = with(density) { GridCardCorner.toPx() },
+            )
+            return PageCardPose(
+                x = pose.x,
+                y = pose.y,
+                scale = pose.scale,
+                corner = pose.corner,
+                cut = pose.cut,
+            )
+        }
         val scale = cell.width / screen.width
         return PageCardPose(
             x = cell.center.x - screen.width / 2f,
@@ -586,9 +623,24 @@ fun MiniBrowserScreen(
     fun cardPose(): PageCardPose? {
         if (screen.width <= 0f || screen.height <= 0f) return null
         if (tabLayout == TabLayout.GRID) return gridCardPose()
-        val deck = PageDeckGeometry(screen, pages.store.pages.value.size, bottomBand, topBand, density.density)
+        val deck = PageDeckGeometry(screen, tabCount, bottomBand, topBand, density.density)
         val place = activeDeckIndex().toFloat()
         val card = deck.frame(place, place)
+        if (activeSplitNow != null) {
+            val pose = splitCardPoseFor(
+                screen = screen,
+                page = splitPagePx(),
+                card = card,
+                cardCorner = deckCardCorner,
+            )
+            return PageCardPose(
+                x = pose.x,
+                y = pose.y,
+                scale = pose.scale,
+                corner = pose.corner,
+                cut = pose.cut,
+            )
+        }
         val scale = card.width / screen.width
         return PageCardPose(
             x = card.center.x - screen.width / 2f,
@@ -606,6 +658,7 @@ fun MiniBrowserScreen(
             poseY.snap(0f)
             poseScale.snap(1f)
             poseBandCut.snap(0f)
+            poseLift.snap(0f)
             overviewReveal.snap(1f)
             aheadReveal.snapTo(1f)
             chromeAlpha.snap(0f)
@@ -636,7 +689,7 @@ fun MiniBrowserScreen(
         excludedCardId = null
         scope.launch {
             cardExpansion.snapTo(0f)
-            aheadReveal.snapTo(if (activeDeckIndex() < pages.store.pages.value.size - 1) 0f else 1f)
+            aheadReveal.snapTo(if (activeDeckIndex() < pages.store.tabs().size - 1) 0f else 1f)
         }
         page.viewModel.collapseMenu()
         hiddenCardId = page.id
@@ -644,6 +697,7 @@ fun MiniBrowserScreen(
             floatCorner = it.corner
             floatCardScale = it.scale
         }
+        poseLift.snap(0f)
         pageFloats = true
         // A card's cover cut short on its way out is this flight's now.
         privateCoverHolds = false
@@ -655,7 +709,8 @@ fun MiniBrowserScreen(
         dockHandoff = true
         dockMorph.snap(1f)
         showOverview = true
-        pages.capture(page)
+        val members = pages.store.tabContaining(page.id)?.pages?.map { it.id } ?: listOf(page.id)
+        for (memberId in members) pages.session(memberId)?.let(pages::capture)
     }
 
     /** The page shrinks under the finger, bottom edge with the finger, the deck coming in around it. */
@@ -679,6 +734,7 @@ fun MiniBrowserScreen(
         poseY.snap(min(0f, translation.y) + extraCut * scale)
         poseScale.snap(scale)
         poseBandCut.snap(card.cut * eased)
+        poseLift.snap(eased)
         overviewReveal.snap(appearing * appearing * (3f - 2f * appearing))
         chromeAlpha.snap(1f - ((progress - 0.1f) / 0.3f).coerceIn(0f, 1f))
         dockMorph.snap(1f - appearing)
@@ -712,6 +768,7 @@ fun MiniBrowserScreen(
                 launch { poseY.animateTo(card.y, spec, initialVelocity = velocity) },
                 launch { poseScale.animateTo(card.scale, spring(stiffness = 300f, visibilityThreshold = 0.001f)) },
                 launch { poseBandCut.animateTo(card.cut, spec) },
+                launch { poseLift.animateTo(1f, spring(stiffness = 300f, visibilityThreshold = 0.001f)) },
                 launch { overviewReveal.animateTo(1f, spring(stiffness = 300f, visibilityThreshold = 0.002f)) },
             ).joinAll()
             hiddenCardId = null
@@ -722,6 +779,7 @@ fun MiniBrowserScreen(
             poseY.snap(0f)
             poseScale.snap(1f)
             poseBandCut.snap(0f)
+            poseLift.snap(0f)
             aheadReveal.animateTo(1f, spring(stiffness = 400f, visibilityThreshold = 0.002f))
         }
     }
@@ -738,6 +796,7 @@ fun MiniBrowserScreen(
                 launch { poseY.animateTo(0f, spec) },
                 launch { poseScale.animateTo(1f, spring(stiffness = 400f, visibilityThreshold = 0.001f)) },
                 launch { poseBandCut.animateTo(0f, spec) },
+                launch { poseLift.animateTo(0f, spec) },
                 launch { overviewReveal.animateTo(0f, spring(stiffness = 400f, visibilityThreshold = 0.002f)) },
                 launch { chromeAlpha.animateTo(1f, tween(180)) },
                 launch { dockMorph.animateTo(1f, spring(stiffness = 400f, visibilityThreshold = 0.002f)) },
@@ -747,6 +806,7 @@ fun MiniBrowserScreen(
             dockHandoff = false
             pageFloats = false
             hiddenCardId = null
+            poseLift.snap(0f)
             aheadReveal.snapTo(1f)
         }
     }
@@ -807,6 +867,7 @@ fun MiniBrowserScreen(
             poseY.snap(0f)
             poseScale.snap(1f)
             poseBandCut.snap(0f)
+            poseLift.snap(0f)
             aheadReveal.snapTo(1f)
             overviewReveal.snap(0f)
             chromeAlpha.snap(0f)
@@ -842,6 +903,7 @@ fun MiniBrowserScreen(
             poseY.snap(0f)
             poseScale.snap(1f)
             poseBandCut.snap(0f)
+            poseLift.snap(0f)
             chromeAlpha.snap(1f)
         }
         showOverview = false
@@ -966,7 +1028,7 @@ fun MiniBrowserScreen(
         // The deck stays as it was while it goes: no card joins it on the way out.
         excludedCardId = arriving.id
         overviewControls = false
-        val count = pages.store.pages.value.size
+        val count = pages.store.tabs().size
         val last = (count - 1).coerceAtLeast(0).toFloat()
         // The grid has no card after the last one beside the focus: there the
         // new page grows out of the middle of the screen instead.
@@ -975,6 +1037,7 @@ fun MiniBrowserScreen(
         val scale = if (screen.width > 0f) card.width / screen.width else 1f
         floatCorner = deckCardCorner / scale
         floatCardScale = scale
+        poseLift.snap(0f)
         pageFloats = true
         transition {
             poseX.snap(card.center.x - screen.width / 2f)
@@ -1092,7 +1155,11 @@ fun MiniBrowserScreen(
         // the page's own color lies under it, as it does on iOS.
         if ((pageFloats || privateCoverHolds) && session != null) {
             val floating by session.viewModel.state.collectAsState()
-            val under = floating.siteThemeColor.takeIf { floating.pageError == null } ?: MaterialTheme.colorScheme.surface
+            val under = if (activeSplitNow != null) {
+                Color.Black
+            } else {
+                floating.siteThemeColor.takeIf { floating.pageError == null } ?: MaterialTheme.colorScheme.surface
+            }
             Box(
                 Modifier
                     .fillMaxSize()
@@ -1130,21 +1197,27 @@ fun MiniBrowserScreen(
                             scaleY = poseScale.value
                             translationX = poseX.value
                             translationY = poseY.value
-                            // A card is the page alone: the status bar's strip
-                            // stays behind, in the page's color under it all.
-                            // The top corners round in as the page shrinks.
-                            val share = if (floatCardScale < 1f) {
-                                ((1f - poseScale.value) / (1f - floatCardScale)).coerceIn(0f, 1f)
+                            if (activeSplitNow == null) {
+                                // A card is the page alone: the status bar's strip
+                                // stays behind, in the page's color under it all.
+                                // The top corners round in as the page shrinks.
+                                val share = if (floatCardScale < 1f) {
+                                    ((1f - poseScale.value) / (1f - floatCardScale)).coerceIn(0f, 1f)
+                                } else {
+                                    0f
+                                }
+                                shape = PageCardClip(floatCorner, floatCorner * share, topBand, poseBandCut.value)
+                                clip = true
+                                // The same shadow the card has, there from the
+                                // moment the page leaves the screen's edges.
+                                shadowElevation = 7.dp.toPx() / poseScale.value * overviewReveal.value
+                                ambientShadowColor = Color.Black.copy(alpha = 0.3f)
+                                spotShadowColor = Color.Black.copy(alpha = 0.3f)
                             } else {
-                                0f
+                                // The split draws its own rounded card, cut and
+                                // shadow inside the scaled page layer.
+                                clip = false
                             }
-                            shape = PageCardClip(floatCorner, floatCorner * share, topBand, poseBandCut.value)
-                            clip = true
-                            // The same shadow the card has, there from the
-                            // moment the page leaves the screen's edges.
-                            shadowElevation = 7.dp.toPx() / poseScale.value * overviewReveal.value
-                            ambientShadowColor = Color.Black.copy(alpha = 0.3f)
-                            spotShadowColor = Color.Black.copy(alpha = 0.3f)
                         }
                     }
                     .then(if (showOverview) Modifier.clearAndSetSemantics { } else Modifier),
@@ -1169,6 +1242,20 @@ fun MiniBrowserScreen(
                     chromeAlpha = { chromeAlpha.value },
                     // A new page flies in on its own color, not on its way there.
                     colorArrives = excludedCardId != null,
+                    splitFlight = if (splitFlightActive) {
+                        {
+                            val d = density.density.coerceAtLeast(0.01f)
+                            SplitFlight(
+                                lift = poseLift.value,
+                                cut = poseBandCut.value / d,
+                                corner = floatCorner / d,
+                                cover = privateCoverFade.value.toDouble(),
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                    splitCardLayout = splitLayout,
                     onPullStart = ::beginPagePull,
                     onPullChange = ::updatePagePull,
                     onPullEnd = ::endPagePull,
@@ -1662,6 +1749,10 @@ private fun BrowserPageScreen(
     chromeAlpha: () -> Float,
     /** The page's color is there at once, with no blend from the page before. */
     colorArrives: Boolean,
+    /** Where the live split is between the screen and its card, when in flight. */
+    splitFlight: (() -> SplitFlight?)? = null,
+    /** The split's safe-area strips and proportions for its flight and previews. */
+    splitCardLayout: SplitCardLayout? = null,
     onPullStart: () -> Unit,
     onPullChange: (Offset) -> Unit,
     onPullEnd: (PagePullEnd) -> Unit,
@@ -1701,6 +1792,11 @@ private fun BrowserPageScreen(
     val splitUi = rememberSplitUiState()
     val splitController = splitUi.controller
     val reduceMotion = rememberReducedMotion()
+    val screenDensity = LocalDensity.current.density
+    val splitCornerDp = rememberDisplayCornerPx() / screenDensity.coerceAtLeast(0.01f)
+    val splitStatusSideways = LocalWindowInfo.current.containerSize.let { it.width > it.height }
+    val swapSurface = MaterialTheme.colorScheme.surface
+    val splitFlightNow = splitFlight?.invoke()
 
     val viewModel = session.viewModel
     val webView = session.webView
@@ -1709,6 +1805,34 @@ private fun BrowserPageScreen(
     // Locked: the card's cover stays on the page and only the dock is over it.
     val lock by PrivateTabLock.state.collectAsState()
     val locked = lock.isLocked(session.privateLockId)
+
+    // A half that went to the background (its split ended or it was detached
+    // into another one) was only ever pictured at half size. Once it lies
+    // behind the browser as a whole page, take its picture again for the card.
+    var previousSplits by remember { mutableStateOf(splits) }
+    LaunchedEffect(splits) {
+        val old = previousSplits
+        if (old == splits) return@LaunchedEffect
+        previousSplits = splits
+        val left = pagesLeavingSplits(old, splits, pages.store.activeId.value)
+        if (left.isEmpty()) return@LaunchedEffect
+        scope.launch {
+            delay(50)
+            for (id in left) {
+                if (pages.store.activeId.value == id) continue
+                if (pages.store.splitContaining(id) != null) continue
+                val member = pages.session(id) ?: continue
+                if (member.isPrivate) continue
+                // Let the page take the single-page size before its picture.
+                repeat(4) { withFrameNanos { } }
+                delay(180)
+                if (pages.store.page(id) == null || pages.store.activeId.value == id ||
+                    pages.store.splitContaining(id) != null
+                ) continue
+                if (member.webView != null) pages.capture(member)
+            }
+        }
+    }
     val unlockPage: () -> Unit = {
         context.fragmentActivity()?.let { activity ->
             scope.launch { unlockFront(activity, pages, session) }
@@ -1723,6 +1847,7 @@ private fun BrowserPageScreen(
     // the bar with no coroutine in between. The spring on release takes it
     // over from wherever the finger let go.
     val pageSwipe = remember { DragValue(0f) }
+    var pageSwiping by remember { mutableStateOf(false) }
     // A swipe or a pull has the finger. The address pill must not take the
     // release for a tap on itself: iOS guards its address button with the same
     // `swiping`/`pulling` flags.
@@ -1733,6 +1858,25 @@ private fun BrowserPageScreen(
             withFrameNanos { }
             withFrameNanos { }
             barGesture = false
+        }
+    }
+    // The tab a swipe from or to a split just brought in: its live web views
+    // change hosts and paint nothing for a frame or two, so the picture that
+    // slid in stays 0.18 s over them, then fades out.
+    var arrivedSplitSwipe by remember { mutableStateOf<OpenTab?>(null) }
+    val arrivedSplitSwipeAlpha = remember { Animatable(1f) }
+    var arrivedSplitSwipeJob by remember { mutableStateOf<Job?>(null) }
+    fun holdSplitSwipe(pageId: String) {
+        val tab = pages.store.tabContaining(pageId) ?: return
+        if (!(pages.store.activeSplit != null || tab.isSplit)) return
+        if (!tab.pages.all { page -> pages.session(page.id)?.shot != null || page.isPrivate }) return
+        arrivedSplitSwipeJob?.cancel()
+        arrivedSplitSwipe = tab
+        arrivedSplitSwipeJob = scope.launch {
+            arrivedSplitSwipeAlpha.snapTo(1f)
+            delay(180)
+            arrivedSplitSwipeAlpha.animateTo(0f, tween(120))
+            if (arrivedSplitSwipe?.id == tab.id) arrivedSplitSwipe = null
         }
     }
     // At the end of a swipe the plate already shows the new page's color.
@@ -2166,6 +2310,9 @@ private fun BrowserPageScreen(
 
     /** Grows one pane into the whole page, then changes the store once it arrives. */
     fun startExitMorph(remaining: SplitPane, finish: () -> Unit) {
+        splitUi.swapEpoch += 1
+        splitUi.swapSnapshot = null
+        splitUi.swapSlide = 0f
         splitUi.morphEpoch += 1
         val epoch = splitUi.morphEpoch
         splitUi.morphPane = remaining
@@ -2224,11 +2371,167 @@ private fun BrowserPageScreen(
         }
     }
 
-    /** Swaps the halves; the leap pictures are added over the live pages. */
+    /** Draws a page's live view into a picture for the swap leap. */
+    fun swapImageOf(session: PageSession): ImageBitmap? {
+        val view = session.webView ?: return null
+        val width = view.width
+        val height = view.height
+        if (width <= 0 || height <= 0) return null
+        val scale = minOf(1f, 720f / width)
+        val bitmap = runCatching {
+            Bitmap.createBitmap(
+                (width * scale).toInt().coerceAtLeast(1),
+                (height * scale).toInt().coerceAtLeast(1),
+                Bitmap.Config.RGB_565,
+            )
+        }.getOrNull() ?: return null
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(android.graphics.Color.WHITE)
+        canvas.scale(scale, scale)
+        canvas.translate(-view.scrollX.toFloat(), -view.scrollY.toFloat())
+        runCatching { view.draw(canvas) }
+        return bitmap.asImageBitmap()
+    }
+
+    fun viewRectDp(view: WebView): Rect {
+        val loc = IntArray(2)
+        view.getLocationInWindow(loc)
+        val d = screenDensity.coerceAtLeast(0.01f)
+        return Rect(
+            loc[0] / d,
+            loc[1] / d,
+            (loc[0] + view.width) / d,
+            (loc[1] + view.height) / d,
+        )
+    }
+
+    /**
+     * Swaps the halves. The old pages are pictured where they stand, the live
+     * pages swap unseen underneath, then the pictures leap over each other to
+     * their new panes while the live pages stay ready underneath. Pages behind
+     * a lock, in the reader or showing an error swap without pictures, as
+     * their web view shows something else.
+     */
     fun swapSplit() {
         val split = activeSplit ?: return
         if (splitUi.morphPane != null || splitUi.swapSnapshot != null) return
+        val firstId = split.firstId
+        val secondId = split.secondId
+        val firstSession = pages.session(firstId)
+        val secondSession = pages.session(secondId)
+        fun canPicture(target: PageSession?): Boolean {
+            if (target?.webView == null) return false
+            val targetState = target.viewModel.state.value
+            return targetState.readerArticle == null &&
+                targetState.pageError == null &&
+                !PrivateTabLock.state.value.isLocked(target.privateLockId)
+        }
+        if (!canPicture(firstSession) || !canPicture(secondSession)) {
+            pages.swapSplit(split.id)
+            return
+        }
+        val firstView = firstSession!!.webView!!
+        val secondView = secondSession!!.webView!!
+        val firstImage = swapImageOf(firstSession)
+        val secondImage = swapImageOf(secondSession)
+        if (firstImage == null && secondImage == null) {
+            pages.swapSplit(split.id)
+            return
+        }
+        fun colorOf(target: PageSession): Color {
+            val targetState = target.viewModel.state.value
+            return targetState.siteThemeColor.takeIf { targetState.pageError == null }
+                ?: if (target.isPrivate) PrivatePageDark else swapSurface
+        }
+        val firstScroll = firstView.scrollY / screenDensity.coerceAtLeast(0.01f)
+        val secondScroll = secondView.scrollY / screenDensity.coerceAtLeast(0.01f)
+        val firstFrom = viewRectDp(firstView)
+        val secondFrom = viewRectDp(secondView)
+        val leaper = split.sideOf(pages.active?.id ?: "") ?: SplitPane.FIRST
+        val reduce = reduceMotion
+        splitUi.swapEpoch += 1
+        val epoch = splitUi.swapEpoch
+        splitUi.swapSnapshot = SplitSwapSnapshot(
+            first = SplitSwapPicture(
+                image = firstImage,
+                color = colorOf(firstSession),
+                from = firstFrom,
+                to = firstFrom,
+                shift = firstScroll,
+            ),
+            second = SplitSwapPicture(
+                image = secondImage,
+                color = colorOf(secondSession),
+                from = secondFrom,
+                to = secondFrom,
+                shift = secondScroll,
+            ),
+            leaper = leaper,
+            fadesOnly = reduce,
+        )
+        splitUi.swapSlide = 0f
+        // The live pages change places unseen underneath the pictures.
         pages.swapSplit(split.id)
+        scope.launch {
+            // The panes have their new size and places a couple of frames on.
+            withFrameNanos { }
+            withFrameNanos { }
+            if (splitUi.swapEpoch != epoch) return@launch
+            fun landed(picture: SplitSwapPicture, view: WebView?, oldScroll: Float): SplitSwapPicture {
+                if (view == null) return picture
+                return picture.copy(
+                    to = viewRectDp(view),
+                    shift = oldScroll - view.scrollY / screenDensity.coerceAtLeast(0.01f),
+                )
+            }
+            val current = splitUi.swapSnapshot ?: return@launch
+            val firstAfter = pages.session(firstId)?.webView
+            val secondAfter = pages.session(secondId)?.webView
+            val updated = current.copy(
+                first = landed(current.first, firstAfter, firstScroll),
+                second = landed(current.second, secondAfter, secondScroll),
+            )
+            splitUi.swapSnapshot = updated
+            // A page laid out at another height may show a new picture in the
+            // pane it arrives in; it fades in over the old one in flight.
+            if (!updated.fadesOnly) {
+                launch {
+                    delay(70)
+                    if (splitUi.swapEpoch != epoch || splitUi.swapSnapshot == null) return@launch
+                    val settledFirst = firstAfter?.let { view ->
+                        pages.session(firstId)?.takeIf { it.webView === view }?.let(::swapImageOf)
+                    }
+                    val settledSecond = secondAfter?.let { view ->
+                        pages.session(secondId)?.takeIf { it.webView === view }?.let(::swapImageOf)
+                    }
+                    if (splitUi.swapEpoch == epoch && splitUi.swapSnapshot != null &&
+                        (settledFirst != null || settledSecond != null)
+                    ) {
+                        val flying = splitUi.swapSnapshot!!
+                        splitUi.swapSnapshot = flying.copy(
+                            first = flying.first.copy(settled = settledFirst),
+                            second = flying.second.copy(settled = settledSecond),
+                        )
+                    }
+                }
+            }
+            if (splitUi.swapEpoch != epoch) return@launch
+            val snapshot = splitUi.swapSnapshot ?: return@launch
+            animateSplitSwapFlight(
+                snapshot = snapshot,
+                onProgress = { if (splitUi.swapEpoch == epoch) splitUi.swapSlide = it },
+                onTouchdown = {
+                    if (splitUi.swapEpoch == epoch && splitUi.swapSnapshot != null) {
+                        splitController.haptic(SplitHaptic.SOFT)
+                    }
+                },
+                reduceMotion = reduce,
+            )
+            if (splitUi.swapEpoch == epoch) {
+                splitUi.swapSnapshot = null
+                splitUi.swapSlide = 0f
+            }
+        }
     }
 
     /**
@@ -2241,9 +2544,9 @@ private fun BrowserPageScreen(
      * WebView goes back to its normal cache once the load finishes. Cookies and
      * the page's storage are untouched.
      */
-    fun reloadPage(bypassCache: Boolean = false) {
-        webView?.let { view ->
-            session.reloadScroll = view.scrollY
+    fun reloadPage(bypassCache: Boolean = false, target: PageSession = session) {
+        target.webView?.let { view ->
+            target.reloadScroll = view.scrollY
             if (bypassCache) view.settings.cacheMode = WebSettings.LOAD_NO_CACHE
             view.reload()
         }
@@ -2315,11 +2618,13 @@ private fun BrowserPageScreen(
 
     // The page right above the bar is read while it is the page: not while
     // the bar is away, nor under the menu's scrim or the receded address
-    // card. A private page's pixels never reach the bar.
-    val glowReads = pageVisible && chromeShown && !session.isPrivate && !state.menuExpanded && !state.isAddressFocused
-    LaunchedEffect(glowReads, session.isPrivate) {
+    // card, and not in a split (each pane's bar ground is plain). A private
+    // page's pixels never reach the bar.
+    val glowReads = pageVisible && chromeShown && !splitShowing && !session.isPrivate &&
+        !state.menuExpanded && !state.isAddressFocused
+    LaunchedEffect(glowReads, session.isPrivate, splitShowing) {
         glowSampler.enabled = glowReads
-        if (session.isPrivate) barGlow.set(null)
+        if (session.isPrivate || splitShowing) barGlow.set(null)
     }
 
     // The page's color as-is, so the browser starts on the app's paper; the
@@ -2328,6 +2633,26 @@ private fun BrowserPageScreen(
     // Whether the page under the status bar is dark, which is what decides the
     // status bar's own glyphs: they sit on the page, not on the chrome.
     val pageIsDark = barColor.luminance() < 0.5f
+    // A split in portrait puts the upper (first) pane under the status bar,
+    // whichever half is active, so its page decides the glyphs. Sideways an
+    // iPhone hides the status bar; where there is one the active half decides.
+    val statusFirstId = when {
+        !splitShowing -> null
+        startingSplitId != null -> startingSplitId
+        else -> activeSplit?.firstId
+    }
+    val statusUpperSession = remember(statusFirstId) { statusFirstId?.let { pages.session(it) } }
+    val statusUpperState = statusUpperSession?.viewModel?.state?.collectAsState()?.value
+    val splitStatusPageIsDark = if (
+        splitShowing && statusUpperState != null && statusUpperSession != null && !splitStatusSideways
+    ) {
+        var upper = statusUpperState.siteThemeColor
+        if (statusUpperState.pageError != null) upper = null
+        val surface = if (statusUpperSession.isPrivate) PrivatePageDark else MaterialTheme.colorScheme.surface
+        (upper ?: surface).nudgedForBar().luminance() < 0.5f
+    } else {
+        pageIsDark
+    }
 
     // The floating chrome wears the app's own scheme, not the page's. iOS gives
     // it the environment's scheme (`MiniBrowserView.swift`: `.environment(
@@ -2361,7 +2686,7 @@ private fun BrowserPageScreen(
         }
     }
     // The receded backdrop is always a dark ground.
-    val statusOnDark = pageRecedes || pageIsDark
+    val statusOnDark = pageRecedes || splitStatusPageIsDark
     LaunchedEffect(systemBars, pageVisible, statusOnDark, chromeIsDark) {
         if (systemBars == null || !pageVisible) return@LaunchedEffect
         systemBars.isAppearanceLightStatusBars = !statusOnDark
@@ -2450,7 +2775,7 @@ private fun BrowserPageScreen(
     val singleClearanceDp = reservedBottom.value
     // The same neighbours the deck shows this page between.
     val switchingOrder by pages.store.switchingOrder.collectAsState()
-    val (previousPage, nextPage) = remember(openPages, switchingOrder, session.id) { pages.store.neighbours() }
+    val (previousPage, nextPage) = remember(openPages, switchingOrder, splits, session.id) { pages.store.neighbours() }
     // Past the last page there is a new one, as in Safari. Not from a page
     // that is itself still empty.
     val offersNewPage = nextPage == null && effectiveUrl.isNotEmpty()
@@ -2478,6 +2803,9 @@ private fun BrowserPageScreen(
         next = nextPage?.let { peekBar(pages, it, lock, privateTitle) } ?: if (offersNewPage) PeekBar(null, "") else null,
         onStart = {
             barGesture = true
+            pageSwiping = true
+            arrivedSplitSwipeJob?.cancel()
+            arrivedSplitSwipe = null
             pages.beginSwitching()
             pages.prepareNeighbours()
         },
@@ -2501,37 +2829,42 @@ private fun BrowserPageScreen(
             pages.finishSwitching()
             barGestureEnded()
             scope.launch {
-                val span = paneWidth + pageGapPx
-                val moved = pageSwipe.value
-                val leaving = PageSwipeMotion.leaves(moved, velocity, span)
-                val target = if (moved < 0) nextPage else previousPage
-                if (leaving && (target != null || (moved < 0 && offersNewPage))) {
-                    Haptics.perform(context, Haptics.Kind.SELECTION)
-                    pageSwipe.animateTo(
-                        if (moved < 0) -span else span,
-                        PageSpring,
-                        initialVelocity = velocity,
-                    )
-                    colorJumps = true
-                    if (target != null) {
-                        // No frame between these: the page is already where it
-                        // belongs, and with the swipe still applied both pages
-                        // would sit off screen.
-                        pages.activate(target.id)
-                    } else {
-                        // A new page has yet to be composed. The old one only
-                        // comes off the swipe once it has taken over, its color
-                        // included, or it is back on screen for a moment.
-                        val arriving = pages.open(null).also(::arrivesInSearch).id
-                        while (shownSession.id != arriving) withFrameNanos { }
+                try {
+                    val span = paneWidth + pageGapPx
+                    val moved = pageSwipe.value
+                    val leaving = PageSwipeMotion.leaves(moved, velocity, span)
+                    val target = if (moved < 0) nextPage else previousPage
+                    if (leaving && (target != null || (moved < 0 && offersNewPage))) {
+                        Haptics.perform(context, Haptics.Kind.SELECTION)
+                        pageSwipe.animateTo(
+                            if (moved < 0) -span else span,
+                            PageSpring,
+                            initialVelocity = velocity,
+                        )
+                        colorJumps = true
+                        if (target != null) {
+                            // No frame between these: the page is already where it
+                            // belongs, and with the swipe still applied both pages
+                            // would sit off screen.
+                            pages.activate(target.id)
+                            holdSplitSwipe(target.id)
+                        } else {
+                            // A new page has yet to be composed. The old one only
+                            // comes off the swipe once it has taken over, its color
+                            // included, or it is back on screen for a moment.
+                            val arriving = pages.open(null).also(::arrivesInSearch).id
+                            while (shownSession.id != arriving) withFrameNanos { }
+                            withFrameNanos { }
+                        }
+                        pageSwipe.snap(0f)
                         withFrameNanos { }
+                        withFrameNanos { }
+                        colorJumps = false
+                    } else {
+                        pageSwipe.animateTo(0f, PageSpring, initialVelocity = velocity)
                     }
-                    pageSwipe.snap(0f)
-                    withFrameNanos { }
-                    withFrameNanos { }
-                    colorJumps = false
-                } else {
-                    pageSwipe.animateTo(0f, PageSpring, initialVelocity = velocity)
+                } finally {
+                    pageSwiping = false
                 }
             }
         },
@@ -2546,17 +2879,24 @@ private fun BrowserPageScreen(
         if (pages.store.neighbours().second?.id == id && paneWidth > 0) {
             pages.prepareNeighbours()
             Haptics.perform(context, Haptics.Kind.SELECTION)
-            pageSwipe.animateTo(-(paneWidth + pageGapPx), PageSpring)
-            colorJumps = true
-            // No frame between these, as with a swipe to a neighbour: the tab
-            // is already composed where it belongs.
-            pages.activate(id)
-            pageSwipe.snap(0f)
-            withFrameNanos { }
-            withFrameNanos { }
-            colorJumps = false
+            pageSwiping = true
+            try {
+                pageSwipe.animateTo(-(paneWidth + pageGapPx), PageSpring)
+                colorJumps = true
+                // No frame between these, as with a swipe to a neighbour: the tab
+                // is already composed where it belongs.
+                pages.activate(id)
+                holdSplitSwipe(id)
+                pageSwipe.snap(0f)
+                withFrameNanos { }
+                withFrameNanos { }
+                colorJumps = false
+            } finally {
+                pageSwiping = false
+            }
         } else {
             pages.activate(id)
+            holdSplitSwipe(id)
         }
         pages.finishSwitching()
         // Cleared last: the effect is keyed on it and would stop mid-slide.
@@ -2608,7 +2948,15 @@ private fun BrowserPageScreen(
     Surface(
         modifier = modifier
             .fillMaxSize()
-            .drawBehind { drawRect(if (splitShowing) Color.Black else livePageColor()) }
+            .drawBehind {
+                // A split in flight is transparent around its own card so the
+                // deck behind shows through; at rest it lies on black.
+                if (splitShowing && splitFlightNow == null) {
+                    drawRect(Color.Black)
+                } else if (!splitShowing) {
+                    drawRect(livePageColor())
+                }
+            }
             .then(recededBackdrop),
         color = Color.Transparent,
     ) {
@@ -2640,6 +2988,12 @@ private fun BrowserPageScreen(
             val splitUiSideBySide = splitScreenDp.width > splitScreenDp.height
             val splitPageAspect = splitScreenDp.width /
                 maxOf(1f, splitScreenDp.height - splitTopInsetDp)
+            val splitStageLayout = splitCardLayout ?: SplitCardLayout(
+                screen = splitScreenDp,
+                top = splitTopInsetDp,
+                leading = splitLeftInsetDp,
+                trailing = splitRightInsetDp,
+            )
             val wantsSplitBar = activeSplit != null && startingSplitId == null &&
                 !(splitUi.morphPane != null && splitUi.morphProgress > 0f)
             val splitGeometry = SplitGeometry(
@@ -2714,7 +3068,7 @@ private fun BrowserPageScreen(
             val restingSplitHidden = state.isAddressFocused || state.menuExpanded ||
                 !pageVisible || splitUi.morphPane != null ||
                 splitController.closingPane != null || splitController.closing ||
-                barGesture || pages.peek != null
+                barGesture || pageSwiping || pages.peek != null
             val activeChromeShown = chromeShown && (startingSplitId == null || state.isAddressFocused)
             val restingPillDrag: ((SplitPillDrag) -> Unit)? =
                 if (wantsSplitBar && restingSplitSide == SplitPane.FIRST && !splitUiSideBySide) {
@@ -2813,7 +3167,7 @@ private fun BrowserPageScreen(
                                 hitMenu = menu
                             }
                         },
-                        onPullRefresh = { reloadPage() },
+                        onPullRefresh = { target -> reloadPage(target = target) },
                         splitUi = splitUi,
                         activeSplit = activeSplit,
                         startingSplitId = startingSplitId,
@@ -2824,6 +3178,10 @@ private fun BrowserPageScreen(
                             navigation = splitNavigationInsetDp,
                             singleClearance = singleClearanceDp,
                         ),
+                        splitLayout = splitStageLayout,
+                        splitFlight = splitFlightNow,
+                        barGlow = barGlow,
+                        chromeIsDark = chromeIsDark,
                         activeBarMinimized = barMinimized,
                         reduceMotion = reduceMotion,
                         onSplitPaneTouched = { pageId -> activateSplitHalf(pageId) },
@@ -2862,6 +3220,18 @@ private fun BrowserPageScreen(
                         },
                         onSwapSnapshotAppear = { },
                     )
+
+                    arrivedSplitSwipe?.let { tab ->
+                        SplitSwipePreview(
+                            tab = tab,
+                            pages = pages,
+                            layout = splitStageLayout,
+                            corner = splitCornerDp,
+                            offsetX = { 0f },
+                            modifier = Modifier.zIndex(1f),
+                            alpha = arrivedSplitSwipeAlpha.value,
+                        )
+                    }
 
                     if (state.readerArticle != null && !splitShowing) {
                         MiniBrowserReader(
@@ -3123,11 +3493,14 @@ private fun BrowserPageScreen(
             )
             if (menuScrim > 0f) {
                 // Over the page only: the bar's ground below stays as bright
-                // as its buttons, so the bars read untouched.
+                // as its buttons, so the bars read untouched. In a split the
+                // bars float in their panes, so the dim covers the whole
+                // screen, the strip behind the resting pill and the system
+                // navigation bar included.
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .padding(bottom = reservedBottom)
+                        .then(if (splitShowing) Modifier else Modifier.padding(bottom = reservedBottom))
                         .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f * menuScrim)),
                 )
             }
@@ -3158,8 +3531,11 @@ private fun BrowserPageScreen(
                         .align(Alignment.BottomCenter)
                         .padding(bottom = splitBarBottomInset.dp)
                         .offset {
+                            val span = (paneWidth + pageGapPx).coerceAtLeast(1f)
+                            val barTravel = splitBarWidth * density.density * 0.62f
                             IntOffset(
-                                (splitBarXOffsetDp * density.density).roundToInt(),
+                                (splitBarXOffsetDp * density.density).roundToInt() +
+                                    (pageSwipe.value * barTravel / span).roundToInt(),
                                 (activeBarPulled.y * density.density).roundToInt(),
                             )
                         }
@@ -3631,11 +4007,15 @@ private fun PageStack(
     onActiveScroll: (scrollY: Int, userDriven: Boolean) -> Unit,
     onActivePageStarted: () -> Unit,
     onHitLongPress: (BrowserHitMenu, Offset?) -> Unit,
-    onPullRefresh: () -> Unit,
+    onPullRefresh: (PageSession) -> Unit,
     splitUi: SplitUiState,
     activeSplit: OpenSplit?,
     startingSplitId: String?,
     splitInsets: SplitLayoutInsets,
+    splitLayout: SplitCardLayout?,
+    splitFlight: SplitFlight?,
+    barGlow: BarGlow,
+    chromeIsDark: Boolean,
     activeBarMinimized: Boolean,
     reduceMotion: Boolean,
     onSplitPaneTouched: (String) -> Unit,
@@ -3651,8 +4031,9 @@ private fun PageStack(
     val context = LocalContext.current
     val openPages by pages.store.pages.collectAsState()
     val switchingOrder by pages.store.switchingOrder.collectAsState()
+    val splitsNow by pages.store.splits.collectAsState()
     val lock by PrivateTabLock.state.collectAsState()
-    val (previous, next) = remember(openPages, switchingOrder, active.id) { pages.store.neighbours() }
+    val (previous, next) = remember(openPages, switchingOrder, splitsNow, active.id) { pages.store.neighbours() }
     val previousId = previous?.id
     val nextId = next?.id
     val currentActive by rememberUpdatedState(active)
@@ -3702,6 +4083,26 @@ private fun PageStack(
         val activeState by active.viewModel.state.collectAsState()
         val morphBackground = activeState.siteThemeColor?.takeIf { activeState.pageError == null }
             ?: if (active.isPrivate) PrivatePageDark else MaterialTheme.colorScheme.surface
+        val layoutForSwipe = splitLayout ?: SplitCardLayout(
+            screen = screenDp,
+            top = splitInsets.top,
+            leading = splitInsets.left,
+            trailing = splitInsets.right,
+        )
+        val flightFrames = if (
+            splitFlight != null && activeSplit != null && morphPane == null && splitLayout != null
+        ) {
+            splitLayout.flightFrames(controller.shownRatio, splitFlight, screenRadiusDp)
+        } else {
+            null
+        }
+        val aroundTabs = remember(openPages, switchingOrder, splitsNow, active.id) {
+            pages.store.neighbourTabs()
+        }
+        val fromSplit = activeSplit != null
+        val previousPreview = aroundTabs.first?.takeIf { fromSplit || it.isSplit }
+        val nextPreview = aroundTabs.second?.takeIf { fromSplit || it.isSplit }
+        val swipeSpanPx = screenDp.width * densityValue + gap
         SideEffect {
             if (splitShowing) {
                 controller.size = screenDp
@@ -3709,25 +4110,11 @@ private fun PageStack(
             }
         }
 
-        // The split is black between the panes; otherwise this layer is clear
-        // and the ordinary page colours show exactly as before.
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(if (splitShowing) Color.Black else Color.Transparent),
-        )
-        if (splitShowing && morphPane != null && morphProgress > 0f) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(morphBackground.copy(alpha = morphBackground.alpha * morphProgress.coerceIn(0f, 1f))),
-            )
-        }
-
+        Box(Modifier.fillMaxSize()) {
         // What waits past the last page: the tab switcher's fog, the same a new
         // tab shows once it is there, so pulling one in is no colour change (iOS
         // `newPagePeek`). It grows up as the finger pulls it in.
-        if (offersNewPage && !splitShowing) {
+        if (offersNewPage) {
             Box(
                 Modifier
                     .fillMaxSize()
@@ -3743,6 +4130,83 @@ private fun PageStack(
                     }
                     // Drifts only while it is pulled in; hidden, it costs no frames.
                     .nebelwaldBackground(drifts = { offset() < 0f }),
+            )
+        }
+        // Whole tabs sliding in beside the page, as pictures. A split card is
+        // drawn composite; when leaving or reaching a split every tab beside
+        // it is such a picture. Drawn behind the live page/split.
+        if (previousPreview != null) {
+            SplitSwipePreview(
+                tab = previousPreview,
+                pages = pages,
+                layout = layoutForSwipe,
+                corner = screenRadiusDp,
+                offsetX = { offset() - swipeSpanPx },
+            )
+        }
+        if (nextPreview != null) {
+            SplitSwipePreview(
+                tab = nextPreview,
+                pages = pages,
+                layout = layoutForSwipe,
+                corner = screenRadiusDp,
+                offsetX = { offset() + swipeSpanPx },
+            )
+        }
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer { translationX = if (splitShowing) offset() else 0f },
+        ) {
+        // The split is black between the panes; otherwise this layer is clear
+        // and the ordinary page colours show exactly as before. On its way to
+        // or from the tab switcher only its rounded card is black.
+        if (splitShowing && flightFrames == null) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black),
+            )
+        }
+        if (flightFrames != null && splitFlight != null) {
+            val visible = flightFrames.frames.visible
+            val outerRadii = SplitPaneRadii(
+                topLeading = flightFrames.outer,
+                bottomLeading = flightFrames.outer,
+                bottomTrailing = flightFrames.outer,
+                topTrailing = flightFrames.outer,
+            )
+            val outerShape = SplitPaneShape(outerRadii)
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Transparent),
+            )
+            Box(
+                Modifier
+                    .offset {
+                        IntOffset(
+                            (visible.left * densityValue).roundToInt(),
+                            (visible.top * densityValue).roundToInt(),
+                        )
+                    }
+                    .size(
+                        visible.width.coerceAtLeast(0f).dp,
+                        visible.height.coerceAtLeast(0f).dp,
+                    )
+                    .shadow(
+                        elevation = (20f * splitFlight.lift).coerceAtLeast(0f).dp,
+                        shape = outerShape,
+                        clip = false,
+                    )
+                    .background(Color.Black, outerShape),
+            )
+        }
+        if (splitShowing && morphPane != null && morphProgress > 0f) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(morphBackground.copy(alpha = morphBackground.alpha * morphProgress.coerceIn(0f, 1f))),
             )
         }
 
@@ -3770,7 +4234,17 @@ private fun PageStack(
                 }
                 val pane = splitShowing && splitSide != null
                 val side = splitSide
-                val frame = if (pane && side != null) geo.paneFrame(side) else Rect.Zero
+                val fit = if (pane && side != null && flightFrames != null) {
+                    flightFrames.frames.paneFit(side, geo.paneFrame(side), sideBySide)
+                } else {
+                    null
+                }
+                val frame = if (pane && side != null) {
+                    fit?.frame ?: geo.paneFrame(side)
+                } else {
+                    Rect.Zero
+                }
+                val window = fit?.window
                 val morphing = pane && morphPane == side
                 val expanding = if (morphing) morphProgress.coerceIn(0f, 1f) else 0f
                 val closingPane = pane && side != null && controller.closingPane == side
@@ -3806,12 +4280,20 @@ private fun PageStack(
                     Offset.Zero
                 }
                 val radii = if (pane && side != null) {
-                    SplitStyle.paneRadii(side, sideBySide, screenRadiusDp, expansion = expanding)
+                    if (flightFrames != null && splitLayout != null) {
+                        splitLayout.radii(
+                            side,
+                            outer = flightFrames.outer,
+                            inner = SplitStyle.innerCorner,
+                        )
+                    } else {
+                        SplitStyle.paneRadii(side, sideBySide, screenRadiusDp, expansion = expanding)
+                    }
                 } else {
                     SplitPaneRadii()
                 }
                 val activeIndicator = activeSplit != null && session.id == active.id
-                val paneShape = SplitPaneShape(radii)
+                val paneShape = SplitPaneShape(radii, window)
                 val anchorX = if (sideBySide) {
                     if (side == SplitPane.FIRST) 1f else 0f
                 } else {
@@ -3905,17 +4387,38 @@ private fun PageStack(
                             }
                         }
                 } else {
+                    val sessionTab = remember(session.id, openPages, splitsNow) {
+                        pages.store.tabContaining(session.id)
+                    }
+                    // In a split, other tabs are previews behind the live panes;
+                    // beside a normal page a split neighbour is previewed too.
+                    val hiddenForSwipe = (splitShowing && activeSplit != null) ||
+                        (activeSplit == null && sessionTab?.isSplit == true)
                     Modifier
                         .fillMaxSize()
+                        // A page behind a split (a separated half, or one left
+                        // behind by a new split) keeps the single-page layout
+                        // frame so its card picture is taken at the right size.
+                        .then(
+                            if (splitShowing) {
+                                Modifier.padding(
+                                    top = splitInsets.top.coerceAtLeast(0f).dp,
+                                    bottom = splitInsets.singleClearance.coerceAtLeast(0f).dp,
+                                )
+                            } else {
+                                Modifier
+                            },
+                        )
                         .graphicsLayer {
                             val step = size.width + gap
                             translationX = when (session.id) {
-                                active.id -> offset()
-                                previousId -> offset() - step
-                                nextId -> offset() + step
+                                active.id -> if (hiddenForSwipe) size.width * 3 else offset()
+                                previousId -> if (hiddenForSwipe) size.width * 3 else offset() - step
+                                nextId -> if (hiddenForSwipe) size.width * 3 else offset() + step
                                 // Kept alive, out of sight.
                                 else -> size.width * 3
                             }
+                            alpha = if (hiddenForSwipe) 0f else 1f
                             // Rounded like the screen while it slides off towards a new page.
                             val leaving = offersNewPage && session.id == active.id && offset() < 0f && !splitShowing
                             shape = if (leaving) pageCorners else RectangleShape
@@ -3940,6 +4443,18 @@ private fun PageStack(
                                 .matchParentSize()
                                 .background(if (pane) paneBackground else Color.Transparent),
                         )
+                        // A split pane's bar or resting pill floats over the same
+                        // milky ground the ordinary page's bar has, not a flat
+                        // band of the page's own theme colour.
+                        if (pane && clearance > 0f) {
+                            Box(
+                                Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .height(clearance.dp)
+                                    .splitBarGround(barGlow, chromeIsDark),
+                            )
+                        }
                         // A locked private page beside this one shows nothing of its
                         // site while it slides in: only its dark surface.
                         if (!pane && session !== active) {
@@ -4038,7 +4553,7 @@ private fun PageStack(
                                     onHitLongPress = onHitLongPress,
                                     onPageLoaded = { pages.pageLoaded(session) },
                                     onPageDrawn = { session.paintCount++ },
-                                    onPullRefresh = onPullRefresh,
+                                    onPullRefresh = { onPullRefresh(session) },
                                     // A sheet, the reader, find or an error panel owns the
                                     // gestures over the page, and so does a full-screen video.
                                     pullToRefreshEnabled = !state.isAddressFocused &&
@@ -4317,7 +4832,8 @@ private fun PageStack(
                         if (
                             activeIndicator &&
                             controller.closingPane == null &&
-                            splitUi.morphPane == null
+                            splitUi.morphPane == null &&
+                            flightFrames == null
                         ) {
                             Box(
                                 Modifier
@@ -4368,8 +4884,8 @@ private fun PageStack(
                 controller = controller,
                 geo = geo,
                 modifier = Modifier.fillMaxSize(),
-                flight = null,
-                cardLayout = null,
+                flight = splitFlight,
+                cardLayout = splitLayout,
                 screenRadius = screenRadiusDp,
                 hasSecondPane = activeSplit != null,
                 morphPane = splitUi.morphPane,
@@ -4394,10 +4910,101 @@ private fun PageStack(
                 onAppear = onSwapSnapshotAppear,
             )
         }
+        }
+        }
     }
 }
 
 // MARK: - Page keyboard
+
+/**
+ * One whole tab as a picture beside the page while the bar is swiped: a split
+ * as its composite card (both halves and the handle), a private tab as its
+ * cover, otherwise the page's shot on its own colour. [offsetX] slides the
+ * whole tab in pixels; the box stands where the page's content does.
+ */
+@Composable
+private fun SplitSwipePreview(
+    tab: OpenTab,
+    pages: BrowserPages,
+    layout: SplitCardLayout,
+    corner: Float,
+    offsetX: () -> Float,
+    modifier: Modifier = Modifier,
+    alpha: Float = 1f,
+) {
+    val density = LocalDensity.current.density
+    val page = layout.page
+    if (page.width <= 0f || page.height <= 0f) return
+    val surface = MaterialTheme.colorScheme.surface
+    val session = remember(tab.primary.id) { pages.session(tab.primary.id) }
+    val state = session?.viewModel?.state?.collectAsState()?.value
+    val split = tab.split
+    Box(modifier.fillMaxSize()) {
+        if (tab.isSplit && split != null) {
+            Box(
+                Modifier
+                    .offset {
+                        IntOffset(
+                            (page.left * density + offsetX()).roundToInt(),
+                            (page.top * density).roundToInt(),
+                        )
+                    }
+                    .size(page.width.coerceAtLeast(1f).dp, page.height.coerceAtLeast(1f).dp)
+                    .graphicsLayer { this.alpha = alpha },
+            ) {
+                SplitCardContent(
+                    tab = tab,
+                    pages = pages,
+                    split = split,
+                    layout = layout,
+                    corner = corner,
+                    expansion = 1f,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        } else {
+            val pageColor = if (tab.primary.isPrivate) {
+                PrivatePageDark
+            } else {
+                state?.siteThemeColor?.takeIf { state?.pageError == null } ?: surface
+            }
+            Box(
+                Modifier
+                    .offset {
+                        IntOffset(
+                            (page.left * density + offsetX()).roundToInt(),
+                            0,
+                        )
+                    }
+                    .size(
+                        page.width.coerceAtLeast(1f).dp,
+                        (page.height + page.top).coerceAtLeast(1f).dp,
+                    )
+                    .graphicsLayer { this.alpha = alpha }
+                    .background(pageColor),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .padding(top = page.top.coerceAtLeast(0f).dp),
+                ) {
+                    if (tab.primary.isPrivate) {
+                        PrivatePageCover()
+                    } else {
+                        OpenPageShot(
+                            page = tab.primary,
+                            session = session,
+                            surface = surface,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
 
 /**
  * What translates the page now at [url] without the reader asking, if anything

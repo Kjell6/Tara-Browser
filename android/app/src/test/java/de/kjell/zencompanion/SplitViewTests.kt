@@ -13,6 +13,7 @@ import de.kjell.zencompanion.ui.screens.SplitFlight
 import de.kjell.zencompanion.ui.screens.SplitHandleAxis
 import de.kjell.zencompanion.ui.screens.SplitHandleDrag
 import de.kjell.zencompanion.ui.screens.SplitHaptic
+import de.kjell.zencompanion.data.OpenSplit
 import de.kjell.zencompanion.data.SplitPane
 import de.kjell.zencompanion.ui.screens.SplitPaneRadii
 import de.kjell.zencompanion.ui.screens.SplitPillDrag
@@ -25,6 +26,8 @@ import de.kjell.zencompanion.ui.screens.SplitViewText
 import de.kjell.zencompanion.ui.screens.SplitGeometry
 import de.kjell.zencompanion.ui.screens.cardGeometry
 import de.kjell.zencompanion.ui.screens.flightFrames
+import de.kjell.zencompanion.ui.screens.pagesLeavingSplits
+import de.kjell.zencompanion.ui.screens.splitCardPoseFor
 import de.kjell.zencompanion.ui.screens.paneFit
 import de.kjell.zencompanion.ui.screens.swapPicturePlacement
 import org.junit.Assert.assertEquals
@@ -1125,6 +1128,53 @@ class SplitViewTests {
             ).pitchDegrees,
             0.0001,
         )
+    }
+
+    @Test
+    fun splitCardPoseMapsTheVisiblePageOntoItsCard() {
+        val pose = splitCardPoseFor(
+            screen = Size(400f, 800f),
+            page = rect(10f, 20f, 380f, 780f),
+            card = rect(60f, 100f, 280f, 200f),
+            cardCorner = 16f,
+        )
+        val scale = 280f / 380f
+        assertEquals(280f / 380f, pose.scale, 0.0001f)
+        assertEquals(0f, pose.x, 0.001f)
+        assertEquals(-700f + 780f * scale, pose.y, 0.001f)
+        assertEquals(780f - 200f / scale, pose.cut, 0.001f)
+        assertEquals(16f / scale, pose.corner, 0.001f)
+        // The map agrees with the layer transform: page centre lands on card centre.
+        val mappedX = 200f + (200f - 200f) * pose.scale + pose.x
+        assertEquals(200f, mappedX, 0.001f)
+        val mappedTop = 800f + (20f - 800f) * pose.scale + pose.y
+        assertEquals(100f, mappedTop, 0.001f)
+        val visibleHeight = 780f - pose.cut
+        assertEquals(200f, visibleHeight * pose.scale, 0.001f)
+
+        // Zero page width falls back safely to scale 1 with no cut.
+        val zero = splitCardPoseFor(Size(400f, 800f), Rect.Zero, rect(0f, 0f, 10f, 10f), 16f)
+        assertEquals(1f, zero.scale, 0.0001f)
+        assertEquals(0f, zero.cut, 0.0001f)
+    }
+
+    @Test
+    fun pagesLeavingSplitsAreTheBackgroundHalves() {
+        val old = listOf(
+            OpenSplit("s1", "a", "b"),
+            OpenSplit("s2", "c", "d"),
+        )
+        val new = listOf(OpenSplit("s2", "d", "e"))
+        assertEquals(
+            listOf("a", "b"),
+            pagesLeavingSplits(old, new, activeId = "c"),
+        )
+        assertEquals(
+            listOf("a", "b", "c"),
+            pagesLeavingSplits(old, new, activeId = null),
+        )
+        assertEquals(emptyList<String>(), pagesLeavingSplits(old, old, activeId = "a"))
+        assertEquals(listOf("a", "b", "c", "d"), pagesLeavingSplits(old, emptyList(), activeId = null))
     }
 
     @Test
