@@ -752,6 +752,7 @@ struct MiniBrowserView: View {
             // controls are separate buttons, so they only fade, never ride.
             // With nothing left to show, the cover is on its way out.
             .opacity(hidden || (pages.active == nil && !showOverview) ? 0 : Double(chromeFade))
+            .animation(.easeOut(duration: reduceMotion ? 0.14 : 0.2), value: isSettingUpSplit)
             .allowsHitTesting(!committingPull && !hidden)
             // An explicit value here overrides one from further out, so the
             // drawer's covering is folded in.
@@ -1527,10 +1528,10 @@ struct MiniBrowserView: View {
         splitMorphPane = .first
         splitMorphProgress = 1
         // The page stays exactly where it is while the ordinary chrome tucks
-        // away; the picker then comes in under it as it shrinks into its pane.
-        withAnimation(reduceMotion ? .easeOut(duration: 0.14) : .easeOut(duration: 0.2)) {
-            pages.beginSplitSetup(from: page.id)
-        }
+        // away (on its own animation: an animated change here would slide the
+        // page by the status bar's strip); the picker then comes in under it
+        // as it shrinks into its pane.
+        pages.beginSplitSetup(from: page.id)
         DispatchQueue.main.async {
             guard self.splitMorphEpoch == epoch, self.pages.pendingSplitFirstID == page.id,
                   self.splitMorphPane == .first else { return }
@@ -1681,11 +1682,14 @@ struct MiniBrowserView: View {
             return
         }
         let remaining: SplitPane = squeezed == .first ? .second : .first
+        // The bar left the squeezed pane; it comes back on the growing one.
+        if pages.activeID == page.id {
+            withAnimation(.easeOut(duration: 0.2)) { pages.activate(split.pageID(remaining)) }
+        }
         startExitMorph(remaining: remaining) {
             if SplitStyle.pullShutCloses {
                 _ = self.pages.closeSplitPane(page.id)
             } else {
-                if self.pages.activeID == page.id { self.pages.activate(split.pageID(remaining)) }
                 self.pages.separateSplit(split.id)
             }
             self.splitController.finishClosing()
@@ -1726,10 +1730,10 @@ struct MiniBrowserView: View {
             withTransaction(placed) {
                 self.pageFrame = hostFrame
                 self.paneWidth = hostFrame.width
-            }
-            // The page stage swaps unseen at the same geometry; the chrome
-            // changes in one short animation instead of snapping a row in.
-            withAnimation(self.reduceMotion ? .easeOut(duration: 0.12) : .easeInOut(duration: 0.22)) {
+                // The page stage swaps unseen at the same geometry. Never
+                // animated: the browser stops running under the status bar
+                // here, and the whole page would slide down by that strip.
+                // The bar has taken its ordinary shape during the morph.
                 finish()
                 self.splitMorphPane = nil
                 self.splitMorphProgress = 0

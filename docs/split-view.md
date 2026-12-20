@@ -247,6 +247,10 @@ instead of closing, and Equal Size left the page menu (see the handle entries
 at the top). Separating now also tells the page that is no longer in front
 that it left the screen, so its media stops as in any background tab.
 
+The store change at the end of leaving a split (and at the start of one) is
+never animated: the browser's root stops or starts running under the status
+bar there, and animating that slid the whole page by the strip's height.
+
 ## iOS-only for now
 
 The feature and tests are iOS only; Android has not been changed yet. The
