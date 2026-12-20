@@ -886,7 +886,7 @@ struct MiniBrowserView: View {
                 }
 
                 if isSettingUpSplit || activeSplit != nil {
-                    splitStage
+                    AnyView(splitStage)
                         .transition(.identity)
                 } else {
                     webPane
@@ -1026,8 +1026,9 @@ struct MiniBrowserView: View {
         // strip beside the sensor housing the moment the card moved.
         Group {
             ZStack {
-                // Type-erased: the full view type grew deep enough to
-                // overflow the main thread's stack at launch.
+                // Type-erased, like the chrome and the split below: the full
+                // view type grew deep enough to overflow the main thread's
+                // 1 MB stack at launch, which only a real iPhone shows.
                 AnyView(pageLayer)
                 .zIndex(pageFloats ? 2 : 0)
 
@@ -1106,7 +1107,7 @@ struct MiniBrowserView: View {
                         .zIndex(5)
                 }
 
-                chrome
+                AnyView(chrome)
                     // Private pages wear the dark chrome, with the system's
                     // own white for its glyphs; the overview keeps the app's look.
                     .environment(\.colorScheme, privateChrome ? .dark : scheme)

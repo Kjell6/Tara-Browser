@@ -22,8 +22,8 @@ page menu and real tab switcher); it is not the throwaway prototype.
   keep clear of the side safe-area strips (the sensor housing and home
   indicator), as a normal page does; the pane color still fills out to the
   screen edges.
-- **Handle: double tap swaps.** Two taps within 0.35 s (each shorter than
-  0.3 s) swap the panes, with a medium haptic. One tap and a long press do
+- **Handle: double tap swaps.** The system's double tap swaps the panes,
+  with a medium haptic. One tap and a long press do
   nothing.
 - **Handle: pulling along the gap separates.** A drag picks its axis after
   6 pt: along the gap when that part is more than 1.3 times the part across
@@ -236,6 +236,11 @@ deck and grid, either half active.
    the half that was used last (`lastActiveHalf`) instead of always the first.
 
 ## Fourth round: gestures on the handle (20 Dec 2026)
+
+`MiniBrowserView`'s view type had grown deep enough to overflow the main
+thread's 1 MB stack at launch on an iPhone (never in the simulator). Its
+chrome and the split are type-erased now. After adding views there, always
+launch on a real iPhone.
 
 Double tap swaps, pulling along the gap separates, pulling shut separates
 instead of closing, and Equal Size left the page menu (see the handle entries

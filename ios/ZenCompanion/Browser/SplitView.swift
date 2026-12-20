@@ -41,9 +41,6 @@ enum SplitStyle {
     /// Finger travel along the gap that arms separating the tabs.
     static let sideTravel: CGFloat = 70
     static let sideArmedScale: CGFloat = 0.96
-    /// Two taps on the handle within this time swap the panes.
-    static let doubleTapTime: TimeInterval = 0.35
-    static let tapMaxDuration: TimeInterval = 0.3
     /// Only this share of extra travel moves the handle, up to the cap.
     static let overshootGive: CGFloat = 0.25
     static let overshootCap: CGFloat = 40
@@ -316,10 +313,6 @@ final class SplitController {
     @ObservationIgnored var axis: SplitHandleAxis?
     /// Where the finger was when the axis was settled, so nothing jumps.
     @ObservationIgnored var dragOrigin: CGSize = .zero
-    /// When the finger came down, and when the last tap on the handle ended,
-    /// for the double tap.
-    @ObservationIgnored var touchDown: Date?
-    @ObservationIgnored var lastTap: Date?
     /// The handle's way along the gap while the tabs are pulled apart.
     private(set) var sidePull: CGFloat = 0
     private(set) var sideArmed = false
@@ -1022,14 +1015,17 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
         .animation(.snappy, value: dragging)
         .allowsHitTesting(morphPane == nil && !controller.closing && flight == nil)
         .gesture(handleGesture(geo))
+        .simultaneousGesture(TapGesture(count: 2).onEnded {
+            guard second != nil, controller.axis == nil else { return }
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            onSwap()
+        })
         .onChange(of: handleHeld) { _, held in
             guard !held else { return }
             // The system can take a drag away without ending it. After a
             // normal end there is nothing left to settle.
             DispatchQueue.main.async {
-                guard !handleHeld else { return }
-                controller.touchDown = nil
-                if controller.axis != nil { settleHandle() }
+                if !handleHeld, controller.axis != nil { settleHandle() }
             }
         }
         .accessibilityElement(children: .ignore)
@@ -1040,9 +1036,8 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
         .accessibilityAction(named: Text(verbatim: SplitViewText.separateTabs)) { if second != nil { onSeparate() } }
     }
 
-    /// Everything the handle does: a drag from pane to pane resizes and, past
-    /// the end, pulls a pane shut; a drag along the gap pulls the tabs apart;
-    /// two taps swap them.
+    /// Dragging the handle: a drag from pane to pane resizes and, past
+    /// the end, pulls a pane shut; a drag along the gap pulls the tabs apart.
     private func handleGesture(_ geo: SplitGeometry) -> some Gesture {
         // The whole 52 pt strip belongs to the handle, so a drag that begins
         // there never reaches the page underneath.
@@ -1050,13 +1045,11 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
             .updating($handleHeld) { _, held, _ in held = true }
             .onChanged { value in
                 guard !controller.closing else { return }
-                if controller.touchDown == nil { controller.touchDown = value.time }
                 if controller.axis == nil {
                     guard let axis = SplitHandleAxis.of(value.translation, sideBySide: geo.sideBySide) else { return }
                     // While picking there is only one tab: nothing to pull apart.
                     controller.axis = second == nil ? .resize : axis
                     controller.dragOrigin = value.translation
-                    controller.lastTap = nil
                     if controller.axis == .resize { controller.beginDrag() }
                 }
                 let dx = value.translation.width - controller.dragOrigin.width
@@ -1067,13 +1060,8 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
                     resize(by: geo.sideBySide ? dx : dy, geo: geo)
                 }
             }
-            .onEnded { value in
-                guard !controller.closing else { return }
-                guard controller.axis != nil else {
-                    tapHandle(value)
-                    return
-                }
-                controller.touchDown = nil
+            .onEnded { _ in
+                guard controller.axis != nil, !controller.closing else { return }
                 if controller.sideArmed {
                     controller.axis = nil
                     // The active page comes back into place and grows into the
@@ -1088,24 +1076,6 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
                     settleHandle()
                 }
             }
-    }
-
-    private func tapHandle(_ value: DragGesture.Value) {
-        let now = value.time
-        let down = controller.touchDown ?? now
-        controller.touchDown = nil
-        // A long press is no tap.
-        guard second != nil, now.timeIntervalSince(down) < SplitStyle.tapMaxDuration else {
-            controller.lastTap = nil
-            return
-        }
-        if let last = controller.lastTap, now.timeIntervalSince(last) < SplitStyle.doubleTapTime {
-            controller.lastTap = nil
-            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-            onSwap()
-        } else {
-            controller.lastTap = now
-        }
     }
 
     private func resize(by move: CGFloat, geo: SplitGeometry) {
