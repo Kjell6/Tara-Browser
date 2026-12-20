@@ -114,6 +114,8 @@ import de.kjell.zencompanion.R
 import de.kjell.zencompanion.data.BookmarksSaving
 import de.kjell.zencompanion.data.KeptPageLifetime
 import de.kjell.zencompanion.data.OpenPage
+import de.kjell.zencompanion.data.OpenSplit
+import de.kjell.zencompanion.data.OpenTab
 import de.kjell.zencompanion.data.SaveKind
 import de.kjell.zencompanion.data.TabLayout
 import de.kjell.zencompanion.sync.ZenSpaces
@@ -287,14 +289,173 @@ internal fun rememberDeckCardCornerPx(): Float {
 
 private const val CardCornerShare = 0.8f
 
+/** A grid card's shape: about a phone page's width for its height. */
+internal const val GridCardAspect = 0.75f
+
+/** Whether a card is the one the overview was told to hide, expand or exclude. */
+internal fun cardMatchesId(tab: OpenTab, id: String?): Boolean =
+    id != null && (tab.id == id || tab.contains(id))
+
+/** The tabs the overview shows: every open tab except the excluded one. */
+internal fun overviewVisibleTabs(tabs: List<OpenTab>, excludedCardId: String?): List<OpenTab> =
+    tabs.filterNot { cardMatchesId(it, excludedCardId) }
+
+internal fun pageCardTitle(page: OpenPage, privateTitle: String, newPageTitle: String): String = when {
+    // A private page keeps its site to itself: one name for all of them.
+    page.isPrivate -> privateTitle
+    page.url.isEmpty() -> newPageTitle
+    else -> PageTitle.headline(page.title, page.url)
+}
+
+/** A card's name: both halves of a split joined, private halves kept anonymous. */
+internal fun tabCardTitle(tab: OpenTab, privateTitle: String, newPageTitle: String): String {
+    if (tab.pages.all { it.isPrivate }) return privateTitle
+    if (tab.isSplit) {
+        return tab.pages.joinToString(" · ") { page ->
+            if (page.isPrivate) privateTitle else pageCardTitle(page, privateTitle, newPageTitle)
+        }
+    }
+    return pageCardTitle(tab.primary, privateTitle, newPageTitle)
+}
+
+/** The one page a split card's menu concerns: the active half, else the first. */
+internal fun tabMenuPage(tab: OpenTab, activeId: String?): OpenPage =
+    tab.page(activeId) ?: tab.primary
+
+/**
+ * A split's grid cell aspect: at least the usual card's, wider when the split
+ * is side by side so neither half is cropped away.
+ */
+internal fun splitGridAspect(layout: SplitCardLayout, base: Float = GridCardAspect): Float {
+    if (layout.screen.width <= 0f || layout.screen.height <= 0f) return base
+    val page = layout.page
+    if (page.height <= 0f || page.width <= 0f) return base
+    return max(base, page.width / page.height)
+}
+
+internal fun tabGridAspect(tab: OpenTab, layout: SplitCardLayout, base: Float = GridCardAspect): Float =
+    if (tab.isSplit) splitGridAspect(layout, base) else base
+
+/**
+ * Both pages of a split as one card, on black: in the deck, in the grid, on
+ * the way back to the screen, and beside another tab while the bar is swiped.
+ * [corner] and the layout are in dp. [expansion] 1 is the card grown back to
+ * the whole screen, reaching past its own bounds into the safe-area strips.
+ * Port of iOS `SplitCardContent`.
+ */
+@Composable
+internal fun SplitCardContent(
+    tab: OpenTab,
+    pages: BrowserPages,
+    split: OpenSplit,
+    layout: SplitCardLayout,
+    corner: Float,
+    expansion: Float = 0f,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    val screenRadius = rememberDisplayCornerPx() / density.density
+    val surface = MaterialTheme.colorScheme.surface
+    LaunchedEffect(tab.pages.map { it.id }) {
+        for (page in tab.pages) pages.session(page.id)?.let(pages::loadShot)
+    }
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val cardSize = Size(
+            constraints.maxWidth.toFloat() / density.density,
+            constraints.maxHeight.toFloat() / density.density,
+        )
+        if (cardSize.width > 0f && cardSize.height > 0f) {
+            val geo = layout.cardGeometry(
+                cardSize = cardSize,
+                ratio = split.ratio,
+                corner = corner,
+                screenRadius = screenRadius,
+                expansion = expansion,
+            )
+            Box(Modifier.fillMaxSize()) {
+                Box(
+                    Modifier
+                        .offset(x = geo.whole.left.dp, y = geo.whole.top.dp)
+                        .size(
+                            geo.whole.width.coerceAtLeast(0f).dp,
+                            geo.whole.height.coerceAtLeast(0f).dp,
+                        )
+                        .background(Color.Black, RoundedCornerShape(geo.outer.coerceAtLeast(0f).dp)),
+                )
+                if (tab.pages.size >= 2) {
+                    SplitCardPane(tab.pages[0], geo.first, pages, surface)
+                    SplitCardPane(tab.pages[1], geo.second, pages, surface)
+                }
+                Box(
+                    Modifier
+                        .offset(
+                            x = (geo.handleCenter.x - geo.handleWidth / 2f).dp,
+                            y = (geo.handleCenter.y - geo.handleHeight / 2f).dp,
+                        )
+                        .size(
+                            geo.handleWidth.coerceAtLeast(0f).dp,
+                            geo.handleHeight.coerceAtLeast(0f).dp,
+                        )
+                        .background(
+                            color = Color.White.copy(alpha = geo.handleOpacity.coerceIn(0f, 1f)),
+                            shape = RoundedCornerShape(percent = 50),
+                        ),
+                )
+            }
+        }
+    }
+}
+
+/** One page of [SplitCardContent], in its pane's window and corners (dp). */
+@Composable
+private fun SplitCardPane(
+    page: OpenPage,
+    half: SplitCardHalf,
+    pages: BrowserPages,
+    surface: Color,
+) {
+    val session = remember(page.id) { pages.session(page.id) }
+    val state = session?.viewModel?.state?.collectAsState()?.value
+    val color = state?.siteThemeColor.takeIf { state?.pageError == null } ?: surface
+    Box(
+        Modifier
+            .offset(x = half.frame.left.dp, y = half.frame.top.dp)
+            .size(
+                half.frame.width.coerceAtLeast(0f).dp,
+                half.frame.height.coerceAtLeast(0f).dp,
+            )
+            .clip(SplitPaneShape(half.radii))
+            .background(color),
+    ) {
+        if (page.isPrivate) {
+            PrivatePageCover()
+        } else {
+            OpenPageShot(
+                page = page,
+                session = session,
+                surface = surface,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(
+                        start = half.leading.coerceAtLeast(0f).dp,
+                        top = half.top.coerceAtLeast(0f).dp,
+                        end = half.trailing.coerceAtLeast(0f).dp,
+                    ),
+            )
+        }
+    }
+}
+
 private enum class DeckDrag { SIDEWAYS, UP, IGNORED }
 
 private enum class DeckTouch { TAP, DRAG, LIFTED }
 
 /**
- * Every open page as a card, the way the iPhone shows its running apps. The
- * deck slides sideways under the finger and comes to rest on a card. A card
- * opens with a tap and closes when it is pulled up; long press has the rest.
+ * Every open tab as a card, the way the iPhone shows its running apps: a
+ * normal page, or a split's two pages as one card. The deck slides sideways
+ * under the finger and comes to rest on a card. A card opens with a tap and
+ * closes when it is pulled up; long press has the rest.
  */
 @Composable
 internal fun OpenPagesOverview(
@@ -335,6 +496,22 @@ internal fun OpenPagesOverview(
     onBookmark: (OpenPage) -> Unit,
     /** Opens the device list for a card's page. */
     onSendToDevice: (OpenPage) -> Unit,
+    /**
+     * Where a split's card cuts its pages, in dp. Null keeps the screen's
+     * bounds below the status bar and no side strips, for callers that never
+     * show a split.
+     */
+    splitLayout: SplitCardLayout? = null,
+    /**
+     * A card was chosen, with its tab. When null, [onOpen] gets the tab's
+     * representative page: the half of a split used last.
+     */
+    onOpenTab: ((OpenTab) -> Unit)? = null,
+    /**
+     * A card's pin was chosen, with its tab so a split's whole tab can close
+     * after the write lands. When null, [onPin] gets the one page only.
+     */
+    onPinTab: ((OpenTab, OpenPage, PinDestination) -> Unit)? = null,
 ) {
     val zen = LocalZenColors.current
     val context = LocalContext.current
@@ -346,9 +523,17 @@ internal fun OpenPagesOverview(
     // The card under the deck moves while the spaces come and go; a finger on
     // the deck is read in root coordinates, where that move does not show.
     var deckCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    // Tabs, not pages: a split is one card. Changes to the splits also change
+    // which pages share a card, so both are followed.
+    val splitsNow by pages.store.splits.collectAsState()
+    val allTabs = remember(openPages, splitsNow) { pages.store.tabs() }
+    val openTabs = remember(allTabs, excludedCardId) { overviewVisibleTabs(allTabs, excludedCardId) }
+    val activeTabId = remember(activeId, allTabs) { activeId?.let(pages.store::tabIdFor) }
     // Fixed when the deck comes up: like the running apps, the deck reorders
     // only the next time it opens, never under the finger or a tapped card.
-    val order = remember { pages.store.deckOrder().filter { it.id != excludedCardId }.map { it.id } }
+    val order = remember {
+        pages.store.deckTabs().filterNot { cardMatchesId(it, excludedCardId) }.map { it.id }
+    }
     // Gone from the deck in the very frame the others have closed the gap.
     val closed = remember { mutableStateListOf<String>() }
     // The deck's own numbers, written by the finger in the event that moved
@@ -356,7 +541,7 @@ internal fun OpenPagesOverview(
     // assigns its @State in the drag.
     val focus = remember {
         DragValue(
-            (order.indexOf(activeId).takeIf { it >= 0 } ?: (order.size - 1).coerceAtLeast(0)).toFloat(),
+            (order.indexOf(activeTabId).takeIf { it >= 0 } ?: (order.size - 1).coerceAtLeast(0)).toFloat(),
         )
     }
     var liftedId by remember { mutableStateOf<String?>(null) }
@@ -373,7 +558,11 @@ internal fun OpenPagesOverview(
     val gap = remember { DragValue(0f) }
     var menuCardId by remember { mutableStateOf<String?>(null) }
 
-    val open = openPages.filter { it.id != excludedCardId && it.id !in closed }
+    fun chooseTab(tab: OpenTab) {
+        if (onOpenTab != null) onOpenTab(tab) else onOpen(pages.store.representative(tab))
+    }
+
+    val open = openTabs.filter { it.id !in closed }
     // The grid lays the cards out in the deck's order today, the page in use
     // among them, not the store's own order.
     val knownOpen = order.mapNotNull { id -> open.firstOrNull { it.id == id } }
@@ -381,7 +570,7 @@ internal fun OpenPagesOverview(
     if (tabLayout == TabLayout.GRID) {
         OpenPagesGrid(
             pages = pages,
-            openPages = orderedOpen,
+            openTabs = orderedOpen,
             activeId = activeId,
             hiddenCardId = hiddenCardId,
             expandingCardId = expandingCardId,
@@ -390,24 +579,27 @@ internal fun OpenPagesOverview(
             reveal = reveal,
             topInsetPx = topInsetPx,
             bottomBandPx = bottomBandPx,
+            splitLayout = splitLayout,
             spaces = spaces,
             canPin = signedIn && spaces.isNotEmpty(),
             signedIn = signedIn,
             pinsIntoFolders = saveKind == SaveKind.PINNED,
-            onOpen = onOpen,
+            onOpen = { tab -> chooseTab(tab) },
+            onPinTab = onPinTab,
             onPin = onPin,
             onShare = onShare,
             onBookmark = onBookmark,
             onSendToDevice = onSendToDevice,
+            onCloseTab = { pages.closeTab(it.id) },
         )
         return
     }
     val known = order.mapNotNull { id -> open.firstOrNull { it.id == id } }
-    // A popup can arrive while the deck is up; it is the newest.
+    // A popup or split can arrive while the deck is up; it is the newest.
     val cards = known + open.filter { it.id !in order }
     val lifted = cards.indexOfFirst { it.id == liftedId }.takeIf { it >= 0 }
 
-    LaunchedEffect(cards.size) {
+    LaunchedEffect(cards.map { it.id }) {
         val last = (cards.size - 1).coerceAtLeast(0).toFloat()
         if (focus.value > last) {
             settleTarget = null
@@ -446,10 +638,23 @@ internal fun OpenPagesOverview(
             LocalDensity.current.density,
         )
         val density = LocalDensity.current
+        val defaultSplitLayout = remember(deck.screen, topInsetPx, density.density) {
+            SplitCardLayout(
+                screen = Size(
+                    deck.screen.width / density.density,
+                    deck.screen.height / density.density,
+                ),
+                top = topInsetPx / density.density,
+                leading = 0f,
+                trailing = 0f,
+            )
+        }
+        val layoutForCards = splitLayout ?: defaultSplitLayout
         val cardWidth = with(density) { deck.cardSize.width.toDp() }
         val cardHeight = with(density) { deck.cardSize.height.toDp() }
         val current by rememberUpdatedState(cards)
         val currentLifted by rememberUpdatedState(lifted)
+        val currentChooseTab by rememberUpdatedState<(OpenTab) -> Unit> { tab -> chooseTab(tab) }
         val interactive = expandingCardId == null
 
         // A card changed shape (the screen turned): a page drawn at the old
@@ -468,15 +673,15 @@ internal fun OpenPagesOverview(
         }
 
         /** The card leaves over the top and the others take its place, in one move. */
-        fun throwAway(page: OpenPage, velocity: Float = 0f) {
+        fun throwAway(tab: OpenTab, velocity: Float = 0f) {
             // One card per throw: a second finger, or a gesture that started
             // before the first card was gone, must not close another page.
             if (throwingId != null) return
             val list = current
-            val index = list.indexOfFirst { it.id == page.id }
+            val index = list.indexOfFirst { it.id == tab.id }
             if (index < 0) return
-            throwingId = page.id
-            liftedId = page.id
+            throwingId = tab.id
+            liftedId = tab.id
             // The throw takes the deck's focus over; no fling is left to end.
             settleTarget = null
             scope.launch {
@@ -488,12 +693,12 @@ internal fun OpenPagesOverview(
                         initialVelocity = velocity,
                     )
                     val target = focusAfterClosing(index, list.size)
-                    closed.add(page.id)
+                    closed.add(tab.id)
                     liftedId = null
                     lift.snap(0f)
                     gap.snap(0f)
                     focus.snap(target)
-                    pages.close(page.id)
+                    pages.closeTab(tab.id)
                 } finally {
                     throwingId = null
                 }
@@ -539,7 +744,7 @@ internal fun OpenPagesOverview(
             }
         }
 
-        if (openPages.isEmpty()) {
+        if (allTabs.isEmpty()) {
             Column(
                 modifier = Modifier
                     .align(Alignment.Center)
@@ -633,7 +838,7 @@ internal fun OpenPagesOverview(
                                         touchedIndex?.let { index ->
                                             settleTarget = null
                                             scope.launch { focus.animateTo(index.toFloat(), DeckOpenSpring) }
-                                            onOpen(list[index])
+                                            currentChooseTab(list[index])
                                         }
                                         return@awaitEachGesture
                                     }
@@ -753,14 +958,14 @@ internal fun OpenPagesOverview(
                                             }
                                         }
                                         DeckDrag.UP -> {
-                                            val page = list[touchedIndex!!]
+                                            val tab = list[touchedIndex!!]
                                             val thrown = speed.y < -throwVelocity
                                             // iOS's distance rule, at this screen's
                                             // card height: past it the card leaves.
                                             val far = lift.value < -deck.throwDistance
                                             if (lift.value < 0f && (thrown || far)) {
                                                 Haptics.perform(context, Haptics.Kind.SELECTION)
-                                                throwAway(page, speed.y)
+                                                throwAway(tab, speed.y)
                                             } else {
                                                 scope.launch {
                                                     launch { gap.animateTo(0f, spring(stiffness = 400f, visibilityThreshold = 0.002f)) }
@@ -794,10 +999,11 @@ internal fun OpenPagesOverview(
                     },
                 ),
         ) {
-            cards.forEachIndexed { index, page ->
-                androidx.compose.runtime.key(page.id) {
+            cards.forEachIndexed { index, tab ->
+                androidx.compose.runtime.key(tab.id) {
                     val closing = lifted != null && index != lifted
-                    val isExpanding = page.id == expandingCardId
+                    val isExpanding = cardMatchesId(tab, expandingCardId)
+                    val menuPage = tabMenuPage(tab, activeId)
                     fun place(): Float = if (closing && index > lifted!!) index - gap.value else index.toFloat()
                     fun deckFocus(): Float {
                         if (!closing) return focus.value
@@ -805,10 +1011,12 @@ internal fun OpenPagesOverview(
                         return focus.value + (closedFocus - focus.value) * gap.value
                     }
                     OpenPageCard(
-                        page = page,
+                        tab = tab,
+                        menuPage = menuPage,
                         pages = pages,
-                        isCurrent = page.id == activeId,
-                        hidesPicture = page.id == hiddenCardId,
+                        splitLayout = layoutForCards,
+                        isCurrent = tab.contains(activeId),
+                        hidesPicture = cardMatchesId(tab, hiddenCardId),
                         isExpanding = isExpanding,
                         expansion = expansion,
                         isFrontCard = index == cards.size - 1,
@@ -816,25 +1024,28 @@ internal fun OpenPagesOverview(
                         height = cardHeight,
                         offset = { place() - deckFocus() },
                         reveal = reveal,
-                        menuOpen = menuCardId == page.id,
-                        onMenuOpen = { menuCardId = page.id },
+                        menuOpen = menuCardId == tab.id,
+                        onMenuOpen = { menuCardId = tab.id },
                         onMenuDismiss = { menuCardId = null },
                         onOpen = {
                             settleTarget = null
                             scope.launch { focus.animateTo(index.toFloat(), DeckOpenSpring) }
-                            onOpen(page)
+                            chooseTab(tab)
                         },
                         spaces = spaces,
                         canPin = signedIn && spaces.isNotEmpty(),
                         pinsIntoFolders = saveKind == SaveKind.PINNED,
                         onClose = {
                             menuCardId = null
-                            throwAway(page)
+                            throwAway(tab)
                         },
-                        onPin = { onPin(page, it) },
-                        onShare = { onShare(page) },
-                        onBookmark = { onBookmark(page) },
-                        onSendToDevice = sendToDevice(page, signedIn) { onSendToDevice(page) },
+                        onPin = { destination ->
+                            if (onPinTab != null) onPinTab(tab, menuPage, destination)
+                            else onPin(menuPage, destination)
+                        },
+                        onShare = { onShare(menuPage) },
+                        onBookmark = { onBookmark(menuPage) },
+                        onSendToDevice = sendToDevice(menuPage, signedIn) { onSendToDevice(menuPage) },
                         modifier = Modifier
                             .zIndex(index.toFloat())
                             .graphicsLayer {
@@ -861,7 +1072,7 @@ internal fun OpenPagesOverview(
                                 scaleY = scale
                                 translationX = left + frameWidth / 2f - deck.cardSize.width / 2f + aside
                                 translationY = top + frameHeight / 2f - deck.cardSize.height / 2f +
-                                    (if (page.id == liftedId) lift.value else 0f)
+                                    (if (tab.id == liftedId) lift.value else 0f)
                             },
                     )
                 }
@@ -915,7 +1126,7 @@ private fun OverviewDrawerGrip(
 @Composable
 private fun OpenPagesGrid(
     pages: BrowserPages,
-    openPages: List<OpenPage>,
+    openTabs: List<OpenTab>,
     activeId: String?,
     /**
      * The card the page itself stands in for: its cell keeps its place, empty,
@@ -931,19 +1142,22 @@ private fun OpenPagesGrid(
     topInsetPx: Float,
     /** The strip under the page, so the grid ends above the dock. */
     bottomBandPx: Float,
+    splitLayout: SplitCardLayout?,
     spaces: List<ZenSpaces.ZenSpace>,
     /** Signed in and with spaces, the menu offers "Pin to space". */
     canPin: Boolean,
     /** Signed in: a web page's menu offers "Send to Device". */
     signedIn: Boolean,
     pinsIntoFolders: Boolean,
-    onOpen: (OpenPage) -> Unit,
+    onOpen: (OpenTab) -> Unit,
+    onPinTab: ((OpenTab, OpenPage, PinDestination) -> Unit)?,
     onPin: (OpenPage, PinDestination) -> Unit,
     onShare: (OpenPage) -> Unit,
     /** Opens the bookmark sheet for a card's page. */
     onBookmark: (OpenPage) -> Unit,
     /** Opens the device list for a card's page. */
     onSendToDevice: (OpenPage) -> Unit,
+    onCloseTab: (OpenTab) -> Unit,
 ) {
     val zen = LocalZenColors.current
     val density = LocalDensity.current
@@ -952,19 +1166,31 @@ private fun OpenPagesGrid(
     val drawer = LocalSpacesDrawer.current
     // The card whose menu is up, as in the deck.
     var menuCardId by remember { mutableStateOf<String?>(null) }
-    // Every page keeps its cell, the one the page floats over too: the page
+    // Every tab keeps its cell, the one the page floats over too: the page
     // lands in it, and the cells around it must not move up to fill it.
-    val cells = openPages
+    val cells = openTabs
     // The grid lands on the page in use: it can be taller than a screen, and
     // the card that matters must not wait below the fold when it comes up.
     val gridState = rememberLazyGridState()
-    val pageInUse = cells.indexOfFirst { it.id == activeId }
+    val pageInUse = cells.indexOfFirst { it.contains(activeId) }
     LaunchedEffect(Unit) {
         if (pageInUse >= 0) gridState.scrollToItem(pageInUse)
     }
     val cellPadding = 16.dp
     val cellSpacing = 12.dp
-    Box(Modifier.fillMaxSize().onGloballyPositioned { gridFrames.grid = it }) {
+    BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { gridFrames.grid = it }) {
+        val defaultLayout = remember(constraints.maxWidth, constraints.maxHeight, topInsetPx, density.density) {
+            SplitCardLayout(
+                screen = Size(
+                    constraints.maxWidth.toFloat() / density.density,
+                    constraints.maxHeight.toFloat() / density.density,
+                ),
+                top = topInsetPx / density.density,
+                leading = 0f,
+                trailing = 0f,
+            )
+        }
+        val layoutForCards = splitLayout ?: defaultLayout
         NebelwaldBackground(
             modifier = Modifier
                 .fillMaxSize()
@@ -1015,46 +1241,53 @@ private fun OpenPagesGrid(
                 horizontalArrangement = Arrangement.spacedBy(cellSpacing),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                items(cells, key = { it.id }) { page ->
+                items(cells, key = { it.id }) { tab ->
+                    val menuPage = tabMenuPage(tab, activeId)
                     GridPageCard(
                         // The cards after a closed one move up into its place.
                         modifier = Modifier.animateItem(),
-                        page = page,
+                        tab = tab,
+                        menuPage = menuPage,
                         pages = pages,
+                        splitLayout = layoutForCards,
                         // A card on its way to being the page is not the page.
-                        isCurrent = page.id == activeId && page.id != expandingCardId,
+                        isCurrent = tab.contains(activeId) && !cardMatchesId(tab, expandingCardId),
                         alpha = reveal,
                         // The page itself, or its growing card, stands in for
                         // the picture while it is on its way.
-                        hidesPicture = page.id == hiddenCardId || page.id == expandingCardId,
+                        hidesPicture = cardMatchesId(tab, hiddenCardId) ||
+                            cardMatchesId(tab, expandingCardId),
                         gridFrames = gridFrames,
                         spaces = spaces,
                         canPin = canPin,
                         pinsIntoFolders = pinsIntoFolders,
-                        menuOpen = menuCardId == page.id,
-                        onMenuOpen = { menuCardId = page.id },
+                        menuOpen = menuCardId == tab.id,
+                        onMenuOpen = { menuCardId = tab.id },
                         onMenuDismiss = { menuCardId = null },
                         onOpen = {
                             menuCardId = null
-                            onOpen(page)
+                            onOpen(tab)
                         },
-                        onPin = { destination -> onPin(page, destination) },
-                        onShare = { onShare(page) },
-                        onBookmark = { onBookmark(page) },
-                        onSendToDevice = sendToDevice(page, signedIn) { onSendToDevice(page) },
+                        onPin = { destination ->
+                            if (onPinTab != null) onPinTab(tab, menuPage, destination)
+                            else onPin(menuPage, destination)
+                        },
+                        onShare = { onShare(menuPage) },
+                        onBookmark = { onBookmark(menuPage) },
+                        onSendToDevice = sendToDevice(menuPage, signedIn) { onSendToDevice(menuPage) },
                         onClose = {
                             menuCardId = null
-                            pages.close(page.id)
+                            onCloseTab(tab)
                         },
                     )
                 }
             }
         }
-        val flying = expandingCardId?.let { id -> cells.firstOrNull { it.id == id } }
+        val flying = expandingCardId?.let { id -> cells.firstOrNull { cardMatchesId(it, id) } }
         val from = remember(expandingCardId) { expandingCardId?.let(gridFrames::bounds) }
         if (flying != null && from != null) {
             GridCardFlight(
-                page = flying,
+                tab = flying,
                 pages = pages,
                 from = from,
                 to = gridFrames.grid?.size?.let {
@@ -1062,6 +1295,7 @@ private fun OpenPagesGrid(
                 } ?: from,
                 cornerPx = with(density) { GridCardCorner.toPx() },
                 expansion = expansion,
+                splitLayout = layoutForCards,
             )
         }
         // The same one-row gesture as the deck's: the cards and the spaces
@@ -1081,9 +1315,11 @@ private fun OpenPagesGrid(
 internal val GridCardCorner = 14.dp
 
 /**
- * Where the grid's cells are, for the browser to fly its page into and out
- * of. Plain fields, not state: the cells write them on every scroll, and only
- * the start of a flight reads them.
+ * Where the grid's cards are, for the browser to fly a page or a split into
+ * and out of. Plain fields, not state: the cells write them on every scroll,
+ * and only the start of a flight reads them. A normal card is keyed by its
+ * page id, which is its tab id; a split card by its split id, with each half's
+ * page id also pointing at the same card so callers holding a page find it.
  */
 internal class GridCardFrames {
     var grid: LayoutCoordinates? = null
@@ -1105,15 +1341,18 @@ internal class GridCardFrames {
  */
 @Composable
 private fun GridCardFlight(
-    page: OpenPage,
+    tab: OpenTab,
     pages: BrowserPages,
     from: Rect,
     to: Rect,
     cornerPx: Float,
     expansion: () -> Float,
+    splitLayout: SplitCardLayout,
 ) {
     val surface = MaterialTheme.colorScheme.surface
+    val page = tab.primary
     val session = remember(page.id) { pages.session(page.id) }
+    val split = tab.split
     fun rect(): Rect {
         val t = expansion()
         return Rect(
@@ -1133,24 +1372,42 @@ private fun GridCardFlight(
                 val placeable = measurable.measure(Constraints.fixed(w, h))
                 layout(w, h) { placeable.place(0, 0) }
             }
-            .graphicsLayer {
-                shape = RoundedCornerShape(cornerPx * (1f - expansion()))
-                clip = true
-            },
+            .then(
+                if (tab.isSplit && split != null) {
+                    Modifier
+                } else {
+                    Modifier.graphicsLayer {
+                        shape = RoundedCornerShape(cornerPx * (1f - expansion()))
+                        clip = true
+                    }
+                },
+            ),
     ) {
-        Box(
-            Modifier.layout { measurable, constraints ->
-                val w = constraints.maxWidth
-                // The page's own shape at this width: never shorter than the box.
-                val pageHeight = if (to.width > 0f) (w * to.height / to.width).roundToInt() else constraints.maxHeight
-                val placeable = measurable.measure(Constraints.fixed(w, max(constraints.maxHeight, pageHeight)))
-                layout(w, constraints.maxHeight) { placeable.place(0, 0) }
-            },
-        ) {
-            if (page.isPrivate) {
-                PrivatePageCover()
-            } else {
-                OpenPageShot(page = page, session = session, surface = surface)
+        if (tab.isSplit && split != null) {
+            SplitCardContent(
+                tab = tab,
+                pages = pages,
+                split = split,
+                layout = splitLayout,
+                corner = GridCardCorner.value,
+                expansion = expansion(),
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Box(
+                Modifier.layout { measurable, constraints ->
+                    val w = constraints.maxWidth
+                    // The page's own shape at this width: never shorter than the box.
+                    val pageHeight = if (to.width > 0f) (w * to.height / to.width).roundToInt() else constraints.maxHeight
+                    val placeable = measurable.measure(Constraints.fixed(w, max(constraints.maxHeight, pageHeight)))
+                    layout(w, constraints.maxHeight) { placeable.place(0, 0) }
+                },
+            ) {
+                if (page.isPrivate) {
+                    PrivatePageCover()
+                } else {
+                    OpenPageShot(page = page, session = session, surface = surface)
+                }
             }
         }
     }
@@ -1161,8 +1418,10 @@ private fun GridCardFlight(
 @Composable
 private fun GridPageCard(
     modifier: Modifier = Modifier,
-    page: OpenPage,
+    tab: OpenTab,
+    menuPage: OpenPage,
     pages: BrowserPages,
+    splitLayout: SplitCardLayout,
     isCurrent: Boolean,
     /**
      * The cell's share of the overview's fade, read in the draw phase: the
@@ -1188,34 +1447,37 @@ private fun GridPageCard(
 ) {
     val zen = LocalZenColors.current
     val surface = MaterialTheme.colorScheme.surface
-    val session = remember(page.id) { pages.session(page.id) }
-    val title = when {
-        // A private page keeps its site to itself: one name for all of them.
-        page.isPrivate -> stringResource(R.string.kept_private_tab)
-        page.url.isEmpty() -> stringResource(R.string.kept_new_page)
-        else -> PageTitle.headline(page.title, page.url)
-    }
+    val page = tab.primary
+    val session = remember(tab.id) { pages.session(page.id) }
+    val privateLabel = stringResource(R.string.kept_private_tab)
+    val newPageLabel = stringResource(R.string.kept_new_page)
+    val title = tabCardTitle(tab, privateLabel, newPageLabel)
     val closeLabel = stringResource(R.string.kept_close_page)
     // The same words the deck's card says for the page on screen.
     val currentLabel = stringResource(R.string.kept_current_page)
     val corner = GridCardCorner
     val shape = remember(corner) { RoundedCornerShape(corner) }
+    val frameKeys = remember(tab.id) {
+        if (tab.isSplit) listOf(tab.id) + tab.pages.map { it.id } else listOf(tab.id)
+    }
     // A picture dropped while the page was off screen comes back from disk,
     // and a card scrolled out of the grid lets go of its own the way a card
     // far from the deck's focus does.
-    LaunchedEffect(page.id) { session?.let(pages::loadShot) }
-    DisposableEffect(page.id) {
+    LaunchedEffect(tab.id) {
+        for (member in tab.pages) pages.session(member.id)?.let(pages::loadShot)
+    }
+    DisposableEffect(tab.id) {
         onDispose {
-            gridFrames.cells.remove(page.id)
-            session?.let(pages::dropShot)
+            frameKeys.forEach { gridFrames.cells.remove(it) }
+            for (member in tab.pages) pages.session(member.id)?.let(pages::dropShot)
         }
     }
     // A swipe to the right throws the card away, the way Safari's tab grid
     // closes a tab with a swipe; iOS does the same. Left stays still: on iOS
     // it is the spaces drawer's pull, and the two grids move alike.
     val scope = rememberCoroutineScope()
-    val swipe = remember(page.id) { DragValue(0f, min = 0f) }
-    var thrown by remember(page.id) { mutableStateOf(false) }
+    val swipe = remember(tab.id) { DragValue(0f, min = 0f) }
+    var thrown by remember(tab.id) { mutableStateOf(false) }
     val currentOnClose by rememberUpdatedState(onClose)
     val screenWidth = LocalView.current.width.toFloat().coerceAtLeast(1f)
 
@@ -1225,7 +1487,7 @@ private fun GridPageCard(
             // Outside the layer that moves the card, so the finger is read
             // where the cell stands and its speed is the finger's own. Keyed
             // on the width too, so a turned phone throws the card far enough.
-            .pointerInput(page.id, screenWidth) {
+            .pointerInput(tab.id, screenWidth) {
                 val tracker = VelocityTracker()
                 fun settle() {
                     val velocity = tracker.calculateVelocity().x
@@ -1264,11 +1526,14 @@ private fun GridPageCard(
             Box(
                 Modifier
                     .fillMaxWidth()
-                    // Portrait, as the page itself is on a phone.
-                    .aspectRatio(0.75f)
+                    // Portrait, as the page itself is on a phone; a sideways
+                    // split keeps its own shape so neither half is cropped.
+                    .aspectRatio(tabGridAspect(tab, splitLayout))
                     // The browser flies the page into this picture and grows
                     // it back out of it, so it has to know where it is.
-                    .onGloballyPositioned { gridFrames.cells[page.id] = it }
+                    .onGloballyPositioned { coordinates ->
+                        frameKeys.forEach { gridFrames.cells[it] = coordinates }
+                    }
                     // The page itself stands in for the picture on its way.
                     .graphicsLayer { if (hidesPicture) this.alpha = 0f }
                     .clip(shape)
@@ -1287,7 +1552,17 @@ private fun GridPageCard(
                         )
                     },
             ) {
-                if (page.isPrivate) {
+                val split = tab.split
+                if (tab.isSplit && split != null) {
+                    SplitCardContent(
+                        tab = tab,
+                        pages = pages,
+                        split = split,
+                        layout = splitLayout,
+                        corner = GridCardCorner.value,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else if (page.isPrivate) {
                     PrivatePageCover()
                 } else {
                     // A cell is not a page's shape: the page fills its width
@@ -1339,7 +1614,7 @@ private fun GridPageCard(
             }
             PageCardMenu(
                 expanded = menuOpen,
-                page = page,
+                page = menuPage,
                 spaces = spaces,
                 canPin = canPin,
                 pinsIntoFolders = pinsIntoFolders,
@@ -1389,11 +1664,13 @@ private fun GridPageCard(
     }
 }
 
-/** One page: the whole screen in small, its icon and name above it. */
+/** One page, or one split: the whole screen in small, its icon and name above it. */
 @Composable
 private fun OpenPageCard(
-    page: OpenPage,
+    tab: OpenTab,
+    menuPage: OpenPage,
     pages: BrowserPages,
+    splitLayout: SplitCardLayout,
     isCurrent: Boolean,
     hidesPicture: Boolean,
     /** Growing to the whole screen: it casts nothing. */
@@ -1422,16 +1699,16 @@ private fun OpenPageCard(
     modifier: Modifier = Modifier,
 ) {
     val zen = LocalZenColors.current
-    val title = when {
-        // A private page keeps its site to itself: one name for all of them.
-        page.isPrivate -> stringResource(R.string.kept_private_tab)
-        page.url.isEmpty() -> stringResource(R.string.kept_new_page)
-        else -> PageTitle.headline(page.title, page.url)
-    }
+    val page = tab.primary
+    val split = tab.split
+    val privateLabel = stringResource(R.string.kept_private_tab)
+    val newPageLabel = stringResource(R.string.kept_new_page)
+    val title = tabCardTitle(tab, privateLabel, newPageLabel)
     val currentLabel = stringResource(R.string.kept_current_page)
     val closeLabel = stringResource(R.string.kept_close_page)
     val session = remember(page.id) { pages.session(page.id) }
     val cornerPx = rememberDeckCardCornerPx()
+    val density = LocalDensity.current
     val shape = remember(cornerPx) { RoundedCornerShape(cornerPx) }
     val surface = MaterialTheme.colorScheme.surface
     val iconSide = 22.dp
@@ -1444,8 +1721,11 @@ private fun OpenPageCard(
     val near by remember {
         derivedStateOf { currentOffset().let { it > -PICTURE_CARDS_BEHIND && it < PICTURE_CARDS_AHEAD } }
     }
-    LaunchedEffect(page.id, near) {
-        session?.let { if (near) pages.loadShot(it) else pages.dropShot(it) }
+    LaunchedEffect(tab.id, near) {
+        for (member in tab.pages) {
+            val shotSession = pages.session(member.id) ?: continue
+            if (near) pages.loadShot(shotSession) else pages.dropShot(shotSession)
+        }
     }
 
     Box(modifier.requiredSize(width, height)) {
@@ -1461,15 +1741,20 @@ private fun OpenPageCard(
                     spotColor = Color.Black.copy(alpha = 0.3f),
                 )
                 .graphicsLayer {
-                    // Grown to the page, its bottom edge meets the bar's plate
-                    // and its top edge the status bar's strip. The top squares
-                    // off only over the last stretch: until then it is a card.
-                    val grown = if (isExpanding) expansion() else 0f
-                    val bottom = cornerPx * (1f - grown)
-                    val late = ((grown - 0.7f) / 0.3f).coerceIn(0f, 1f)
-                    val top = cornerPx * (1f - late * late * (3f - 2f * late))
-                    this.shape = RoundedCornerShape(top, top, bottom, bottom)
-                    clip = true
+                    if (!tab.isSplit) {
+                        // Grown to the page, its bottom edge meets the bar's plate
+                        // and its top edge the status bar's strip. The top squares
+                        // off only over the last stretch: until then it is a card.
+                        val grown = if (isExpanding) expansion() else 0f
+                        val bottom = cornerPx * (1f - grown)
+                        val late = ((grown - 0.7f) / 0.3f).coerceIn(0f, 1f)
+                        val top = cornerPx * (1f - late * late * (3f - 2f * late))
+                        this.shape = RoundedCornerShape(top, top, bottom, bottom)
+                        clip = true
+                    } else {
+                        // A split cuts itself out, since it grows past the card's bounds.
+                        clip = false
+                    }
                 }
                 // The deck's gestures sit on its parent; TalkBack needs them here.
                 .semantics {
@@ -1490,7 +1775,17 @@ private fun OpenPageCard(
                     )
                 },
         ) {
-            if (page.isPrivate) {
+            if (split != null) {
+                SplitCardContent(
+                    tab = tab,
+                    pages = pages,
+                    split = split,
+                    layout = splitLayout,
+                    corner = cornerPx / density.density,
+                    expansion = if (isExpanding) expansion() else 0f,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else if (page.isPrivate) {
                 PrivatePageCover()
             } else {
                 OpenPageShot(page = page, session = session, surface = surface)
@@ -1502,6 +1797,7 @@ private fun OpenPageCard(
             Box(
                 Modifier
                     .fillMaxSize()
+                    .then(if (split != null) Modifier.clip(shape) else Modifier)
                     .drawWithContent {
                         val away = offset()
                         val dim = if (dark) {
@@ -1522,7 +1818,9 @@ private fun OpenPageCard(
                 .wrapContentSize(unbounded = true, align = Alignment.TopStart)
                 .offset(x = headerInset, y = -(iconSide + iconGap))
                 .graphicsLayer {
-                    alpha = reveal() * (1f - (max(0f, -offset() - 1.5f) * 2f).coerceAtMost(1f))
+                    val headerReveal = if (tab.isSplit && isExpanding) reveal() - 3f else reveal()
+                    alpha = headerReveal.coerceIn(0f, 1f) *
+                        (1f - (max(0f, -offset() - 1.5f) * 2f).coerceAtMost(1f))
                 },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(iconGap),
@@ -1555,7 +1853,7 @@ private fun OpenPageCard(
         }
         PageCardMenu(
             expanded = menuOpen,
-            page = page,
+            page = menuPage,
             spaces = spaces,
             canPin = canPin,
             pinsIntoFolders = pinsIntoFolders,
@@ -1653,7 +1951,7 @@ private val PrivateCoverCardWidth = 276.dp
  * favicon until then. Only the page: the status bar's strip is not part of a card.
  */
 @Composable
-private fun OpenPageShot(
+internal fun OpenPageShot(
     page: OpenPage,
     session: PageSession?,
     surface: Color,
@@ -1664,12 +1962,13 @@ private fun OpenPageShot(
      * of the page and cutting the rest, as Safari's tab grid does.
      */
     contentScale: ContentScale = ContentScale.FillWidth,
+    modifier: Modifier = Modifier,
 ) {
     val state = session?.viewModel?.state?.collectAsState()?.value
     val color = state?.siteThemeColor.takeIf { state?.pageError == null } ?: surface
     val shot = session?.shot
     Box(
-        Modifier
+        modifier
             .fillMaxSize()
             .background(color),
         contentAlignment = Alignment.Center,
