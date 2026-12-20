@@ -22,11 +22,25 @@ page menu and real tab switcher); it is not the throwaway prototype.
   keep clear of the side safe-area strips (the sensor housing and home
   indicator), as a normal page does; the pane color still fills out to the
   screen edges.
-- **Handle drag / close.** Between 20% and 80% the split follows the finger.
+- **Handle: double tap swaps.** Two taps within 0.35 s (each shorter than
+  0.3 s) swap the panes, with a medium haptic. One tap and a long press do
+  nothing.
+- **Handle: pulling along the gap separates.** A drag picks its axis after
+  6 pt: along the gap when that part is more than 1.3 times the part across
+  it, else it resizes. The handle follows the finger along the gap; the first
+  pane moves half of it with the finger, the second half of it the other way,
+  and the bar goes with its pane. At 70 pt it arms: rigid haptic, white
+  handle, both panes at 0.96 scale; beyond, 25% of the travel counts, capped
+  at 40 pt. Letting go then keeps the active page, which returns into place
+  and grows into the whole screen while the other leaves it sideways. Earlier
+  it springs back. Not while the picker is open. A drag the system cancels
+  settles as if let go before arming.
+- **Handle: resize / pull shut.** Between 20% and 80% the split follows the finger.
   Past either end the squeezed pane resists: only 25% of the extra travel
-  moves, capped at 40 pt. After 60 pt of extra finger travel releasing closes
-  that pane as a tab (the other page stays as a normal full-screen tab). Before
-  that, release snaps back, landing on 1/3, 1/2 or 2/3 when within 0.05. The
+  moves, capped at 40 pt. After 60 pt of extra finger travel releasing ends
+  the split: the other page fills the screen and the squeezed one stays open as
+  a tab of its own. `SplitStyle.pullShutCloses` makes it close that tab
+  instead; which of the two it stays is still to be decided. Before that, release snaps back, landing on 1/3, 1/2 or 2/3 when within 0.05. The
   squeezed pane darkens (black 0.4 × progress, 0.62 when armed), blurs (4 pt ×
   progress, 10 pt armed), shrinks (1 − 0.04 × progress, 0.9 armed) and hides
   its bar when it is the active pane. Rigid haptic when arming, light when
@@ -35,9 +49,9 @@ page menu and real tab switcher); it is not the throwaway prototype.
 - **Split actions in the page menu.** The page menu has its own split card,
   separate from the page tools. Out of a split it holds `Split View`, which
   starts a split with the current page in the first pane. In a split it holds
-  `Swap` (swaps the two panes while the active side stays the same), `Equal
-  Size` (ratio 0.5) and `Separate Tabs` (ends the split and keeps both pages
-  as normal tabs). The handle has no long-press or context menu.
+  `Swap` (swaps the two panes while the active side stays the same) and
+  `Separate Tabs` (ends the split and keeps both pages as normal tabs). Equal
+  Size is not in the menu: the handle snaps to the middle by itself. The handle has no long-press or context menu.
 - **Controls.** Both pages work at once: any touch in either pane reaches its
   page on the first touch (scrolling, taps, fields, links, zoom) while also
   making that pane active and moving the browser bar there. A passive
@@ -66,8 +80,8 @@ page menu and real tab switcher); it is not the throwaway prototype.
   picker: the preview becomes the second pane with its live web view.
 - **Transitions.** Entering a split shrinks the page from its full page frame
   into the first pane while the picker is uncovered and the ordinary chrome
-  tucks away. Leaving a split (closing a half by dragging the handle,
-  `Separate Tabs`, or closing a half leaving the other as a tab) grows the
+  tucks away. Leaving a split (pulling a half shut or the tabs apart
+  with the handle, `Separate Tabs`, or closing a half leaving the other as a tab) grows the
   remaining pane into the page from where it was and swaps to the ordinary
   page stage only once the animation has arrived, at the same frame and
   content clearances; the chrome changes in a short cross-move. The store
@@ -91,7 +105,8 @@ page menu and real tab switcher); it is not the throwaway prototype.
   `Search or enter address`, `Swap`, `Equal Size`, `Separate Tabs`,
   `Open in Split View`, `Split handle`.
 - **Accessibility.** Handle labelled `Split handle` with Swap/Equal Size/
-  Separate Tabs actions; each pane is a labelled container with the page title
+  Separate Tabs actions (Equal Size only here, for those who cannot drag);
+  each pane is a labelled container with the page title
   and selected trait on the active pane.
 
 ## Fixes after the first device test (19 Dec 2026)
@@ -220,6 +235,13 @@ deck and grid, either half active.
    frame or two after moving to their new hosts. Coming back to a split keeps
    the half that was used last (`lastActiveHalf`) instead of always the first.
 
+## Fourth round: gestures on the handle (20 Dec 2026)
+
+Double tap swaps, pulling along the gap separates, pulling shut separates
+instead of closing, and Equal Size left the page menu (see the handle entries
+at the top). Separating now also tells the page that is no longer in front
+that it left the screen, so its media stops as in any background tab.
+
 ## iOS-only for now
 
 The feature and tests are iOS only; Android has not been changed yet. The
@@ -240,7 +262,8 @@ Everything below needs an Android equivalent when the parity change lands:
     making one with a newly opened URL, and opening a link preview into a split
     without a picker;
   - swap panes keeping the active side; equal size (0.5);
-  - separate into two normal tabs; closing one half closes that page and
+  - separate into two normal tabs (the one not in front is treated as having
+    left the screen); closing one half closes that page and
     leaves the other as a normal tab; closing the split tab/card closes both;
   - keep both halves live when active (and protect them from the live-page
     trim), pause both when leaving the tab;
@@ -257,9 +280,12 @@ Everything below needs an Android equivalent when the parity change lands:
   - display corner radius on screen-edge corners, 36 dp continuous on the gap
     side; 1.5 dp white 22% active outline;
   - drag rule: 20%…80% follow, rubber-band 25% capped 40 dp, 60 dp extra arms
-    close; snap to 1/3, 1/2, 2/3 within 0.05; squeezed pane dim 0.4×progress /
+    separating (one constant switches it to closing the squeezed tab); snap to 1/3, 1/2, 2/3 within 0.05; squeezed pane dim 0.4×progress /
     0.62 armed, blur 4 dp / 10 dp, scale 1−0.04×progress / 0.9, hide its bar;
-    haptics rigid/light; respect reduce motion.
+    haptics rigid/light; respect reduce motion;
+  - handle gestures: double tap swaps; a drag along the gap (axis picked after
+    6 dp, 1.3 times dominance) parts the panes by half the travel each, arms
+    at 70 dp and separates on release, keeping the active page.
 - **Browser integration**:
   - two real live web views, no duplicate web view per page; keep each page's
     live view attached to the same host across swap (key panes by page id);
@@ -277,8 +303,8 @@ Everything below needs an Android equivalent when the parity change lands:
     between the two buttons; a tap opens the real editor;
   - after a swipe from or to a split keep the slid-in picture until the live
     pages have painted; return to the half used last;
-  - page menu has its own split card: `Split View` out of a split; `Swap`,
-    `Equal Size` and `Separate Tabs` in a split (no new texts; separate from
+  - page menu has its own split card: `Split View` out of a split; `Swap`
+    and `Separate Tabs` in a split (no new texts; separate from
     the tools card); `Split View` starts with picker in second pane (cards
     most recent first with pictures, search field `Search or enter address`
     resolved through browser input/search engine, close cancels),
@@ -332,5 +358,6 @@ Everything below needs an Android equivalent when the parity change lands:
     both panes, links, address search/cancel in portrait and landscape,
     handle hit target 15 pt either side of the gap, unchanged scroll positions
     after resize, no handle long-press menu, split menu card in and out of a
-    split, swap then typing in both pages, separate, handle-drag close and
-    tab-switcher transitions.
+    split, swap then typing in both pages, separate, double tap on the
+    handle, pulling along the gap (short and long, both orientations), pulling
+    shut keeps both tabs, and tab-switcher transitions.

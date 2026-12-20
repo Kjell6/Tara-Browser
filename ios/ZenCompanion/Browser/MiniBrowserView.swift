@@ -651,7 +651,11 @@ struct MiniBrowserView: View {
             let panel = ($0.size.height - $0.frame.maxY) + splitBarBottomPadding(for: $0)
             return addressEditing ? max(panel, keyboardOverlap + 10) : panel
         } ?? (chromeBottomInset + (overviewControls ? MiniBrowserChromeMetrics.overviewDockLift : 0))
-        let xOffset = splitLayout.map { $0.frame.midX - $0.size.width / 2 } ?? 0
+        // The bar goes with its pane while the two tabs are pulled apart.
+        let pulled = splitLayout.map {
+            splitController.pullOffset($0.pane, staying: splitMorphPane, progress: splitMorphProgress)
+        } ?? .zero
+        let xOffset = (splitLayout.map { $0.frame.midX - $0.size.width / 2 } ?? 0) + pulled.width
         let hidden = chromeHidden || splitClosingActive
         // Hung from an empty layer: with the keyboard up and a full list of
         // suggestions the column is taller than the screen, and laid out as a
@@ -697,7 +701,6 @@ struct MiniBrowserView: View {
                 splitBar: splitBar,
                 onSplitView: beginSplitSetup,
                 onSwapSplit: swapSplit,
-                onEqualSizeSplit: equalizeSplit,
                 onSeparateSplit: separateSplit,
                 navBar: {
                     MiniBrowserTopBar(
@@ -743,7 +746,7 @@ struct MiniBrowserView: View {
             // Air above a menu or list that fills the height: on an iPhone held
             // sideways there is no status bar to keep it off the top edge.
             .padding(.top, 8)
-            .offset(x: xOffset)
+            .offset(x: xOffset, y: pulled.height)
             .offset(y: chromeHidden ? 220 : 0)
             // The bar stays where it is while the page is pulled: the overview's
             // controls are separate buttons, so they only fade, never ride.
@@ -1364,9 +1367,7 @@ struct MiniBrowserView: View {
                 onActivate: { page in
                     if pages.activeID != page.id { pages.activate(page.id) }
                 },
-                onClosePane: { page in
-                    closeSplitPane(page)
-                },
+                onPullShut: pullSplitPaneShut,
                 onRatioCommit: { ratio in
                     if let split = activeSplit { pages.setSplitRatio(ratio, for: split.id) }
                 },
@@ -1670,23 +1671,35 @@ struct MiniBrowserView: View {
         pages.setSplitRatio(0.5, for: split.id)
     }
 
-    /// A half of the split is being closed from the handle. The other half
-    /// grows into the whole screen over it; the page closes once it fills it.
-    private func closeSplitPane(_ page: OpenPage) {
+    /// A pane was pulled shut with the handle. The other one grows into the
+    /// whole screen over it; the split ends once it fills it.
+    private func pullSplitPaneShut(_ page: OpenPage) {
         guard let split = activeSplit, let squeezed = split.side(of: page.id),
-              splitMorphPane == nil else { return }
+              splitMorphPane == nil else {
+            splitController.finishClosing()
+            return
+        }
         let remaining: SplitPane = squeezed == .first ? .second : .first
         startExitMorph(remaining: remaining) {
-            _ = self.pages.closeSplitPane(page.id)
+            if SplitStyle.pullShutCloses {
+                _ = self.pages.closeSplitPane(page.id)
+            } else {
+                if self.pages.activeID == page.id { self.pages.activate(split.pageID(remaining)) }
+                self.pages.separateSplit(split.id)
+            }
             self.splitController.finishClosing()
         }
     }
 
     private func separateSplit() {
-        guard let split = activeSplit, let id = pages.activeID, splitMorphPane == nil else { return }
+        guard let split = activeSplit, let id = pages.activeID, splitMorphPane == nil else {
+            splitController.finishClosing()
+            return
+        }
         let side: SplitPane = split.firstID == id ? .first : .second
         startExitMorph(remaining: side) {
             self.pages.separateSplit(split.id)
+            self.splitController.finishClosing()
         }
     }
 

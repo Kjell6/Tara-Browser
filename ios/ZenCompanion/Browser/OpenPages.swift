@@ -750,8 +750,14 @@ final class OpenPagesStore: MiniBrowserPageHost {
 
     /// Ends the split, keeping both pages open as normal tabs.
     func separateSplit(_ splitID: String) {
-        guard splits.contains(where: { $0.id == splitID }) else { return }
+        guard let split = splits.first(where: { $0.id == splitID }) else { return }
         splits.removeAll { $0.id == splitID }
+        // The half that is not in front is a background tab from now on.
+        if let activeID, let side = split.side(of: activeID), let front = page(activeID),
+           let other = page(split.pageID(side == .first ? .second : .first)) {
+            leaveScreen(other)
+            front.lastUsedAt = now()
+        }
         persist()
     }
 

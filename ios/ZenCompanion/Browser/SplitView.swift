@@ -28,8 +28,22 @@ enum SplitStyle {
     static let handleHitSpan: CGFloat = 52
     /// Past this share the squeezed pane resists and counts towards closing.
     static let minRatio: CGFloat = 0.2
-    /// Finger travel past the smallest size that arms closing.
+    /// Finger travel past the smallest size that arms the pull shut.
     static let closeTravel: CGFloat = 60
+    /// What pulling a pane shut does: separate the two tabs, or close the
+    /// squeezed one.
+    static let pullShutCloses = false
+    /// Finger travel before a touch on the handle counts as a drag, and how
+    /// much more it must run along the gap than across it to pull the tabs
+    /// apart instead of resizing them.
+    static let dragSlop: CGFloat = 6
+    static let sideDominance: CGFloat = 1.3
+    /// Finger travel along the gap that arms separating the tabs.
+    static let sideTravel: CGFloat = 70
+    static let sideArmedScale: CGFloat = 0.96
+    /// Two taps on the handle within this time swap the panes.
+    static let doubleTapTime: TimeInterval = 0.35
+    static let tapMaxDuration: TimeInterval = 0.3
     /// Only this share of extra travel moves the handle, up to the cap.
     static let overshootGive: CGFloat = 0.25
     static let overshootCap: CGFloat = 40
@@ -176,6 +190,41 @@ struct SplitHandleDrag: Equatable {
     }
 }
 
+/// Which way a drag on the handle goes, settled once it leaves the slop.
+enum SplitHandleAxis: Equatable {
+    /// Across the gap, from pane to pane: resizes.
+    case resize
+    /// Along the gap: pulls the two tabs apart.
+    case pullApart
+
+    /// Nil while the finger has not moved far enough to tell.
+    static func of(_ translation: CGSize, sideBySide: Bool) -> SplitHandleAxis? {
+        guard hypot(translation.width, translation.height) >= SplitStyle.dragSlop else { return nil }
+        let across = abs(sideBySide ? translation.width : translation.height)
+        let along = abs(sideBySide ? translation.height : translation.width)
+        return along > across * SplitStyle.sideDominance ? .pullApart : .resize
+    }
+}
+
+/// One step of pulling the two tabs apart along the gap.
+struct SplitSidePull: Equatable {
+    /// How far the handle goes with the finger. Each pane moves half of it,
+    /// the first with the finger and the second against it.
+    var distance: CGFloat
+    var armed: Bool
+
+    static func compute(travel: CGFloat) -> SplitSidePull {
+        let reach = abs(travel)
+        let extra = max(0, reach - SplitStyle.sideTravel)
+        let give = min(extra * SplitStyle.overshootGive, SplitStyle.overshootCap)
+        let distance = min(reach, SplitStyle.sideTravel) + give
+        return SplitSidePull(
+            distance: travel < 0 ? -distance : distance,
+            armed: reach >= SplitStyle.sideTravel
+        )
+    }
+}
+
 /// The split's geometry at one moment: where the two panes, the gap and the
 /// handle sit in the screen's own coordinates.
 struct SplitGeometry {
@@ -263,6 +312,17 @@ final class SplitController {
     /// The release has gone past arming: the squeezed pane slides shut.
     var closing = false
     var closeShut: CGFloat = 0
+    /// What the drag in progress does; nil until the finger leaves the slop.
+    @ObservationIgnored var axis: SplitHandleAxis?
+    /// Where the finger was when the axis was settled, so nothing jumps.
+    @ObservationIgnored var dragOrigin: CGSize = .zero
+    /// When the finger came down, and when the last tap on the handle ended,
+    /// for the double tap.
+    @ObservationIgnored var touchDown: Date?
+    @ObservationIgnored var lastTap: Date?
+    /// The handle's way along the gap while the tabs are pulled apart.
+    private(set) var sidePull: CGFloat = 0
+    private(set) var sideArmed = false
     /// Full-screen size the split covers, in screen points.
     var size: CGSize = .zero
     var sideBySide = false
@@ -280,6 +340,8 @@ final class SplitController {
         armed = false
         closing = false
         closeShut = 0
+        axis = nil
+        endSidePull()
         contentEpoch += 1
         contentRatio = nil
     }
@@ -320,6 +382,33 @@ final class SplitController {
         }
     }
 
+    func apply(_ pull: SplitSidePull) {
+        sidePull = pull.distance
+        guard sideArmed != pull.armed else { return }
+        sideArmed = pull.armed
+        UIImpactFeedbackGenerator(style: sideArmed ? .rigid : .light).impactOccurred()
+    }
+
+    func endSidePull() {
+        sidePull = 0
+        sideArmed = false
+    }
+
+    /// How far a pane has moved along the gap. While the tabs separate, the
+    /// pane that stays comes back into place and the other leaves the screen.
+    func pullOffset(_ side: SplitPane, staying: SplitPane?, progress: CGFloat) -> CGSize {
+        guard sidePull != 0 else { return .zero }
+        let pulled = (side == .first ? sidePull : -sidePull) / 2
+        let offset: CGFloat
+        if let staying, side != staying {
+            let span = sideBySide ? size.height : size.width
+            offset = pulled + ((pulled < 0 ? -span : span) - pulled) * progress
+        } else {
+            offset = pulled * (1 - (staying == nil ? 0 : progress))
+        }
+        return sideBySide ? CGSize(width: 0, height: offset) : CGSize(width: offset, height: 0)
+    }
+
     func beginClosing() {
         guard let pane = closingPane else { return }
         closing = true
@@ -337,6 +426,7 @@ final class SplitController {
         closeProgress = 0
         armed = false
         closeShut = 0
+        endSidePull()
         contentEpoch += 1
         contentRatio = nil
     }
@@ -597,7 +687,8 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
     /// What the second pane shows while a new split waits for its page.
     @ViewBuilder var picker: () -> Picker
     var onActivate: (OpenPage) -> Void
-    var onClosePane: (OpenPage) -> Void
+    /// A pane was pulled shut with the handle.
+    var onPullShut: (OpenPage) -> Void
     var onRatioCommit: (CGFloat) -> Void
     var onClosePicker: () -> Void
     var onPickPage: (OpenPage) -> Void
@@ -605,6 +696,8 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
     var onSwap: () -> Void
     var onEqualSize: () -> Void
     var onSeparate: () -> Void
+    /// True while a finger is on the handle, also when the drag is cancelled.
+    @GestureState private var handleHeld = false
 
     var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>, AnimatablePair<CGFloat, AnimatablePair<CGFloat, Double>>> {
         get {
@@ -792,6 +885,10 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
         let dim = armed ? SplitStyle.closeArmedDim : SplitStyle.closeDim * Double(progress)
         let blur = closing ? (armed ? SplitStyle.closeArmedBlur : SplitStyle.closeBlur * progress) : 0
         let scale = closing ? (armed ? SplitStyle.closeArmedScale : 1 - SplitStyle.closeScale * progress) : 1
+        let pulled = controller.pullOffset(side, staying: morphPane, progress: morphProgress)
+        let pullScale = controller.sideArmed
+            ? 1 - (1 - SplitStyle.sideArmedScale) * (morphing ? 1 - morphProgress : 1)
+            : 1
         let anchor: UnitPoint = sideBySide
             ? (side == .first ? .trailing : .leading)
             : (side == .first ? .bottom : .top)
@@ -829,8 +926,10 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
         }
         .scaleEffect(scale, anchor: anchor)
         .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.62), value: armed)
+        .scaleEffect(reduceMotion ? 1 : pullScale)
+        .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.62), value: controller.sideArmed)
         .contentShape(shape)
-        .position(x: frame.midX, y: frame.midY)
+        .position(x: frame.midX + pulled.width, y: frame.midY + pulled.height)
         .allowsHitTesting(morphPane == nil || morphing)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text(verbatim: page.title))
@@ -901,8 +1000,9 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
         } ?? geo.handleHitFrame
         let gapFrame = flying == nil ? geo.handleFrame : .zero
         let sideBySide = geo.sideBySide
-        let dragging = controller.dragging
-        let armed = controller.armed
+        let pull = controller.sidePull
+        let dragging = controller.dragging || pull != 0
+        let armed = controller.armed || controller.sideArmed
         let length: CGFloat = dragging ? SplitStyle.handleDragLength : SplitStyle.handleRestLength
         let width = sideBySide ? SplitStyle.handleThickness : length
         let height = sideBySide ? length : SplitStyle.handleThickness
@@ -912,6 +1012,7 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
             Capsule()
                 .fill(Color.white.opacity(armed ? 1 : dragging ? 0.85 : 0.5))
                 .frame(width: width, height: height)
+                .offset(x: sideBySide ? 0 : pull, y: sideBySide ? pull : 0)
         }
         .frame(width: max(0, frame.width), height: max(0, frame.height))
         .contentShape(Rectangle())
@@ -921,6 +1022,16 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
         .animation(.snappy, value: dragging)
         .allowsHitTesting(morphPane == nil && !controller.closing && flight == nil)
         .gesture(handleGesture(geo))
+        .onChange(of: handleHeld) { _, held in
+            guard !held else { return }
+            // The system can take a drag away without ending it. After a
+            // normal end there is nothing left to settle.
+            DispatchQueue.main.async {
+                guard !handleHeld else { return }
+                controller.touchDown = nil
+                if controller.axis != nil { settleHandle() }
+            }
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: SplitViewText.handle))
         .accessibilityAddTraits(.isButton)
@@ -929,58 +1040,116 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
         .accessibilityAction(named: Text(verbatim: SplitViewText.separateTabs)) { if second != nil { onSeparate() } }
     }
 
+    /// Everything the handle does: a drag from pane to pane resizes and, past
+    /// the end, pulls a pane shut; a drag along the gap pulls the tabs apart;
+    /// two taps swap them.
     private func handleGesture(_ geo: SplitGeometry) -> some Gesture {
-        // The whole 44 pt strip belongs to the handle, so a drag that begins
+        // The whole 52 pt strip belongs to the handle, so a drag that begins
         // there never reaches the page underneath.
         DragGesture(minimumDistance: 0, coordinateSpace: .global)
+            .updating($handleHeld) { _, held, _ in held = true }
             .onChanged { value in
                 guard !controller.closing else { return }
-                let move = geo.sideBySide ? value.translation.width : value.translation.height
-                if !controller.dragging {
-                    guard move != 0 else { return }
-                    controller.beginDrag()
+                if controller.touchDown == nil { controller.touchDown = value.time }
+                if controller.axis == nil {
+                    guard let axis = SplitHandleAxis.of(value.translation, sideBySide: geo.sideBySide) else { return }
+                    // While picking there is only one tab: nothing to pull apart.
+                    controller.axis = second == nil ? .resize : axis
+                    controller.dragOrigin = value.translation
+                    controller.lastTap = nil
+                    if controller.axis == .resize { controller.beginDrag() }
                 }
-                let usable = geo.usable
-                let raw = controller.dragStartRatio + move / max(usable, 1)
-                if second == nil {
-                    // While picking there is no pane to close: the picker just resizes.
-                    controller.ratio = min(max(raw, SplitStyle.minRatio), 1 - SplitStyle.minRatio)
-                    controller.closingPane = nil
-                    controller.closeProgress = 0
-                    controller.armed = false
+                let dx = value.translation.width - controller.dragOrigin.width
+                let dy = value.translation.height - controller.dragOrigin.height
+                if controller.axis == .pullApart {
+                    controller.apply(SplitSidePull.compute(travel: geo.sideBySide ? dy : dx))
+                } else {
+                    resize(by: geo.sideBySide ? dx : dy, geo: geo)
+                }
+            }
+            .onEnded { value in
+                guard !controller.closing else { return }
+                guard controller.axis != nil else {
+                    tapHandle(value)
                     return
                 }
-                controller.apply(SplitHandleDrag.compute(rawRatio: raw, usable: usable))
-            }
-            .onEnded { _ in
-                guard controller.dragging, !controller.closing else { return }
-                if controller.armed, let side = controller.closingPane, second != nil {
-                    let page = side == .first ? first : second
+                controller.touchDown = nil
+                if controller.sideArmed {
+                    controller.axis = nil
+                    // The active page comes back into place and grows into the
+                    // whole screen while the other leaves it.
+                    onSeparate()
+                } else if controller.armed, let side = controller.closingPane, let second {
+                    controller.axis = nil
                     controller.beginClosing()
-                    // The browser grows the other pane over this one and
-                    // closes this page once it fills the screen.
-                    if let page { onClosePane(page) }
-                    return
+                    // The browser grows the other pane over this one.
+                    onPullShut(side == .first ? first : second)
+                } else {
+                    settleHandle()
                 }
-                let snapped = SplitHandleDrag.snap(controller.ratio)
-                // Give the pages their final layout size once, as the finger
-                // lifts; the snap then only moves the panes' clipping edges.
-                let epoch = controller.freezeContent(at: snapped)
-                withAnimation(
-                    reduceMotion
-                        ? .easeOut(duration: 0.15)
-                        : .spring(response: 0.3, dampingFraction: 0.82)
-                ) {
-                    controller.ratio = snapped
-                    controller.dragging = false
-                    controller.closingPane = nil
-                    controller.closeProgress = 0
-                    controller.armed = false
-                } completion: {
-                    controller.endContentFreeze(epoch)
-                }
-                if split != nil { onRatioCommit(snapped) }
             }
+    }
+
+    private func tapHandle(_ value: DragGesture.Value) {
+        let now = value.time
+        let down = controller.touchDown ?? now
+        controller.touchDown = nil
+        // A long press is no tap.
+        guard second != nil, now.timeIntervalSince(down) < SplitStyle.tapMaxDuration else {
+            controller.lastTap = nil
+            return
+        }
+        if let last = controller.lastTap, now.timeIntervalSince(last) < SplitStyle.doubleTapTime {
+            controller.lastTap = nil
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            onSwap()
+        } else {
+            controller.lastTap = now
+        }
+    }
+
+    private func resize(by move: CGFloat, geo: SplitGeometry) {
+        let usable = geo.usable
+        let raw = controller.dragStartRatio + move / max(usable, 1)
+        guard second != nil else {
+            // While picking there is no pane to pull shut: the picker just resizes.
+            controller.ratio = min(max(raw, SplitStyle.minRatio), 1 - SplitStyle.minRatio)
+            return
+        }
+        controller.apply(SplitHandleDrag.compute(rawRatio: raw, usable: usable))
+    }
+
+    /// The finger let go without separating anything: back to rest.
+    private func settleHandle() {
+        let axis = controller.axis
+        controller.axis = nil
+        if axis == .pullApart {
+            withAnimation(
+                reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.32, dampingFraction: 0.78)
+            ) {
+                controller.endSidePull()
+            }
+            return
+        }
+        guard controller.dragging else { return }
+        let snapped = SplitHandleDrag.snap(controller.ratio)
+        // Give the pages their final layout size once, as the finger
+        // lifts; the snap then only moves the panes' clipping edges.
+        let epoch = controller.freezeContent(at: snapped)
+        withAnimation(
+            reduceMotion
+                ? .easeOut(duration: 0.15)
+                : .spring(response: 0.3, dampingFraction: 0.82)
+        ) {
+            controller.ratio = snapped
+            controller.dragging = false
+            controller.closingPane = nil
+            controller.closeProgress = 0
+            controller.armed = false
+        } completion: {
+            controller.endContentFreeze(epoch)
+        }
+        if split != nil { onRatioCommit(snapped) }
     }
 }
 

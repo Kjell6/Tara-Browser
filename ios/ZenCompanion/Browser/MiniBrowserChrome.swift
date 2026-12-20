@@ -278,7 +278,6 @@ struct MiniBrowserChrome<NavBar: View>: View {
     var onSplitView: () -> Void = {}
     /// The page menu's split rows while the active tab is a split.
     var onSwapSplit: () -> Void = {}
-    var onEqualSizeSplit: () -> Void = {}
     var onSeparateSplit: () -> Void = {}
     /// The navigation bar. It stays in place while the menu grows above it.
     @ViewBuilder var navBar: () -> NavBar
@@ -1658,18 +1657,14 @@ struct MiniBrowserChrome<NavBar: View>: View {
     }
 
     /// The split group, separate from the page tools: one row to start a
-    /// split, or the split's Swap, Equal Size and Separate Tabs rows while
-    /// the active tab is one.
+    /// split, or the split's Swap and Separate Tabs rows while the active tab
+    /// is one.
     @ViewBuilder
     private var splitSection: some View {
         VStack(spacing: 0) {
             if activePageAlreadySplit {
                 splitRow(SplitViewText.swap, systemImage: "arrow.up.arrow.down") {
                     onSwapSplit()
-                }
-                rowDivider
-                splitRow(SplitViewText.equalSize, systemImage: "rectangle.split.1x2") {
-                    onEqualSizeSplit()
                 }
                 rowDivider
                 splitRow(SplitViewText.separateTabs, systemImage: "rectangle.split.2x1") {

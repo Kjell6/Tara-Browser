@@ -391,6 +391,40 @@ final class SplitViewTests: XCTestCase {
         XCTAssertFalse(before.armed)
     }
 
+    func testDragOnTheHandlePicksResizeOrPullingApart() {
+        XCTAssertNil(SplitHandleAxis.of(CGSize(width: 3, height: 3), sideBySide: false))
+        XCTAssertEqual(SplitHandleAxis.of(CGSize(width: 1, height: 8), sideBySide: false), .resize)
+        XCTAssertEqual(SplitHandleAxis.of(CGSize(width: -9, height: 2), sideBySide: false), .pullApart)
+        XCTAssertEqual(SplitHandleAxis.of(CGSize(width: 8, height: 8), sideBySide: false), .resize, "A slanted drag resizes")
+        XCTAssertEqual(SplitHandleAxis.of(CGSize(width: 9, height: 2), sideBySide: true), .resize)
+        XCTAssertEqual(SplitHandleAxis.of(CGSize(width: 2, height: 9), sideBySide: true), .pullApart)
+    }
+
+    func testPullingApartFollowsTheFingerThenResistsOnceArmed() {
+        XCTAssertEqual(SplitSidePull.compute(travel: -40), SplitSidePull(distance: -40, armed: false))
+        let arm = SplitStyle.sideTravel
+        XCTAssertTrue(SplitSidePull.compute(travel: arm).armed)
+        let far = SplitSidePull.compute(travel: arm + 40)
+        XCTAssertEqual(far.distance, arm + 40 * SplitStyle.overshootGive, accuracy: 0.0001)
+        XCTAssertEqual(
+            SplitSidePull.compute(travel: -2000).distance, -(arm + SplitStyle.overshootCap), accuracy: 0.0001
+        )
+    }
+
+    func testPulledPanesPartAndOnlyTheStayingOneComesBack() {
+        let controller = SplitController()
+        controller.size = CGSize(width: 400, height: 800)
+        XCTAssertEqual(controller.pullOffset(.first, staying: .second, progress: 0.5), .zero)
+        controller.apply(SplitSidePull(distance: 60, armed: false))
+        XCTAssertEqual(controller.pullOffset(.first, staying: nil, progress: 0).width, 30)
+        XCTAssertEqual(controller.pullOffset(.second, staying: nil, progress: 0).width, -30)
+        XCTAssertEqual(controller.pullOffset(.second, staying: .second, progress: 1).width, 0)
+        XCTAssertEqual(controller.pullOffset(.first, staying: .second, progress: 0).width, 30)
+        XCTAssertEqual(controller.pullOffset(.first, staying: .second, progress: 1).width, 400)
+        controller.sideBySide = true
+        XCTAssertEqual(controller.pullOffset(.first, staying: nil, progress: 0), CGSize(width: 0, height: 30))
+    }
+
     func testHandleSnapsToThirdsAndHalvesWhenClose() {
         XCTAssertEqual(SplitHandleDrag.snap(0.34), 1 / 3, accuracy: 0.0001)
         XCTAssertEqual(SplitHandleDrag.snap(0.52), 0.5, accuracy: 0.0001)

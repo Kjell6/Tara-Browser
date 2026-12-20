@@ -95,7 +95,7 @@ final class SplitViewUITests: XCTestCase {
         attach("top-searched")
     }
 
-    func testSeparateAndCloseHalf() throws {
+    func testSeparateFromMenuAndByPullingShut() throws {
         app.launch()
         XCTAssertTrue(app.staticTexts["Page B"].waitForExistence(timeout: 20))
         app.buttons["More"].tap()
@@ -111,7 +111,7 @@ final class SplitViewUITests: XCTestCase {
         app.buttons["More"].tap()
         XCTAssertTrue(app.buttons["Separate Tabs"].waitForExistence(timeout: 4), app.debugDescription)
         XCTAssertTrue(app.buttons["Swap"].exists)
-        XCTAssertTrue(app.buttons["Equal Size"].exists)
+        XCTAssertFalse(app.buttons["Equal Size"].exists)
         XCTAssertFalse(app.buttons["Split View"].exists, "The split card replaces Split View while in a split")
         attach("split-menu")
         app.buttons["Separate Tabs"].tap()
@@ -119,8 +119,8 @@ final class SplitViewUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Page A"].waitForExistence(timeout: 4), "Active bottom page stays on screen")
         attach("after-separate")
 
-        // Make another split and close its bottom half by dragging the handle
-        // past its end.
+        // Make another split and pull its bottom half, the active one, shut:
+        // both pages stay open and the top one fills the screen.
         let more = app.buttons["More"]
         XCTAssertTrue(more.waitForExistence(timeout: 4), app.debugDescription)
         more.tap()
@@ -131,14 +131,15 @@ final class SplitViewUITests: XCTestCase {
         pageB.tap()
         let handle = app.buttons["Split handle"]
         XCTAssertTrue(handle.waitForExistence(timeout: 5), app.debugDescription)
-        attach("split-before-drag-close")
+        attach("split-before-pull-shut")
         let start = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.93))
         start.press(forDuration: 0.15, thenDragTo: end)
-        XCTAssertTrue(waitForDisappearance(handle, timeout: 5), "Dragging the handle past the end closes the bottom pane")
+        XCTAssertTrue(waitForDisappearance(handle, timeout: 5), "Pulling the bottom pane shut ends the split")
         XCTAssertTrue(app.staticTexts["Page A"].waitForExistence(timeout: 4), "The top page stays as the full tab")
-        XCTAssertFalse(app.staticTexts["Page B"].exists, "The closed bottom page is gone")
-        attach("after-handle-close")
+        XCTAssertFalse(app.staticTexts["Page B"].exists, "The bottom page is a tab of its own now")
+        XCTAssertTrue(app.buttons["2 open pages"].waitForExistence(timeout: 4), "Both pages stay open")
+        attach("after-pull-shut")
     }
 
 
@@ -470,20 +471,14 @@ final class SplitViewUITests: XCTestCase {
         XCTAssertEqual(bottomOffset2, bottomOffset0, accuracy: 3, "The lower page did not scroll during the second resize")
         attach("resize-drag-above-gap")
 
-        // Equal Size from the split menu brings the handle back to the middle.
-        // Scrolling left the split bar minimized; its pill brings it back.
-        if !app.buttons["More"].waitForExistence(timeout: 1) {
-            let pill = app.buttons["Page A"]
-            if pill.waitForExistence(timeout: 2) { pill.tap() }
-        }
-        XCTAssertTrue(app.buttons["More"].waitForExistence(timeout: 3), app.debugDescription)
-        app.buttons["More"].tap()
-        let equal = app.buttons["Equal Size"]
-        XCTAssertTrue(equal.waitForExistence(timeout: 5), app.debugDescription)
-        equal.tap()
-        Thread.sleep(forTimeInterval: 1.0)
-        XCTAssertEqual(handle.frame.midY, handleCenter0, accuracy: 4, "Equal Size restores the half split")
-        attach("equal-size")
+        // Dragged back near the middle, the handle lands on the half.
+        let back = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(
+            dx: app.frame.midX, dy: handleCenter2
+        ))
+        back.press(forDuration: 0.15, thenDragTo: back.withOffset(CGVector(dx: 0, dy: handleCenter0 - handleCenter2)))
+        Thread.sleep(forTimeInterval: 0.8)
+        XCTAssertEqual(handle.frame.midY, handleCenter0, accuracy: 4, "The handle snaps to the half split")
+        attach("resize-back-to-half")
     }
 
     func testSwapFromMenuAndBothPagesKeepWorking() throws {
@@ -507,11 +502,11 @@ final class SplitViewUITests: XCTestCase {
         XCTAssertTrue(handle.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(app.buttons["Page A"].waitForExistence(timeout: 4), "Page A starts active in the bottom pane")
 
-        // In a split the same card offers Swap, Equal Size and Separate Tabs.
+        // In a split the same card offers Swap and Separate Tabs.
         app.buttons["More"].tap()
         let swap = app.buttons["Swap"]
         XCTAssertTrue(swap.waitForExistence(timeout: 5), app.debugDescription)
-        XCTAssertTrue(app.buttons["Equal Size"].exists)
+        XCTAssertFalse(app.buttons["Equal Size"].exists)
         XCTAssertTrue(app.buttons["Separate Tabs"].exists)
         XCTAssertFalse(app.buttons["Split View"].exists, "Split View is replaced by the split actions")
         attach("menu-in-split")
@@ -565,6 +560,72 @@ final class SplitViewUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Equal Size"].exists)
         XCTAssertFalse(app.buttons["Separate Tabs"].exists)
         attach("handle-long-press")
+    }
+
+    func testDoubleTapOnTheHandleSwapsThePanes() throws {
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Page B"].waitForExistence(timeout: 20))
+        openSplitWithPageA()
+        let handle = app.buttons["Split handle"]
+        XCTAssertTrue(handle.waitForExistence(timeout: 5), app.debugDescription)
+        let pageA = app.staticTexts["Page A"].firstMatch
+        let pageB = app.staticTexts["Page B"].firstMatch
+        XCTAssertTrue(pageA.waitForExistence(timeout: 5))
+        let center = handle.frame.midY
+        XCTAssertLessThan(pageB.frame.midY, center)
+
+        // One tap does nothing.
+        handle.tap()
+        Thread.sleep(forTimeInterval: 0.8)
+        XCTAssertLessThan(pageB.frame.midY, center, "A single tap leaves the panes alone")
+
+        handle.doubleTap()
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline, pageA.frame.midY > center { Thread.sleep(forTimeInterval: 0.1) }
+        XCTAssertLessThan(pageA.frame.midY, center, "Page A moved up")
+        XCTAssertGreaterThan(pageB.frame.midY, center, "Page B moved down")
+        XCTAssertEqual(handle.frame.midY, center, accuracy: 2, "The handle stayed in place")
+        attach("double-tap-swapped")
+    }
+
+    func testPullingTheHandleSidewaysSeparatesTheTabs() throws {
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Page B"].waitForExistence(timeout: 20))
+        openSplitWithPageA()
+        let handle = app.buttons["Split handle"]
+        XCTAssertTrue(handle.waitForExistence(timeout: 5), app.debugDescription)
+        let center = handle.frame.midY
+        let start = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+
+        // A short pull springs back.
+        start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 45, dy: 0)))
+        Thread.sleep(forTimeInterval: 0.8)
+        XCTAssertTrue(handle.exists, "A short pull keeps the split")
+        XCTAssertEqual(handle.frame.midY, center, accuracy: 2)
+        attach("sideways-short")
+
+        start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 130, dy: 0)))
+        XCTAssertTrue(waitForDisappearance(handle, timeout: 5), "A long pull separates the tabs")
+        XCTAssertTrue(app.staticTexts["Page A"].waitForExistence(timeout: 4), "The active page stays on screen")
+        XCTAssertFalse(app.staticTexts["Page B"].exists)
+        XCTAssertTrue(app.buttons["2 open pages"].waitForExistence(timeout: 4), "Both pages stay open")
+        attach("sideways-separated")
+    }
+
+    func testLandscapePullingTheHandleDownSeparatesTheTabs() throws {
+        XCUIDevice.shared.orientation = .landscapeLeft
+        addTeardownBlock { XCUIDevice.shared.orientation = .portrait }
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Page B"].waitForExistence(timeout: 20))
+        openSplitWithPageA()
+        let handle = app.buttons["Split handle"]
+        XCTAssertTrue(handle.waitForExistence(timeout: 5), app.debugDescription)
+        let start = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
+        start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 130)))
+        XCTAssertTrue(waitForDisappearance(handle, timeout: 5), "Pulling along the gap separates the tabs")
+        XCTAssertTrue(app.staticTexts["Page A"].waitForExistence(timeout: 4), "The active page stays on screen")
+        XCTAssertTrue(app.buttons["2 open pages"].waitForExistence(timeout: 4), "Both pages stay open")
+        attach("landscape-separated")
     }
 
     func testLandscapeInactiveScrollAndResize() throws {
