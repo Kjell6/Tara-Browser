@@ -275,7 +275,15 @@ final class OpenPagesStore: MiniBrowserPageHost {
     /// Splits joining two pages as one tab. Local like the pages themselves.
     private(set) var splits: [OpenSplit] = []
     /// The page on screen; nil while the browser is closed.
-    private(set) var activeID: String?
+    private(set) var activeID: String? {
+        didSet {
+            guard let activeID, let split = split(containing: activeID) else { return }
+            lastActiveHalf[split.id] = activeID
+        }
+    }
+    /// The half each split was last used in, so coming back to the tab does
+    /// not move the bar to its other half. Not persisted.
+    @ObservationIgnored private var lastActiveHalf: [String: String] = [:]
     /// A sheet that came up on its own covers the browser: the address field
     /// gives up the keyboard, but its search stays open and goes on after.
     var holdsAddressKeyboard = false
@@ -438,9 +446,9 @@ final class OpenPagesStore: MiniBrowserPageHost {
     }
 
     /// The page a tab's card and swipes stand for: the active one in the tab
-    /// on screen, otherwise the split's first page.
+    /// on screen, otherwise the half of the split that was used last.
     func representative(of tab: OpenTab) -> OpenPage {
-        tab.page(activeID) ?? tab.primary
+        tab.page(activeID) ?? tab.page(lastActiveHalf[tab.id]) ?? tab.primary
     }
 
     private func lastUsed(_ tab: OpenTab) -> Date {

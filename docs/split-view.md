@@ -44,11 +44,14 @@ page menu and real tab switcher); it is not the throwaway prototype.
   `PaneTouchRecognizer` on each page host recognizes simultaneously with
   WebKit's gestures, never delays or cancels touches, and never overlays the
   page. Only the active pane shows the browser bar, at the bottom of that
-  pane (the top pane's bar sits just above the gap). The split bar uses the
-  minimal-style single dock row: page count on the left, a compact address
-  pill in the middle, `⋯` on the right. It shrinks to the small address pill
-  while scrolling down (`barMinimized`) and comes back on tap/scroll. The
-  existing dock gestures work on it: address-bar swipe to neighbouring tabs
+  pane (the top pane's bar sits just above the gap). The split bar is one
+  row: page count on the left, the address pill in the middle, `⋯` on the
+  right. The pill is the browser's real address bar (`MiniBrowserTopBar` with
+  a `SplitBarPlace`) sitting small in the dock's middle, so every morph and
+  gesture is the ordinary bar's own. Scrolling down shrinks it to 24 pt with
+  10 pt side padding and 11.5 pt text (an ordinary page: 13 pt text), and it
+  comes back on tap/scroll. Its swipe and pull may start anywhere in the row
+  between the two buttons. The existing gestures work on it: address-bar swipe to neighbouring tabs
   (split counts as one tab), pull up to the tab switcher, edge back/forward on
   the live pages, pull to refresh on the active page. `⋯` opens the real page
   menu sheet for the active page with its navigation row.
@@ -190,6 +193,33 @@ slide was recorded and checked in portrait; landscape uses the same snapshot
 code with a horizontal slide and has a resize/scroll UI test, not a recorded
 swap. Android parity remains deferred.
 
+## Third round: tab switcher, bar and gestures (20 Dec 2026)
+
+Recorded on the simulator and compared frame by frame, upright and sideways,
+deck and grid, either half active.
+
+1. **The way to and from the tab switcher jumped.** The flying split was a
+   square black rectangle of another size than its card and was cut to the
+   card at the end. `SplitCardLayout` now gives the live split
+   (`SplitFlight`), its card and its grid cell the same geometry: the panes
+   keep their size and only their windows close in, the safe-area strips go
+   with the move, and the outer corners turn from the display's to the card's.
+   The fog behind stays up to the top edge, the card's name is gone before the
+   card grows over it, and the system's soft top blur is off in flight (it
+   ended up in the card's picture).
+2. **The pages laid out anew in flight sideways.** `ignoresSafeArea` inside a
+   scaled view measures the side strips larger by that scale, so the split
+   grew from 874 to about 985 pt. Only the browser's root ignores the safe
+   area now, outside the scale. The tab switcher keeps out of the side strips
+   over a split as over an ordinary page, and a side-by-side split's grid cell
+   has the split's own proportions.
+3. **The bar was a look-alike.** Its address pill is the real bar now (see
+   Controls), also over the tab switcher, where the same glass is the plus.
+4. **Swipes to a neighbour.** A split slides in and out whole. The picture
+   that slid in stays 0.18 s over the live pages, which paint nothing for a
+   frame or two after moving to their new hosts. Coming back to a split keeps
+   the half that was used last (`lastActiveHalf`) instead of always the first.
+
 ## iOS-only for now
 
 The feature and tests are iOS only; Android has not been changed yet. The
@@ -240,9 +270,13 @@ Everything below needs an Android equivalent when the parity change lands:
   - stable page layout size + clipping during handle drag (anchored pane
     top-left; final size once on release, no jump; portrait max-height,
     sideways start-width), same freeze for Equal Size;
-  - split bar single-row minimal layout: page count, compact address pill, ⋯;
-    minimize to small pill on scroll and expand back; address pill opens the
-    real editor;
+  - split bar in one row: page count, address pill, ⋯. The pill is the real
+    address bar, small in the dock's middle, and morphs into the two-row bar,
+    the tab switcher's plus and the scrolled-away pill (24 dp high, 10 dp side
+    padding, 11.5 sp) instead of cross-fading; swipe and pull start anywhere
+    between the two buttons; a tap opens the real editor;
+  - after a swipe from or to a split keep the slid-in picture until the live
+    pages have painted; return to the half used last;
   - page menu has its own split card: `Split View` out of a split; `Swap`,
     `Equal Size` and `Separate Tabs` in a split (no new texts; separate from
     the tools card); `Split View` starts with picker in second pane (cards
@@ -261,7 +295,9 @@ Everything below needs an Android equivalent when the parity change lands:
 - **Tab switcher**:
   - split renders as one card in deck and grid with both page pictures split
     at the ratio on black with scaled inner corners/gap; opening returns to
-    split; closing removes both pages; fly-in/out smoothly from/to the split.
+    split; closing removes both pages; the flight uses one geometry for the
+    live split and its card (see the third round above); sideways the grid cell
+    has the split's own proportions.
 - **Texts and accessibility**:
   - same exact English strings in one constants object; VoiceOver labels for
     handle and panes, accessibility actions on the handle and panes.

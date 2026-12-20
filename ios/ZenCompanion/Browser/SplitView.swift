@@ -354,92 +354,204 @@ struct SplitSwapSnapshot {
     var second: UIImage?
 }
 
-/// Both pages of a split cut into one card, on black. Used by the deck, the
-/// grid and the grid's flight into the split.
-struct SplitCardContent: View {
+/// The split between the whole screen and its card, in the screen's own
+/// points. One calculation for the live pages in flight and for the card's
+/// picture, so the two lie exactly on each other where one takes over.
+struct SplitCardLayout: Equatable {
+    /// The whole screen, safe areas included: what the split covers.
+    let screen: CGSize
+    /// The strips a page keeps out of and a card does not show.
+    var top: CGFloat
+    var leading: CGFloat
+    var trailing: CGFloat
+
+    var sideBySide: Bool { screen.width > screen.height }
+    /// The part of the screen a card is a picture of.
+    var page: CGRect {
+        CGRect(
+            x: leading, y: top,
+            width: max(1, screen.width - leading - trailing),
+            height: max(1, screen.height - top)
+        )
+    }
+
+    struct Frames: Equatable {
+        var visible: CGRect
+        var first: CGRect
+        var second: CGRect
+    }
+
+    /// `lift` 0 is the whole screen, 1 the card, which leaves the safe-area
+    /// strips out. `cut` is what a grid cell takes off the bottom: both halves
+    /// give up the same share, so the second one never vanishes.
+    func frames(ratio: CGFloat, lift: CGFloat, cut: CGFloat = 0) -> Frames {
+        let gap = SplitStyle.gap
+        let x = leading * lift
+        let y = top * lift
+        let maxX = screen.width - trailing * lift
+        let maxY = max(y, screen.height - cut)
+        let visible = CGRect(x: x, y: y, width: max(0, maxX - x), height: maxY - y)
+        if sideBySide {
+            let middle = (screen.width - gap) * ratio
+            return Frames(
+                visible: visible,
+                first: CGRect(x: x, y: y, width: max(0, middle - x), height: visible.height),
+                second: CGRect(x: middle + gap, y: y, width: max(0, maxX - middle - gap), height: visible.height)
+            )
+        }
+        let whole = max(1, page.height - gap)
+        let share = max(0, whole - cut) / whole
+        let middle = top + max(0, (screen.height - gap) * ratio - top) * share
+        return Frames(
+            visible: visible,
+            first: CGRect(x: x, y: y, width: visible.width, height: max(0, middle - y)),
+            second: CGRect(x: x, y: middle + gap, width: visible.width, height: max(0, maxY - middle - gap))
+        )
+    }
+
+    /// The outer corners meet the display on screen and the card's own curve
+    /// once lifted; the inner ones stay.
+    func radii(side: SplitPane, outer: CGFloat, inner: CGFloat) -> SplitPaneRadii {
+        switch (side, sideBySide) {
+        case (.first, false):
+            SplitPaneRadii(topLeading: outer, bottomLeading: inner, bottomTrailing: inner, topTrailing: outer)
+        case (.second, false):
+            SplitPaneRadii(topLeading: inner, bottomLeading: outer, bottomTrailing: outer, topTrailing: inner)
+        case (.first, true):
+            SplitPaneRadii(topLeading: outer, bottomLeading: outer, bottomTrailing: inner, topTrailing: inner)
+        case (.second, true):
+            SplitPaneRadii(topLeading: inner, bottomLeading: inner, bottomTrailing: outer, topTrailing: outer)
+        }
+    }
+}
+
+/// Both pages of a split as one card, on black: in the deck, in the grid, on
+/// the way back to the screen, and beside another tab while the bar is swiped.
+struct SplitCardContent: View, Animatable {
     let tab: OpenTab
     let store: OpenPagesStore
     let split: OpenSplit
-    let sideBySide: Bool
-    let innerCorner: CGFloat
-    let gap: CGFloat
+    let layout: SplitCardLayout
+    /// The card's corner, in the card's own points.
+    let corner: CGFloat
+    /// 1 is the card grown back to the whole screen. It then reaches past its
+    /// own bounds into the safe-area strips, as the live split does.
+    var expansion: CGFloat = 0
+
+    var animatableData: CGFloat {
+        get { expansion }
+        set { expansion = newValue }
+    }
 
     var body: some View {
         GeometryReader { proxy in
-            let size = proxy.size
-            let usable = sideBySide
-                ? max(0, size.width - gap)
-                : max(0, size.height - gap)
-            let first = usable * min(max(split.ratio, 0), 1)
-            let second = max(0, usable - first)
-            Group {
-                if sideBySide {
-                    HStack(spacing: 0) {
-                        half(tab.pages[0], width: first, height: size.height, side: .first, sideBySide: true)
-                        Color.black.frame(width: gap)
-                        half(tab.pages[1], width: second, height: size.height, side: .second, sideBySide: true)
-                    }
-                } else {
-                    VStack(spacing: 0) {
-                        half(tab.pages[0], width: size.width, height: first, side: .first, sideBySide: false)
-                        Color.black.frame(height: gap)
-                        half(tab.pages[1], width: size.width, height: second, side: .second, sideBySide: false)
-                    }
-                }
+            let page = layout.page
+            let scale = proxy.size.width / page.width
+            let grown = min(1, max(0, expansion))
+            let cut = max(0, page.height - proxy.size.height / max(scale, 0.01))
+            let frames = layout.frames(ratio: split.ratio, lift: 1 - grown, cut: cut)
+            let outer = corner + (DisplayCorners.radius * scale - corner) * grown
+            let inner = SplitStyle.innerCorner * scale
+            let place = { (rect: CGRect) in
+                CGRect(
+                    x: (rect.minX - page.minX) * scale, y: (rect.minY - page.minY) * scale,
+                    width: rect.width * scale, height: rect.height * scale
+                )
             }
-            .frame(width: size.width, height: size.height, alignment: .topLeading)
+            let whole = place(frames.visible)
+            let gap = CGRect(
+                x: layout.sideBySide ? frames.first.maxX : frames.visible.minX,
+                y: layout.sideBySide ? frames.visible.minY : frames.first.maxY,
+                width: layout.sideBySide ? SplitStyle.gap : frames.visible.width,
+                height: layout.sideBySide ? frames.visible.height : SplitStyle.gap
+            )
+            let handle = place(gap)
+            ZStack(alignment: .topLeading) {
+                RoundedRectangle(cornerRadius: outer, style: .continuous)
+                    .fill(Color.black)
+                    .frame(width: whole.width, height: whole.height)
+                    .offset(x: whole.minX, y: whole.minY)
+                half(
+                    tab.pages[0], frame: place(frames.first), side: .first,
+                    outer: outer, inner: inner,
+                    top: layout.top * grown * scale,
+                    leading: layout.sideBySide ? layout.leading * grown * scale : 0,
+                    trailing: 0
+                )
+                half(
+                    tab.pages[1], frame: place(frames.second), side: .second,
+                    outer: outer, inner: inner,
+                    top: layout.sideBySide ? layout.top * grown * scale : 0,
+                    leading: 0,
+                    trailing: layout.sideBySide ? layout.trailing * grown * scale : 0
+                )
+                Capsule()
+                    .fill(Color.white.opacity(0.5 * Double(grown)))
+                    .frame(
+                        width: (layout.sideBySide ? SplitStyle.handleThickness : SplitStyle.handleRestLength) * scale,
+                        height: (layout.sideBySide ? SplitStyle.handleRestLength : SplitStyle.handleThickness) * scale
+                    )
+                    .position(x: handle.midX, y: handle.midY)
+            }
         }
-        .background(Color.black)
         .task {
             for page in tab.pages { await store.loadShot(of: page) }
         }
     }
 
-    @ViewBuilder
+    /// One page's picture at the top of its pane, under the strip its color
+    /// fills. A pane shorter than the picture shows its top.
     private func half(
-        _ page: OpenPage, width: CGFloat, height: CGFloat, side: SplitPane, sideBySide: Bool
+        _ page: OpenPage, frame: CGRect, side: SplitPane, outer: CGFloat, inner: CGFloat,
+        top: CGFloat, leading: CGFloat, trailing: CGFloat
     ) -> some View {
-        let shape = cardHalfShape(side: side, sideBySide: sideBySide)
-        Group {
+        ZStack {
             if page.model.isPrivate {
                 PrivatePageCover()
             } else {
+                SplitPaneColor(page: page)
                 OpenPageShot(page: page, store: store)
+                    .padding(.top, top)
+                    .padding(.leading, leading)
+                    .padding(.trailing, trailing)
             }
         }
-        .frame(width: max(0, width), height: max(0, height))
-        .clipped()
-        .clipShape(shape)
+        .frame(width: max(0, frame.width), height: max(0, frame.height))
+        .clipShape(layout.radii(side: side, outer: outer, inner: inner).shape)
+        .offset(x: frame.minX, y: frame.minY)
     }
+}
 
-    private func cardHalfShape(side: SplitPane, sideBySide: Bool) -> UnevenRoundedRectangle {
-        let inner = innerCorner
-        switch (side, sideBySide) {
-        case (.first, false):
-            return UnevenRoundedRectangle(
-                topLeadingRadius: 0, bottomLeadingRadius: inner,
-                bottomTrailingRadius: inner, topTrailingRadius: 0,
-                style: .continuous
-            )
-        case (.second, false):
-            return UnevenRoundedRectangle(
-                topLeadingRadius: inner, bottomLeadingRadius: 0,
-                bottomTrailingRadius: 0, topTrailingRadius: inner,
-                style: .continuous
-            )
-        case (.first, true):
-            return UnevenRoundedRectangle(
-                topLeadingRadius: 0, bottomLeadingRadius: 0,
-                bottomTrailingRadius: inner, topTrailingRadius: inner,
-                style: .continuous
-            )
-        case (.second, true):
-            return UnevenRoundedRectangle(
-                topLeadingRadius: inner, bottomLeadingRadius: inner,
-                bottomTrailingRadius: 0, topTrailingRadius: 0,
-                style: .continuous
-            )
-        }
+/// A page's own color, as its split pane wears it.
+private struct SplitPaneColor: View {
+    let page: OpenPage
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        page.model.themeColor ?? Palette.background(page.model.isPrivate ? .dark : scheme)
+    }
+}
+
+/// The live split on its way to its card (see `PageCardPose`).
+struct SplitFlight: Equatable {
+    /// 0 is the whole screen, 1 the card.
+    var lift: CGFloat
+    /// What a grid cell cuts off the bottom, in screen points.
+    var cut: CGFloat
+    /// The card's corner, in screen points.
+    var corner: CGFloat
+    /// How far a private page's cover has come over it.
+    var cover: Double
+}
+
+/// A pane's outline inside its own, unchanged frame: in flight the pane shows
+/// less of its page, and the page itself is never laid out again.
+private struct SplitPaneWindow: Shape {
+    var rect: CGRect?
+    var radii: SplitPaneRadii
+
+    func path(in bounds: CGRect) -> Path {
+        radii.shape.path(in: rect ?? bounds)
     }
 }
 
@@ -470,6 +582,9 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
     /// pages while the old ones slide out towards the handle.
     var swapSnapshot: SplitSwapSnapshot? = nil
     var swapSlide: CGFloat = 0
+    /// Set while the split flies to its card or back.
+    var flight: SplitFlight?
+    let cardLayout: SplitCardLayout
     /// The picture laid over the pages just appeared at rest; start sliding.
     var onSwapSnapshotAppear: () -> Void = {}
     /// The page view for one pane: real web view, its own overlays. The
@@ -491,12 +606,30 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
     var onEqualSize: () -> Void
     var onSeparate: () -> Void
 
-    var animatableData: AnimatablePair<CGFloat, CGFloat> {
-        get { AnimatablePair(morphProgress, swapSlide) }
-        set {
-            morphProgress = newValue.first
-            swapSlide = newValue.second
+    var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>, AnimatablePair<CGFloat, AnimatablePair<CGFloat, Double>>> {
+        get {
+            AnimatablePair(
+                AnimatablePair(morphProgress, swapSlide),
+                AnimatablePair(flight?.lift ?? 0, AnimatablePair(flight?.cut ?? 0, flight?.cover ?? 0))
+            )
         }
+        set {
+            morphProgress = newValue.first.first
+            swapSlide = newValue.first.second
+            flight?.lift = newValue.second.first
+            flight?.cut = newValue.second.second.first
+            flight?.cover = newValue.second.second.second
+        }
+    }
+
+    /// Where the panes are in flight, and the outer corner they share there.
+    private func flightFrames() -> (frames: SplitCardLayout.Frames, outer: CGFloat)? {
+        guard let flight, morphPane == nil else { return nil }
+        let screen = DisplayCorners.radius
+        return (
+            cardLayout.frames(ratio: controller.ratio, lift: flight.lift, cut: flight.cut),
+            screen + (flight.corner - screen) * min(1, max(0, flight.lift))
+        )
     }
 
     var body: some View {
@@ -512,7 +645,17 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
                 morphTarget: morphTarget
             )
             ZStack(alignment: .topLeading) {
-                Color.black
+                if let flying = flightFrames() {
+                    // Only the card's own shape is black, with the card's shadow.
+                    RoundedRectangle(cornerRadius: flying.outer, style: .continuous)
+                        .fill(Color.black)
+                        .shadow(color: .black.opacity(0.26 * Double(flight?.lift ?? 0)), radius: 20, x: -4.4, y: 0)
+                        .frame(width: flying.frames.visible.width, height: flying.frames.visible.height)
+                        .offset(x: flying.frames.visible.minX, y: flying.frames.visible.minY)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                } else {
+                    Color.black
+                }
                 if morphPane != nil, morphProgress > 0 {
                     morphBackground.opacity(Double(min(1, max(0, morphProgress))))
                 }
@@ -551,7 +694,9 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
                 controller.sideBySide = size.width > size.height
             }
         }
-        .ignoresSafeArea()
+        // The browser's root runs under every edge for a split. Not again in
+        // here: on the way to the card this is scaled, and the safe area would
+        // grow by it.
         .onChange(of: split?.id, initial: true) { _, _ in
             if !controller.dragging, !controller.closing {
                 controller.reset(ratio: split?.ratio ?? 0.5)
@@ -620,10 +765,26 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
         _ side: SplitPane, page: OpenPage, geo: SplitGeometry, sideBySide: Bool,
         contentSize: CGSize?
     ) -> some View {
-        let frame = geo.paneFrame(side)
+        let flying = flightFrames()
+        let flown = flying.map { side == .first ? $0.frames.first : $0.frames.second }
+        let resting = geo.paneFrame(side)
+        // In flight the pane keeps its size and only its window closes in. The
+        // second pane's content starts where its window does, so it moves along.
+        let frame = flown.map { flown in
+            guard side == .second else { return resting }
+            return CGRect(
+                x: sideBySide ? flown.minX : resting.minX, y: sideBySide ? resting.minY : flown.minY,
+                width: resting.width, height: resting.height
+            )
+        } ?? resting
+        let window = flown.map { $0.offsetBy(dx: -frame.minX, dy: -frame.minY) }
         let morphing = morphPane == side
         let expanding = morphing ? morphProgress : 0
-        let shape = SplitStyle.paneRadii(side: side, sideBySide: sideBySide, expansion: expanding).shape
+        let shape = SplitPaneWindow(
+            rect: window,
+            radii: flying.map { cardLayout.radii(side: side, outer: $0.outer, inner: SplitStyle.innerCorner) }
+                ?? SplitStyle.paneRadii(side: side, sideBySide: sideBySide, expansion: expanding)
+        )
         let active = activeID == page.id && second != nil
         let closing = controller.closingPane == side
         let progress = controller.closeProgress
@@ -644,6 +805,14 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
             }
         }
         .frame(width: max(0, frame.width), height: max(0, frame.height))
+        .overlay {
+            // On its way to its card a private page already is the card.
+            if page.model.isPrivate, let flight, flight.cover > 0 {
+                PrivatePageCover()
+                    .opacity(flight.cover)
+                    .allowsHitTesting(false)
+            }
+        }
         .blur(radius: reduceMotion ? 0 : blur)
         .overlay {
             if closing {
@@ -652,7 +821,7 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
         }
         .clipShape(shape)
         .overlay {
-            if active && controller.closingPane == nil && morphPane == nil {
+            if active && controller.closingPane == nil && morphPane == nil && flying == nil {
                 shape
                     .stroke(Color.white.opacity(SplitStyle.outlineOpacity), lineWidth: SplitStyle.outlineWidth)
                     .allowsHitTesting(false)
@@ -723,8 +892,14 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
     }
 
     private func handle(_ geo: SplitGeometry) -> some View {
-        let frame = geo.handleHitFrame
-        let gapFrame = geo.handleFrame
+        let flying = flightFrames()
+        let frame = flying.map { flying in
+            let first = flying.frames.first
+            return geo.sideBySide
+                ? CGRect(x: first.maxX, y: first.minY, width: geo.gap, height: first.height)
+                : CGRect(x: first.minX, y: first.maxY, width: first.width, height: geo.gap)
+        } ?? geo.handleHitFrame
+        let gapFrame = flying == nil ? geo.handleFrame : .zero
         let sideBySide = geo.sideBySide
         let dragging = controller.dragging
         let armed = controller.armed
@@ -740,10 +915,11 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
         }
         .frame(width: max(0, frame.width), height: max(0, frame.height))
         .contentShape(Rectangle())
+        .opacity(flight.map { 1 - Double($0.lift) } ?? 1)
         .opacity(controller.closing ? 0 : (morphPane != nil ? max(0, 1 - morphProgress) : (controller.closeShut > 0.01 ? 0 : 1)))
         .position(x: frame.midX, y: frame.midY)
         .animation(.snappy, value: dragging)
-        .allowsHitTesting(morphPane == nil && !controller.closing)
+        .allowsHitTesting(morphPane == nil && !controller.closing && flight == nil)
         .gesture(handleGesture(geo))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: SplitViewText.handle))

@@ -285,6 +285,8 @@ struct OpenPagesOverview: View {
     var aheadReveal: CGFloat
     /// Status bar height: the page, and so each card, starts below it.
     var topInset: CGFloat
+    /// Where a split's card cuts its pages (see `SplitCardLayout`).
+    let splitLayout: SplitCardLayout
     /// Height of the browser's dock, which stays over the overview.
     var bottomClearance: CGFloat
     /// Settings, from the deck's top trailing corner. Nil hides the button:
@@ -359,6 +361,7 @@ struct OpenPagesOverview: View {
         reveal: CGFloat,
         aheadReveal: CGFloat,
         topInset: CGFloat,
+        splitLayout: SplitCardLayout,
         bottomClearance: CGFloat,
         onOpenSettings: (() -> Void)? = nil,
         canSendToDevice: Bool = false,
@@ -376,6 +379,7 @@ struct OpenPagesOverview: View {
         self.reveal = reveal
         self.aheadReveal = aheadReveal
         self.topInset = topInset
+        self.splitLayout = splitLayout
         self.bottomClearance = bottomClearance
         self.onOpenSettings = onOpenSettings
         self.canSendToDevice = canSendToDevice
@@ -535,7 +539,7 @@ struct OpenPagesOverview: View {
                             height: deck.pageHeight
                         ),
                         expansion: expansion,
-                        sideBySide: deck.screen.width > deck.screen.height
+                        splitLayout: splitLayout
                     )
                     .transition(.identity)
                     .allowsHitTesting(false)
@@ -553,7 +557,6 @@ struct OpenPagesOverview: View {
             let cards = visibleTabs
             let lifted = liftedID.flatMap { id in cards.firstIndex { $0.id == id } }
             let closedFocus = lifted.map { focusAfterClosing($0, count: cards.count) } ?? focus
-            let splitScale = deck.cardSize.width / max(deck.screen.width, 1)
             ForEach(Array(cards.enumerated()), id: \.element.id) { index, tab in
                 // Where the lifted card is going to leave a hole, the others
                 // are already on their way into it. The card itself stays.
@@ -571,8 +574,7 @@ struct OpenPagesOverview: View {
                     reveal: reveal,
                     isExpanding: tab.id == expandingCardID,
                     expansion: tab.id == expandingCardID ? expansion : 0,
-                    sideBySide: deck.screen.width > deck.screen.height,
-                    splitScale: splitScale,
+                    splitLayout: splitLayout,
                     onOpen: {
                         // The deck parts around the card in the same move:
                         // the cards on top of it run off, it never jumps in
@@ -609,9 +611,6 @@ struct OpenPagesOverview: View {
     /// and the same long-press menu, only arranged in a list instead.
     private func grid(_ deck: PageDeckGeometry) -> some View {
         let width = deck.screen.width
-        let sideBySide = width > deck.screen.height
-        let cellWidth = max(0, (width - 40 - 14) / 2)
-        let splitScale = cellWidth / max(width, 1)
         return ScrollViewReader { proxy in
             ScrollView {
                 LazyVGrid(
@@ -623,12 +622,7 @@ struct OpenPagesOverview: View {
                     spacing: 20
                 ) {
                     ForEach(visibleTabs) { tab in
-                        gridCard(
-                            tab,
-                            screenWidth: width,
-                            sideBySide: sideBySide,
-                            splitScale: splitScale
-                        )
+                        gridCard(tab, screenWidth: width)
                             .opacity(Double(reveal))
                             .id(tab.id)
                     }
@@ -654,15 +648,14 @@ struct OpenPagesOverview: View {
     }
 
     @ViewBuilder
-    private func tabPicture(_ tab: OpenTab, sideBySide: Bool, splitScale: CGFloat) -> some View {
+    private func tabPicture(_ tab: OpenTab) -> some View {
         if tab.isSplit, let split = tab.split {
             SplitCardContent(
                 tab: tab,
                 store: pages,
                 split: split,
-                sideBySide: sideBySide,
-                innerCorner: SplitStyle.innerCorner * splitScale,
-                gap: SplitStyle.gap * splitScale
+                layout: splitLayout,
+                corner: Self.gridCorner
             )
         } else if tab.primary.model.isPrivate {
             PrivatePageCover()
@@ -671,14 +664,20 @@ struct OpenPagesOverview: View {
         }
     }
 
-    private func gridCard(
-        _ tab: OpenTab, screenWidth: CGFloat, sideBySide: Bool, splitScale: CGFloat
-    ) -> some View {
+    /// Side by side a split is wider than a cell is tall, and neither half may
+    /// be cropped away: its cell is only as tall as the split.
+    private func gridAspect(of tab: OpenTab) -> CGFloat {
+        guard tab.isSplit else { return Self.gridCardAspect }
+        let page = splitLayout.page
+        return max(Self.gridCardAspect, page.width / page.height)
+    }
+
+    private func gridCard(_ tab: OpenTab, screenWidth: CGFloat) -> some View {
         let swipe = gridSwipeOffset(of: tab, screenWidth: screenWidth)
         let page = tab.primary
         return VStack(alignment: .leading, spacing: 8) {
-            tabPicture(tab, sideBySide: sideBySide, splitScale: splitScale)
-                .aspectRatio(Self.gridCardAspect, contentMode: .fit)
+            tabPicture(tab)
+                .aspectRatio(gridAspect(of: tab), contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: Self.gridCorner, style: .continuous))
                 .overlay {
                     RoundedRectangle(cornerRadius: Self.gridCorner, style: .continuous)
@@ -1037,12 +1036,15 @@ struct OpenPagesOverview: View {
         // deck are windows onto it, so the artwork never squeezes into a
         // strip and never restarts halfway down the screen.
         let holds = expandingCardID != nil
+        // A page's card grows up to the strip, which takes the page's color
+        // beneath it. A split's card runs on over it, so the fog stays there.
+        let holdsStrip = visibleTabs.contains { $0.id == expandingCardID && $0.isSplit }
         return NebelwaldBackground()
             .mask {
                 VStack(spacing: 0) {
                     Color.black
                         .frame(height: topInset)
-                        .opacity(Double(reveal))
+                        .opacity(holdsStrip ? 1 : Double(reveal))
                     Color.black
                         .opacity(holds ? 1 : Double(reveal))
                 }
@@ -1261,9 +1263,7 @@ private struct OpenPageCard<Menu: View>: View {
     let isExpanding: Bool
     /// 1 is grown to the whole page.
     let expansion: CGFloat
-    let sideBySide: Bool
-    /// How big a page is drawn on this card against the screen it came from.
-    let splitScale: CGFloat
+    let splitLayout: SplitCardLayout
     var onOpen: () -> Void
     var onClose: () -> Void
     @ViewBuilder var menu: () -> Menu
@@ -1312,9 +1312,9 @@ private struct OpenPageCard<Menu: View>: View {
                     tab: tab,
                     store: store,
                     split: split,
-                    sideBySide: sideBySide,
-                    innerCorner: SplitStyle.innerCorner * splitScale,
-                    gap: SplitStyle.gap * splitScale
+                    layout: splitLayout,
+                    corner: PageDeckGeometry.cornerRadius,
+                    expansion: expansion
                 )
             } else if page.model.isPrivate {
                 PrivatePageCover()
@@ -1326,9 +1326,13 @@ private struct OpenPageCard<Menu: View>: View {
             .overlay {
                 Color.black
                     .modifier(DeckCardDim(offset: offset, isDark: scheme == .dark))
+                    .clipShape(shape)
                     .allowsHitTesting(false)
             }
-            .clipShape(CardOutline(radius: PageDeckGeometry.cornerRadius, expansion: expansion))
+            // A split cuts itself out, since it grows past the card's bounds.
+            .clipShape(CardOutline(
+                radius: PageDeckGeometry.cornerRadius, expansion: expansion, open: tab.isSplit
+            ))
             // Dark: the shadow is lost on the background, so a faint light rim
             // draws each card's edge over the one below.
             .overlay {
@@ -1369,16 +1373,22 @@ private struct OpenPageCard<Menu: View>: View {
             }
     }
 
+    /// A split's card grows up over its own name, so the name is gone before
+    /// it would lie on the page.
+    private var headerReveal: CGFloat {
+        tab.isSplit && isExpanding ? reveal - 3 : reveal
+    }
+
     private var header: some View {
         HStack(spacing: iconGap) {
             icon
-                .modifier(DeckHeaderFade(offset: offset, reveal: reveal, isName: false))
+                .modifier(DeckHeaderFade(offset: offset, reveal: headerReveal, isName: false))
             Text(cardTitle)
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(Color.primary)
                 .lineLimit(1)
                 .frame(maxWidth: nameWidth, alignment: .leading)
-                .modifier(DeckHeaderFade(offset: offset, reveal: reveal, isName: true))
+                .modifier(DeckHeaderFade(offset: offset, reveal: headerReveal, isName: true))
         }
         .allowsHitTesting(false)
     }
@@ -1425,7 +1435,7 @@ private struct GridCardFlight: View, Animatable {
     let cell: CGRect
     let target: CGRect
     var expansion: CGFloat
-    let sideBySide: Bool
+    let splitLayout: SplitCardLayout
 
     var animatableData: CGFloat {
         get { expansion }
@@ -1455,14 +1465,14 @@ private struct GridCardFlight: View, Animatable {
         )
         Group {
             if tab.isSplit, let split = tab.split {
-                let scale = rect.width / max(target.width, 1)
+                // Grows on past this frame into the status bar's strip.
                 SplitCardContent(
                     tab: tab,
                     store: store,
                     split: split,
-                    sideBySide: sideBySide,
-                    innerCorner: SplitStyle.innerCorner * scale,
-                    gap: SplitStyle.gap * scale
+                    layout: splitLayout,
+                    corner: OpenPagesOverview.gridCorner,
+                    expansion: t
                 )
                 .frame(width: rect.width, height: rect.height)
             } else {
@@ -1476,9 +1486,9 @@ private struct GridCardFlight: View, Animatable {
                 }
                 .frame(width: rect.width, height: pictureHeight)
                 .frame(width: rect.width, height: rect.height, alignment: .top)
+                .clipShape(outline)
             }
         }
-        .clipShape(outline)
         .position(x: rect.midX, y: rect.midY)
     }
 }
@@ -1489,6 +1499,8 @@ private struct GridCardFlight: View, Animatable {
 private struct CardOutline: Shape {
     let radius: CGFloat
     var expansion: CGFloat
+    /// Clips nothing.
+    var open = false
 
     var animatableData: CGFloat {
         get { expansion }
@@ -1496,6 +1508,7 @@ private struct CardOutline: Shape {
     }
 
     func path(in rect: CGRect) -> Path {
+        if open { return Path(rect.insetBy(dx: -2000, dy: -2000)) }
         let late = min(1, max(0, (expansion - 0.7) / 0.3))
         let top = radius * (1 - late * late * (3 - 2 * late))
         return UnevenRoundedRectangle(

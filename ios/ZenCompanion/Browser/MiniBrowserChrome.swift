@@ -38,6 +38,20 @@ enum MiniBrowserChromeMetrics {
     /// (three quarters of it above and below): 36pt of pill becomes a 60pt
     /// target.
     static let minimizedHitOutset: CGFloat = 16
+    /// The same pill in a split's pane, where every point counts: flatter,
+    /// tighter around a slightly smaller domain.
+    static let splitMinimizedBarHeight: CGFloat = 24
+    static let splitMinimizedBarPadding: CGFloat = 10
+    /// Between that pill and the split's gap. Its touch area ends there too,
+    /// so the handle under it keeps its own.
+    static let splitMinimizedGapPadding: CGFloat = 6
+    /// The address in the middle of a split's dock.
+    static let splitBarPadding: CGFloat = 16
+    static let splitBarMinWidth: CGFloat = 96
+    static let splitBarMaxWidth: CGFloat = 220
+    /// The new-page button: in the dock, and over the overview.
+    static let newPageWidth: CGFloat = 92
+    static let overviewNewPageSize = CGSize(width: 100, height: 46)
     /// In minimal mode the dock's swipes start this far above its glass too:
     /// the thumb reaches for where the top bar would be.
     static let dockSwipeReach: CGFloat = 24
@@ -257,8 +271,8 @@ struct MiniBrowserChrome<NavBar: View>: View {
     var onSheetPullStart: () -> Void = {}
     var onSheetPullChange: (CGSize) -> Void = { _ in }
     var onSheetPullEnd: (PagePullEnd) -> Void = { _ in }
-    /// The active tab is a split: the dock becomes the split's one-row bar
-    /// with a compact address pill in place of the new-page button.
+    /// The active tab is a split: the navigation bar sits small in the dock's
+    /// middle, in place of the new-page button.
     var splitBar = false
     /// The page menu's Split View row was tapped.
     var onSplitView: () -> Void = {}
@@ -266,8 +280,6 @@ struct MiniBrowserChrome<NavBar: View>: View {
     var onSwapSplit: () -> Void = {}
     var onEqualSizeSplit: () -> Void = {}
     var onSeparateSplit: () -> Void = {}
-    /// The split's minimized bar was tapped open.
-    var onExpandMinimized: () -> Void = {}
     /// The navigation bar. It stays in place while the menu grows above it.
     @ViewBuilder var navBar: () -> NavBar
     /// The address sheet's width: the window's, so it reaches both edges even
@@ -460,7 +472,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
                     }
 
                     navBar()
-                        .opacity(overviewShown ? 0 : 1)
+                        .opacity(overviewShown && !splitBar ? 0 : 1)
                         .allowsHitTesting(!overviewShown)
                         .accessibilityHidden(overviewShown || coveredByDrawer)
                 }
@@ -482,12 +494,13 @@ struct MiniBrowserChrome<NavBar: View>: View {
                             .transition(.opacity)
                     }
                 }
+                // In a split the bar moves down into the dock's row. Under it:
+                // over the overview the plus is printed on the bar's glass.
+                .offset(y: barInDock ? barDrop : 0)
+                .zIndex(-1)
             }
 
-            if splitBar, minimized, !addressEditing {
-                splitMinimizedPill
-                    .transition(.opacity.combined(with: .scale(scale: 0.9)))
-            } else if !addressEditing, !minimized {
+            if !addressEditing, !minimized {
                 dockRow
                     // Sinks and fades under the bar that shrinks into its place.
                     .transition(dockTransition)
@@ -534,6 +547,15 @@ struct MiniBrowserChrome<NavBar: View>: View {
     }
 
     // MARK: - Dock
+
+    /// The navigation bar is the dock's middle (a split).
+    private var barInDock: Bool { splitBar && !addressEditing && !minimized }
+    /// From the bar's own row down to the dock's, middle on middle.
+    private var barDrop: CGFloat {
+        let bar = overviewShown
+            ? MiniBrowserChromeMetrics.overviewNewPageSize.height : MiniBrowserChromeMetrics.navBarHeight
+        return MiniBrowserChromeMetrics.rowSpacing + (controlSide + bar) / 2
+    }
 
     private var dockTransition: AnyTransition {
         let slide = AnyTransition.opacity.combined(with: .scale(scale: 0.85, anchor: .bottom))
@@ -820,70 +842,15 @@ struct MiniBrowserChrome<NavBar: View>: View {
             Image(systemName: "plus")
                 .font(.system(size: overviewShown ? 20 : 19, weight: .semibold))
                 .foregroundStyle(ink)
-                .frame(width: overviewShown ? 100 : 92, height: overviewShown ? 46 : 42)
+                .frame(
+                    width: overviewShown
+                        ? MiniBrowserChromeMetrics.overviewNewPageSize.width : MiniBrowserChromeMetrics.newPageWidth,
+                    height: overviewShown ? MiniBrowserChromeMetrics.overviewNewPageSize.height : 42
+                )
                 .contentShape(Capsule())
         }
         .buttonStyle(GlassPressStyle())
         .accessibilityLabel(Text("kept.new_page"))
-    }
-
-    /// The split bar's middle: the active pane's domain in a compact glass
-    /// pill, where the ordinary dock has the new-page button. A tap edits the
-    /// address as the full bar does.
-    private var splitAddressButton: some View {
-        let symbol = MiniBrowserTopBar.symbol(
-            for: model.pageError == nil ? model.effectiveURL : nil,
-            notSecure: model.loadedUnderCertificateException
-        )
-        return Button(action: dockTap(onBeginAddressEdit)) {
-            HStack(spacing: 5) {
-                if let symbol {
-                    Image(systemName: symbol)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(ink.opacity(0.6))
-                }
-                Text(verbatim: MiniBrowserTopBar.addressText(for: model))
-                    .zenFont(15, weight: .semibold, design: .rounded)
-                    .foregroundStyle(ink)
-                    .lineLimit(1)
-            }
-            .padding(.horizontal, 16)
-            .frame(minWidth: 96, maxWidth: 220)
-            .frame(height: MiniBrowserChromeMetrics.dockHeight)
-            .contentShape(Capsule())
-            .floatingGlassCapsule()
-        }
-        .buttonStyle(GlassPressStyle())
-        .accessibilityLabel(Text(verbatim: MiniBrowserTopBar.accessibilityTitle(for: model)))
-    }
-
-    /// The split bar scrolled away: just the domain, small, as the browser's
-    /// minimized bar. A tap brings the full split bar back.
-    private var splitMinimizedPill: some View {
-        let symbol = MiniBrowserTopBar.symbol(
-            for: model.pageError == nil ? model.effectiveURL : nil,
-            notSecure: model.loadedUnderCertificateException
-        )
-        return Button(action: dockTap(onExpandMinimized)) {
-            HStack(spacing: 5) {
-                if let symbol {
-                    Image(systemName: symbol)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(ink.opacity(0.6))
-                }
-                Text(verbatim: MiniBrowserTopBar.addressText(for: model))
-                    .zenFont(13, weight: .semibold, design: .rounded)
-                    .foregroundStyle(ink)
-                    .lineLimit(1)
-            }
-            .padding(.horizontal, MiniBrowserChromeMetrics.minimizedBarPadding)
-            .frame(height: MiniBrowserChromeMetrics.minimizedBarHeight)
-            .contentShape(Capsule())
-            .floatingGlassCapsule()
-        }
-        .buttonStyle(GlassPressStyle())
-        .accessibilityLabel(Text(verbatim: MiniBrowserTopBar.accessibilityTitle(for: model)))
-        .accessibilityAddTraits(.isButton)
     }
 
     /// One piece of glass that prints the page's control or the overview's.
@@ -901,14 +868,28 @@ struct MiniBrowserChrome<NavBar: View>: View {
                 page().transition(.opacity)
             }
         }
+        // The dock moves down from a split's upper half with the overview:
+        // the control coming in rides along instead of waiting at the bottom.
+        .geometryGroup()
     }
 
     /// The middle of the dock. Without a drawer it is the way out. With the
     /// spaces behind the browser it opens a new page, the same in both modes.
     @ViewBuilder
     private var middleControl: some View {
-        if splitBar && !overviewShown {
-            splitAddressButton
+        if splitBar {
+            // Only the glyph: the glass under it is the address bar's. On the
+            // page it is not there at all, or VoiceOver would still find it.
+            ZStack {
+                if overviewShown {
+                    newPageButton.transition(.opacity)
+                } else {
+                    Color.clear
+                        .frame(width: MiniBrowserChromeMetrics.newPageWidth, height: 42)
+                        .allowsHitTesting(false)
+                }
+            }
+            .geometryGroup()
         } else if spacesDrawer != nil {
             newPageButton
                 .floatingGlassCapsule()
@@ -922,21 +903,17 @@ struct MiniBrowserChrome<NavBar: View>: View {
     /// so the plus stays centred in the row.
     @ViewBuilder
     private var trailingControl: some View {
-        if splitBar && !overviewShown {
-            pageMenuButton
-        } else {
-            pageOrOverview {
-                if spacesDrawer != nil {
-                    pageMenuButton
-                } else {
-                    closeButton
-                }
-            } overview: {
-                if spacesDrawer != nil {
-                    spacesButton
-                } else {
-                    closeButton
-                }
+        pageOrOverview {
+            if spacesDrawer != nil || splitBar {
+                pageMenuButton
+            } else {
+                closeButton
+            }
+        } overview: {
+            if spacesDrawer != nil {
+                spacesButton
+            } else {
+                closeButton
             }
         }
     }
@@ -2288,6 +2265,14 @@ struct BrowserNavigationControls: View {
 
 // MARK: - Navigation bar
 
+/// What the navigation bar's glass is while it sits in a split's dock.
+enum SplitBarPlace {
+    /// The active half's address.
+    case address
+    /// Over the overview: the glass under the new-page button.
+    case newPage
+}
+
 /// The whole navigation bar as one piece: the controls, the address printed
 /// over them, the loading fill inside and the floating glass around. The top
 /// bar and the page menu's last row both use it, so the two cannot drift.
@@ -2327,6 +2312,8 @@ struct BrowserNavigationBar: View {
     /// The pill was tapped open: the controls wait for the glass to grow
     /// before they show. A scroll keeps the bar's own motion for them.
     var expandsFromTap = false
+    /// In a split the same glass is the middle of the dock's row.
+    var splitPlace: SplitBarPlace?
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.browserInk) private var inkOverride
@@ -2350,8 +2337,8 @@ struct BrowserNavigationBar: View {
     /// glass button, not the pill's share, which would be far too much on
     /// a bar this wide.
     private var barPressScale: CGFloat {
-        guard fullWidth > 0 else { return 1.03 }
-        return 1 + 10 / fullWidth
+        guard let glassWidth else { return 1.03 }
+        return 1 + 10 / glassWidth
     }
 
     private var pressScale: CGFloat {
@@ -2361,16 +2348,52 @@ struct BrowserNavigationBar: View {
 
     private var pressed: Bool { minimized ? pillPressed : addressPressed }
 
-    private var barHeight: CGFloat { minimized ? MiniBrowserChromeMetrics.minimizedBarHeight : height }
+    private var barHeight: CGFloat {
+        if splitPlace == .newPage { return MiniBrowserChromeMetrics.overviewNewPageSize.height }
+        guard minimized else { return height }
+        return splitPlace == nil
+            ? MiniBrowserChromeMetrics.minimizedBarHeight : MiniBrowserChromeMetrics.splitMinimizedBarHeight
+    }
+
+    /// The buttons are put away and the domain stands alone in the middle.
+    private var labelOnly: Bool { minimized || splitPlace != nil }
+
+    private var labelScale: CGFloat {
+        guard minimized else { return splitPlace == nil ? 1 : Self.splitTextScale }
+        return splitPlace == nil ? Self.minimizedTextScale : Self.splitMinimizedTextScale
+    }
+
+    /// What the domain keeps clear on each side of the full width: in a split
+    /// a long one fades out inside the small glass.
+    private var labelInset: CGFloat {
+        guard splitPlace != nil, let glassWidth else { return 0 }
+        let padding = minimized
+            ? MiniBrowserChromeMetrics.splitMinimizedBarPadding : MiniBrowserChromeMetrics.splitBarPadding
+        return max(0, (fullWidth - (glassWidth - 2 * padding + 1) / labelScale) / 2)
+    }
 
     /// The domain in the pill is the bar's own label, scaled down from 16pt
     /// to about 13pt: one piece of text that shrinks with the glass, never
     /// a second one swapped in.
     static let minimizedTextScale: CGFloat = 13.0 / 16.0
+    /// In a split: 15pt in the dock, about 11.5pt scrolled away.
+    static let splitTextScale: CGFloat = 15.0 / 16.0
+    static let splitMinimizedTextScale: CGFloat = 11.5 / 16.0
 
     /// The glass's width now: the full bar, or the pill around the domain.
     private var glassWidth: CGFloat? {
         guard fullWidth > 0 else { return nil }
+        if let splitPlace {
+            if splitPlace == .newPage { return MiniBrowserChromeMetrics.overviewNewPageSize.width }
+            let room = fullWidth - 2 * (7 + MiniBrowserChromeMetrics.dockHeight + 10)
+            let text = compactLabelWidth * labelScale
+            if minimized {
+                return min(room, text + 2 * MiniBrowserChromeMetrics.splitMinimizedBarPadding)
+            }
+            return min(room, MiniBrowserChromeMetrics.splitBarMaxWidth, max(
+                MiniBrowserChromeMetrics.splitBarMinWidth, text + 2 * MiniBrowserChromeMetrics.splitBarPadding
+            ))
+        }
         guard minimized else { return fullWidth }
         let pill = compactLabelWidth * Self.minimizedTextScale
             + 2 * MiniBrowserChromeMetrics.minimizedBarPadding
@@ -2381,13 +2404,19 @@ struct BrowserNavigationBar: View {
         ZStack {
             fullBar
                 .frame(width: fullWidth > 0 ? fullWidth : nil)
-                .allowsHitTesting(!minimized)
-                .accessibilityHidden(minimized)
+                .allowsHitTesting(!labelOnly)
+                .accessibilityHidden(labelOnly)
             // Only measures the pill and speaks for it; the visible domain
             // is the bar's label.
-            compactLabel
-                .opacity(0)
-                .accessibilityHidden(!minimized)
+            if minimized || splitPlace == nil {
+                compactLabel
+                    .opacity(0)
+                    .accessibilityHidden(!minimized)
+            } else {
+                // The split's pill has a button of its own to speak for it,
+                // and glass does not honour `accessibilityHidden`.
+                compactLabel.hidden()
+            }
         }
         // The pill and the full bar are one piece of geometry: without this
         // the controls, laid out at full width, jump to the pill's edge and
@@ -2403,6 +2432,7 @@ struct BrowserNavigationBar: View {
             )
             // A page brings its own load: nothing carries over a switch.
             .id(pageID)
+            .opacity(splitPlace == .newPage ? 0 : 1)
         }
         .floatingGlassCapsule()
         // Minimized, the pill is a glass button: it swells under the finger
@@ -2427,8 +2457,18 @@ struct BrowserNavigationBar: View {
                     onTap: onExpand
                 )
                 .padding(.horizontal, -MiniBrowserChromeMetrics.minimizedHitOutset)
-                .padding(.vertical, -MiniBrowserChromeMetrics.minimizedHitOutset * 0.75)
+                .padding(.top, -MiniBrowserChromeMetrics.minimizedHitOutset * (splitPlace == nil ? 0.75 : 1))
+                .padding(.bottom, splitPlace == nil
+                    ? -MiniBrowserChromeMetrics.minimizedHitOutset * 0.75
+                    : -MiniBrowserChromeMetrics.splitMinimizedGapPadding)
                 .accessibilityHidden(true)
+            } else if splitPlace == .address {
+                Button(action: onAddress) {
+                    Color.clear.contentShape(Capsule())
+                }
+                .buttonStyle(AddressPressStyle { addressPressed = $0 })
+                .accessibilityLabel(Text(addressTitle))
+                .accessibilityValue(Text(connectionLabel ?? ""))
             }
         }
         .onChange(of: minimized) { _, _ in
@@ -2468,28 +2508,37 @@ struct BrowserNavigationBar: View {
 
     /// The bar at full size: controls, the domain over them.
     private var fullBar: some View {
-        BrowserNavigationControls(
-            canGoBack: canGoBack,
-            canGoForward: canGoForward,
-            isLoading: isLoading,
-            addressTitle: addressTitle,
-            connectionLabel: connectionLabel,
-            onBack: onBack,
-            onForward: onForward,
-            onAddress: onAddress,
-            onAddressPressChange: { addressPressed = $0 },
-            onReload: onReload,
-            onHardReload: onHardReload,
-            onReloadWithoutBlocking: onReloadWithoutBlocking,
-            offersReloadWithoutBlocking: offersReloadWithoutBlocking,
-            height: height
-        )
+        ZStack {
+            // Not there at all in a split: faded out, VoiceOver would still find
+            // the address button, next to the pill's own.
+            if splitPlace == nil {
+                BrowserNavigationControls(
+                    canGoBack: canGoBack,
+                    canGoForward: canGoForward,
+                    isLoading: isLoading,
+                    addressTitle: addressTitle,
+                    connectionLabel: connectionLabel,
+                    onBack: onBack,
+                    onForward: onForward,
+                    onAddress: onAddress,
+                    onAddressPressChange: { addressPressed = $0 },
+                    onReload: onReload,
+                    onHardReload: onHardReload,
+                    onReloadWithoutBlocking: onReloadWithoutBlocking,
+                    offersReloadWithoutBlocking: offersReloadWithoutBlocking,
+                    height: height
+                )
+                .transition(.opacity)
+            } else {
+                Color.clear
+            }
+        }
         .padding(.horizontal, BrowserNavigationControls.barPadding)
         .frame(height: height)
         // Coming back, the controls wait until the glass has grown most of
         // the way, so they appear in the bar rather than being uncovered by
         // it. Going, they leave at once.
-        .opacity(minimized ? 0 : 1)
+        .opacity(labelOnly ? 0 : 1)
         .transaction(value: minimized) { transaction in
             guard expandsFromTap, !minimized else { return }
             transaction.animation = reduceMotion
@@ -2505,16 +2554,17 @@ struct BrowserNavigationBar: View {
                 text: addressText,
                 symbol: addressSymbol,
                 barWidth: width,
-                leadingInset: minimized ? 0 : BrowserNavigationControls.leadingInset(
+                leadingInset: labelOnly ? labelInset : BrowserNavigationControls.leadingInset(
                     back: canGoBack, forward: canGoForward
                 ),
-                trailingInset: minimized ? 0 : BrowserNavigationControls.trailingInset,
+                trailingInset: labelOnly ? labelInset : BrowserNavigationControls.trailingInset,
                 dimmed: addressDimmed
             )
             // The text answers the finger too, a touch paler while pressed.
             .opacity(addressPressed && !minimized ? 0.7 : 1)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: addressPressed)
-            .scaleEffect(minimized ? Self.minimizedTextScale : 1)
+            .scaleEffect(labelScale)
+            .opacity(splitPlace == .newPage ? 0 : 1)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: canGoBack)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: canGoForward)
         }
@@ -2533,6 +2583,10 @@ struct MiniBrowserTopBar: View {
     var addressEditing: Bool
     /// Whether the page menu is open above the bar.
     var menuOpen = false
+    /// Set in a split, where the bar sits small in the dock's middle.
+    var splitPlace: SplitBarPlace?
+    /// The page waits for Face ID: its address stays to itself.
+    var privateLocked = false
     /// A blank page is sliding in (the dock's plus): the bar beside this one is
     /// the new page's, even when a next page exists.
     var revealsNewPage = false
@@ -2625,10 +2679,21 @@ struct MiniBrowserTopBar: View {
                 offersReloadWithoutBlocking: model.offersReloadWithoutBlocking,
                 minimized: minimized,
                 onExpand: onExpand,
-                expandsFromTap: expandsFromTap
+                expandsFromTap: expandsFromTap,
+                splitPlace: splitPlace
             )
+            // Between a split's dock buttons there is little room: the pill
+            // goes with the finger and fades before it reaches them.
+            .opacity(splitPlace == nil ? 1 : splitShare(at: barOffset))
             .offset(x: barOffset)
             .background { peekBars }
+            .background {
+                // A split's pill is small: a swipe or a pull may start anywhere
+                // in the row between the dock's buttons, as on the full bar.
+                if splitPlace == .address, !minimized {
+                    Color.clear.contentShape(Rectangle())
+                }
+            }
             .simultaneousGesture(swipeGesture, including: minimized ? .none : .all)
             .onChange(of: fingerDown) { _, down in
                 guard !down else {
@@ -2650,7 +2715,7 @@ struct MiniBrowserTopBar: View {
 
     /// The bar and the page travel the same share of their own width, so they
     /// reach the end together while the bar stays under the finger.
-    private var barSpan: CGFloat { barWidth + peekGap }
+    private var barSpan: CGFloat { splitPlace == nil ? barWidth + peekGap : barWidth * 0.62 }
     private var barOffset: CGFloat {
         pageSpan > 0 ? swipeOffset * barSpan / pageSpan : swipeOffset
     }
@@ -2659,16 +2724,56 @@ struct MiniBrowserTopBar: View {
     /// that is itself still empty.
     private var offersNewPage: Bool { pages.neighbours.next == nil && model.pageURL != nil }
 
+    /// How much of a split's pill shows this far from the middle.
+    private func splitShare(at offset: CGFloat) -> Double {
+        Double(max(0, 1 - abs(offset) / max(barWidth * 0.3, 1)))
+    }
+
+    /// The pill that comes in beside a split's: the neighbour's address, or
+    /// the plus of a new page.
+    private func splitPeekPill(_ page: OpenPage?, at offset: CGFloat) -> some View {
+        let locked = page.map { PrivateTabLock.shared.isLocked(page: $0.model.privateLockID) } ?? false
+        return Group {
+            if let page {
+                Text(verbatim: locked ? String(localized: "kept.private_tab")
+                    : page.url.map(Self.domain(of:)) ?? String(localized: "browser.search_placeholder"))
+                    .zenFont(15, weight: .semibold, design: .rounded)
+                    .lineLimit(1)
+            } else {
+                Image(systemName: "plus").font(.system(size: 18, weight: .semibold))
+            }
+        }
+        .foregroundStyle(ink)
+        .padding(.horizontal, MiniBrowserChromeMetrics.splitBarPadding)
+        .frame(minWidth: MiniBrowserChromeMetrics.splitBarMinWidth, maxWidth: MiniBrowserChromeMetrics.splitBarMaxWidth)
+        .fixedSize(horizontal: true, vertical: false)
+        .frame(height: barHeight)
+        .floatingGlassCapsule()
+        .opacity(splitShare(at: offset))
+        .offset(x: offset)
+        .allowsHitTesting(false)
+    }
+
     /// The neighbours' bars wait just off the edges and follow the finger.
     @ViewBuilder
     private var peekBars: some View {
         if swipeOffset != 0 {
             let neighbours = pages.neighbours
             ZStack {
-                if let previous = neighbours.previous {
+                if splitPlace != nil {
+                    if barOffset > 0, let previous = neighbours.previous {
+                        splitPeekPill(previous, at: barOffset - barSpan)
+                    } else if barOffset < 0, !revealsNewPage, let next = neighbours.next {
+                        splitPeekPill(next, at: barOffset + barSpan)
+                    } else if barOffset < 0, offersNewPage || revealsNewPage {
+                        splitPeekPill(nil, at: barOffset + barSpan)
+                    }
+                } else if let previous = neighbours.previous {
                     peekBar(previous).offset(x: barOffset - barSpan)
                 }
-                if let next = neighbours.next, !revealsNewPage {
+                if splitPlace != nil {
+                    EmptyView()
+                } else if let next = neighbours.next, !revealsNewPage {
                     peekBar(next).offset(x: barOffset + barSpan)
                 } else if offersNewPage || revealsNewPage, barOffset < 0 {
                     newPagePill
@@ -2772,7 +2877,7 @@ struct MiniBrowserTopBar: View {
                     : neighbours.previous != nil
                 // Page and finger move as one. With nothing that way the page
                 // gives a little and comes back.
-                let scale = barSpan > 0 ? pageSpan / barSpan : 1
+                let scale = barWidth > 0 ? pageSpan / (barWidth + peekGap) : 1
                 swipeOffset = width * (hasTarget ? scale : 0.2)
             }
             .onEnded { value in
@@ -2828,7 +2933,9 @@ struct MiniBrowserTopBar: View {
     static let trailingInset = BrowserNavigationControls.trailingInset
 
     /// The domain, the way Safari prints it, or the prompt on an empty page.
-    private var addressText: String { Self.addressText(for: model) }
+    private var addressText: String {
+        privateLocked ? String(localized: "kept.private_tab") : Self.addressText(for: model)
+    }
 
     static func addressText(for model: MiniBrowserModel) -> String {
         guard let url = model.effectiveURL, !model.pageHost.isEmpty else {
@@ -2837,7 +2944,9 @@ struct MiniBrowserTopBar: View {
         return domain(of: url)
     }
 
-    private var accessibilityTitle: String { Self.accessibilityTitle(for: model) }
+    private var accessibilityTitle: String {
+        privateLocked ? String(localized: "kept.private_tab") : Self.accessibilityTitle(for: model)
+    }
 
     static func accessibilityTitle(for model: MiniBrowserModel) -> String {
         let title = model.pageTitle.trimmingCharacters(in: .whitespacesAndNewlines)

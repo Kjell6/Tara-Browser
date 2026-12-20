@@ -354,6 +354,34 @@ final class SplitViewUITests: XCTestCase {
         attach("new-tab-from-split")
     }
 
+    /// The address pill is small in a split: the bar's pull and swipe start
+    /// anywhere in the row between the two round buttons.
+    func testBarGesturesStartBesideTheAddressPill() throws {
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Page B"].waitForExistence(timeout: 20))
+        openSplitWithPageA()
+        XCTAssertTrue(app.buttons["Split handle"].waitForExistence(timeout: 5), app.debugDescription)
+        sleep(1)
+        let pages = app.buttons["2 open pages"].frame
+        let beside = app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: pages.maxX + 30, dy: pages.midY))
+
+        beside.press(forDuration: 0.05, thenDragTo: beside.withOffset(CGVector(dx: 60, dy: -300)))
+        // The card of the tab on screen adds that to its label.
+        let card = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH %@", "Page B · Page A,")).firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 5), app.debugDescription)
+        sleep(1)
+        card.tap()
+        XCTAssertTrue(app.buttons["Split handle"].waitForExistence(timeout: 5), app.debugDescription)
+        sleep(1)
+
+        let right = app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: app.buttons["More"].frame.minX - 30, dy: pages.midY))
+        right.press(forDuration: 0.05, thenDragTo: right.withOffset(CGVector(dx: -230, dy: 0)))
+        XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 6), "Past the last tab a swipe opens a new one")
+    }
+
     func testInactivePaneFirstTouchScrollsAndTypes() throws {
         app.launch()
         XCTAssertTrue(app.staticTexts["Page B"].waitForExistence(timeout: 20))

@@ -48,6 +48,8 @@ struct MiniBrowserRepresentable: UIViewRepresentable {
     /// Extra top inset the page lays out below while its host already starts
     /// at the screen's top edge (a split pane).
     var contentTopInset: CGFloat = 0
+    /// The page is on its way to or from its card.
+    var topEdgeHidden = false
     /// While the split's handle is dragged the pane changes size every frame.
     /// Giving the page this fixed size instead and clipping it to the pane
     /// keeps WebKit from laying the document out again on every frame.
@@ -104,6 +106,7 @@ struct MiniBrowserRepresentable: UIViewRepresentable {
             webView.isUserInteractionEnabled = true
         }
         webView.setBottomClearance(bottomClearance)
+        webView.setTopEdgeHidden(topEdgeHidden)
         webView.setPullToRefreshAllowed(pullToRefreshAllowed)
         model.applyWebpagePreferences()
         model.applyPageZoom()

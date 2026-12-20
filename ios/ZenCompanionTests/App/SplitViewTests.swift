@@ -250,6 +250,21 @@ final class SplitViewTests: XCTestCase {
         XCTAssertEqual(pages.tab(containing: pages.neighbours.previous?.id ?? "")?.id, split.id)
     }
 
+    func testComingBackToASplitKeepsTheHalfLastUsed() {
+        let pages = store()
+        let first = pages.open(url: a)
+        let second = pages.open(url: b)
+        let split = pages.makeSplit(firstID: first.id, secondID: second.id)!
+        pages.open(url: c)
+
+        let tab = pages.tabs.first { $0.id == split.id }!
+        XCTAssertEqual(pages.representative(of: tab).id, second.id)
+
+        pages.activate(first.id)
+        pages.open(url: d)
+        XCTAssertEqual(pages.representative(of: tab).id, first.id)
+    }
+
     func testSwitchingOrderHoldsTheSplitAsOneStop() {
         let pages = store()
         let aPage = pages.open(url: a)
