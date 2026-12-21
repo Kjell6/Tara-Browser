@@ -37,6 +37,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -230,13 +231,53 @@ internal fun SplitPill(
     reduceMotion: Boolean = false,
 ) {
     val zen = LocalZenColors.current
-    val density = LocalDensity.current.density
-    var pressed by remember { mutableStateOf(false) }
+    val pressed = remember { mutableStateOf(false) }
     val pressScale by animateFloatAsState(
-        targetValue = if (pressed) 1.1f else 1f,
+        targetValue = if (pressed.value) 1.1f else 1f,
         animationSpec = tween(if (reduceMotion) 0 else 110),
         label = "splitPillPress",
     )
+    val gesture = splitPillGesture(label, onTap, onDrag, enabled, pressed)
+
+    Box(
+        modifier
+            .then(gesture)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
+            .height(SplitPillHeightDp.dp)
+            .widthIn(max = 220.dp)
+            .clip(RoundedCornerShape(50))
+            .background(zen.chrome),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            color = zen.ink,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 10.dp),
+        )
+    }
+}
+
+/**
+ * The split pill's touch: a short tap calls [onTap], a drag past 10 dp feeds
+ * [onDrag] (measured on the screen, since the pill moves with its pane), and
+ * [pressed] is true while a finger rests on it.
+ */
+@Composable
+internal fun splitPillGesture(
+    label: String,
+    onTap: () -> Unit,
+    onDrag: ((SplitPillDrag) -> Unit)?,
+    enabled: Boolean,
+    pressed: MutableState<Boolean>,
+): Modifier {
+    val density = LocalDensity.current.density
     val place = remember { arrayOfNulls<LayoutCoordinates>(1) }
     val tapState = rememberUpdatedState(onTap)
     val dragState = rememberUpdatedState(onDrag)
@@ -244,14 +285,14 @@ internal fun SplitPill(
     fun rootPoint(local: Offset): Offset =
         place[0]?.takeIf { it.isAttached }?.localToRoot(local) ?: local
 
-    val gesture = if (enabled) {
+    return if (enabled) {
         Modifier
             .onPlaced { place[0] = it }
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     down.consume()
-                    pressed = true
+                    pressed.value = true
                     val startRoot = rootPoint(down.position)
                     val startedAt = down.uptimeMillis
                     var dragging = false
@@ -277,11 +318,11 @@ internal fun SplitPill(
                             val distance = hypot(dx.toDouble(), dy.toDouble()).toFloat()
                             if (!dragging && distance >= 10f && dragState.value != null) {
                                 dragging = true
-                                pressed = false
+                                pressed.value = false
                             }
                             if (!dragging && distance >= 24f) {
                                 movedFar = true
-                                pressed = false
+                                pressed.value = false
                             }
                             if (dragging) {
                                 dragState.value?.invoke(SplitPillDrag.Moved(Size(dx, dy)))
@@ -289,7 +330,7 @@ internal fun SplitPill(
                             change.consume()
                         }
                     } finally {
-                        pressed = false
+                        pressed.value = false
                         if (!done && dragging) {
                             dragState.value?.invoke(SplitPillDrag.Cancelled)
                         }
@@ -299,30 +340,6 @@ internal fun SplitPill(
             .semantics { contentDescription = label }
     } else {
         Modifier
-    }
-
-    Box(
-        modifier
-            .then(gesture)
-            .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
-            }
-            .height(SplitPillHeightDp.dp)
-            .widthIn(max = 220.dp)
-            .clip(RoundedCornerShape(50))
-            .background(zen.chrome),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            color = zen.ink,
-            fontSize = 11.5.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 10.dp),
-        )
     }
 }
 

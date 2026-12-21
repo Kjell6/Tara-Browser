@@ -9,6 +9,7 @@ import android.content.ClipboardManager
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
@@ -25,6 +26,7 @@ import androidx.compose.ui.res.painterResource
 import de.kjell.zencompanion.ui.theme.ZenLayout
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateContentSize
@@ -99,6 +101,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -839,6 +842,7 @@ internal fun MiniBrowserBar(
                 if (!state.isAddressFocused) {
                     SplitActiveBarRow(
                         minimized = minimized,
+                        mini = mini,
                         state = state,
                         effectiveUrl = effectiveUrl,
                         pageCount = pageCount,
@@ -944,6 +948,8 @@ internal fun MiniBrowserBar(
 @Composable
 private fun SplitActiveBarRow(
     minimized: Boolean,
+    /** 0 for the full row, 1 for the pill: the bar's own spring. Read while laying out. */
+    mini: () -> Float,
     state: MiniBrowserViewModel.State,
     effectiveUrl: String,
     pageCount: Int,
@@ -961,75 +967,150 @@ private fun SplitActiveBarRow(
     } else {
         stringResource(R.string.browser_search_placeholder)
     }
-    if (minimized) {
-        Box(
-            modifier = Modifier.fillMaxWidth().height(SplitPillHeightDp.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            SplitPill(
-                label = domain,
-                onTap = onExpand,
-                onDrag = onPillDrag,
-                reduceMotion = reduceMotion,
-            )
-        }
-        return
+    // One capsule and one label for both states: the capsule's size, the
+    // label's scale and the side buttons' fade follow [mini], so the row
+    // folds into the pill the way the normal bar does, never swapped in.
+    val measurer = rememberTextMeasurer()
+    // Measured with the theme's text style, as the [Text] below draws it.
+    val labelStyle = LocalTextStyle.current.merge(
+        TextStyle(fontSize = SplitBarTextSize, fontWeight = FontWeight.SemiBold),
+    )
+    val labelWidth = remember(domain, labelStyle) {
+        measurer.measure(domain, labelStyle, softWrap = false, maxLines = 1).size.width
     }
-    SwipeTouchArea(swipe = swipe, allowsUp = true) {
-        Row(
-            modifier = Modifier.fillMaxWidth().height(SplitActiveBarHeightDp.dp),
-            verticalAlignment = Alignment.CenterVertically,
+    val pressed = remember { mutableStateOf(false) }
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed.value && minimized) 1.1f else 1f,
+        animationSpec = tween(if (reduceMotion) 0 else 110),
+        label = "splitBarPress",
+    )
+    val sidesGone by remember { derivedStateOf { mini() >= 0.999f } }
+    val sideLayer = Modifier.graphicsLayer {
+        val p = mini()
+        alpha = (1f - p * 1.6f).coerceIn(0f, 1f)
+        val scale = 1f - 0.3f * p
+        scaleX = scale
+        scaleY = scale
+    }
+    val sideSemantics = if (minimized) Modifier.clearAndSetSemantics {} else Modifier
+    SwipeTouchArea(swipe = swipe, allowsUp = true, enabled = !minimized) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .layout { measurable, constraints ->
+                    val full = SplitActiveBarHeightDp.dp.toPx()
+                    val pill = SplitPillHeightDp.dp.toPx()
+                    val h = (full + (pill - full) * mini()).roundToInt()
+                    val placeable = measurable.measure(constraints.copy(minHeight = h, maxHeight = h))
+                    layout(placeable.width, h) { placeable.place(0, 0) }
+                },
         ) {
-            val pagesDescription = pluralStringResource(R.plurals.browser_page_count, pageCount, pageCount)
-            DockButton(
-                icon = Icons.Outlined.Add,
-                description = pagesDescription,
-                tint = zen.ink,
-                width = PageDockSide,
-                height = PageDockSide,
-                onClick = onOpenPages,
-                modifier = Modifier.semantics { contentDescription = pagesDescription },
-                container = zen.chrome,
-                face = { color -> PageCountBadge(count = pageCount, color = color, small = true) },
-            )
-            Box(
-                modifier = Modifier.weight(1f),
-                contentAlignment = Alignment.Center,
-            ) {
+            if (!sidesGone) {
+                val pagesDescription = pluralStringResource(R.plurals.browser_page_count, pageCount, pageCount)
                 Box(
-                    modifier = Modifier
-                        .widthIn(min = 96.dp, max = 220.dp)
-                        .height(40.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(zen.chrome)
-                        .clickable(onClick = onBeginAddressEdit)
-                        .padding(horizontal = 16.dp),
-                    contentAlignment = Alignment.Center,
+                    Modifier
+                        .align(Alignment.CenterStart)
+                        .wrapContentHeight(unbounded = true)
+                        .then(sideLayer)
+                        .then(sideSemantics),
                 ) {
-                    Text(
-                        text = domain,
-                        color = if (effectiveUrl.isEmpty()) zen.ink.copy(alpha = 0.6f) else zen.ink,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    DockButton(
+                        icon = Icons.Outlined.Add,
+                        description = pagesDescription,
+                        tint = zen.ink,
+                        width = PageDockSide,
+                        height = PageDockSide,
+                        onClick = { if (!minimized) onOpenPages() },
+                        modifier = Modifier.semantics { contentDescription = pagesDescription },
+                        container = zen.chrome,
+                        face = { color -> PageCountBadge(count = pageCount, color = color, small = true) },
+                    )
+                }
+                Box(
+                    Modifier
+                        .align(Alignment.CenterEnd)
+                        .wrapContentHeight(unbounded = true)
+                        .then(sideLayer)
+                        .then(sideSemantics),
+                ) {
+                    DockButton(
+                        icon = if (state.menuExpanded) Icons.Outlined.Close else Icons.Outlined.MoreVert,
+                        description = stringResource(
+                            if (state.menuExpanded) R.string.browser_close_menu else R.string.browser_more,
+                        ),
+                        tint = zen.ink,
+                        width = PageDockSide,
+                        height = PageDockSide,
+                        onClick = { if (!minimized) onToggleMenu() },
+                        container = zen.chrome,
                     )
                 }
             }
-            DockButton(
-                icon = if (state.menuExpanded) Icons.Outlined.Close else Icons.Outlined.MoreVert,
-                description = stringResource(
-                    if (state.menuExpanded) R.string.browser_close_menu else R.string.browser_more,
-                ),
-                tint = zen.ink,
-                width = PageDockSide,
-                height = PageDockSide,
-                onClick = onToggleMenu,
-                container = zen.chrome,
-            )
+            val touch = if (minimized) {
+                splitPillGesture(domain, onExpand, onPillDrag, enabled = true, pressed = pressed)
+            } else {
+                Modifier.clickable(onClick = onBeginAddressEdit)
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .graphicsLayer {
+                        scaleX = pressScale
+                        scaleY = pressScale
+                    }
+                    .layout { measurable, constraints ->
+                        val p = mini()
+                        val room = (constraints.maxWidth - 2 * PageDockSide.roundToPx()).coerceAtLeast(0)
+                        val fullW = (labelWidth + 2 * SplitBarPadding.roundToPx() + 1)
+                            .coerceIn(96.dp.roundToPx(), maxOf(96.dp.roundToPx(), minOf(220.dp.roundToPx(), room)))
+                        val pillW = (labelWidth * SplitPillTextScale + 2 * SplitPillPadding.toPx() + 1)
+                            .roundToInt()
+                            .coerceAtMost(minOf(220.dp.roundToPx(), constraints.maxWidth))
+                        val w = (fullW + (pillW - fullW) * p).roundToInt()
+                        val fullH = 40.dp.toPx()
+                        val h = (fullH + (SplitPillHeightDp.dp.toPx() - fullH) * p).roundToInt()
+                        val placeable = measurable.measure(Constraints.fixed(w, h))
+                        layout(w, h) { placeable.place(0, 0) }
+                    }
+                    .clip(RoundedCornerShape(50))
+                    .background(zen.chrome)
+                    .then(touch),
+            ) {
+                Text(
+                    text = domain,
+                    color = if (effectiveUrl.isEmpty()) zen.ink.copy(alpha = 0.6f) else zen.ink,
+                    fontSize = SplitBarTextSize,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    softWrap = false,
+                    modifier = Modifier.layout { measurable, constraints ->
+                        val p = mini()
+                        val scale = 1f + (SplitPillTextScale - 1f) * p
+                        val padding = SplitBarPadding.toPx() + (SplitPillPadding.toPx() - SplitBarPadding.toPx()) * p
+                        val maxW = ((constraints.maxWidth - 2 * padding) / scale).toInt().coerceAtLeast(0)
+                        val placeable = measurable.measure(Constraints(maxWidth = maxW))
+                        layout(constraints.maxWidth, constraints.maxHeight) {
+                            placeable.placeWithLayer(
+                                (constraints.maxWidth - placeable.width) / 2,
+                                (constraints.maxHeight - placeable.height) / 2,
+                            ) {
+                                scaleX = scale
+                                scaleY = scale
+                            }
+                        }
+                    },
+                )
+            }
         }
     }
 }
+
+/** The split bar's address: 15 sp in the row, 11.5 sp folded into the pill. */
+private val SplitBarTextSize = 15.sp
+private const val SplitPillTextScale = 11.5f / 15f
+private val SplitBarPadding = 16.dp
+private val SplitPillPadding = 10.dp
 
 /**
  * The browser's bar over a loaded page, drawn by the real [NavBar] and [Dock]

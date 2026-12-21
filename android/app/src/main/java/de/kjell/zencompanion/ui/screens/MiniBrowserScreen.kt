@@ -2637,6 +2637,13 @@ private fun BrowserPageScreen(
     val barMinimized = !barVisible && !linkPeekShowing && !hidesTopBar &&
         !state.findVisible && effectiveUrl.isNotEmpty()
     val chromeShown = barVisible || barMinimized
+    // 0 with a split's full bar, 1 with its pill: the bar's own spring, so the
+    // gap under the bar and the pane's page room move with the bar itself.
+    val splitBarMini by animateFloatAsState(
+        targetValue = if (barMinimized) 1f else 0f,
+        animationSpec = if (rememberReducedMotion()) snap() else MaterialTheme.motionScheme.defaultSpatialSpec(),
+        label = "splitBarMini",
+    )
 
     // The page right above the bar is read while it is the page: not while
     // the bar is away, nor under the menu's scrim or the receded address
@@ -3049,11 +3056,11 @@ private fun BrowserPageScreen(
                 Offset.Zero
             }
             val splitTouchesBottom = activeBarFrame?.let { it.bottom >= splitScreenDp.height - 1f } ?: false
-            val splitBarBottomGap = if (barMinimized) {
-                splitPillBottomGap(splitTouchesBottom, splitNavigationInsetDp)
-            } else {
-                splitActiveBottomGap(splitTouchesBottom, splitNavigationInsetDp)
-            }
+            val splitBarBottomGap = lerpFloat(
+                splitActiveBottomGap(splitTouchesBottom, splitNavigationInsetDp),
+                splitPillBottomGap(splitTouchesBottom, splitNavigationInsetDp),
+                splitBarMini,
+            )
             val imeBottomDp = with(density) { keyboard.getBottom(this).toDp().value }
             val splitPanelBottom = if (activeBarFrame != null) {
                 splitScreenDp.height - activeBarFrame.bottom + splitBarBottomGap
@@ -3204,7 +3211,7 @@ private fun BrowserPageScreen(
                         splitFlight = splitFlightNow,
                         barGlow = barGlow,
                         chromeIsDark = chromeIsDark,
-                        activeBarMinimized = barMinimized,
+                        activeBarMini = splitBarMini,
                         reduceMotion = reduceMotion,
                         onSplitPaneTouched = { pageId -> activateSplitHalf(pageId) },
                         onUnlockPage = unlockPageFor,
@@ -4038,7 +4045,8 @@ private fun PageStack(
     splitFlight: SplitFlight?,
     barGlow: BarGlow,
     chromeIsDark: Boolean,
-    activeBarMinimized: Boolean,
+    /** 0 with the active split bar full, 1 folded into its pill. */
+    activeBarMini: Float,
     reduceMotion: Boolean,
     onSplitPaneTouched: (String) -> Unit,
     onUnlockPage: (PageSession) -> Unit,
@@ -4332,12 +4340,17 @@ private fun PageStack(
                 val baseTrailing = if (sideBySide && side == SplitPane.SECOND) splitInsets.right else 0f
                 val leading = baseLeading * (1f - expanding)
                 val trailing = baseTrailing * (1f - expanding)
-                val minimized = session.id != active.id || activeBarMinimized
                 val touchesBottom = frame.bottom >= screenDp.height - 1f
                 val baseClearance = if (startingSplitId != null) {
                     0f
+                } else if (session.id != active.id) {
+                    splitPageClearance(touchesBottom, true, splitInsets.navigation)
                 } else {
-                    splitPageClearance(touchesBottom, minimized, splitInsets.navigation)
+                    lerpFloat(
+                        splitPageClearance(touchesBottom, false, splitInsets.navigation),
+                        splitPageClearance(touchesBottom, true, splitInsets.navigation),
+                        activeBarMini,
+                    )
                 }
                 val clearance = baseClearance + (splitInsets.singleClearance - baseClearance) * expanding
                 val contentSize = if (pane && side != null && activeSplit != null) {
@@ -5639,3 +5652,6 @@ private suspend fun unlockFront(activity: FragmentActivity, pages: BrowserPages,
     }
     return true
 }
+
+private fun lerpFloat(start: Float, stop: Float, fraction: Float): Float =
+    start + (stop - start) * fraction
