@@ -1,5 +1,6 @@
 package de.kjell.zencompanion.ui.screens
 
+import android.view.ViewTreeObserver
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -31,17 +32,19 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,8 +57,12 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -66,8 +73,12 @@ import androidx.compose.ui.unit.sp
 import de.kjell.zencompanion.R
 import de.kjell.zencompanion.data.OpenPage
 import de.kjell.zencompanion.data.SplitPane
+import de.kjell.zencompanion.ui.browser.BarGlow
+import de.kjell.zencompanion.ui.browser.BarGlowLook
+import de.kjell.zencompanion.ui.browser.BarGlowSampler
 import de.kjell.zencompanion.ui.browser.BrowserPages
 import de.kjell.zencompanion.ui.browser.PageSession
+import de.kjell.zencompanion.ui.browser.splitBarGround
 import de.kjell.zencompanion.ui.components.Favicon
 import de.kjell.zencompanion.ui.theme.LocalZenColors
 import de.kjell.zencompanion.ui.theme.chrome
@@ -249,7 +260,9 @@ internal fun SplitPill(
             .height(SplitPillHeightDp.dp)
             .widthIn(max = 220.dp)
             .clip(RoundedCornerShape(50))
-            .background(zen.chrome),
+            // See-through, like the panes of the ordinary bar: the page's
+            // colour in the ground beneath shows through.
+            .background(BarGlowLook.pane(zen.isDark)),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -516,4 +529,47 @@ internal fun SplitPickerPlaceholder(
             }
         }
     }
+}
+
+/**
+ * The ground under a split pane's bar or resting pill, tinted by its own page:
+ * each pane has a cast and a sampler of its own, reading the rows right above
+ * this ground (see [BarGlow]). A private page's pixels are never read.
+ */
+@Composable
+internal fun SplitPaneGround(
+    pageId: String,
+    isPrivate: Boolean,
+    reads: Boolean,
+    dark: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val hostView = LocalView.current
+    val context = LocalContext.current
+    val glow = remember(pageId) { BarGlow() }
+    val sampler = remember(pageId) { BarGlowSampler(glow) }
+    val rowsPx = with(LocalDensity.current) { 3.dp.roundToPx() }
+    LaunchedEffect(glow) { glow.run { withFrameNanos { it } } }
+    DisposableEffect(hostView, sampler) {
+        sampler.window = context.activity()?.window
+        val listener = ViewTreeObserver.OnDrawListener { sampler.poke() }
+        val observer = hostView.viewTreeObserver
+        observer.addOnDrawListener(listener)
+        onDispose {
+            if (observer.isAlive) observer.removeOnDrawListener(listener)
+            sampler.dispose()
+        }
+    }
+    LaunchedEffect(sampler, reads, isPrivate) {
+        sampler.enabled = reads && !isPrivate
+        if (isPrivate) glow.set(null)
+    }
+    Box(
+        modifier
+            .onGloballyPositioned {
+                val b = it.boundsInWindow()
+                sampler.setGround(b.left, b.top, b.right, rowsPx)
+            }
+            .splitBarGround(glow, dark),
+    )
 }

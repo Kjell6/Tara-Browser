@@ -215,7 +215,6 @@ import de.kjell.zencompanion.ui.browser.BarGlowSampler
 import de.kjell.zencompanion.ui.browser.BrowserPages
 import de.kjell.zencompanion.ui.browser.LocalBarGlow
 import de.kjell.zencompanion.ui.browser.barGround
-import de.kjell.zencompanion.ui.browser.splitBarGround
 import android.view.ViewTreeObserver
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -2650,7 +2649,7 @@ private fun BrowserPageScreen(
 
     // The page right above the bar is read while it is the page: not while
     // the bar is away, nor under the menu's scrim or the receded address
-    // card, and not in a split (each pane's bar ground is plain). A private
+    // card, and not in a split (each pane reads its own, `SplitPaneGround`). A private
     // page's pixels never reach the bar.
     val glowReads = pageVisible && chromeShown && !splitShowing && !session.isPrivate &&
         !state.menuExpanded && !state.isAddressFocused
@@ -3259,7 +3258,8 @@ private fun BrowserPageScreen(
                         ),
                         splitLayout = splitStageLayout,
                         splitFlight = splitFlightNow,
-                        barGlow = barGlow,
+                        splitGlowReads = pageVisible && !state.menuExpanded && !state.isAddressFocused &&
+                            !pageSwiping,
                         chromeIsDark = chromeIsDark,
                         activeBarMini = splitBarMini,
                         reduceMotion = reduceMotion,
@@ -4107,7 +4107,8 @@ private fun PageStack(
     splitInsets: SplitLayoutInsets,
     splitLayout: SplitCardLayout?,
     splitFlight: SplitFlight?,
-    barGlow: BarGlow,
+    /** The panes are plainly on screen, so their bar grounds may read their colours. */
+    splitGlowReads: Boolean,
     chromeIsDark: Boolean,
     /** 0 with the active split bar full, 1 folded into its pill. */
     activeBarMini: Float,
@@ -4577,18 +4578,6 @@ private fun PageStack(
                                 .matchParentSize()
                                 .background(if (pane) paneBackground else Color.Transparent),
                         )
-                        // A split pane's bar or resting pill floats over the same
-                        // milky ground the ordinary page's bar has, not a flat
-                        // band of the page's own theme colour.
-                        if (pane && clearance > 0f) {
-                            Box(
-                                Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .fillMaxWidth()
-                                    .height(clearance.dp)
-                                    .splitBarGround(barGlow, chromeIsDark),
-                            )
-                        }
                         // A locked private page beside this one shows nothing of its
                         // site while it slides in: only its dark surface.
                         if (!pane && session !== active) {
@@ -4826,6 +4815,27 @@ private fun PageStack(
                                     },
                                 )
                             }
+                        }
+                        // A split pane's bar or resting pill floats over the same
+                        // milky ground the ordinary page's bar has, tinted by the
+                        // rows of its own page right above it. Drawn over the page:
+                        // while the handle is dragged the page is laid out taller
+                        // than its pane and would cover the ground.
+                        if (pane && clearance > 0f) {
+                            SplitPaneGround(
+                                pageId = session.id,
+                                isPrivate = session.isPrivate,
+                                // Not while the pane is dimmed, flying or swapped:
+                                // the last cast stays until it rests again.
+                                reads = splitGlowReads && flightFrames == null && morphPane == null &&
+                                    splitUi.swapSnapshot == null &&
+                                    controller.closingPane == null && !controller.closing,
+                                dark = chromeIsDark,
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .height(clearance.dp),
+                            )
                         }
                     }
 

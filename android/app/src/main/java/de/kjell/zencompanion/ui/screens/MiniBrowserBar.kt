@@ -39,6 +39,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.expandVertically
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -962,6 +963,13 @@ private fun SplitActiveBarRow(
     reduceMotion: Boolean,
 ) {
     val zen = LocalZenColors.current
+    // See-through over the pane's tinted ground, as on the ordinary bar. Over
+    // the open menu's scrim the buttons need their solid fill.
+    val fill by animateColorAsState(
+        targetValue = if (state.menuExpanded) zen.chrome else BarGlowLook.pane(zen.isDark),
+        animationSpec = tween(if (reduceMotion) 0 else MenuCoverMs),
+        label = "splitBarFill",
+    )
     val domain = if (effectiveUrl.isNotEmpty()) {
         addressDisplay(effectiveUrl)
     } else {
@@ -1022,7 +1030,7 @@ private fun SplitActiveBarRow(
                         height = PageDockSide,
                         onClick = { if (!minimized) onOpenPages() },
                         modifier = Modifier.semantics { contentDescription = pagesDescription },
-                        container = zen.chrome,
+                        container = fill,
                         face = { color -> PageCountBadge(count = pageCount, color = color, small = true) },
                     )
                 }
@@ -1042,7 +1050,7 @@ private fun SplitActiveBarRow(
                         width = PageDockSide,
                         height = PageDockSide,
                         onClick = { if (!minimized) onToggleMenu() },
-                        container = zen.chrome,
+                        container = fill,
                     )
                 }
             }
@@ -1073,7 +1081,7 @@ private fun SplitActiveBarRow(
                         layout(w, h) { placeable.place(0, 0) }
                     }
                     .clip(RoundedCornerShape(50))
-                    .background(zen.chrome)
+                    .background(fill)
                     .then(touch),
             ) {
                 Text(
