@@ -138,6 +138,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.zIndex
@@ -3083,6 +3086,53 @@ private fun BrowserPageScreen(
             } else {
                 0f
             }
+            // A squeezed active pane takes its bar along: the bar sits over
+            // the stage, so it shrinks toward the pane's anchor and darkens
+            // with it instead of standing full size over the shrunk pane.
+            val barSqueezed = wantsSplitBar && activeSplitSide != null &&
+                splitController.closingPane == activeSplitSide
+            val barArmedAmount by animateFloatAsState(
+                targetValue = if (barSqueezed && splitController.armed) 1f else 0f,
+                animationSpec = if (reduceMotion) {
+                    snap()
+                } else {
+                    spring(dampingRatio = 0.62f, stiffness = springStiffness(0.28))
+                },
+                label = "splitBarArmed",
+            )
+            val barSqueezeScale = if (barSqueezed) {
+                val unarmed = 1f - SplitStyle.closeScale * splitController.closeProgress
+                unarmed + (SplitStyle.closeArmedScale - unarmed) * barArmedAmount
+            } else {
+                1f
+            }
+            val barSqueezeDim = if (!barSqueezed) {
+                0f
+            } else if (splitController.armed) {
+                SplitStyle.closeArmedDim
+            } else {
+                SplitStyle.closeDim * splitController.closeProgress
+            }
+            val barSqueezeAnchor = if (barSqueezed && activeSplitSide != null) {
+                val paneFrame = splitGeometry.paneFrame(activeSplitSide)
+                val ax = if (splitUiSideBySide) {
+                    if (activeSplitSide == SplitPane.FIRST) 1f else 0f
+                } else {
+                    0.5f
+                }
+                val ay = if (splitUiSideBySide) {
+                    0.5f
+                } else {
+                    if (activeSplitSide == SplitPane.FIRST) 1f else 0f
+                }
+                Offset(
+                    paneFrame.left + paneFrame.width * ax + activeBarPulled.x,
+                    paneFrame.top + paneFrame.height * ay + activeBarPulled.y,
+                )
+            } else {
+                null
+            }
+            val splitBarPlace = remember { arrayOfNulls<LayoutCoordinates>(1) }
             val activePillDrag: ((SplitPillDrag) -> Unit)? =
                 if (wantsSplitBar && activeSplitSide == SplitPane.FIRST && !splitUiSideBySide) {
                     { drag -> splitController.pillDrag = drag }
@@ -3569,7 +3619,21 @@ private fun BrowserPageScreen(
                             )
                         }
                         .width(splitBarWidth.coerceAtLeast(1f).dp)
-                        .graphicsLayer { alpha = chromeAlpha() }
+                        .onPlaced { splitBarPlace[0] = it }
+                        .graphicsLayer {
+                            alpha = chromeAlpha() * (1f - barSqueezeDim)
+                            val anchorDp = barSqueezeAnchor
+                            val place = splitBarPlace[0]?.takeIf { it.isAttached }
+                            if (anchorDp != null && place != null && size.width > 0f && size.height > 0f) {
+                                val topLeft = place.positionInRoot()
+                                transformOrigin = TransformOrigin(
+                                    (anchorDp.x * density.density - topLeft.x) / size.width,
+                                    (anchorDp.y * density.density - topLeft.y) / size.height,
+                                )
+                                scaleX = barSqueezeScale
+                                scaleY = barSqueezeScale
+                            }
+                        }
                 } else {
                     Modifier
                         .align(Alignment.BottomCenter)
@@ -4499,8 +4563,11 @@ private fun PageStack(
                         if (pane) {
                             Modifier
                                 .matchParentSize()
-                                .then(blurModifier)
+                                // Clipped after the blur: blurred inside the
+                                // pane's own corners, never cut square at its
+                                // sides with softer corners than the dim.
                                 .clip(paneShape)
+                                .then(blurModifier)
                         } else {
                             Modifier.fillMaxSize()
                         },
