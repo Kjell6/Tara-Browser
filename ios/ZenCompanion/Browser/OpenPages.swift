@@ -702,6 +702,8 @@ final class OpenPagesStore: MiniBrowserPageHost {
         }
         let model = makeModel(url)
         if let title { model.restore(title: title) }
+        // Typed beside a private page, it is private too, with data of its own.
+        model.inheritPrivacy(from: first.model, sharingData: false)
         let page = insert(
             OpenPage(model: model, lastUsedAt: now()),
             after: first,

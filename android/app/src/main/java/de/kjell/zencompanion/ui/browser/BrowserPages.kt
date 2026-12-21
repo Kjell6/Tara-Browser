@@ -795,9 +795,12 @@ class BrowserPages(
      * like any other page opened by the browser.
      */
     fun makeSplit(firstId: String, adding: String, title: String = ""): OpenSplit? {
-        if (store.page(firstId) == null) return null
+        val first = store.page(firstId) ?: return null
         val previousTabIds = activeTabPageIds()
-        val split = store.makeSplit(firstId, adding, title) ?: return null
+        // Typed beside a private page, it is private too, with data of its own.
+        val profile = first.privateProfile?.let { PrivateBrowsing.newProfile() }
+        val split = store.makeSplit(firstId, adding, title, profile) ?: return null
+        if (profile != null) PrivateTabLock.didOpenPrivately(split.secondId, opener = firstId)
         finishSplitChange(previousTabIds)
         return split
     }

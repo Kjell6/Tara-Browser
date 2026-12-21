@@ -573,7 +573,7 @@ final class SplitViewUITests: XCTestCase {
         app.buttons["More"].tap()
         XCTAssertTrue(app.buttons["Split View"].waitForExistence(timeout: 5))
         app.buttons["Split View"].tap()
-        let search = app.buttons["Search or enter address"]
+        let search = app.buttons["Search…"]
         XCTAssertTrue(search.waitForExistence(timeout: 5), app.debugDescription)
 
         // The field opens above the keyboard; cancelling goes back to picking.

@@ -26,7 +26,7 @@ import kotlin.math.sin
  */
 object SplitViewText {
     const val splitView = "Split View"
-    const val searchPlaceholder = "Search or enter address"
+    const val searchPlaceholder = "Search…"
     const val swap = "Swap"
     const val equalSize = "Equal Size"
     const val separateTabs = "Separate Tabs"

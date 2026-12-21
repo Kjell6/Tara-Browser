@@ -71,7 +71,7 @@ page menu and real tab switcher); it is not the throwaway prototype.
   menu sheet for the active page with its navigation row.
 - **Starting a split.** `Split View` puts the current page in the first pane
   and a picker in the second: other open pages as picture cards, most recent
-  first, plus a search field (`Search or enter address`) and a close button that
+  first, plus a search field (`Search…` (as the normal search)) and a close button that
   cancels. The field opens the browser's own address editor, empty, with its
   essentials and suggestions; what is typed or picked there opens in the
   second pane (`searchesForSplit`), and closing it goes back to the picker. The cards have the page's deck proportions (width / height of the
@@ -103,7 +103,7 @@ page menu and real tab switcher); it is not the throwaway prototype.
   back when both halves stayed; one surviving half returns as a normal page.
   They never enter Zen's synced data.
 - **Texts in one place.** `SplitViewText` in `SplitView.swift`: `Split View`,
-  `Search or enter address`, `Swap`, `Equal Size`, `Separate Tabs`,
+  `Search…` (as the normal search), `Swap`, `Equal Size`, `Separate Tabs`,
   `Open in Split View`, `Split handle`.
 - **Accessibility.** Handle labelled `Split handle` with Swap/Equal Size/
   Separate Tabs actions (Equal Size only here, for those who cannot drag);
@@ -346,7 +346,7 @@ Everything below needs an Android equivalent when the parity change lands:
   - page menu has its own split card: `Split View` out of a split; `Swap`
     and `Separate Tabs` in a split (no new texts; separate from
     the tools card); `Split View` starts with picker in second pane (cards
-    most recent first with pictures, search field `Search or enter address`
+    most recent first with pictures, search field `Search…` (as the normal search)
     which opens the browser's own empty address editor with suggestions for
     the second pane, close cancels), picking/submitting fills it;
   - `Swap` keeps the active side, swaps live pages unseen and lets the old

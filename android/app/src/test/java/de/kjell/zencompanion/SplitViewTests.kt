@@ -78,7 +78,7 @@ class SplitViewTests {
     @Test
     fun textsAndStyleMatchTheIosValues() {
         assertEquals("Split View", SplitViewText.splitView)
-        assertEquals("Search or enter address", SplitViewText.searchPlaceholder)
+        assertEquals("Search…", SplitViewText.searchPlaceholder)
         assertEquals("Swap", SplitViewText.swap)
         assertEquals("Equal Size", SplitViewText.equalSize)
         assertEquals("Separate Tabs", SplitViewText.separateTabs)

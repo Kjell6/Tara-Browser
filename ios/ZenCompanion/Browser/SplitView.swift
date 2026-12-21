@@ -4,7 +4,7 @@ import UIKit
 /// The split view's few new user-facing texts, in one place until approved.
 enum SplitViewText {
     static let splitView = "Split View"
-    static let searchPlaceholder = "Search or enter address"
+    static let searchPlaceholder = "Search…"
     static let swap = "Swap"
     static let equalSize = "Equal Size"
     static let separateTabs = "Separate Tabs"
@@ -1409,7 +1409,14 @@ struct SplitPagePicker: View {
             onPickPage(page)
         } label: {
             VStack(alignment: .leading, spacing: 8) {
-                OpenPageShot(page: page, store: pages)
+                Group {
+                    // A private page keeps its site to itself, as in the tab switcher.
+                    if page.model.isPrivate {
+                        PrivatePageCover()
+                    } else {
+                        OpenPageShot(page: page, store: pages)
+                    }
+                }
                     .frame(width: width, height: height)
                     .clipShape(RoundedRectangle(cornerRadius: OpenPagesOverview.gridCorner, style: .continuous))
                     .overlay {
@@ -1426,7 +1433,7 @@ struct SplitPagePicker: View {
                     } else if let url = page.url {
                         Favicon(urlString: url.absoluteString, size: 14)
                     }
-                    Text(verbatim: page.title)
+                    Text(verbatim: page.model.isPrivate ? String(localized: "kept.private_tab") : page.title)
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(ink)
                         .lineLimit(1)

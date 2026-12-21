@@ -485,7 +485,13 @@ class OpenPagesStore(
      * Joins a page with a freshly opened page at [url], for a split started
      * with an address typed into its picker.
      */
-    fun makeSplit(firstId: String, adding: String, title: String = ""): OpenSplit? {
+    fun makeSplit(
+        firstId: String,
+        adding: String,
+        title: String = "",
+        /** The new page's private profile: one of its own beside a private page. */
+        privateProfile: String? = null,
+    ): OpenSplit? {
         val first = page(firstId) ?: return null
         _pendingSplitFirstId.value = null
         _splits.value = _splits.value.filterNot { it.firstId == firstId || it.secondId == firstId }
@@ -493,6 +499,7 @@ class OpenPagesStore(
             id = UUID.randomUUID().toString(),
             url = adding,
             title = title,
+            privateProfile = privateProfile,
             lastUsedAt = now(),
         )
         val pages = _pages.value.toMutableList()
