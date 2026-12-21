@@ -2372,12 +2372,12 @@ private fun BrowserPageScreen(
     }
 
     /** Draws a page's live view into a picture for the swap leap. */
-    fun swapImageOf(session: PageSession): ImageBitmap? {
+    fun swapImageOf(session: PageSession, maxWidth: Float = 720f): ImageBitmap? {
         val view = session.webView ?: return null
         val width = view.width
         val height = view.height
         if (width <= 0 || height <= 0) return null
-        val scale = minOf(1f, 720f / width)
+        val scale = minOf(1f, maxWidth / width)
         val bitmap = runCatching {
             Bitmap.createBitmap(
                 (width * scale).toInt().coerceAtLeast(1),
@@ -2495,23 +2495,45 @@ private fun BrowserPageScreen(
             // A page laid out at another height may show a new picture in the
             // pane it arrives in; it fades in over the old one in flight.
             if (!updated.fadesOnly) {
-                launch {
-                    delay(70)
-                    if (splitUi.swapEpoch != epoch || splitUi.swapSnapshot == null) return@launch
-                    val settledFirst = firstAfter?.let { view ->
-                        pages.session(firstId)?.takeIf { it.webView === view }?.let(::swapImageOf)
-                    }
-                    val settledSecond = secondAfter?.let { view ->
-                        pages.session(secondId)?.takeIf { it.webView === view }?.let(::swapImageOf)
-                    }
-                    if (splitUi.swapEpoch == epoch && splitUi.swapSnapshot != null &&
-                        (settledFirst != null || settledSecond != null)
-                    ) {
-                        val flying = splitUi.swapSnapshot!!
-                        splitUi.swapSnapshot = flying.copy(
-                            first = flying.first.copy(settled = settledFirst),
-                            second = flying.second.copy(settled = settledSecond),
-                        )
+                // A new pane layout that keeps the same size does not lay the
+                // page out anew: the old picture already is what the new pane
+                // shows, so no second picture is taken (and no main-thread
+                // WebView draw stalls the leap). Only another size in the air
+                // needs the settled picture from the new pane.
+                fun needsSettled(picture: SplitSwapPicture): Boolean =
+                    kotlin.math.abs(picture.to.width - picture.from.width) > 2f ||
+                        kotlin.math.abs(picture.to.height - picture.from.height) > 6f
+                val needFirst = needsSettled(updated.first) && firstAfter != null
+                val needSecond = needsSettled(updated.second) && secondAfter != null
+                if (needFirst || needSecond) {
+                    launch {
+                        delay(70)
+                        if (splitUi.swapEpoch != epoch || splitUi.swapSnapshot == null) return@launch
+                        val settledFirst = if (needFirst) {
+                            firstAfter?.let { view ->
+                                pages.session(firstId)?.takeIf { it.webView === view }
+                                    ?.let { swapImageOf(it, maxWidth = 360f) }
+                            }
+                        } else {
+                            null
+                        }
+                        val settledSecond = if (needSecond) {
+                            secondAfter?.let { view ->
+                                pages.session(secondId)?.takeIf { it.webView === view }
+                                    ?.let { swapImageOf(it, maxWidth = 360f) }
+                            }
+                        } else {
+                            null
+                        }
+                        if (splitUi.swapEpoch == epoch && splitUi.swapSnapshot != null &&
+                            (settledFirst != null || settledSecond != null)
+                        ) {
+                            val flying = splitUi.swapSnapshot!!
+                            splitUi.swapSnapshot = flying.copy(
+                                first = flying.first.copy(settled = settledFirst),
+                                second = flying.second.copy(settled = settledSecond),
+                            )
+                        }
                     }
                 }
             }
@@ -4339,6 +4361,38 @@ private fun PageStack(
                 }
                 val paneBackground = state.siteThemeColor?.takeIf { state.pageError == null }
                     ?: if (session.isPrivate) PrivatePageDark else MaterialTheme.colorScheme.surface
+
+                // Android WebView draws as a native child view and ignores
+                // Compose's shaped clip: clip the view itself to the flight
+                // window so the panes shrink into their card without the full
+                // pages showing around it.
+                val currentWebView = session.webView
+                SideEffect {
+                    val view = currentWebView
+                    if (view != null) {
+                        val windowRect = window
+                        if (pane && flightFrames != null && windowRect != null) {
+                            val d = densityValue
+                            val left = ((windowRect.left - leading) * d).roundToInt()
+                            val top = ((windowRect.top - topInset) * d).roundToInt()
+                            val right = ((windowRect.right - leading) * d).roundToInt()
+                            val bottom = ((windowRect.bottom - topInset) * d).roundToInt()
+                            val clip = android.graphics.Rect(
+                                left.coerceIn(0, view.width),
+                                top.coerceIn(0, view.height),
+                                right.coerceIn(0, view.width),
+                                bottom.coerceIn(0, view.height),
+                            )
+                            if (clip.width() <= 0 || clip.height() <= 0) {
+                                view.clipBounds = android.graphics.Rect(0, 0, 0, 0)
+                            } else if (view.clipBounds != clip) {
+                                view.clipBounds = clip
+                            }
+                        } else if (view.clipBounds != null) {
+                            view.clipBounds = null
+                        }
+                    }
+                }
 
                 val hostModifier = if (pane && side != null) {
                     Modifier
