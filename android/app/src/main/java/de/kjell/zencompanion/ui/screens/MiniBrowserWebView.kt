@@ -1724,7 +1724,10 @@ private const val TRANSLATION_BRIDGE_NAME = "zTranslate"
  * Binds the page's scroll offset and its pull permission to the bridge once
  * per document. A pull is allowed only at the document's own top, with no
  * scroller under the finger that scrolls or keeps its overscroll, and no
- * overscroll claimed by the page.
+ * overscroll claimed by the page. A page that takes the finger for itself, a
+ * game or a drawing canvas, never pulls either: Chrome and Safari leave it the
+ * gesture when its `touch-action` rules out vertical panning or it cancels
+ * the touch, so the answer waits until the page's own listeners have run.
  */
 private const val SCROLL_BINDING_SCRIPT = """
     (function() {
@@ -1757,6 +1760,13 @@ private const val SCROLL_BINDING_SCRIPT = """
         return value !== 'contain' && value !== 'none';
       }
 
+      // `touch-action` that still lets the finger pan the page downwards.
+      function panAllows(style) {
+        var value = style.touchAction || style.getPropertyValue('touch-action') || 'auto';
+        return value === 'auto' || value === 'manipulation' ||
+          /\bpan-(y|down)\b/.test(value);
+      }
+
       function mayPull(target) {
         if (window.scrollY > 0) return false;
         // A map, a chat list or a web app scrolls inside an element of its own;
@@ -1764,6 +1774,8 @@ private const val SCROLL_BINDING_SCRIPT = """
         for (var node = target; node && node !== document.documentElement; node = node.parentNode) {
           if (node.nodeType !== 1) continue;
           var style = getComputedStyle(node);
+          // A game or a canvas that keeps the finger to itself.
+          if (!panAllows(style)) return false;
           var scrollable = (style.overflowY === 'auto' || style.overflowY === 'scroll') &&
             node.scrollHeight > node.clientHeight;
           if (!scrollable) continue;
@@ -1772,22 +1784,47 @@ private const val SCROLL_BINDING_SCRIPT = """
           if (!overscrollAllows(style)) return false;
           if (node.scrollTop > 0) return false;
         }
-        if (!overscrollAllows(getComputedStyle(document.documentElement))) return false;
+        var rootStyle = getComputedStyle(document.documentElement);
+        if (!overscrollAllows(rootStyle) || !panAllows(rootStyle)) return false;
         if (document.body && !overscrollAllows(getComputedStyle(document.body))) return false;
         return true;
+      }
+
+      // The answer for the touch under way, until the page's own listeners
+      // have had it: a page that cancels the touch keeps it.
+      var pending = null;
+      var pulling = false;
+      function answer(allowed) {
+        pending = null;
+        pulling = allowed;
+        try { ZenScroll.pull(allowed); } catch (e) {}
       }
 
       document.addEventListener('touchstart', function(event) {
         try {
           keepActive();
           ZenScroll.sync(Math.round(window.scrollY));
-          ZenScroll.pull(mayPull(event.target));
+          var touch = { allowed: mayPull(event.target) };
+          pending = touch;
+          // A listener that stops the touch on its way keeps the window's from
+          // running: the answer still goes once the event is done.
+          setTimeout(function() { if (pending === touch) answer(touch.allowed); }, 0);
         } catch (e) {}
       }, { passive: true, capture: true });
+
+      window.addEventListener('touchstart', function(event) {
+        if (pending) answer(pending.allowed && !event.defaultPrevented);
+      }, { passive: true });
 
       document.addEventListener('touchmove', function() {
         try { keepActive(); } catch (e) {}
       }, { passive: true, capture: true });
+
+      // A page that cancels only the moves, a swipe game, takes the pull back
+      // while the finger is still inside the layout's slop.
+      window.addEventListener('touchmove', function(event) {
+        if (pulling && event.defaultPrevented) answer(false);
+      }, { passive: true });
 
       document.addEventListener('touchend', function() {
         // The lift itself may start a momentum scroll: it stays the reader's
