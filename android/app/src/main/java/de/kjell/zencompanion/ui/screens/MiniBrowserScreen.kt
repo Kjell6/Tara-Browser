@@ -1215,6 +1215,7 @@ fun MiniBrowserScreen(
                         aheadReveal = { aheadReveal.value },
                         topInsetPx = topBand,
                         bottomBandPx = bottomBand,
+                        recede = { if (excludedCardId != null) newPageFade.value else 0f },
                         onOpen = ::closeOverview,
                         onPin = { page, destination ->
                             scope.launch {
