@@ -737,6 +737,8 @@ fun SpacePeekOverlay(
                             peek.viewModel.onShowingOriginalChange(false)
                             peek.viewModel.clearPageError()
                         },
+                        // Kept for the bar of the page the preview may become.
+                        onDocumentCommitted = peek.viewModel::onDocumentCommitted,
                         onLoadFailed = peek.viewModel::onPageLoadFailed,
                         onRendererGone = { url ->
                             peek.viewModel.onPageLoadFailed(BrowserPageError.CRASHED, url ?: state.currentUrl)

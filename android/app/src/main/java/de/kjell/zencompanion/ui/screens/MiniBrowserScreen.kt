@@ -292,6 +292,7 @@ import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -950,7 +951,9 @@ fun MiniBrowserScreen(
         repeat(80) {
             // Already going on from here, by a swipe or the plus: the card
             // would cover the way there.
-            if (swipedUnderCard[0] || pages.active?.id != page.id) return
+            if (swipedUnderCard[0]) return
+            val active = pages.active?.id ?: return
+            if (pages.store.tabContaining(active)?.page(page.id) == null) return
             val state = page.viewModel.state.value
             if (state.isLoading) sawLoading = true
             // The first drawn frame is enough: the card only has to hide an empty view.
@@ -975,9 +978,11 @@ fun MiniBrowserScreen(
             }
             settleFloatingPage()
         }
-        val target = pages.session(page.id)
-        val wasAsleep = target?.webView == null
-        val paintsBefore = target?.paintCount ?: 0
+        // Both halves of a split wake up, and each has to have painted.
+        val asleep = pages.store.tabContaining(page.id)?.pages.orEmpty()
+            .mapNotNull { pages.session(it.id) }
+            .filter { it.webView == null }
+            .map { it to it.paintCount }
         // Chosen here, it is the current page at once. The deck's order still
         // holds for a moment, so going straight back to the deck — or swiping
         // from the page — finds the tab where it was, not already at the front.
@@ -1005,7 +1010,11 @@ fun MiniBrowserScreen(
             // spring rests.
             val expanding = launch { cardExpansion.animateTo(1f, DeckOpenSpring) }
             snapshotFlow { cardExpansion.value >= CardFilledScreen }.first { it }
-            if (wasAsleep && target != null) awaitFirstPaint(target, paintsBefore)
+            coroutineScope {
+                for ((member, paintsBefore) in asleep) {
+                    launch { awaitFirstPaint(member, paintsBefore) }
+                }
+            }
             expanding.cancel()
             showOverview = false
             expandingCardId = null
@@ -4882,9 +4891,12 @@ private fun PageStack(
                             key(session.webViewGeneration) {
                                 MiniBrowserWebView(
                                     // A preview that became this page brings its view.
+                                    // The session lets go of it: a sleeping page must
+                                    // not hold on to the screen it was last on.
                                     holder = remember {
-                                        session.viewHolder?.takeIf { it.isMoving }
-                                            ?: MovablePageView().also { session.viewHolder = it }
+                                        val brought = session.viewHolder
+                                        session.viewHolder = null
+                                        brought?.movingInto(context) ?: MovablePageView()
                                     },
                                     privateProfile = session.privateProfile,
                                     privateLockId = session.privateLockId,

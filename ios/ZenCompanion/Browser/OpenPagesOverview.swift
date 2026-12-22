@@ -1696,7 +1696,8 @@ private struct OpenPageCard<Menu: View>: View {
                     split: split,
                     layout: splitLayout,
                     corner: PageDeckGeometry.cornerRadius,
-                    expansion: expansion
+                    expansion: expansion,
+                    loadsPictures: false
                 )
             } else if page.model.isPrivate {
                 PrivatePageCover()

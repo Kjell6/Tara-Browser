@@ -356,12 +356,15 @@ internal fun SplitCardContent(
     layout: SplitCardLayout,
     corner: Float,
     expansion: Float = 0f,
+    /** False where the caller loads and drops the pictures itself, as the deck does. */
+    loadsPictures: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
     val screenRadius = rememberDisplayCornerPx() / density.density
     val surface = MaterialTheme.colorScheme.surface
-    LaunchedEffect(tab.pages.map { it.id }) {
+    LaunchedEffect(tab.pages.map { it.id }, loadsPictures) {
+        if (!loadsPictures) return@LaunchedEffect
         for (page in tab.pages) pages.session(page.id)?.let(pages::loadShot)
     }
     BoxWithConstraints(modifier.fillMaxSize()) {
@@ -2118,6 +2121,7 @@ private fun OpenPageCard(
                     layout = splitLayout,
                     corner = cornerPx / density.density,
                     expansion = if (isExpanding) expansion() else 0f,
+                    loadsPictures = false,
                     modifier = Modifier.fillMaxSize(),
                 )
             } else if (page.isPrivate) {

@@ -628,6 +628,8 @@ struct SplitCardContent: View, Animatable {
     /// 1 is the card grown back to the whole screen. It then reaches past its
     /// own bounds into the safe-area strips, as the live split does.
     var expansion: CGFloat = 0
+    /// False where the caller loads and drops the pictures itself, as the deck does.
+    var loadsPictures = true
 
     var animatableData: CGFloat {
         get { expansion }
@@ -686,6 +688,7 @@ struct SplitCardContent: View, Animatable {
             }
         }
         .task {
+            guard loadsPictures else { return }
             for page in tab.pages { await store.loadShot(of: page) }
         }
     }

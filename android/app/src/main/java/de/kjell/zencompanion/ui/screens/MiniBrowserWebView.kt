@@ -117,22 +117,27 @@ internal class MovablePageView {
         moving = page != null
     }
 
-    val isMoving: Boolean get() = moving
-
     fun isAt(place: Any): Boolean = !moving && this.place === place
 
+    /**
+     * This holder, if its view is on the way and can live in [context]. One
+     * made for an Activity that has gone since (the screen turned) ends here:
+     * the new place starts afresh, with a holder that owes nothing to it.
+     */
+    fun movingInto(context: Context): MovablePageView? {
+        if (!moving) return null
+        if (page?.context === context) return this
+        release()
+        return null
+    }
+
     /** The view for [place], if one is on its way there. Null: build one. */
-    fun moveTo(place: Any, context: Context): BrowserPullRefresh? {
+    fun moveTo(place: Any): BrowserPullRefresh? {
         this.place = place
         if (!moving) return null
         moving = false
         val moved = page ?: return null
         (moved.parent as? ViewGroup)?.removeView(moved)
-        // Made for an Activity that has gone since (the screen turned).
-        if (moved.context !== context) {
-            release()
-            return null
-        }
         return moved
     }
 
@@ -423,7 +428,7 @@ internal fun MiniBrowserWebView(
     // Native Android WebView, inside the platform's pull-to-refresh indicator.
     AndroidView(
         factory = { ctx ->
-            holder.moveTo(place, ctx)?.let { moved ->
+            holder.moveTo(place)?.let { moved ->
                 onWebViewCreated(moved.webView)
                 return@AndroidView moved
             }
