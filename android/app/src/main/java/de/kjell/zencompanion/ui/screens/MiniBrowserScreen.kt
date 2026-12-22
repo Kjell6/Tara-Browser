@@ -3997,7 +3997,12 @@ private fun BrowserPageScreen(
                         isPrivate = session.isPrivate.takeIf {
                             PrivateBrowsing.isSupported && session.isBlank(state)
                         },
-                        onTogglePrivate = { pages.setPrivate(session, !session.isPrivate) },
+                        onTogglePrivate = {
+                            // A picture picked for a private page is never sent
+                            // from a normal one, nor the other way round.
+                            pickingImage = false
+                            pages.setPrivate(session, !session.isPrivate)
+                        },
                         onImageSearch = if (offersImageSearch && !splitUi.searchingForSplit) {
                             { source ->
                                 pickingImage = true

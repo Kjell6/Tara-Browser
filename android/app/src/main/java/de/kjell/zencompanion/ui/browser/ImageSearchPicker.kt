@@ -149,9 +149,12 @@ internal object ImageSearchPictures {
     fun cameraFile(context: Context): File =
         File(context.cacheDir, "image_search").apply { mkdirs() }.resolve("photo.jpg")
 
-    /** A photo left behind when the app ended before it was read. */
+    /**
+     * A photo left behind when the app ended before it was read. The folder
+     * stays: a camera still open can be what starts the app, to save into it.
+     */
     fun clearLeftovers(context: Context) {
-        File(context.cacheDir, "image_search").deleteRecursively()
+        cameraFile(context).delete()
     }
 }
 
@@ -170,10 +173,14 @@ internal fun rememberImageSearchPicker(onOutcome: (ImageSearchOutcome) -> Unit):
     val currentOnOutcome by rememberUpdatedState(onOutcome)
     val window = LocalWindowInfo.current
 
+    // One picture at a time: a new pick drops the last one, whether it is still
+    // being read or already waits to be handed over.
+    var pending by remember { mutableStateOf<Job?>(null) }
+
     // The picker answers before this window has its focus back, and until then
     // Android ignores what is asked of the keyboard.
     fun answer(outcome: ImageSearchOutcome) {
-        scope.launch {
+        pending = scope.launch {
             withTimeoutOrNull(WINDOW_FOCUS_WAIT_MS) {
                 snapshotFlow { window.isWindowFocused }.first { it }
             }
@@ -181,11 +188,8 @@ internal fun rememberImageSearchPicker(onOutcome: (ImageSearchOutcome) -> Unit):
         }
     }
 
-    // One picture at a time: a new pick drops one that is still being read.
-    var reading by remember { mutableStateOf<Job?>(null) }
-
     fun read(uri: Uri?, then: () -> Unit = {}) {
-        reading = scope.launch {
+        pending = scope.launch {
             val jpeg = try {
                 uri?.let { withContext(Dispatchers.IO) { ImageSearchPictures.jpeg(context, it) } }
             } finally {
@@ -225,7 +229,7 @@ internal fun rememberImageSearchPicker(onOutcome: (ImageSearchOutcome) -> Unit):
 
     return remember(library, camera, permission) {
         { source ->
-            reading?.cancel()
+            pending?.cancel()
             when (source) {
                 ImageSearchSource.LIBRARY -> try {
                     library.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))

@@ -3367,6 +3367,7 @@ private extension MiniBrowserView {
         guard searchImagePick == nil else { return }
         let target = model
         let pick = UUID()
+        let wasPrivate = model.isPrivate
         searchImagePick = pick
         editingAddress = true
         Task {
@@ -3379,7 +3380,9 @@ private extension MiniBrowserView {
             guard searchImagePick == pick else { return }
             searchImagePick = nil
             // The tab may have changed behind the picker.
-            guard model === target, addressEditing else { return }
+            // A picture picked for a private page is never sent from a normal
+            // one, nor the other way round.
+            guard model === target, addressEditing, model.isPrivate == wasPrivate else { return }
             if let search {
                 model.searchImage(search)
                 endAddressEditing(afterSubmit: true)
