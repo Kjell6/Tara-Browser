@@ -122,7 +122,7 @@ struct MiniBrowserRepresentable: UIViewRepresentable {
 
     static func dismantleUIView(_ host: PageHostView, coordinator: ()) {
         host.isLocked = nil
-        host.returnSwipe = nil
+        host.abandonReturnSwipe()
         host.show(current: nil, previous: nil, next: nil, slidingColor: nil, topOverflow: 0)
         host.setCornerRadius(0)
         host.setTopClip(nil)
@@ -276,6 +276,15 @@ final class PageHostView: UIView {
         guard recognizer === returnPan else { return super.gestureRecognizerShouldBegin(recognizer) }
         let velocity = returnPan.velocity(in: window)
         return velocity.x > abs(velocity.y)
+    }
+
+    /// The host goes while the finger is still down: the swipe ends without
+    /// the page. A turn later, as this comes in the middle of a view update.
+    func abandonReturnSwipe() {
+        let swipe = returnSwipe
+        returnSwipe = nil
+        guard returnPan.state == .began || returnPan.state == .changed else { return }
+        DispatchQueue.main.async { swipe?.onEnd(false, 0) }
     }
 
     @objc private func returnPanned() {

@@ -365,6 +365,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
     private var switchingOrder: [String]?
     /// What it was before a swipe back to an opener moved that one.
     private var orderBeforeReturning: [String]?
+    @ObservationIgnored private var isReturning = false
     @ObservationIgnored private var switchingRelease: Task<Void, Never>?
     @ObservationIgnored private let makeModel: @MainActor (URL?) -> MiniBrowserModel
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
@@ -557,11 +558,15 @@ final class OpenPagesStore: MiniBrowserPageHost {
         var order = deckTabs.map(\.id).filter { $0 != opener }
         order.insert(opener, at: order.firstIndex(of: leaving) ?? order.endIndex)
         orderBeforeReturning = switchingOrder
+        isReturning = true
         switchingOrder = order
     }
 
-    /// The swipe back let go too early: the tabs stand as they did before it.
+    /// The swipe back let go too early: the tabs stand as they did before it,
+    /// unless something else has settled their order since.
     func cancelReturning() {
+        guard isReturning else { return }
+        isReturning = false
         switchingOrder = orderBeforeReturning
         orderBeforeReturning = nil
     }
@@ -584,6 +589,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
     func releaseSwitchingOrder() {
         switchingRelease?.cancel()
         switchingOrder = nil
+        isReturning = false
     }
 
     // MARK: - Opening and switching
