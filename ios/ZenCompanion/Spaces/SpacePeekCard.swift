@@ -46,6 +46,9 @@ struct SpacePeekOverlay: View {
     /// Where the finger held the link, in global coordinates. The card grows
     /// out of that point and shrinks back into it; nil grows from the centre.
     var anchor: CGPoint? = nil
+    /// The pressed link lifted off its page. The card starts as that piece of
+    /// the page, turns into the preview, and turns back into it on closing.
+    var lift: LinkLift? = nil
     /// Opening grows the card over the whole screen instead of fading it:
     /// the page it shows is the page the browser then shows.
     var growsOnOpen = false
@@ -94,6 +97,11 @@ struct SpacePeekOverlay: View {
                 )
             }
 
+            // After a rotation the link is elsewhere, and the card only fades.
+            let insets = proxy.safeAreaInsets
+            let fullWidth = width + insets.leading + insets.trailing
+            let liftInPlace = lift.flatMap { abs($0.windowSize.width - fullWidth) < 1 ? $0 : nil }
+
             // Grown open, the page fills the screen edge to edge, past the
             // safe area, and the controls row hangs below the bottom edge.
             // The page keeps the card's width the whole way, so it never
@@ -102,8 +110,6 @@ struct SpacePeekOverlay: View {
             // downwards. The page underneath, laid out at the screen's width,
             // then dissolves in under it (see `LinkPeekLayer`).
             let grown = growsOnOpen && exit == .open
-            let insets = proxy.safeAreaInsets
-            let fullWidth = width + insets.leading + insets.trailing
             let fullHeight = height + insets.top + insets.bottom
             // How far the card's width has to grow to span the screen.
             let endScale = cardWidth > 0 ? fullWidth / cardWidth : 1
@@ -126,6 +132,12 @@ struct SpacePeekOverlay: View {
                 scheme: scheme,
                 openLabel: openLabel,
                 anchor: unitAnchor,
+                lift: liftInPlace,
+                cardOrigin: CGPoint(
+                    x: frame.minX + 12,
+                    y: frame.minY + height / 2 - groupHeight / 2
+                ),
+                cardWidth: cardWidth,
                 growsOnOpen: growsOnOpen,
                 placeholder: placeholder,
                 shown: $shown,
@@ -138,11 +150,12 @@ struct SpacePeekOverlay: View {
             )
             .frame(width: cardWidth, height: frameHeight)
             .mask(alignment: .top) {
-                // At rest the mask reaches past the frame, so nothing is cut:
+                // At rest the mask reaches far past the frame, so nothing is
+                // cut: the card starts at a link anywhere on the screen, and
                 // the glass buttons bounce outside it when the menu closes.
                 // Only growing uncovers the page through the exact frame.
                 RoundedRectangle(cornerRadius: revealCorner, style: .continuous)
-                    .inset(by: grown ? 0 : -60)
+                    .inset(by: grown ? 0 : -1000)
                     .frame(height: revealHeight)
             }
             .scaleEffect(scale, anchor: .topLeading)
@@ -174,6 +187,10 @@ struct LinkPeekPresenter: View {
     var body: some View {
         if let peek = pages.peek, case .link = pages.peekOrigin {
             LinkPeekLayer(peek: peek, pages: pages, scheme: scheme)
+                // The bar leaves in an animation at the same moment. Without
+                // this the card would fade in with it, see-through, instead of
+                // growing solid out of the link.
+                .transition(.identity)
         }
     }
 }
@@ -200,6 +217,7 @@ private struct LinkPeekLayer: View {
                 scheme: scheme,
                 openLabel: "Open here",
                 anchor: pages.peekAnchor,
+                lift: pages.peekLift,
                 growsOnOpen: true,
                 placeholder: openerBackground,
                 shown: $shown,
@@ -216,6 +234,7 @@ private struct LinkPeekLayer: View {
 
     /// The background of the page the link was pressed in.
     private var openerBackground: Color {
+        if let lift = pages.peekLift { return Color(uiColor: lift.fill) }
         if case .link(let opener) = pages.peekOrigin, let color = opener.themeColor {
             return color
         }
@@ -318,6 +337,11 @@ private struct SpacePeekCard: View {
     let openLabel: LocalizedStringKey
     /// The press point in the card's unit space, for a long-pressed link.
     let anchor: UnitPoint?
+    /// The link the card is made of at first (see `SpacePeekOverlay`).
+    let lift: LinkLift?
+    /// The card's top-left corner in the window, and its width.
+    let cardOrigin: CGPoint
+    let cardWidth: CGFloat
     /// Opening grows the card over the screen (see `SpacePeekOverlay`).
     let growsOnOpen: Bool
     /// What the card shows until its page has painted.
@@ -332,6 +356,8 @@ private struct SpacePeekCard: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var dragY: CGFloat = 0
+    /// The card goes by fading where it is: it becomes a tab, not its link.
+    @State private var fadesAway = false
     /// The link handed to Send to Device, while its sheet is up.
     @State private var sendTarget: PeekSendTarget?
     @State private var bookmarkDraft: MiniBrowserModel.BookmarkDraft?
@@ -341,14 +367,12 @@ private struct SpacePeekCard: View {
     private static let glyphSize: CGFloat = 18
     private static let cornerRadius: CGFloat = 32
 
-    private var shape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: grown ? 0 : Self.cornerRadius, style: .continuous)
-    }
-
     /// How settled the card is: grown in, and then only moved by the finger.
     /// A link's card starts small at the finger and grows out of it, so it
     /// reads as that link opening; closing shrinks it back towards it.
     private var scale: CGFloat {
+        // With a lifted link it is the page that grows (see `LinkMorph`).
+        if morphs { return fadesAway ? 0.98 : 1 - min(abs(dragY) / 2400, 0.04) }
         let fromLink = anchor != nil
         if exit == .close { return reduceMotion ? 1 : (fromLink ? 0.55 : 0.92) }
         if exit == .open { return reduceMotion || growsOnOpen ? 1 : 0.98 }
@@ -358,7 +382,23 @@ private struct SpacePeekCard: View {
 
     private var opacity: Double {
         if exit == .open, growsOnOpen { return 1 }
+        if morphs { return fadesAway ? 0 : 1 }
         return shown && exit == nil ? 1 : 0
+    }
+
+    private var morphs: Bool { lift != nil && !reduceMotion }
+
+    /// 0 as the pressed link on its page, 1 as the preview.
+    private var morph: CGFloat {
+        !morphs || fadesAway || exit == .open || (shown && exit == nil) ? 1 : 0
+    }
+
+    /// The pressed link in the card's own space. It is raised when the card
+    /// takes it over, and the card lays it back down flat.
+    private var linkFrame: CGRect {
+        guard let lift else { return .zero }
+        return (exit == .close ? lift.frame : lift.liftedFrame)
+            .offsetBy(dx: -cardOrigin.x, dy: -cardOrigin.y)
     }
 
     /// Grown over the screen: the page is the screen, no corner or shadow.
@@ -430,8 +470,15 @@ private struct SpacePeekCard: View {
             .animation(.spring(response: 0.38, dampingFraction: 0.86), value: peek.actionNotice?.id)
             .animation(.spring(response: 0.38, dampingFraction: 0.86), value: peek.pinNotice)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .clipShape(shape)
-            .shadow(color: .black.opacity(grown ? 0 : 0.35), radius: 30, y: 12)
+            .modifier(LinkMorph(
+                progress: morph,
+                cornerRadius: grown ? 0 : Self.cornerRadius,
+                shadow: grown ? 0 : 0.35,
+                link: linkFrame,
+                lift: morphs ? lift : nil,
+                cardWidth: cardWidth,
+                linkShadow: exit == .close ? 0 : 0.3
+            ))
 
             // The controls float under the card. Their band is the handle: a
             // drag down closes, a drag up opens. The buttons sit above it and
@@ -479,6 +526,8 @@ private struct SpacePeekCard: View {
             // Opening hands over to the browser's own bar: the card's
             // controls fade as the card grows.
             .opacity(grown ? 0 : 1)
+            // They belong to the finished card and come in as it settles.
+            .modifier(LateFade(progress: morph))
         }
         .scaleEffect(scale, anchor: anchor ?? .center)
         .opacity(opacity)
@@ -522,6 +571,8 @@ private struct SpacePeekCard: View {
     private func reveal() {
         if reduceMotion {
             withAnimation(.easeOut(duration: 0.2)) { shown = true }
+        } else if morphs {
+            withAnimation(.spring(response: 0.46, dampingFraction: 0.86)) { shown = true }
         } else if anchor != nil {
             withAnimation(.spring(response: 0.42, dampingFraction: 0.84)) { shown = true }
         } else {
@@ -682,7 +733,10 @@ private struct SpacePeekCard: View {
             // card waits for it and then goes with all its buttons at once.
             try? await Task.sleep(for: Self.menuFoldBack)
             guard exit == nil else { return }
-            withAnimation(.easeOut(duration: reduceMotion ? 0.12 : 0.15)) { exit = .close }
+            withAnimation(.easeOut(duration: reduceMotion ? 0.12 : 0.15)) {
+                fadesAway = true
+                exit = .close
+            }
             try? await Task.sleep(for: .milliseconds(reduceMotion ? 120 : 150))
             action()
         }
@@ -732,6 +786,18 @@ private struct SpacePeekCard: View {
 
     private func close() {
         guard exit == nil, shown else { return }
+        if morphs {
+            // Back into the link, and only gone once it lies there.
+            withAnimation(.spring(response: 0.36, dampingFraction: 0.95)) {
+                exit = .close
+                dragY = 0
+            }
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(420))
+                onClose()
+            }
+            return
+        }
         // Quick and decisive: the card starts moving at once and is gone fast.
         withAnimation(.easeOut(duration: 0.12)) { exit = .close }
         Task { @MainActor in
@@ -757,6 +823,139 @@ private struct SpacePeekCard: View {
             try? await Task.sleep(for: .milliseconds(reduceMotion ? 120 : 150))
             onOpen()
         }
+    }
+}
+
+/// The page of a link's preview on its way out of that link: at 0 it is the
+/// lifted link, at 1 the card. The page keeps the card's size throughout, so it
+/// never re-wraps; it is only scaled and uncovered.
+private struct LinkMorph: ViewModifier, Animatable {
+    var progress: CGFloat
+    var cornerRadius: CGFloat
+    var shadow: Double
+    /// The link in the card's space.
+    let link: CGRect
+    /// Nil for a card that is not made of a link: nothing but its shape.
+    let lift: LinkLift?
+    let cardWidth: CGFloat
+    let linkShadow: Double
+
+    var animatableData: AnimatablePair<CGFloat, AnimatablePair<CGFloat, Double>> {
+        get { .init(progress, .init(cornerRadius, shadow)) }
+        set {
+            progress = newValue.first
+            cornerRadius = newValue.second.first
+            shadow = newValue.second.second
+        }
+    }
+
+    func body(content: Content) -> some View {
+        let settled = min(max(progress, 0), 1)
+        let growth = cardWidth > 0 && link.width > 0 ? cardWidth / link.width : 1
+        content
+            .opacity(lift == nil ? 1 : LinkMorphCurve.ease(progress, from: 0.3, to: 0.75))
+            .scaleEffect(1 + (1 / growth - 1) * (1 - progress), anchor: .topLeading)
+            // A link can be wider than the card it becomes.
+            .background(alignment: .topLeading) {
+                if let lift {
+                    Color(uiColor: lift.fill)
+                        .frame(minWidth: link.width, maxWidth: .infinity, minHeight: link.height, maxHeight: .infinity)
+                }
+            }
+            .overlay {
+                if let lift, progress < 0.5 {
+                    GeometryReader { card in
+                        let size = LinkMorphCurve.size(progress, from: link.size, to: card.size)
+                        Image(uiImage: lift.image)
+                            .resizable()
+                            .frame(width: link.width, height: link.height)
+                            .scaleEffect(1 + (growth - 1) * progress)
+                            .position(x: size.width / 2, y: size.height / 2)
+                            .opacity(1 - LinkMorphCurve.ease(progress, from: 0.12, to: 0.5))
+                    }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
+            }
+            .clipShape(LinkMorphShape(
+                progress: progress,
+                link: link.size,
+                rows: lift.map { lift in
+                    let scale = lift.frame.width > 0 ? link.width / lift.frame.width : 1
+                    return lift.rows.map { $0.applying(CGAffineTransform(scaleX: scale, y: scale)) }
+                } ?? [],
+                growth: growth,
+                cornerRadius: LinkLift.cornerRadius + (cornerRadius - LinkLift.cornerRadius) * settled
+            ))
+            .shadow(
+                color: .black.opacity(linkShadow + (shadow - linkShadow) * settled),
+                radius: 10 + 20 * settled,
+                y: 5 + 7 * settled
+            )
+            .offset(x: link.minX * (1 - progress), y: link.minY * (1 - progress))
+    }
+}
+
+/// The part of the card uncovered so far, from its top-left corner. It starts
+/// as the plate around the link's text and fills out into the card.
+private struct LinkMorphShape: Shape {
+    let progress: CGFloat
+    let link: CGSize
+    /// The plate's rows in the link's own space.
+    let rows: [CGRect]
+    /// How much the link's picture has grown once the card is there.
+    let growth: CGFloat
+    let cornerRadius: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        let size = LinkMorphCurve.size(progress, from: link, to: rect.size)
+        let spread = LinkMorphCurve.ease(progress, from: 0, to: 0.4)
+        if spread < 1, !rows.isEmpty {
+            // The rows stay under the link's words, which grow with the card.
+            let zoom = 1 + (growth - 1) * progress
+            let moved = rows.map {
+                CGRect(
+                    x: size.width / 2 + ($0.minX - link.width / 2) * zoom,
+                    y: size.height / 2 + ($0.minY - link.height / 2) * zoom,
+                    width: $0.width * zoom,
+                    height: $0.height * zoom
+                )
+            }
+            return LinkOutline.path(
+                rows: LinkOutline.spread(moved, over: size, by: spread), corner: cornerRadius
+            ).offsetBy(dx: rect.minX, dy: rect.minY)
+        }
+        return RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            .path(in: CGRect(origin: rect.origin, size: size))
+    }
+}
+
+/// Comes in over the last part of the card's growth.
+private struct LateFade: ViewModifier, Animatable {
+    var progress: CGFloat
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        content.opacity(LinkMorphCurve.ease(progress, from: 0.7, to: 1))
+    }
+}
+
+enum LinkMorphCurve {
+    /// 0 before `from`, 1 after `to`, smooth between them.
+    static func ease(_ value: CGFloat, from: CGFloat, to: CGFloat) -> CGFloat {
+        let t = min(max((value - from) / (to - from), 0), 1)
+        return t * t * (3 - 2 * t)
+    }
+
+    static func size(_ progress: CGFloat, from: CGSize, to: CGSize) -> CGSize {
+        CGSize(
+            width: max(0, from.width + (to.width - from.width) * progress),
+            height: max(0, from.height + (to.height - from.height) * progress)
+        )
     }
 }
 

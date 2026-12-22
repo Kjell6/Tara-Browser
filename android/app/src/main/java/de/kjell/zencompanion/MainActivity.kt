@@ -874,6 +874,7 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
                     R.string.browser_open_here
                 },
                 anchor = if (peekFromSpace) null else pages.peekAnchor,
+                lift = if (peekFromSpace) null else pages.peekLift,
                 growsOnOpen = !peekFromSpace,
                 coverFading = peekCoverFading,
                 placeholderColor = (pages.peekOrigin as? PeekOrigin.Link)

@@ -405,6 +405,13 @@ class BrowserPages(
     var peekAnchor by mutableStateOf<androidx.compose.ui.geometry.Offset?>(null)
         private set
 
+    /**
+     * That link raised off its page, when the page could tell where it is: the
+     * card starts as exactly this piece of it.
+     */
+    var peekLift by mutableStateOf<LinkLift?>(null)
+        private set
+
     private var spaces: List<ZenSpaces.ZenSpace> = emptyList()
     private var currentSpaceId: String = ""
 
@@ -588,6 +595,7 @@ class BrowserPages(
         title: String? = null,
         origin: PeekOrigin = PeekOrigin.Space,
         anchor: androidx.compose.ui.geometry.Offset? = null,
+        lift: LinkLift? = null,
     ) {
         endPeek()
         val id = "peek-${System.nanoTime()}"
@@ -612,6 +620,8 @@ class BrowserPages(
         peek = session
         peekOrigin = origin
         peekAnchor = anchor
+        peekLift = lift
+        lift?.handOver()
     }
 
     /**
@@ -623,6 +633,8 @@ class BrowserPages(
         peek = null
         peekOrigin = null
         peekAnchor = null
+        peekLift?.release()
+        peekLift = null
         session.viewModel.commitPendingPinSave()
         session.webView?.pausePage()
         // A private preview kept its page's profile alive; with both gone, the
@@ -666,6 +678,8 @@ class BrowserPages(
         peek = null
         peekOrigin = null
         peekAnchor = null
+        peekLift?.release()
+        peekLift = null
         session.webView?.pausePage()
         // A private preview keeps its own profile, so the page it becomes still
         // has the sign-ins it browsed with. A public one stays public.
@@ -758,12 +772,18 @@ class BrowserPages(
      * A long press on a link. From a page it peeks the link over the browser;
      * inside the preview it loads there, so the reader can go on browsing it.
      */
-    fun peekLink(url: String, from: PageSession, at: androidx.compose.ui.geometry.Offset? = null) {
+    fun peekLink(
+        url: String,
+        from: PageSession,
+        at: androidx.compose.ui.geometry.Offset? = null,
+        lift: LinkLift? = null,
+    ) {
         if (peek === from) {
+            lift?.release()
             from.webView?.loadUrl(url)
             return
         }
-        startPeek(url, title = null, origin = PeekOrigin.Link(from), anchor = at)
+        startPeek(url, title = null, origin = PeekOrigin.Link(from), anchor = at, lift = lift)
     }
 
     /**
@@ -832,6 +852,8 @@ class BrowserPages(
         peek = null
         peekOrigin = null
         peekAnchor = null
+        peekLift?.release()
+        peekLift = null
         preview.viewModel.commitPendingPinSave()
         preview.webView?.pausePage()
         val page = open(
