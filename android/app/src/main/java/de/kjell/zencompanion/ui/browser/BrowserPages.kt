@@ -923,7 +923,14 @@ class BrowserPages(
                 // Opened meanwhile, it is pictured like any page on screen.
                 if (store.activeId.value == id || store.splitContaining(id) != null) return@launch
                 // Still the pane's size: the next try finds it laid out.
-                if ((view.width to view.height) != pane && drawShot(session)) return@launch
+                if ((view.width to view.height) == pane) return@repeat
+                // A paused page keeps painting only the strip its pane showed:
+                // it is woken until it has painted the whole of its new size.
+                view.onResume()
+                view.awaitPainted()
+                val pictured = store.splitContaining(id) == null && drawShot(session)
+                if (id !in activeTabPageIds()) view.pausePage()
+                if (pictured) return@launch
             }
         }
     }
@@ -1578,6 +1585,9 @@ class BrowserPages(
         private const val SEPARATED_SHOT_MS = 400L
         private const val SEPARATED_SHOT_TRIES = 4
 
+        /** The longest a woken page may take to paint before it is pictured anyway. */
+        internal const val WOKEN_PAINT_MS = 1_000L
+
         /** Wait between tries at a picture the page had not drawn yet. */
         private const val TURN_SHOT_RETRY_MS = 250L
 
@@ -1650,4 +1660,20 @@ class BrowserPages(
 internal fun WebView.pausePage() {
     evaluateJavascript("document.querySelectorAll('video,audio').forEach(function(m){m.pause()})", null)
     onPause()
+}
+
+/** Waits until what the page holds now, at the size it has now, can be drawn. */
+private suspend fun WebView.awaitPainted() {
+    withTimeoutOrNull(BrowserPages.WOKEN_PAINT_MS) {
+        suspendCancellableCoroutine { waiting ->
+            postVisualStateCallback(
+                0,
+                object : WebView.VisualStateCallback() {
+                    override fun onComplete(requestId: Long) {
+                        if (waiting.isActive) waiting.resume(Unit)
+                    }
+                },
+            )
+        }
+    }
 }
