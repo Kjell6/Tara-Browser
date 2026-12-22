@@ -1108,6 +1108,28 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
             // painted, so the zoom never jumps in front of the reader.
             self.model?.applyPageZoom(force: true)
         }
+        reportFirstPaint(of: webView)
+    }
+
+    /// The document's first frames, once its body is parsed: the earliest point
+    /// a card can give way to the page without showing an empty view. Runs in
+    /// the app's own world, so the page never sees it.
+    private func reportFirstPaint(of webView: WKWebView) {
+        let generation = pageGeneration
+        webView.callAsyncJavaScript(
+            """
+            if (document.readyState === "loading") {
+                await new Promise(r => document.addEventListener("DOMContentLoaded", r, { once: true }));
+            }
+            await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+            return true;
+            """,
+            in: nil,
+            in: .defaultClient
+        ) { [weak self] result in
+            guard let self, generation == self.pageGeneration, case .success = result else { return }
+            self.model?.paintCount += 1
+        }
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {

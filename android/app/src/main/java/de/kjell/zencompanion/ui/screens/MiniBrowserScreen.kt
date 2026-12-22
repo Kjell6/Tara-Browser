@@ -63,6 +63,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.offset
@@ -490,7 +491,11 @@ fun MiniBrowserScreen(
     var expandingCardId by remember { mutableStateOf<String?>(null) }
     /** Where the grid's cells sit, for the page to fly into and out of. */
     val gridFrames = remember { GridCardFrames() }
-    /** A page that must not join the deck while it goes. */
+    /** How far a new page has come in over the overview. */
+    val newPageFade = remember { DragValue(0f) }
+    /** How far a search given up has gone down off the screen, 0 to 1. */
+    val searchDrop = remember { DragValue(0f) }
+    /** A new page coming in over the overview: it must not join the deck while that goes. */
     var excludedCardId by remember { mutableStateOf<String?>(null) }
     /** A new deck each time the page leaves for it, with the order fresh. */
     var deckGeneration by remember { mutableIntStateOf(0) }
@@ -646,8 +651,11 @@ fun MiniBrowserScreen(
         }
     }
 
-    /** The page lands on its card at the finger's speed; the card takes over once it is there. */
-    fun landOnCard(velocity: Float) {
+    /**
+     * The page lands on its card at the finger's speed; the card takes over once it is there.
+     * The dock's button has no finger to follow, so it takes a stiffer, shorter way.
+     */
+    fun landOnCard(velocity: Float, stiffness: Float = 300f) {
         val card = cardPose()
         if (card == null) {
             settleFloatingPage()
@@ -662,14 +670,14 @@ fun MiniBrowserScreen(
         floatCardScale = card.scale
         transition {
             launch { chromeAlpha.animateTo(0f, tween(120)) }
-            val spec = spring<Float>(stiffness = 300f, visibilityThreshold = 0.5f)
+            val spec = spring<Float>(stiffness = stiffness, visibilityThreshold = 0.5f)
             listOf(
-                launch { dockMorph.animateTo(0f, spring(stiffness = 300f, visibilityThreshold = 0.002f)) },
+                launch { dockMorph.animateTo(0f, spring(stiffness = stiffness, visibilityThreshold = 0.002f)) },
                 launch { poseX.animateTo(card.x, spec) },
                 launch { poseY.animateTo(card.y, spec, initialVelocity = velocity) },
-                launch { poseScale.animateTo(card.scale, spring(stiffness = 300f, visibilityThreshold = 0.001f)) },
+                launch { poseScale.animateTo(card.scale, spring(stiffness = stiffness, visibilityThreshold = 0.001f)) },
                 launch { poseBandCut.animateTo(card.cut, spec) },
-                launch { overviewReveal.animateTo(1f, spring(stiffness = 300f, visibilityThreshold = 0.002f)) },
+                launch { overviewReveal.animateTo(1f, spring(stiffness = stiffness, visibilityThreshold = 0.002f)) },
             ).joinAll()
             hiddenCardId = null
             pageFloats = false
@@ -727,7 +735,7 @@ fun MiniBrowserScreen(
             withFrameNanos { }
             var waited = 0
             while (cardPose() == null && waited++ < 15) withFrameNanos { }
-            if (pageFloats && !committingPull) landOnCard(0f)
+            if (pageFloats && !committingPull) landOnCard(0f, stiffness = 480f)
         }
     }
 
@@ -909,58 +917,82 @@ fun MiniBrowserScreen(
     }
 
     /**
-     * A blank sheet comes in from the right and grows to the whole screen while
-     * the deck parts around it. The address field follows it in.
+     * The overview's plus. The new page comes in over the overview on the same
+     * fog, so the ground stays as it is and only what the overview has on it
+     * fades away, while the new page's search rises.
      */
     fun openNewPage() {
+        // The dock is still fading: a second tap belongs to the same new page.
+        // A page still landing on its card waits too, or the new one would
+        // take over its pose.
+        if (excludedCardId != null || committingPull) return
         pages.releaseSwitchingOrder()
+        newPageFade.snap(0f)
         val arriving = pages.open(null)
-        // In its search from the start, so the flight shows no bar; the
-        // keyboard and the sheet come once it has landed.
-        arriving.opensWithSearch = false
-        arriving.holdsSearch = true
-        arriving.viewModel.beginAddressEdit()
+        arriving.openedFromTabSwitcher = true
+        arriving.startSearchHeld()
         // The deck stays as it was while it goes: no card joins it on the way out.
         excludedCardId = arriving.id
         overviewControls = false
-        val count = pages.store.pages.value.size
-        val last = (count - 1).coerceAtLeast(0).toFloat()
-        // The grid has no card after the last one beside the focus: there the
-        // new page grows out of the middle of the screen instead.
-        val beside = if (tabLayout == TabLayout.GRID) last else last - 1f
-        val card = PageDeckGeometry(screen, count, bottomBand, topBand, density.density).frame(last, beside)
-        val scale = if (screen.width > 0f) card.width / screen.width else 1f
-        floatCorner = deckCardCorner / scale
-        floatCardScale = scale
-        pageFloats = true
         transition {
-            poseX.snap(card.center.x - screen.width / 2f)
-            poseY.snap(card.bottom + bottomBand * scale - screen.height)
-            poseScale.snap(scale)
-            poseBandCut.snap(bottomBand)
             chromeAlpha.snap(0f)
-            // Building the WebView holds the main thread; the move starts after it.
-            var waited = 0
-            while (arriving.webView == null && waited++ < 40) withFrameNanos { }
-            withFrameNanos { }
-            val spec = spring<Float>(stiffness = 300f, visibilityThreshold = 0.5f)
+            arriving.releaseSearchOnceBuilt()
+            // The search is there at once; what it covers takes its time to go.
             listOf(
-                launch { poseX.animateTo(0f, spec) },
-                launch { poseY.animateTo(0f, spec) },
-                launch { poseScale.animateTo(1f, spring(stiffness = 300f, visibilityThreshold = 0.001f)) },
-                launch { poseBandCut.animateTo(0f, spec) },
-                launch { overviewReveal.animateTo(0f, spring(stiffness = 300f, visibilityThreshold = 0.002f)) },
+                launch { chromeAlpha.animateTo(1f, tween(180)) },
+                launch { newPageFade.animateTo(1f, tween(NewPageFadeMs)) },
             ).joinAll()
-            pageFloats = false
             showOverview = false
+            overviewReveal.snap(0f)
             excludedCardId = null
-            // Only now: the keyboard would stop the move dead in the middle.
-            // The sheet is still below the screen; it rises from there.
-            arriving.holdsSearch = false
-            chromeAlpha.snap(1f)
         }
-        // A flight cut short by another move must not leave the field waiting.
+        // Cut short by another move, the field must not be left waiting.
         move[0]?.invokeOnCompletion { arriving.holdsSearch = false }
+    }
+
+    /**
+     * A new page given up goes back to the overview it came from, the way it
+     * came: the fog stays, the cards fade in on it, and the search goes down.
+     * The page ends once it is out of sight.
+     */
+    fun returnToOverview(leaving: PageSession) {
+        // Already on its way: the keyboard reports the same ending again.
+        if (excludedCardId == leaving.id && overviewControls) return
+        leaving.leavingForTabSwitcher = true
+        // Given up before the cards were gone, they come back from there.
+        if (!showOverview) {
+            deckGeneration++
+            gridFrames.cells.clear()
+            newPageFade.snap(1f)
+        }
+        hiddenCardId = null
+        expandingCardId = null
+        pageFloats = false
+        committingPull = false
+        dockHandoff = false
+        excludedCardId = leaving.id
+        overviewControls = true
+        showOverview = true
+        transition {
+            cardExpansion.snapTo(0f)
+            poseX.snap(0f)
+            poseY.snap(0f)
+            poseScale.snap(1f)
+            poseBandCut.snap(0f)
+            aheadReveal.snapTo(1f)
+            overviewReveal.snap(1f)
+            listOf(
+                launch { searchDrop.animateTo(1f, tween(NewPageFadeMs)) },
+                launch { newPageFade.animateTo(0f, tween(NewPageFadeMs)) },
+            ).joinAll()
+            chromeAlpha.snap(0f)
+        }
+        // Also when another move cuts this one short.
+        move[0]?.invokeOnCompletion {
+            pages.discard(leaving.id)
+            if (excludedCardId == leaving.id) excludedCardId = null
+            searchDrop.snap(0f)
+        }
     }
 
     /** From home the overview fades in over the spaces; a recreated screen just comes back. */
@@ -1072,7 +1104,7 @@ fun MiniBrowserScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .zIndex(if (pageFloats || barOverDeck.value > 0f) 2f else 0f)
+                    .zIndex(if (pageFloats || barOverDeck.value > 0f || excludedCardId != null) 2f else 0f)
                     .graphicsLayer {
                         if (!pageFloats && barOverDeck.value > 0f) {
                             // Only the bar's strip comes over the deck; the
@@ -1124,13 +1156,16 @@ fun MiniBrowserScreen(
                     sendTabProvider = sendTabProvider,
                     essentials = essentials,
                     chromeAlpha = { chromeAlpha.value },
-                    // A new page flies in on its own color, not on its way there.
+                    chromeDrop = { searchDrop.value },
+                    groundAlpha = { if (excludedCardId != null) newPageFade.value else 1f },
+                    // A new page comes in on its own color, not on its way there.
                     colorArrives = excludedCardId != null,
                     onPullStart = ::beginPagePull,
                     onPullChange = ::updatePagePull,
                     onPullEnd = ::endPagePull,
                     onOpenOverview = ::openOverview,
                     onShowOverview = ::fadeOverviewIn,
+                    onReturnToOverview = ::returnToOverview,
                     onOpenDownloads = { downloadsVisible = true },
                     onLeave = ::leaveBrowser,
                 )
@@ -1232,7 +1267,8 @@ fun MiniBrowserScreen(
                         .align(Alignment.TopEnd)
                         .statusBarsPadding()
                         .padding(top = 8.dp, end = 16.dp)
-                        .zIndex(4f),
+                        .zIndex(4f)
+                        .graphicsLayer { alpha = if (excludedCardId != null) 1f - newPageFade.value else 1f },
                 )
             }
         }
@@ -1254,14 +1290,16 @@ fun MiniBrowserScreen(
             dockFade.animateTo(if (overviewControls) 1f else 0f, tween(200))
         }
         // Standing in for the page's dock it is whole: the morph is what changes.
-        val dockAlpha = if (dockHandoff) 1f else dockFade.value
+        // Under a search going down it is there from the start.
+        val underSearch = excludedCardId != null && overviewControls
+        val dockAlpha = if (dockHandoff || underSearch) 1f else dockFade.value
         if (showOverview && dockAlpha > 0f) {
             OverviewDock(
                 morph = if (dockHandoff) dockMorph.value else 0f,
                 pageCount = openPages.size,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .zIndex(3f)
+                    .zIndex(if (underSearch) 1.5f else 3f)
                     .graphicsLayer { alpha = dockAlpha },
                 onOpenHistory = { historyVisible = true },
                 onNewPage = ::openNewPage,
@@ -1594,6 +1632,10 @@ private fun BrowserPageScreen(
     essentials: List<SearchEssential>,
     /** The bar's opacity: it goes as the page becomes a card. */
     chromeAlpha: () -> Float,
+    /** How far the bar, with the search on it, has gone down off the screen, 0 to 1. */
+    chromeDrop: () -> Float,
+    /** The opacity of everything under the bar, for a new page coming in over the overview. */
+    groundAlpha: () -> Float,
     /** The page's color is there at once, with no blend from the page before. */
     colorArrives: Boolean,
     onPullStart: () -> Unit,
@@ -1602,6 +1644,8 @@ private fun BrowserPageScreen(
     onOpenOverview: () -> Unit,
     /** A page left without an address: the tab switcher over what is left. */
     onShowOverview: () -> Unit,
+    /** A new page given up that was opened from the tab switcher. */
+    onReturnToOverview: (PageSession) -> Unit,
     /** The downloads sheet, shown over the browser, not over a page. */
     onOpenDownloads: () -> Unit,
     /** The way out of the browser; with the spaces behind it the page closes instead. */
@@ -1640,6 +1684,9 @@ private fun BrowserPageScreen(
     // the bar with no coroutine in between. The spring on release takes it
     // over from wherever the finger let go.
     val pageSwipe = remember { DragValue(0f) }
+    /** A new page sliding in from the right, and how much of the way is left, 1 to 0. */
+    val arrivingId = remember { arrayOfNulls<String>(1) }
+    val arrivingWay = remember { DragValue(0f) }
     // A swipe or a pull has the finger. The address pill must not take the
     // release for a tap on itself: iOS guards its address button with the same
     // `swiping`/`pulling` flags.
@@ -1747,14 +1794,6 @@ private fun BrowserPageScreen(
         onDispose { viewModel.commitPendingPinSave() }
     }
 
-    // A page that slid in blank is in its search from its first frame: the
-    // bar it would have for a moment before is never seen.
-    fun arrivesInSearch(arriving: PageSession) {
-        if (!arriving.opensWithSearch) return
-        arriving.opensWithSearch = false
-        arriving.viewModel.beginAddressEdit()
-    }
-
     // A new page goes straight into the address field.
     LaunchedEffect(session.id) {
         // Not a locked private one: it has no address bar until it is open.
@@ -1807,8 +1846,8 @@ private fun BrowserPageScreen(
 
     /**
      * A new page nothing was typed into ends when its edit ends: a blank tab is
-     * never left behind. The page before it comes back, or the tab switcher
-     * when there is none; a page that loaded stays as it is.
+     * never left behind. What was there before comes back, the page or the tab
+     * switcher; a page that loaded stays as it is.
      */
     fun closeIfStillEmpty() {
         val previous = pages.store.neighbours().first
@@ -1817,10 +1856,13 @@ private fun BrowserPageScreen(
                 submitted = addressSubmitted,
                 loaded = state.currentUrl.isNotEmpty() || session.startUrl.isNotEmpty(),
                 previousExists = previous != null,
+                fromTabSwitcher = session.openedFromTabSwitcher,
             )
         ) {
             AddressEditExit.KEEP_PAGE -> Unit
-            AddressEditExit.SHOW_TAB_SWITCHER -> {
+            AddressEditExit.SHOW_TAB_SWITCHER -> if (previous != null) {
+                onReturnToOverview(session)
+            } else {
                 pages.discard(session.id)
                 onShowOverview()
             }
@@ -1881,7 +1923,9 @@ private fun BrowserPageScreen(
 
     /** One path for typed text, a tapped suggestion and a suggestion search. */
     fun openAddressTarget(target: String) {
-        if (target.isEmpty()) return
+        // A submit that comes in while the given-up page goes back to the
+        // tab switcher: the page is about to be discarded.
+        if (target.isEmpty() || session.leavingForTabSwitcher) return
         if (loadsInWebView(target)) {
             webView?.let { view ->
                 // A Hard Reload's no-cache mode is for that one load only: a
@@ -1901,6 +1945,19 @@ private fun BrowserPageScreen(
 
 
     fun finishAddressEdit() {
+        // Back to the tab switcher the search stays whole: it goes down with
+        // the keyboard, and the page ends with it.
+        val exit = AddressEditExit.of(
+            submitted = addressSubmitted,
+            loaded = state.currentUrl.isNotEmpty() || session.startUrl.isNotEmpty(),
+            previousExists = true,
+            fromTabSwitcher = session.openedFromTabSwitcher,
+        )
+        if (exit == AddressEditExit.SHOW_TAB_SWITCHER && pages.store.neighbours().first != null) {
+            hideAddressKeyboard()
+            onReturnToOverview(session)
+            return
+        }
         focusManager.clearFocus()
         keyboardController?.hide()
         viewModel.endAddressEdit()
@@ -1923,7 +1980,9 @@ private fun BrowserPageScreen(
     // them, so an empty new page does not stay behind a dismissed keyboard.
     // Only a keyboard that was up counts, or the field would end the moment it
     // opens, before the keys have risen.
-    val imeVisible = WindowInsets.isImeVisible
+    // Told as they set off, not once they are gone: what the edit's end brings
+    // moves with them.
+    val imeVisible = WindowInsets.imeAnimationTarget.getBottom(LocalDensity.current) > 0
     var imeWasUp by remember { mutableStateOf(false) }
     LaunchedEffect(state.isAddressFocused, imeVisible) {
         if (!state.isAddressFocused) {
@@ -2200,7 +2259,34 @@ private fun BrowserPageScreen(
                 val moved = pageSwipe.value
                 val leaving = PageSwipeMotion.leaves(moved, velocity, span)
                 val target = if (moved < 0) nextPage else previousPage
-                if (leaving && (target != null || (moved < 0 && offersNewPage))) {
+                if (leaving && target == null && moved < 0 && offersNewPage) {
+                    // Past the last page the new one opens as the finger lets
+                    // go, not once the slide is over: its search comes up while
+                    // it slides in, the same as the dock's plus.
+                    Haptics.perform(context, Haptics.Kind.SELECTION)
+                    colorJumps = true
+                    // A whole page ahead of the swipe: the old page sees no
+                    // change until the new one is composed, and the new one
+                    // then sits exactly where the finger left it. The page on
+                    // screen may be an earlier arrival: it no longer is one.
+                    arrivingId[0] = null
+                    arrivingWay.snap(1f)
+                    val arriving = pages.open(null)
+                    arrivingId[0] = arriving.id
+                    arriving.startSearchHeld()
+                    try {
+                        while (shownSession.id != arriving.id) withFrameNanos { }
+                        // Same spot, now in the arrival's terms.
+                        val way = (moved + span) / span
+                        pageSwipe.snap(0f)
+                        arrivingWay.snap(way)
+                        arriving.releaseSearchOnceBuilt()
+                        arrivingWay.animateTo(0f, NewPageSlideSpring, initialVelocity = velocity / span)
+                    } finally {
+                        arriving.holdsSearch = false
+                        colorJumps = false
+                    }
+                } else if (leaving && target != null) {
                     Haptics.perform(context, Haptics.Kind.SELECTION)
                     pageSwipe.animateTo(
                         if (moved < 0) -span else span,
@@ -2208,19 +2294,10 @@ private fun BrowserPageScreen(
                         initialVelocity = velocity,
                     )
                     colorJumps = true
-                    if (target != null) {
-                        // No frame between these: the page is already where it
-                        // belongs, and with the swipe still applied both pages
-                        // would sit off screen.
-                        pages.activate(target.id)
-                    } else {
-                        // A new page has yet to be composed. The old one only
-                        // comes off the swipe once it has taken over, its color
-                        // included, or it is back on screen for a moment.
-                        val arriving = pages.open(null).also(::arrivesInSearch).id
-                        while (shownSession.id != arriving) withFrameNanos { }
-                        withFrameNanos { }
-                    }
+                    // No frame between these: the page is already where it
+                    // belongs, and with the swipe still applied both pages
+                    // would sit off screen.
+                    pages.activate(target.id)
                     pageSwipe.snap(0f)
                     withFrameNanos { }
                     withFrameNanos { }
@@ -2258,29 +2335,35 @@ private fun BrowserPageScreen(
         pages.slideTarget = null
     }
 
-    // The dock's plus: the page slides off to the left and a blank one takes
-    // its place, the same as swiping the bar past the last page. An empty page
-    // needs no new one: its search opens instead.
+    // The dock's plus: the new page is there at once and its search rises, while
+    // the page before slides off to the left. An empty page needs no new one:
+    // its search opens instead.
     val openNewPageFromBar: () -> Unit = {
         if (effectiveUrl.isEmpty()) {
             viewModel.beginAddressEdit()
         } else {
             viewModel.collapseMenu()
+            Haptics.perform(context, Haptics.Kind.SELECTION)
+            // The page on screen is the one before the new one, also right
+            // after a swipe.
+            pages.releaseSwitchingOrder()
             scope.launch {
-                Haptics.perform(context, Haptics.Kind.SELECTION)
-                // Only past the last page is the blank sheet what slides in;
-                // elsewhere the next page would show, so it just appears.
-                if (nextPage == null) {
-                    pageSwipe.animateTo(-(paneWidth + pageGapPx), PageSpring)
-                }
                 colorJumps = true
-                val arriving = pages.open(null).also(::arrivesInSearch).id
-                while (shownSession.id != arriving) withFrameNanos { }
-                withFrameNanos { }
-                pageSwipe.snap(0f)
-                withFrameNanos { }
-                withFrameNanos { }
-                colorJumps = false
+                // One page to the right from its first frame on, which leaves
+                // the old page exactly where it is (see the stack's offset).
+                // The page on screen may be an earlier arrival: no longer.
+                arrivingId[0] = null
+                arrivingWay.snap(1f)
+                val arriving = pages.open(null)
+                arrivingId[0] = arriving.id
+                arriving.startSearchHeld()
+                try {
+                    arriving.releaseSearchOnceBuilt()
+                    arrivingWay.animateTo(0f, NewPageSlideSpring)
+                } finally {
+                    arriving.holdsSearch = false
+                    colorJumps = false
+                }
             }
         }
     }
@@ -2289,7 +2372,21 @@ private fun BrowserPageScreen(
     // empty, and while a loaded page steps back for the address. Otherwise it
     // is fully transparent and the page's own plate shows.
     val recededBackdrop = Modifier
-        .nebelwaldBackground(alpha = { if (showsEmptyPage) 1f else 0f })
+        .nebelwaldBackground(alpha = { if (showsEmptyPage) groundAlpha() else 0f })
+        // The page before a new one takes the status bar's strip along in its
+        // own color. Below the strip the page itself covers this.
+        .drawBehind {
+            val way = if (arrivingId[0] == session.id) arrivingWay.value else 0f
+            if (way > 0f && previousPageColor != null) {
+                drawRoundRect(
+                    color = previousPageColor,
+                    topLeft = Offset((way - 1f) * (paneWidth + pageGapPx), 0f),
+                    size = Size(size.width, size.height / 2f),
+                    // Square while it still fills the screen.
+                    cornerRadius = CornerRadius(28.dp.toPx() * ((1f - way) * 8f).coerceAtMost(1f)),
+                )
+            }
+        }
         // The page steps back into the dark: one flat ground behind the card,
         // status bar included, so the area above the card, beside it and
         // beside the address panel are all the same colour.
@@ -2303,7 +2400,8 @@ private fun BrowserPageScreen(
     Surface(
         modifier = modifier
             .fillMaxSize()
-            .drawBehind { drawRect(livePageColor()) }
+            // Under the fog anyway while that still fades in.
+            .drawBehind { if (groundAlpha() >= 1f) drawRect(livePageColor()) }
             .then(recededBackdrop),
         color = Color.Transparent,
     ) {
@@ -2331,7 +2429,11 @@ private fun BrowserPageScreen(
                 }
             }
             val ridesKeyboard = state.isAddressFocused || keyboardCarriesBar
-            Column(Modifier.fillMaxSize()) {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .then(if (colorArrives) Modifier.graphicsLayer { alpha = groundAlpha() } else Modifier),
+            ) {
             // Page pane: the page ends where the collapsed bar begins. The open
             // menu draws over the page instead of pushing it up.
             Box(
@@ -2411,7 +2513,10 @@ private fun BrowserPageScreen(
                         active = session,
                         requests = requests,
                         pageVisible = pageVisible,
-                        offset = { pageSwipe.value },
+                        offset = {
+                            val ahead = if (arrivingId[0] == session.id) arrivingWay.value else 0f
+                            pageSwipe.value + ahead * (paneWidth + pageGapPx)
+                        },
                         gap = pageGapPx,
                         offersNewPage = offersNewPage,
                         blockingSettings = blockingSettings,
@@ -2730,7 +2835,10 @@ private fun BrowserPageScreen(
                 exit = slideOutVertically(targetOffsetY = { it }),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .graphicsLayer { alpha = chromeAlpha() }
+                    .graphicsLayer {
+                        alpha = chromeAlpha()
+                        translationY = chromeDrop() * (size.height + 48.dp.toPx())
+                    }
                     // Only the address composer rides the keyboard. A page
                     // field must not push the whole bar up into the page.
                     .then(if (ridesKeyboard) Modifier.imePadding() else Modifier),
@@ -2786,10 +2894,7 @@ private fun BrowserPageScreen(
                         onCancelAddressEdit = {
                             AddressEditClose.run(
                                 hideKeyboard = ::hideAddressKeyboard,
-                                then = {
-                                    viewModel.endAddressEdit()
-                                    focusManager.clearFocus()
-                                },
+                                then = ::finishAddressEdit,
                             )
                         },
                         onSubmitAddress = { input ->
@@ -3090,6 +3195,27 @@ private fun BrowserPageScreen(
  */
 private val PageSpring = spring<Float>(stiffness = 500f, visibilityThreshold = 3f)
 
+/** The page before sliding off a new one, as a share of the way. */
+private val NewPageSlideSpring = spring<Float>(stiffness = 440f, visibilityThreshold = 0.002f)
+
+/** How long the overview's content takes to fade for a new page. */
+private const val NewPageFadeMs = 250
+
+/** In its search from the first frame, with the sheet and the keyboard still waiting. */
+private fun PageSession.startSearchHeld() {
+    opensWithSearch = false
+    holdsSearch = true
+    viewModel.beginAddressEdit()
+}
+
+/** Building the WebView holds the main thread; the search and every move start after it. */
+private suspend fun PageSession.releaseSearchOnceBuilt() {
+    var waited = 0
+    while (webView == null && waited++ < 40) withFrameNanos { }
+    withFrameNanos { }
+    holdsSearch = false
+}
+
 /** The plate color a page brings with it. */
 private fun peekColor(session: PageSession, surface: Color): Color {
     val state = session.viewModel.state.value
@@ -3217,8 +3343,10 @@ private fun PageStack(
                             // Kept alive, out of sight.
                             else -> size.width * 3
                         }
-                        // Rounded like the screen while it slides off towards a new page.
-                        val leaving = offersNewPage && session.id == active.id && offset() < 0f
+                        // Rounded like the screen while it slides off towards a new
+                        // page, or comes back from one.
+                        val leaving = offersNewPage && session.id == active.id && offset() < 0f ||
+                            session.id == previousId && offset() > 0f && offset() < step && active.isBlank(active.viewModel.state.value)
                         shape = if (leaving) pageCorners else RectangleShape
                         clip = leaving
                     },
