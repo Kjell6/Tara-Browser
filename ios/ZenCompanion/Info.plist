@@ -57,7 +57,7 @@
 		<true/>
 	</dict>
 	<key>NSCameraUsageDescription</key>
-	<string>Websites you allow in the browser can use your camera.</string>
+	<string>Take a photo to search with, or let websites you allow use your camera.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Tara uses Face ID to unlock your private tabs.</string>
 	<key>NSLocalNetworkUsageDescription</key>

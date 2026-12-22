@@ -69,6 +69,9 @@ struct MiniBrowserView: View {
     /// The address field is open for a new split's second half: what is picked
     /// or typed opens there, not in the page already on screen.
     @State private var searchesForSplit = false
+    /// A picture is being picked for the search: the keyboard is away for the
+    /// picker, and the edit goes on behind it.
+    @State private var pickingSearchImage = false
     /// Chrome springs stay off while the sheet presents, so the address bar
     /// rides the sheet instead of running a second animation.
     @State private var animateAddressChrome = false
@@ -605,6 +608,10 @@ struct MiniBrowserView: View {
         )
     }
 
+    /// The same from the top, for a notice during an edit. Only a split runs
+    /// under the status bar.
+    private var noticeDrop: CGFloat { (splitShowing ? safeTop : 0) + 8 }
+
     /// A page without a theme color takes the app's normal background, so the
     /// browser starts on the same surface as the Settings sheet. The web view
     /// paints its own page over it.
@@ -848,6 +855,7 @@ struct MiniBrowserView: View {
                         onBeginAddressEdit: beginAddressEditing,
                         onCancel: cancelAddressEditing,
                         onSubmit: submitAddress,
+                        onImageSearch: offersImageSearch ? pickSearchImage : nil,
                         onReturnToOpener: returnToOpener,
                         onSwipeStart: beginSwipe,
                         onSwipeEnd: finishSwipe,
@@ -1202,8 +1210,10 @@ struct MiniBrowserView: View {
                     pinNoticeToast(notice)
                         .frame(maxWidth: MiniBrowserChromeMetrics.maxWidth)
                         .padding(.horizontal, 20)
-                        .padding(.bottom, noticeLift)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                        // The search and its keyboard cover the bottom, so a
+                        // notice during an edit shows at the top.
+                        .padding(addressEditing ? .top : .bottom, addressEditing ? noticeDrop : noticeLift)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: addressEditing ? .top : .bottom)
                         .environment(\.colorScheme, barScheme)
                         .zIndex(5)
                 }
@@ -1442,7 +1452,7 @@ struct MiniBrowserView: View {
                     // label only after that update, so the text write cannot
                     // hit a live editor.
                     DispatchQueue.main.async {
-                        guard !isAddressFocused else { return }
+                        guard !isAddressFocused, !pickingSearchImage else { return }
                         let ending = addressEnding
                         addressEnding = nil
                         guard ending != nil else {
@@ -3344,6 +3354,41 @@ private extension MiniBrowserView {
         // and a text change in between must not start a suggest request.
         model.submitAddress()
         endAddressEditing(afterSubmit: true)
+    }
+
+    private var offersImageSearch: Bool {
+        !searchesForSplit && ImageSearchEngine.offered(engineID: AppServices.searchEngine.current.id) != nil
+    }
+
+    /// Picks a picture and searches with it. Given up, the field and its
+    /// keyboard are back as they were.
+    private func pickSearchImage(from source: ImageSearchSource) {
+        guard !pickingSearchImage else { return }
+        let target = model
+        pickingSearchImage = true
+        editingAddress = true
+        Task {
+            let outcome = await ImageSearchPicker.pick(from: source)
+            var search: ImageSearch?
+            if case .picked(let jpeg) = outcome,
+               let engine = ImageSearchEngine.offered(engineID: AppServices.searchEngine.current.id) {
+                search = ImageSearch(engine: engine, jpeg: jpeg)
+            }
+            pickingSearchImage = false
+            // The tab may have changed behind the picker.
+            guard model === target, addressEditing else { return }
+            if let search {
+                model.searchImage(search)
+                endAddressEditing(afterSubmit: true)
+                return
+            }
+            isAddressFocused = true
+            switch outcome {
+            case .failed: model.showNotice(String(localized: "browser.image_search.failed"))
+            case .cameraOff: model.showNotice(String(localized: "browser.permission.camera_off"))
+            case .picked, .cancelled: break
+            }
+        }
     }
 
     private func pickSuggestion(_ suggestion: String) {

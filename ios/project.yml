@@ -70,7 +70,7 @@ targets:
         # Asked only after a website in the browser wants them and the reader allows it.
         # Asked only when "Lock with Face ID" is turned on in Settings → Tabs.
         NSFaceIDUsageDescription: Tara uses Face ID to unlock your private tabs.
-        NSCameraUsageDescription: Websites you allow in the browser can use your camera.
+        NSCameraUsageDescription: Take a photo to search with, or let websites you allow use your camera.
         NSMicrophoneUsageDescription: Websites you allow in the browser can use your microphone.
         NSLocationWhenInUseUsageDescription: Websites you allow in the browser can use your location.
         # Asked only when a long press on an image saves it to the photo library.

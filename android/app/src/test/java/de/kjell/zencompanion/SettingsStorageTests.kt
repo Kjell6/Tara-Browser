@@ -44,6 +44,8 @@ class SettingsStorageTests {
     @Test
     fun newPreferencesPersist() {
         val repository = repository()
+        assertFalse(repository.load().imageSearch)
+        repository.setImageSearch(true)
         repository.setTabLayout(TabLayout.GRID)
         repository.setPageZoom(150)
         repository.setRequestDesktopSite(true)
@@ -55,6 +57,7 @@ class SettingsStorageTests {
         assertEquals(150, state.pageZoom)
         assertTrue(state.requestDesktopSite)
         assertFalse(state.linkPreviews)
+        assertTrue(state.imageSearch)
         assertTrue(state.openSpaceLinksExternally)
     }
 

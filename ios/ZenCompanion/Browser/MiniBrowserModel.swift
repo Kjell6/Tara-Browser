@@ -1203,7 +1203,24 @@ final class MiniBrowserModel {
             return
         }
         appLoadAt = CACurrentMediaTime()
+        // Also a retry of a failed upload: the picture goes out again.
+        if let imageSearch, imageSearch.url == url {
+            webView?.load(imageSearch.request())
+            return
+        }
         webView?.load(URLRequest(url: url))
+    }
+
+    /// The picture to post when the page opens its engine's upload address.
+    /// Let go once the result is there.
+    @ObservationIgnored var imageSearch: ImageSearch?
+
+    /// Searches with a picture, picked in the address field.
+    func searchImage(_ search: ImageSearch) {
+        suggestionsSuspended = true
+        cancelSuggestionRequest()
+        imageSearch = search
+        load(url: search.url)
     }
 
     /// When the app itself last sent the page somewhere (the address bar, a
@@ -2354,6 +2371,7 @@ final class MiniBrowserModel {
     func pageDidCommit(loadedUnderCertificateException: Bool) {
         self.loadedUnderCertificateException = loadedUnderCertificateException
         upgradedLoad = nil
+        imageSearch = nil
         clearPageError()
         countedResources.removeAll()
         checkedResources = 0
@@ -2624,7 +2642,7 @@ final class MiniBrowserModel {
             }
             return
         }
-        guard ignoringCache else {
+        guard ignoringCache, imageSearch == nil else {
             load(url: failedURL)
             return
         }

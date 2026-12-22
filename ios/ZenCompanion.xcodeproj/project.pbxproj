@@ -447,6 +447,7 @@
 		FC405F58875BD60AA2929648 /* SplitView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F86721ED4D23239873697119 /* SplitView.swift */; };
 		FCA2F74D8999134F51A25CE9 /* WidgetData.swift in Sources */ = {isa = PBXBuildFile; fileRef = BAA4964B75AEC11DDE29B322 /* WidgetData.swift */; };
 		FCFBE70ACFD30322E98F0EA2 /* BrowserImportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C089E88C8F0A380598A980DD /* BrowserImportTests.swift */; };
+		A1C05EA2C41B4E0F9D7721B1 /* ImageSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C05EA2C41B4E0F9D7721B0 /* ImageSearch.swift */; };
 		FD135B8434F1AD91CC979770 /* SearchLayerParts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62DD86E523B1336FD99511B8 /* SearchLayerParts.swift */; };
 		FE06202E3F741C1C66790ED2 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = C53BD987A38B8D8B3D8D53EE /* Localizable.xcstrings */; };
 		FE63AF30C3468055CDBDEBCA /* AppIconGlow.icon in Resources */ = {isa = PBXBuildFile; fileRef = 76B32171761D97540705AE82 /* AppIconGlow.icon */; };
@@ -627,6 +628,7 @@
 		619A4F4BD66E8D3DE972151D /* http-get-stuck-offset.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "http-get-stuck-offset.json"; sourceTree = "<group>"; };
 		61A0A1D1D9B1263A71B9242E /* WebPushECE.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebPushECE.swift; sourceTree = "<group>"; };
 		61CD7C0CEABDEDF613DA8E22 /* hawk-authorization-resource.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "hawk-authorization-resource.json"; sourceTree = "<group>"; };
+		A1C05EA2C41B4E0F9D7721B0 /* ImageSearch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageSearch.swift; sourceTree = "<group>"; };
 		62DD86E523B1336FD99511B8 /* SearchLayerParts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchLayerParts.swift; sourceTree = "<group>"; };
 		63BB12A75A3AA5B90931A580 /* BrowserDownloadHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserDownloadHistory.swift; sourceTree = "<group>"; };
 		63D3F179AA4CFC003509DDEB /* BrowserModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserModelTests.swift; sourceTree = "<group>"; };
@@ -1079,6 +1081,7 @@
 				2E4D313AEB97480C7FAC8F1F /* PopupBlocking.swift */,
 				06BA94ADDFF8853F002C0EC7 /* PrivateTabLock.swift */,
 				7F2781FC926A297F91FE8E90 /* SearchEssentialsGrid.swift */,
+				A1C05EA2C41B4E0F9D7721B0 /* ImageSearch.swift */,
 				62DD86E523B1336FD99511B8 /* SearchLayerParts.swift */,
 				000382D0A6923C670C285088 /* SendTabInbox.swift */,
 				9DAB68AB04F141AF225CA0BD /* SitePermissions.swift */,
@@ -1848,6 +1851,7 @@
 				A3EF1E29AA651CB21DFC02C8 /* SearchEngine.swift in Sources */,
 				EF90F60980C8B30590811DAA /* SearchEssentials.swift in Sources */,
 				43509754F62AA98E8BCD04F0 /* SearchEssentialsGrid.swift in Sources */,
+				A1C05EA2C41B4E0F9D7721B1 /* ImageSearch.swift in Sources */,
 				FD135B8434F1AD91CC979770 /* SearchLayerParts.swift in Sources */,
 				854921EA1E7D73189D88CC97 /* SendTab.swift in Sources */,
 				9E3065E25C2F4EC5E5552F31 /* SendTabInbox.swift in Sources */,

@@ -2625,6 +2625,8 @@ struct MiniBrowserTopBar: View {
     var onBeginAddressEdit: () -> Void
     var onCancel: () -> Void
     var onSubmit: () -> Void
+    /// Searches with a picture. Nil where only an address is asked for.
+    var onImageSearch: ((ImageSearchSource) -> Void)?
     /// Back with nothing left to go back to, on a page a link opened.
     var onReturnToOpener: () -> Void
     var onSwipeStart: () -> Void
@@ -3047,10 +3049,15 @@ struct MiniBrowserTopBar: View {
             )
             if !model.addressText.isEmpty {
                 clearButton
-            } else if model.opensWithSearch, page != nil {
-                // Nothing typed into a new page yet: the slot of the clear
-                // button chooses whether the page opens private.
-                incognitoButton
+            } else {
+                if let onImageSearch {
+                    imageSearchButton(onImageSearch)
+                }
+                if model.opensWithSearch, page != nil {
+                    // Nothing typed into a new page yet: the slot of the clear
+                    // button chooses whether the page opens private.
+                    incognitoButton
+                }
             }
         }
         .padding(.leading, 16)
@@ -3060,6 +3067,8 @@ struct MiniBrowserTopBar: View {
         .padding(.trailing, 2)
         .frame(minHeight: barHeight)
         .floatingGlassField()
+        // Named as a group, so the buttons inside keep their own names.
+        .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("browser.search_placeholder"))
         .onAppear {
             // The field is created before it can become first responder.
@@ -3088,6 +3097,14 @@ struct MiniBrowserTopBar: View {
         }
         .buttonStyle(GlyphPressStyle())
         .accessibilityLabel(Text("browser.clear_search"))
+    }
+
+    /// A picture in place of words. Only in the empty field: the first letter
+    /// gives the room back to the text.
+    private func imageSearchButton(_ search: @escaping (ImageSearchSource) -> Void) -> some View {
+        ImageSearchButton(ink: ink, onPick: search)
+            .frame(width: 40, height: barHeight)
+            .accessibilityLabel(Text("browser.image_search"))
     }
 
     /// Open eyes for a normal page; lowered lids once it is private. The

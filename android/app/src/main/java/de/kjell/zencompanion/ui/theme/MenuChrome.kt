@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.PopupProperties
 
 /**
  * The Expressive Material 3 menu, in the app's colors.
@@ -66,6 +67,8 @@ internal fun ZenMenu(
     modifier: Modifier = Modifier,
     /** Where the popup opens; the row's own corner by default. */
     positionProvider: DropdownMenuPopupPositionProvider? = null,
+    /** Off, the keyboard stays up behind the menu. */
+    takesFocus: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     // A menu is placed once, at the anchor it was opened from. A turn or a
@@ -84,6 +87,7 @@ internal fun ZenMenu(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
         modifier = modifier,
+        properties = PopupProperties(focusable = takesFocus),
         popupPositionProvider = positionProvider
             ?: MenuDefaults.rememberDropdownMenuPopupPositionProvider(MenuAnchorPosition.Below),
     ) {

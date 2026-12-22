@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import de.kjell.zencompanion.data.ImageSearch
 
 /** The name the page's script knows the media bridge by. */
 internal const val MEDIA_BRIDGE_NAME = "TaraMedia"
@@ -550,7 +551,29 @@ internal class PlaybackWebView(context: Context) : WebView(context) {
      */
     var addressRewrite: ((String) -> String?)? = null
 
+    /**
+     * The picture on its way to a search engine, kept until the result is in
+     * the page: an upload that failed is tried again with it.
+     */
+    private var imageSearch: ImageSearch? = null
+
+    fun searchImage(search: ImageSearch) {
+        imageSearch = search
+        // At the engine's own address, so the bar and an error name it.
+        loadDataWithBaseURL(search.url, search.formPage(), "text/html", "utf-8", search.url)
+    }
+
+    /** A document took the page; the upload's own page is not the result yet. */
+    fun documentCommitted(url: String?) {
+        if (url != imageSearch?.url) imageSearch = null
+    }
+
     override fun loadUrl(url: String) {
+        imageSearch?.takeIf { it.url == url }?.let {
+            searchImage(it)
+            return
+        }
+        imageSearch = null
         super.loadUrl(addressRewrite?.invoke(url) ?: url)
     }
 

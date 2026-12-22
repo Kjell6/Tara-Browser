@@ -226,6 +226,8 @@ data class PreferencesState(
     val requestDesktopSite: Boolean = false,
     /** Long-pressing a link shows a preview of the page. */
     val linkPreviews: Boolean = true,
+    /** The address field offers a search with an image. */
+    val imageSearch: Boolean = false,
 )
 
 /**
@@ -252,6 +254,7 @@ interface PreferencesRepository {
     fun setPageZoom(zoom: Int)
     fun setRequestDesktopSite(enabled: Boolean)
     fun setLinkPreviews(enabled: Boolean)
+    fun setImageSearch(enabled: Boolean)
     fun syncSetupHintDismissed(): Boolean
     fun setSyncSetupHintDismissed(dismissed: Boolean)
     fun didRequestReview(): Boolean
@@ -284,6 +287,7 @@ internal class AndroidPreferencesRepository(private val context: Context) : Pref
         pageZoom = BrowserSettings.getPageZoom(context),
         requestDesktopSite = BrowserSettings.getRequestDesktopSite(context),
         linkPreviews = BrowserSettings.getLinkPreviews(context),
+        imageSearch = BrowserSettings.getImageSearch(context),
     )
 
     override fun setSearchEngine(engine: SearchEngine) = SearchEngines.set(context, engine)
@@ -335,6 +339,9 @@ internal class AndroidPreferencesRepository(private val context: Context) : Pref
 
     override fun setLinkPreviews(enabled: Boolean) =
         BrowserSettings.setLinkPreviews(context, enabled)
+
+    override fun setImageSearch(enabled: Boolean) =
+        BrowserSettings.setImageSearch(context, enabled)
 
     override fun syncSetupHintDismissed(): Boolean =
         onboardingPrefs().getBoolean(KEY_DISMISSED_SYNC_SETUP, false)
@@ -1120,6 +1127,11 @@ class AppViewModel(
     fun setLinkPreviews(enabled: Boolean) {
         preferencesRepository.setLinkPreviews(enabled)
         _preferences.value = _preferences.value.copy(linkPreviews = enabled)
+    }
+
+    fun setImageSearch(enabled: Boolean) {
+        preferencesRepository.setImageSearch(enabled)
+        _preferences.value = _preferences.value.copy(imageSearch = enabled)
     }
 
     /**

@@ -13,6 +13,8 @@ enum PreferenceKeys {
     static let didRequestReview = "didRequestReview"
     static let didArmReviewPrompt = "didArmReviewPrompt"
     static let selectedSearchEngine = "selected_search_engine"
+    /// The address field offers a search with an image. Off until turned on.
+    static let imageSearch = "image_search"
     /// Links opened from the synced spaces drawer go to the default browser.
     /// Replaces the old global external-browser value, which is read once to
     /// carry an existing choice over.

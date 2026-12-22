@@ -491,6 +491,7 @@ internal fun MiniBrowserWebView(
             val documentTookPage = { committedView: WebView?, committedUrl: String? ->
                 if (awaitingDocumentCommit) {
                     awaitingDocumentCommit = false
+                    (committedView as? PlaybackWebView)?.documentCommitted(committedUrl)
                     // The page's own certificate decides, not an SSL error that
                     // a reload (Chromium remembers the proceed) never raises.
                     val certificateException = documentUsesCertificateException(

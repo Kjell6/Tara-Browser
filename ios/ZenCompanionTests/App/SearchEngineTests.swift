@@ -1,3 +1,4 @@
+import ImageIO
 import XCTest
 
 @testable import ZenCompanion
@@ -24,6 +25,61 @@ final class SearchEngineTests: XCTestCase {
             defaults.removeObject(forKey: selectedKey)
             defaults.removeObject(forKey: customKey)
         }
+    }
+
+    // MARK: - Image search
+
+    @MainActor
+    func testImageSearchIsOfferedOnlyOnceTurnedOnAndOnlyWhereItWorks() {
+        let preferences = FakePreferences()
+        for engine in SearchEngines.builtIn {
+            XCTAssertNil(ImageSearchEngine.offered(engineID: engine.id, preferences: preferences))
+        }
+
+        preferences.setBool(true, PreferenceKeys.imageSearch, scope: .standard)
+        XCTAssertEqual(ImageSearchEngine.offered(engineID: "google", preferences: preferences), .google)
+        XCTAssertEqual(ImageSearchEngine.offered(engineID: "bing", preferences: preferences), .bing)
+        for id in ["duckduckgo", "ecosia", "brave", UUID().uuidString] {
+            XCTAssertNil(ImageSearchEngine.offered(engineID: id, preferences: preferences))
+        }
+    }
+
+    func testImageSearchPostsThePictureAsAForm() throws {
+        let jpeg = Data([0xFF, 0xD8, 0x00, 0xFF])
+        let google = ImageSearch(engine: .google, jpeg: jpeg).request(boundary: "b")
+        XCTAssertEqual(google.httpMethod, "POST")
+        XCTAssertEqual(google.value(forHTTPHeaderField: "Content-Type"), "multipart/form-data; boundary=b")
+        let body = try XCTUnwrap(google.httpBody)
+        XCTAssertNotNil(body.range(of: Data("name=\"encoded_image\"".utf8)))
+        XCTAssertNotNil(body.range(of: jpeg))
+        XCTAssertTrue(body.suffix(9) == Data("\r\n--b--\r\n".utf8))
+        let bing = try XCTUnwrap(ImageSearch(engine: .bing, jpeg: jpeg).request(boundary: "b").httpBody)
+        XCTAssertNotNil(bing.range(of: jpeg.base64EncodedData()))
+    }
+
+    func testImageSearchScalesDownAndDropsThePlace() throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let photo = UIGraphicsImageRenderer(size: CGSize(width: 3000, height: 1500), format: format).image {
+            UIColor.red.setFill()
+            $0.fill(CGRect(x: 0, y: 0, width: 3000, height: 1500))
+        }
+        let tagged = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(tagged, "public.jpeg" as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, try XCTUnwrap(photo.cgImage), [
+            kCGImagePropertyGPSDictionary: [kCGImagePropertyGPSLatitude: 53.4, kCGImagePropertyGPSLatitudeRef: "N"]
+        ] as CFDictionary)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+
+        func properties(_ data: Data) throws -> [CFString: Any] {
+            let source = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil))
+            return try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
+        }
+        XCTAssertNotNil(try properties(tagged as Data)[kCGImagePropertyGPSDictionary])
+        let sent = try properties(try XCTUnwrap(ImageSearch.jpeg(from: tagged as Data)))
+        XCTAssertNil(sent[kCGImagePropertyGPSDictionary])
+        XCTAssertEqual(sent[kCGImagePropertyPixelWidth] as? Int, 1200)
+        XCTAssertEqual(sent[kCGImagePropertyPixelHeight] as? Int, 600)
     }
 
     // MARK: - Catalogue

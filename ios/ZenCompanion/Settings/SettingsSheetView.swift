@@ -776,6 +776,7 @@ private struct SettingsSubpage<Content: View>: View {
 private struct SearchSettingsPage: View {
     @Bindable var model: SettingsModel
     let scheme: ColorScheme
+    @AppStorage(PreferenceKeys.imageSearch) private var imageSearch = false
 
     var body: some View {
         SettingsSubpage(title: "settings.search_engine", scheme: scheme) {
@@ -800,6 +801,18 @@ private struct SearchSettingsPage: View {
                 .buttonStyle(PressedButtonStyle())
             }
             .groupedCard(scheme)
+
+            // Only for an engine that takes pictures.
+            if ImageSearchEngine(engineID: model.selectedSearchEngine.id) != nil {
+                SettingsToggleRow(
+                    title: "settings.image_search",
+                    systemImage: "photo.badge.magnifyingglass",
+                    scheme: scheme,
+                    subtitle: "settings.image_search.footer \(model.selectedSearchEngine.displayName)",
+                    isOn: $imageSearch
+                )
+                .groupedCard(scheme)
+            }
         }
     }
 
