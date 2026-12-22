@@ -1347,7 +1347,8 @@ private extension MiniBrowserView {
         searchBelowScreen = !reduceMotion
         Task { @MainActor in
             try? await Task.sleep(for: delay)
-            guard searchBelowScreen else { return }
+            // A search already going back down is not raised again.
+            guard searchBelowScreen, !searchLeaves else { return }
             withAnimation(.spring(duration: 0.35, bounce: 0)) { searchBelowScreen = false }
         }
     }

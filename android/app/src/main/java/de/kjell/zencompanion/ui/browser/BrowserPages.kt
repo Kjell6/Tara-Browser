@@ -206,6 +206,8 @@ class PageSession(
     var opensWithSearch = false
     /** A new tab opened from the tab switcher: given up, it leads back there. */
     var openedFromTabSwitcher = false
+    /** Given up and on its way back to the tab switcher: nothing loads in it anymore. */
+    var leavingForTabSwitcher = false
     /**
      * A new page is in its search already, but the keyboard and the sheet wait
      * until its WebView stands: building it would stop them halfway.

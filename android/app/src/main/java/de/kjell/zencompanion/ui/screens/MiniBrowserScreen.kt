@@ -923,7 +923,9 @@ fun MiniBrowserScreen(
      */
     fun openNewPage() {
         // The dock is still fading: a second tap belongs to the same new page.
-        if (excludedCardId != null) return
+        // A page still landing on its card waits too, or the new one would
+        // take over its pose.
+        if (excludedCardId != null || committingPull) return
         pages.releaseSwitchingOrder()
         newPageFade.snap(0f)
         val arriving = pages.open(null)
@@ -956,6 +958,7 @@ fun MiniBrowserScreen(
     fun returnToOverview(leaving: PageSession) {
         // Already on its way: the keyboard reports the same ending again.
         if (excludedCardId == leaving.id && overviewControls) return
+        leaving.leavingForTabSwitcher = true
         // Given up before the cards were gone, they come back from there.
         if (!showOverview) {
             deckGeneration++
@@ -1920,7 +1923,9 @@ private fun BrowserPageScreen(
 
     /** One path for typed text, a tapped suggestion and a suggestion search. */
     fun openAddressTarget(target: String) {
-        if (target.isEmpty()) return
+        // A submit that comes in while the given-up page goes back to the
+        // tab switcher: the page is about to be discarded.
+        if (target.isEmpty() || session.leavingForTabSwitcher) return
         if (loadsInWebView(target)) {
             webView?.let { view ->
                 // A Hard Reload's no-cache mode is for that one load only: a
