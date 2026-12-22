@@ -403,6 +403,21 @@ final class OpenPagesTests: XCTestCase {
         XCTAssertTrue(pages.pages.isEmpty)
     }
 
+    func testCancellingANewPageFromTheOverviewLeadsBackThere() {
+        let pages = store()
+        let first = pages.open(url: a)
+        let last = pages.open(url: b)
+        let blank = pages.open(url: nil)
+        blank.openedFromOverview = true
+
+        XCTAssertEqual(pages.emptyAddressEnding(of: blank.id), .overview)
+
+        pages.endEmptyAddress(blank.id)
+
+        XCTAssertEqual(pages.pages.map(\.id), [first.id, last.id])
+        XCTAssertEqual(pages.activeID, last.id, "The overview stands on the page used last")
+    }
+
     func testCancellingALoadedPagesAddressKeepsThePage() {
         let pages = store()
         _ = pages.open(url: a)

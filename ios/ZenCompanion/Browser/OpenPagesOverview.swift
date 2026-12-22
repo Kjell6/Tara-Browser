@@ -63,7 +63,7 @@ struct PageDeckGeometry {
     @MainActor static var cornerRadius: CGFloat { max(14, DisplayCorners.radius * focusScale * cornerShare) }
     private static let cornerShare: CGFloat = 0.8
     /// A tapped card growing back into its page, and the deck parting around it.
-    static let openMotion = Animation.spring(duration: 0.4, bounce: 0)
+    static let openMotion = Animation.spring(duration: 0.3, bounce: 0)
 
     private static let focusScale: CGFloat = 0.6875
     private static let scaleStep: CGFloat = 0.0105
@@ -278,6 +278,9 @@ struct OpenPagesOverview: View {
     let gridFrames: GridCardFrames
     /// A page that is not part of the deck yet.
     var excludedCardID: String?
+    /// Everything the overview has on its ground, the ground itself left out.
+    /// It fades when a new page takes over: that one lies on the same fog.
+    var contentOpacity: Double
     /// 0 with only the page on screen, 1 with the deck fully there.
     var reveal: CGFloat
     /// Cards that lie on top of the page's own card wait until it has landed:
@@ -398,6 +401,7 @@ struct OpenPagesOverview: View {
         expansion: CGFloat,
         gridFrames: GridCardFrames,
         excludedCardID: String?,
+        contentOpacity: Double = 1,
         reveal: CGFloat,
         aheadReveal: CGFloat,
         topInset: CGFloat,
@@ -415,6 +419,7 @@ struct OpenPagesOverview: View {
         self.expansion = expansion
         self.gridFrames = gridFrames
         self.excludedCardID = excludedCardID
+        self.contentOpacity = contentOpacity
         self.reveal = reveal
         self.aheadReveal = aheadReveal
         self.topInset = topInset
@@ -501,6 +506,7 @@ struct OpenPagesOverview: View {
                 if let spacesDrawer, reveal > 0.99 {
                     DrawerGrip(drawer: spacesDrawer)
                         .padding(.bottom, bottomClearance / 2)
+                        .opacity(contentOpacity)
                 }
             }
         }
@@ -522,6 +528,7 @@ struct OpenPagesOverview: View {
                 settingsButton(onOpenSettings)
                     .padding(.top, 8)
                     .padding(.trailing, 20)
+                    .opacity(contentOpacity)
             }
         }
         .onChange(of: pages.pages.map(\.id)) { _, _ in
@@ -562,7 +569,7 @@ struct OpenPagesOverview: View {
             if pages.pages.isEmpty {
                 emptyState
                     .padding(.bottom, bottomClearance)
-                    .opacity(Double(reveal))
+                    .opacity(Double(reveal) * contentOpacity)
             } else {
                 ZStack {
                     // Under a pinch that may lead to it the grid is there
@@ -585,6 +592,19 @@ struct OpenPagesOverview: View {
                 // far the fingers have taken it.
                 .coordinateSpace(.named(Self.cardSpace))
                 .scaleEffect(zoom, anchor: zoomAnchor)
+                // Fading for a new page: the fog the deck lies on comes up
+                // over it, so the cards go as one picture and never show
+                // through each other. Only then: a compositing group around
+                // the deck would cost every frame of a pull and cut the cards'
+                // shadows and glass off from the fog under them.
+                .overlay {
+                    if contentOpacity < 1 {
+                        NebelwaldBackground()
+                            .ignoresSafeArea()
+                            .opacity(1 - contentOpacity)
+                            .allowsHitTesting(false)
+                    }
+                }
 
                 if layout == .grid,
                    let id = expandingCardID,

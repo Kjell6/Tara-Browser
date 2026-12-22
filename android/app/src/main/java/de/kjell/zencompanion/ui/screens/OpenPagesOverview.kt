@@ -160,7 +160,7 @@ private const val PICTURE_CARDS_AHEAD = 3f
 private const val PICTURE_CARDS_BEHIND = 6f
 
 /** A tapped card growing back into its page, and the deck parting around it. */
-internal val DeckOpenSpring = spring<Float>(stiffness = 220f, visibilityThreshold = 0.002f)
+internal val DeckOpenSpring = spring<Float>(stiffness = 440f, visibilityThreshold = 0.002f)
 
 /**
  * Where the iPhone's app switcher puts its cards, as one pure calculation, so

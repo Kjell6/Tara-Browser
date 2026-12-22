@@ -41,6 +41,8 @@ struct MiniBrowserRepresentable: UIViewRepresentable {
     var currentTopOverflow: CGFloat = 0
     /// Rounded like the screen while the page slides off towards a new one.
     var cornerRadius: CGFloat = 0
+    /// The same for the page before, sliding off beside a new one.
+    var previousCornerRadius: CGFloat = 0
     /// While the page flies as a card, with no strip above it, the host
     /// clips its own top corners to this curve.
     var topCornerRadius: CGFloat = 0
@@ -62,6 +64,7 @@ struct MiniBrowserRepresentable: UIViewRepresentable {
             slidingColor: slidingColor,
             topOverflow: topOverflow
         )
+        host.setPreviousCornerRadius(previousCornerRadius)
         // Carried by the SwiftUI animation that changed it, so the corners
         // round, and the strip goes, in step with the page shrinking into its card.
         if #available(iOS 18.0, *) {
@@ -229,6 +232,9 @@ final class PageHostView: UIView {
             view.isHidden = false
         }
         applyLock()
+        // A neighbour appears at its place. Laid out only inside the slide that
+        // shows it, its strip of color would travel there across the screen.
+        UIView.performWithoutAnimation { placeNeighbours() }
         setNeedsLayout()
         layoutIfNeeded()
     }
@@ -261,6 +267,18 @@ final class PageHostView: UIView {
         current?.layer.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
         current?.layer.masksToBounds = true
         current?.layer.cornerRadius = radius
+    }
+
+    /// Corners as `setCornerRadius` gives them, for the page before. Once it is
+    /// the current one again, it gets that one's.
+    func setPreviousCornerRadius(_ radius: CGFloat) {
+        previousBacking.layer.cornerRadius = radius
+        previousBacking.layer.cornerCurve = .continuous
+        guard let web = previousPeek?.webView, web !== current else { return }
+        web.layer.cornerCurve = .continuous
+        web.layer.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
+        web.layer.masksToBounds = true
+        web.layer.cornerRadius = radius
     }
 
     /// A flying page has no strip above it, so the host rounds its top
@@ -298,15 +316,26 @@ final class PageHostView: UIView {
         super.layoutSubviews()
         let page = Self.screen(bounds, overflow: webViewOverflow)
         current?.frame = page
-        let step = bounds.width + Self.pageGap
-        previousPeek?.webView?.frame = page.offsetBy(dx: -step, dy: 0)
-        nextPeek?.webView?.frame = page.offsetBy(dx: step, dy: 0)
+        placeNeighbours()
         for view in [current, previousPeek?.webView, nextPeek?.webView] {
             (view as? MiniBrowserWebView)?.setTopClearance(webViewOverflow)
         }
-        let screen = Self.screen(bounds, overflow: topOverflow)
         currentBacking.frame = Self.screen(bounds, overflow: currentTopOverflow)
         lockCover.frame = currentBacking.frame
+        // The web views now hold their new width: a page zoom is laid out
+        // against it, so a rotation has to reach the page's model.
+        if bounds.width > 0, abs(bounds.width - laidOutWidth) > 0.5 {
+            laidOutWidth = bounds.width
+            pageWidthDidChange?(bounds.width)
+        }
+    }
+
+    private func placeNeighbours() {
+        let step = bounds.width + Self.pageGap
+        let page = Self.screen(bounds, overflow: webViewOverflow)
+        previousPeek?.webView?.frame = page.offsetBy(dx: -step, dy: 0)
+        nextPeek?.webView?.frame = page.offsetBy(dx: step, dy: 0)
+        let screen = Self.screen(bounds, overflow: topOverflow)
         previousBacking.frame = screen.offsetBy(dx: -step, dy: 0)
         nextBacking.frame = screen.offsetBy(dx: step, dy: 0)
         // Under the live page, which paints over it once it has loaded. Sized
@@ -314,12 +343,6 @@ final class PageHostView: UIView {
         for (shot, dx) in [(previousShot, -step), (nextShot, step)] {
             let ratio = shot.image.map { $0.size.height / max($0.size.width, 1) } ?? 0
             shot.frame = CGRect(x: dx, y: 0, width: bounds.width, height: bounds.width * ratio)
-        }
-        // The web views now hold their new width: a page zoom is laid out
-        // against it, so a rotation has to reach the page's model.
-        if bounds.width > 0, abs(bounds.width - laidOutWidth) > 0.5 {
-            laidOutWidth = bounds.width
-            pageWidthDidChange?(bounds.width)
         }
     }
 }
