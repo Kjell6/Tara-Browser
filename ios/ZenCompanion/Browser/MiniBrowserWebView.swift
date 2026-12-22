@@ -129,6 +129,10 @@ final class MiniBrowserWebView: WKWebView {
 
     /// The pressed link, lifted off the page or grown into its preview.
     private var linkLift: LinkLiftView?
+    /// Counts WebKit's questions, so only the latest one lifts and opens.
+    private var linkQuestion = 0
+    /// The press that has already opened its preview.
+    private var openedPress: LinkPress?
 
     /// Follows a press on a link, from the moment WebKit asks for its menu.
     ///
@@ -155,8 +159,19 @@ final class MiniBrowserWebView: WKWebView {
             answer()
             return
         }
-        // Asked twice in one press: the earlier question gets its answer first.
         let earlier = linkPress.onOver
+        if openedPress == press {
+            // Its preview is there already: nothing more to do but answer.
+            linkPress.onOver = {
+                earlier?()
+                answer()
+            }
+            return
+        }
+        // Asked twice in one press: the later question takes over, and the
+        // earlier one gets its answer and lifts or opens nothing any more.
+        linkQuestion += 1
+        let question = linkQuestion
         linkPress.onOver = nil
         earlier?()
         endLinkLift()
@@ -173,7 +188,7 @@ final class MiniBrowserWebView: WKWebView {
         // The same finger, still resting.
         let isResting: @MainActor () -> Bool = { [weak self] in
             guard let self, !opened, let current = self.linkPress.press else { return false }
-            return current == press && !self.scrollView.isDragging
+            return self.linkQuestion == question && current == press && !self.scrollView.isDragging
         }
         if !UIAccessibility.isReduceMotionEnabled {
             let point = convert(press.start, from: nil)
@@ -195,6 +210,7 @@ final class MiniBrowserWebView: WKWebView {
             }
             guard let self, isResting() else { return }
             opened = true
+            self.openedPress = press
             // The system's own long press never completes here, so neither
             // does its haptic.
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
