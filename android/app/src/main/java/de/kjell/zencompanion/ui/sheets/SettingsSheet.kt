@@ -280,6 +280,7 @@ fun SettingsSheet(
                         preferences = preferences,
                         onSetTabLayout = onSetTabLayout,
                         onSetKeptPageLifetime = onSetKeptPageLifetime,
+                        onSetLinkPreviews = onSetLinkPreviews,
                     )
                 }
                 return@ZenSheet
@@ -298,7 +299,6 @@ fun SettingsSheet(
                         onSetForceDarkSchedule = onSetForceDarkSchedule,
                         onSetRequestDesktopSite = onSetRequestDesktopSite,
                         onSetPageZoom = onSetPageZoom,
-                        onSetLinkPreviews = onSetLinkPreviews,
                     )
                 }
                 return@ZenSheet

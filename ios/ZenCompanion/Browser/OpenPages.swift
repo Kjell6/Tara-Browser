@@ -547,6 +547,16 @@ final class OpenPagesStore: MiniBrowserPageHost {
         if switchingOrder == nil { switchingOrder = recencyTabs.map(\.id) }
     }
 
+    /// A swipe back from a page to the one that opened it: that one stands
+    /// right before it for as long as the swipe goes, wherever it was used last.
+    func beginReturning(from id: String, to openerID: String) {
+        switchingRelease?.cancel()
+        guard let leaving = tabID(for: id), let opener = tabID(for: openerID), leaving != opener else { return }
+        var order = deckTabs.map(\.id).filter { $0 != opener }
+        order.insert(opener, at: order.firstIndex(of: leaving) ?? order.endIndex)
+        switchingOrder = order
+    }
+
     /// A swipe ended. A page stayed on for a moment becomes the most recent
     /// one, the way a running app moves to the front once it has been used.
     func finishSwitching(after delay: Duration = .seconds(3)) {

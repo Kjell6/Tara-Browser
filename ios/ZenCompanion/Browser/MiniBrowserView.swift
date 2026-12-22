@@ -153,6 +153,8 @@ struct MiniBrowserView: View {
     @State private var leaving = false
     /// How far the address bar swipe has moved the page.
     @State private var pageSwipe: CGFloat = 0
+    /// The page a swipe from the left edge is leaving for its opener.
+    @State private var returningPageID: String?
     @State private var paneWidth: CGFloat = 0
     /// The page the device sheet was opened for, with the title it had then.
     @State private var sendTabTarget: SendTabTarget?
@@ -812,7 +814,7 @@ struct MiniBrowserView: View {
                 onReturnToOpener: returnToOpener,
                 onSwipeStart: beginSwipe,
                 onSwipeMove: { pageSwipe = $0 },
-                onSwipeEnd: finishSwipe,
+                onSwipeEnd: { finishSwipe($0) },
                 onDockPullStart: { beginPagePull() },
                 onDockPullChange: updatePagePull,
                 onDockPullEnd: { endPagePull($0) },
@@ -850,7 +852,7 @@ struct MiniBrowserView: View {
                         onSubmit: submitAddress,
                         onReturnToOpener: returnToOpener,
                         onSwipeStart: beginSwipe,
-                        onSwipeEnd: finishSwipe,
+                        onSwipeEnd: { finishSwipe($0) },
                         onPullStart: { beginPagePull() },
                         onPullChange: updatePagePull,
                         onPullEnd: { endPagePull($0) }
@@ -2197,7 +2199,13 @@ struct MiniBrowserView: View {
             // Beside a new page the one before is a sheet of its own on the fog.
             previousCornerRadius: showsEmptyPage ? DisplayCorners.radius : 0,
             topCornerRadius: pageTopCorner,
-            clipsTop: pageFloats
+            clipsTop: pageFloats,
+            returnSwipe: ReturnSwipe(
+                isAvailable: { returnSwipeOpener != nil },
+                onStart: beginReturnSwipe,
+                onMove: { if returningPageID != nil { pageSwipe = $0 } },
+                onEnd: finishReturnSwipe
+            )
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -3085,10 +3093,41 @@ private extension MiniBrowserView {
         pages.close(page.id)
     }
 
+    /// The page a swipe from the left edge returns to: the same way back as
+    /// the button's, once the page has no history left.
+    private var returnSwipeOpener: OpenPage? {
+        guard activeSplit == nil, !isSettingUpSplit, !model.canGoBack, !showOverview, !pageFloats,
+              !addressEditing, !model.menuExpanded, !peeking, pageSwipe == 0,
+              let openerID = pages.active?.openerID else { return nil }
+        return pages.page(openerID)
+    }
+
+    /// The opener comes in from the left with the finger, as WebKit's own
+    /// swipe brings in the page before.
+    private func beginReturnSwipe() {
+        guard let page = pages.active, let opener = returnSwipeOpener else { return }
+        settleOpenedCard()
+        arrivedSplitSwipe = nil
+        returningPageID = page.id
+        pages.beginReturning(from: page.id, to: opener.id)
+        pages.prepareNeighbours()
+        peeking = true
+    }
+
+    private func finishReturnSwipe(completes: Bool, velocity: CGFloat) {
+        guard let id = returningPageID else { return }
+        returningPageID = nil
+        // The page may have closed itself under the finger.
+        let opener = pages.activeID == id ? pages.active?.openerID.flatMap(pages.page) : nil
+        let target: PageSwipeEnd.Target = completes ? opener.map { .page($0.id) } ?? .stay : .stay
+        finishSwipe(PageSwipeEnd(target: target, direction: 1, velocity: velocity), closing: id)
+    }
+
     /// The finger let go. The spring takes over at the finger's own speed, so
     /// the page never changes pace. Pages already sit where they end up, so
     /// the switch itself shows nothing.
-    private func finishSwipe(_ end: PageSwipeEnd) {
+    /// A swipe back to the page's opener ends the page it left (`closing`).
+    private func finishSwipe(_ end: PageSwipeEnd, closing: String? = nil) {
         pages.finishSwitching()
         let span = paneWidth + PageHostView.pageGap
         guard end.target != .stay else {
@@ -3128,6 +3167,10 @@ private extension MiniBrowserView {
                 case .page(let id):
                     holdSplitSwipePicture(of: id)
                     activateSwiped(id)
+                    if let closing {
+                        pages.close(closing)
+                        pages.releaseSwitchingOrder()
+                    }
                 case .newPage: pages.open(url: nil)
                 case .stay: break
                 }

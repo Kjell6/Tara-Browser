@@ -39,6 +39,41 @@ final class SplitViewUITests: XCTestCase {
 
     // MARK: - Tests
 
+    /// A page a link opened in a new tab has no history: the swipe from the
+    /// left edge ends it and brings its opener back, as the back button does.
+    func testSwipingBackFromALinksNewTabReturnsToItsOpener() throws {
+        app.launchEnvironment["TARA_UI_TEST_OPEN"] = server.pageA
+        app.launch()
+        let link = app.links["New tab to C"]
+        XCTAssertTrue(link.waitForExistence(timeout: 20))
+        link.tap()
+        XCTAssertTrue(app.staticTexts["Page C"].waitForExistence(timeout: 8), app.debugDescription)
+        // The slide or load is over before the finger comes down.
+        Thread.sleep(forTimeInterval: 1.5)
+
+        // A short pull lets go again and the page stays.
+        swipeFromLeftEdge(to: 0.2, holding: 0.3)
+        Thread.sleep(forTimeInterval: 1)
+        attach("stayed")
+        XCTAssertTrue(app.staticTexts["Page C"].isHittable)
+
+        swipeFromLeftEdge(to: 0.8, holding: 0)
+        XCTAssertTrue(link.waitForExistence(timeout: 5), app.debugDescription)
+        Thread.sleep(forTimeInterval: 1)
+        attach("returned")
+        XCTAssertTrue(link.isHittable)
+        XCTAssertFalse(app.staticTexts["Page C"].exists)
+    }
+
+    private func swipeFromLeftEdge(to end: CGFloat, holding: TimeInterval) {
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.002, dy: 0.5)).press(
+            forDuration: 0.05,
+            thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: end, dy: 0.5)),
+            withVelocity: .default,
+            thenHoldForDuration: holding
+        )
+    }
+
     func testSplitPagesAreUsableAndSearchFromPane() throws {
         app.launch()
         XCTAssertTrue(app.staticTexts["Page B"].waitForExistence(timeout: 20))
@@ -875,6 +910,7 @@ private final class LocalPages: @unchecked Sendable {
     <body><h1>Page A</h1><p>Top page local content</p>
     <input id="fieldA" placeholder="Top input"><p><button onclick="document.getElementById('outA').textContent=document.getElementById('fieldA').value">Echo A</button></p><p id="outA">nothing yet</p>
     <p><a href="/c">Link to C</a></p>
+    <p><a href="/c" target="_blank">New tab to C</a></p>
     <div id="tall"></div></body></html>
     """
 
