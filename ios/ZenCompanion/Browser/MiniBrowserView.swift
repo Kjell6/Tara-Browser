@@ -1434,7 +1434,9 @@ struct MiniBrowserView: View {
                 morphProgress: splitMorphProgress,
                 morphTarget: singlePageVisibleFrame(),
                 morphBackground: pageColor(of: model),
-                swapSnapshot: splitSwapSnapshot,
+                // The pictures lie above the lock's covers: once a half is
+                // locked they are gone at once, also in the middle of the leap.
+                swapSnapshot: splitStageLocked(stage.first, stage.second) ? nil : splitSwapSnapshot,
                 swapSlide: splitSwapSlide,
                 flight: splitFlight,
                 cardLayout: splitCardLayout,
@@ -1744,7 +1746,9 @@ struct MiniBrowserView: View {
         group.notify(queue: .main) { [self] in
             guard splitSwapEpoch == epoch else { return }
             guard box.first != nil || box.second != nil,
-                  activeSplit?.id == split.id, splitMorphPane == nil
+                  activeSplit?.id == split.id, splitMorphPane == nil,
+                  // Locked while the pictures were taken: swap without them.
+                  showsOnlyItsWebView(first), showsOnlyItsWebView(second)
             else {
                 placeSwapped()
                 return
@@ -1760,6 +1764,11 @@ struct MiniBrowserView: View {
             splitSwapSlide = 0
             placeSwapped()
         }
+    }
+
+    private func splitStageLocked(_ first: OpenPage, _ second: OpenPage?) -> Bool {
+        privateLock.isLocked(page: first.model.privateLockID)
+            || privateLock.isLocked(page: second?.model.privateLockID)
     }
 
     private func showsOnlyItsWebView(_ page: MiniBrowserModel) -> Bool {

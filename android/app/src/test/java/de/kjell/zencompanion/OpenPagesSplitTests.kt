@@ -466,6 +466,27 @@ class OpenPagesSplitTests {
         assertFalse(pages.splits.value.isEmpty())
     }
 
+    @Test
+    fun theHalfThatANewSplitLeavesBehindWasInUseUntilNow() {
+        val lifetime = KeptPageLifetime.DAY
+        for (typed in listOf(false, true)) {
+            val pages = store(dir = folder.newFolder())
+            val first = pages.open(a)
+            val left = pages.open(b)
+            val other = pages.open(c)
+            pages.makeSplit(first.id, left.id)
+            pages.activate(first.id)
+            keep(pages, first.id, left.id, other.id)
+
+            clock += 2 * lifetime.millis!!
+            if (typed) pages.makeSplit(first.id, adding = d) else pages.makeSplit(first.id, other.id)
+            pages.closeExpired(lifetime)
+
+            assertNotNull("It was on screen until now", pages.page(left.id))
+            assertEquals(1, pages.splits.value.size)
+        }
+    }
+
     // MARK: - Both halves are on screen
 
     @Test

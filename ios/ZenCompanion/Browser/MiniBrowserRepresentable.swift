@@ -366,7 +366,10 @@ final class PageHostView: UIView {
         let step = bounds.width + Self.pageGap
         previousPeek?.webView?.frame = page.offsetBy(dx: -step, dy: 0)
         nextPeek?.webView?.frame = page.offsetBy(dx: step, dy: 0)
-        let clearance = max(webViewOverflow, contentTopInset)
+        // Before iOS 26 the frame itself stays clear of the status bar, so
+        // there is nothing to clear inside it, nor to cut off its picture.
+        var clearance = webViewOverflow
+        if #available(iOS 26.0, *) { clearance = max(clearance, contentTopInset) }
         for view in [current, previousPeek?.webView, nextPeek?.webView] {
             (view as? MiniBrowserWebView)?.setTopClearance(clearance)
         }

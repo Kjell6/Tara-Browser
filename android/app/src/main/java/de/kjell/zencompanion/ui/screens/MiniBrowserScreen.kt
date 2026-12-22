@@ -5113,7 +5113,12 @@ private fun PageStack(
             )
         }
 
-        splitUi.swapSnapshot?.let { snapshot ->
+        // The pictures lie above the lock's covers: once a half is locked they
+        // are gone at once, also in the middle of the leap.
+        val swapLocked = activeSplit != null && listOf(activeSplit.firstId, activeSplit.secondId).any { id ->
+            lock.isLocked(pages.session(id)?.privateLockId)
+        }
+        splitUi.swapSnapshot?.takeUnless { swapLocked }?.let { snapshot ->
             SplitSwapFlight(
                 snapshot = snapshot,
                 geo = geo,

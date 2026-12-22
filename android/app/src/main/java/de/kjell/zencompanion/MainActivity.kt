@@ -1214,6 +1214,9 @@ private suspend fun carryReadingSpot(
     if (!ready) return
     delay(150)
     val view = page.webView ?: return
+    // The reader followed a link meanwhile: the spot belongs to the page
+    // before it. A redirect leaves no entry to go back to.
+    if (view.canGoBack()) return
     val state = page.viewModel.state.value
     if (onScreen() && view.scrollY == 0 && state.pageError == null && !state.isLoading) {
         ScrollHandover.apply(view, handover)

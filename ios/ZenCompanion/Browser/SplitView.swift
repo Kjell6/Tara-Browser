@@ -1124,7 +1124,8 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
         .position(x: frame.midX + pulled.width, y: frame.midY + pulled.height)
         .allowsHitTesting(morphPane == nil || morphing)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(Text(verbatim: page.title))
+        .accessibilityLabel(Text(verbatim: PrivateTabLock.shared.isLocked(page: page.model.privateLockID)
+            ? String(localized: "kept.private_tab") : page.title))
         .accessibilityAddTraits(active ? .isSelected : [])
     }
 

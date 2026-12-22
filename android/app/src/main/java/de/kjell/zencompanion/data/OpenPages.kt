@@ -478,11 +478,18 @@ class OpenPagesStore(
     fun makeSplit(firstId: String, secondId: String): OpenSplit? {
         if (firstId == secondId || page(firstId) == null || page(secondId) == null) return null
         _pendingSplitFirstId.value = null
+        // A page on screen that loses its half to the new split goes to the
+        // background now: it was in use until this moment.
+        val onScreen = _activeId.value?.let(::tabContaining)?.pages.orEmpty().map { it.id }.toSet()
+        val at = now()
         val split = OpenSplit(id = UUID.randomUUID().toString(), firstId = firstId, secondId = secondId)
-        _splits.value = _splits.value.filterNot { old ->
+        val nextSplits = _splits.value.filterNot { old ->
             old.firstId == firstId || old.secondId == firstId ||
                 old.firstId == secondId || old.secondId == secondId
         } + split
+        change(splits = nextSplits) { pages ->
+            pages.map { if (it.id in onScreen) it.copy(lastUsedAt = at) else it }
+        }
         activate(secondId)
         return split
     }
@@ -500,7 +507,6 @@ class OpenPagesStore(
     ): OpenSplit? {
         val first = page(firstId) ?: return null
         _pendingSplitFirstId.value = null
-        _splits.value = _splits.value.filterNot { it.firstId == firstId || it.secondId == firstId }
         val page = OpenPage(
             id = UUID.randomUUID().toString(),
             url = adding,
