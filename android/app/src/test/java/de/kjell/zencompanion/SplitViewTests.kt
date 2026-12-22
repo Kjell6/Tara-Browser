@@ -1,5 +1,6 @@
 package de.kjell.zencompanion
 
+import de.kjell.zencompanion.data.RaisedBarPlace
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -1208,5 +1209,18 @@ class SplitViewTests {
         assertNull(place.image)
         assertNull(place.settled)
         assertEquals(0.0, place.shadowAlpha, 0.0)
+    }
+
+    @Test
+    fun barPlaceIsRaisedOnlyAwayFromTheBottom() {
+        val split = OpenSplit(id = "s", firstId = "a", secondId = "b", ratio = 0.4f)
+        assertNull(RaisedBarPlace.of("x", null, sideBySide = false))
+        assertNull(RaisedBarPlace.of("b", split, sideBySide = false))
+        assertEquals(RaisedBarPlace(SplitPane.FIRST, 0.4f), RaisedBarPlace.of("a", split, sideBySide = false))
+        assertEquals(RaisedBarPlace(SplitPane.SECOND, 0.4f), RaisedBarPlace.of("b", split, sideBySide = true))
+        assertEquals(1f, RaisedBarPlace.fade(0f, 400f), 0f)
+        assertEquals(0.5f, RaisedBarPlace.fade(-100f, 400f), 0f)
+        assertEquals(0f, RaisedBarPlace.fade(390f, 400f), 0f)
+        assertEquals(1f, RaisedBarPlace.fade(10f, 0f), 0f)
     }
 }

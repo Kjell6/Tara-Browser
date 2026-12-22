@@ -131,6 +131,28 @@ struct OpenTab: Identifiable {
     }
 }
 
+/// Where a split's bar stands when that is not the bottom of the screen, where
+/// an ordinary tab has its own: above the gap, or under one side.
+struct RaisedBarPlace: Equatable {
+    let side: SplitPane
+    let ratio: CGFloat
+
+    /// Nil for a bar at the bottom: a normal tab's, and the lower half's.
+    init?(of pageID: String?, in split: OpenSplit?, sideBySide: Bool) {
+        guard let pageID, let split, let side = split.side(of: pageID),
+              sideBySide || side == .first else { return nil }
+        self.side = side
+        ratio = split.ratio
+    }
+
+    /// Swiping to a tab whose bar stands elsewhere, the bar is gone by half
+    /// the way, so it never floats over the arriving page.
+    static func fade(moved: CGFloat, span: CGFloat) -> Double {
+        guard span > 0 else { return 1 }
+        return Double(max(0, 1 - abs(moved) / (span / 2)))
+    }
+}
+
 /// How long a page stays once the user has left it. A month by default.
 enum KeptPageLifetime: String, CaseIterable, Identifiable {
     case twelveHours = "twelve_hours"

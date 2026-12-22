@@ -266,6 +266,7 @@ private fun SplitPickerCard(
     val surface = MaterialTheme.colorScheme.surface
     val session = remember(page.id) { pages.session(page.id) }
     val shape = remember(GridCardCorner) { RoundedCornerShape(GridCardCorner) }
+    val inSplit = remember(page.id) { pages.store.splitContaining(page.id) != null }
     LaunchedEffect(page.id) { session?.let(pages::loadShot) }
     Column(
         modifier = Modifier
@@ -293,7 +294,9 @@ private fun SplitPickerCard(
                     page = page,
                     session = session,
                     surface = surface,
-                    contentScale = ContentScale.Crop,
+                    // Half a split has a half's picture: filled to the card's
+                    // height it would be far too large.
+                    contentScale = if (inSplit) ContentScale.FillWidth else ContentScale.Crop,
                 )
             }
             Box(Modifier.fillMaxSize().border(0.5.dp, zen.ink.copy(alpha = 0.08f), shape))

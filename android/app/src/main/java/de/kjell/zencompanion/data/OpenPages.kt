@@ -107,6 +107,27 @@ data class OpenSplit(
 }
 
 /**
+ * Where a split's bar stands when that is not the bottom of the screen, where
+ * an ordinary tab has its own: above the gap, or under one side.
+ */
+data class RaisedBarPlace(val side: SplitPane, val ratio: Float) {
+    companion object {
+        /** Null for a bar at the bottom: a normal tab's, and the lower half's. */
+        fun of(pageId: String?, split: OpenSplit?, sideBySide: Boolean): RaisedBarPlace? {
+            val side = pageId?.let { split?.sideOf(it) } ?: return null
+            return if (sideBySide || side == SplitPane.FIRST) RaisedBarPlace(side, split!!.ratio) else null
+        }
+
+        /**
+         * Swiping to a tab whose bar stands elsewhere, the bar is gone by half
+         * the way, so it never floats over the arriving page.
+         */
+        fun fade(moved: Float, span: Float): Float =
+            if (span <= 0f) 1f else (1f - kotlin.math.abs(moved) / (span / 2f)).coerceAtLeast(0f)
+    }
+}
+
+/**
  * One card in the tab switcher and one stop in the swipe order: a normal
  * page, or a split's two pages in their split order.
  */

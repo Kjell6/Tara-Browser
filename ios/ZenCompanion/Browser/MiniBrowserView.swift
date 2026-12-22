@@ -98,6 +98,8 @@ struct MiniBrowserView: View {
     /// once the card has gone, and fades away into it.
     @State private var privateCoverHolds = false
     @State private var chromeFade: CGFloat = 1
+    /// The bar coming in at its new place after a swipe, 0 to 1.
+    @State private var barArrival: Double = 1
     /// The pull has let go for the overview; the bar takes no new one.
     @State private var committingPull = false
     @State private var pullPassedPoint = false
@@ -725,6 +727,7 @@ struct MiniBrowserView: View {
             for id in old.flatMap({ [$0.firstID, $0.secondID] }) where !halves.contains(id) && id != pages.activeID {
                 pictureSeparatedPage(id)
             }
+            pictureSplitOnceSettled()
         }
     }
 
@@ -873,7 +876,7 @@ struct MiniBrowserView: View {
             // The bar stays where it is while the page is pulled: the overview's
             // controls are separate buttons, so they only fade, never ride.
             // With nothing left to show, the cover is on its way out.
-            .opacity(hidden || (pages.active == nil && !showOverview) ? 0 : Double(chromeFade))
+            .opacity(hidden || (pages.active == nil && !showOverview) ? 0 : Double(chromeFade) * barSwipeFade)
             .animation(.easeOut(duration: reduceMotion ? 0.14 : 0.2), value: isSettingUpSplit)
             .allowsHitTesting(!committingPull && !hidden && !searchLeaves)
             // An explicit value here overrides one from further out, so the
@@ -883,6 +886,38 @@ struct MiniBrowserView: View {
             .environment(\.browserInk, model.isPrivate && (!overviewControls || searchLeaves) ? .white : nil)
             // Trading places with the other half's bar: one opens, one folds.
             .animation(barMotion, value: isFront)
+        }
+    }
+
+    private func raisedBarPlace(of pageID: String?) -> RaisedBarPlace? {
+        let size = splitController.size.width > 0 ? splitController.size : Self.windowSize()
+        return RaisedBarPlace(
+            of: pageID, in: pageID.flatMap { pages.split(containing: $0) }, sideBySide: size.width > size.height
+        )
+    }
+
+    /// Whether the bar stands somewhere else on the given page's tab.
+    private func barMoves(to pageID: String?) -> Bool {
+        raisedBarPlace(of: pages.activeID) != raisedBarPlace(of: pageID)
+    }
+
+    private var barSwipeFade: Double {
+        guard pageSwipe != 0, !pages.splits.isEmpty else { return barArrival }
+        let target = pageSwipe < 0 ? pages.neighbours.next : pages.neighbours.previous
+        // Nothing before the first tab: the page only gives a little.
+        guard target != nil || pageSwipe < 0, barMoves(to: target?.id) else { return barArrival }
+        return RaisedBarPlace.fade(moved: pageSwipe, span: paneWidth + PageHostView.pageGap) * barArrival
+    }
+
+    /// Goes to the tab a swipe landed on. A bar that stands elsewhere there
+    /// left with the swipe and comes in at its new place.
+    private func activateSwiped(_ id: String) {
+        let moves = barMoves(to: id)
+        pages.activate(id)
+        guard moves else { return }
+        barArrival = 0
+        DispatchQueue.main.async {
+            withAnimation(.easeOut(duration: 0.22)) { barArrival = 1 }
         }
     }
 
@@ -2729,8 +2764,13 @@ private extension MiniBrowserView {
             } completion: {
                 guard epoch == transitionEpoch else { return }
                 Task { @MainActor in
-                    for member in asleepPages {
-                        await waitForFirstPaint(of: member.page, paintsBefore: member.paintsBefore)
+                    // A split's halves load side by side, and are waited for so.
+                    await withTaskGroup(of: Void.self) { group in
+                        for member in asleepPages {
+                            group.addTask { @MainActor in
+                                await waitForFirstPaint(of: member.page, paintsBefore: member.paintsBefore)
+                            }
+                        }
                     }
                     guard epoch == transitionEpoch else { return }
                     // A cut, not a fade: the card shows this very page, and the
@@ -2765,6 +2805,22 @@ private extension MiniBrowserView {
             guard epoch == transitionEpoch else { return }
             grow()
         }
+    }
+
+    /// The opened card stays over a page that is still loading, and lets
+    /// touches through. Going on from there, by a swipe or the plus, ends the
+    /// wait: it would be cut off otherwise, with the card left on screen.
+    private func settleOpenedCard() {
+        guard showOverview, !overviewControls, !pageFloats, expandingCardID != nil else { return }
+        transitionEpoch += 1
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            showOverview = false
+            expandingCardID = nil
+            cardExpansion = 0
+        }
+        if privateCoverHolds { releasePrivateCover() }
     }
 
     private func releasePrivateCover() {
@@ -2899,6 +2955,7 @@ private extension MiniBrowserView {
             return
         }
         model.collapseMenu()
+        settleOpenedCard()
         transitionEpoch += 1
         // The page on screen is the one before the new one, also right after
         // a swipe.
@@ -2961,6 +3018,7 @@ private extension MiniBrowserView {
     /// it, so it is plain that the link is in a tab of its own.
     private func slideToNewTab(_ id: String) {
         pages.slideTarget = nil
+        settleOpenedCard()
         guard !reduceMotion, pages.neighbours.next?.id == id else {
             pages.activate(id)
             pages.finishSwitching()
@@ -2979,7 +3037,7 @@ private extension MiniBrowserView {
             withTransaction(transaction) {
                 // Another transition took over meanwhile: the tab stays open
                 // where it is, and the page on screen keeps its place.
-                if epoch == transitionEpoch { pages.activate(id) }
+                if epoch == transitionEpoch { activateSwiped(id) }
                 peeking = false
                 pageSwipe = 0
             }
@@ -2990,6 +3048,7 @@ private extension MiniBrowserView {
 
     /// A swipe started: the neighbours wake and take their places beside the page.
     private func beginSwipe() {
+        settleOpenedCard()
         arrivedSplitSwipe = nil
         pages.beginSwitching()
         pages.prepareNeighbours()
@@ -2999,7 +3058,22 @@ private extension MiniBrowserView {
 
     private func pictureActivePage() async {
         guard let tab = activeTab else { return }
-        for page in tab.pages { await pages.capture(page) }
+        // Side by side: a split's halves wait for one picture, not two.
+        await withTaskGroup(of: Void.self) { group in
+            for page in tab.pages { group.addTask { @MainActor in _ = await pages.capture(page) } }
+        }
+    }
+
+    /// A split that was just made, resized or swapped is pictured in its new
+    /// shape once it rests. A quick swipe leaves before its own picture is
+    /// ready, and would show the pages at their old size for a moment.
+    private func pictureSplitOnceSettled() {
+        guard let split = activeSplit else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(700))
+            guard activeSplit == split, pageSwipe == 0, !showOverview else { return }
+            await pictureActivePage()
+        }
     }
 
     /// Back on a page a link opened, once it has no history left: it ends, and
@@ -3051,7 +3125,7 @@ private extension MiniBrowserView {
                 switch end.target {
                 case .page(let id):
                     holdSplitSwipePicture(of: id)
-                    pages.activate(id)
+                    activateSwiped(id)
                 case .newPage: pages.open(url: nil)
                 case .stay: break
                 }

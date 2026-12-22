@@ -787,8 +787,10 @@ class BrowserPages(
     fun makeSplit(firstId: String, secondId: String): OpenSplit? {
         if (firstId == secondId || store.page(firstId) == null || store.page(secondId) == null) return null
         val previousTabIds = activeTabPageIds()
+        val previousSplits = store.splits.value
         val split = store.makeSplit(firstId, secondId) ?: return null
         finishSplitChange(previousTabIds)
+        pictureSeparatedPages(previousSplits)
         return split
     }
 
@@ -800,11 +802,13 @@ class BrowserPages(
     fun makeSplit(firstId: String, adding: String, title: String = ""): OpenSplit? {
         val first = store.page(firstId) ?: return null
         val previousTabIds = activeTabPageIds()
+        val previousSplits = store.splits.value
         // Typed beside a private page, it is private too, with data of its own.
         val profile = first.privateProfile?.let { PrivateBrowsing.newProfile() }
         val split = store.makeSplit(firstId, adding, title, profile) ?: return null
         if (profile != null) PrivateTabLock.didOpenPrivately(split.secondId, opener = firstId)
         finishSplitChange(previousTabIds)
+        pictureSeparatedPages(previousSplits)
         return split
     }
 
@@ -839,8 +843,10 @@ class BrowserPages(
             activates = false,
         )
         val previousTabIds = activeTabPageIds()
+        val previousSplits = store.splits.value
         val split = store.makeSplit(firstId = openerId, secondId = page.id) ?: return null
         finishSplitChange(previousTabIds)
+        pictureSeparatedPages(previousSplits)
         return split
     }
 
@@ -862,6 +868,7 @@ class BrowserPages(
      */
     fun separateSplit(splitId: String) {
         val split = store.split(splitId) ?: return
+        val previousSplits = store.splits.value
         val activeId = store.activeId.value
         val activeSide = activeId?.let { split.sideOf(it) }
         val otherId = activeId?.let { split.otherId(it) }
@@ -869,6 +876,34 @@ class BrowserPages(
         if (activeSide != null && otherId != null) leaveScreen(otherId)
         bringActiveTabLive()
         syncActive()
+        pictureSeparatedPages(previousSplits)
+    }
+
+    /** The halves that were in a split before and are tabs of their own now. */
+    private fun pictureSeparatedPages(before: List<OpenSplit>) {
+        before.flatMap { listOf(it.firstId, it.secondId) }
+            .filter { it != store.activeId.value && store.splitContaining(it) == null }
+            .forEach(::pictureSeparatedPage)
+    }
+
+    /**
+     * The half that went to the background was last pictured in its pane, even
+     * squeezed shut: the card would show a strip of the page. In the stack it
+     * gets the whole page's room again; once it has, it is pictured anew.
+     */
+    private fun pictureSeparatedPage(id: String) {
+        val pane = sessions[id]?.webView?.let { it.width to it.height } ?: return
+        CoroutineScope(Dispatchers.Main.immediate).launch {
+            repeat(SEPARATED_SHOT_TRIES) {
+                delay(SEPARATED_SHOT_MS)
+                val session = sessions[id] ?: return@launch
+                val view = session.webView ?: return@launch
+                // Opened meanwhile, it is pictured like any page on screen.
+                if (store.activeId.value == id || store.splitContaining(id) != null) return@launch
+                // Still the pane's size: the next try finds it laid out.
+                if ((view.width to view.height) != pane && drawShot(session)) return@launch
+            }
+        }
     }
 
     /** Keeps the handle's position on the split, clamped by the store. */
@@ -1516,6 +1551,10 @@ class BrowserPages(
 
         /** How long the WebView takes to lay out at the new size after a turn. */
         private const val TURN_LAYOUT_MS = 500L
+
+        /** For a page to lay out at its new size after a split came apart. */
+        private const val SEPARATED_SHOT_MS = 400L
+        private const val SEPARATED_SHOT_TRIES = 4
 
         /** Wait between tries at a picture the page had not drawn yet. */
         private const val TURN_SHOT_RETRY_MS = 250L

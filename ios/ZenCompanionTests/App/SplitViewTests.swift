@@ -566,4 +566,19 @@ final class SplitViewTests: XCTestCase {
         XCTAssertEqual(SplitHandleDrag.snap(0.05), 0.2, accuracy: 0.0001)
         XCTAssertEqual(SplitHandleDrag.snap(0.95), 0.8, accuracy: 0.0001)
     }
+
+    func testBarPlaceIsRaisedOnlyAwayFromTheBottom() {
+        let split = OpenSplit(id: "s", firstID: "a", secondID: "b", ratio: 0.4)
+        XCTAssertNil(RaisedBarPlace(of: "x", in: nil, sideBySide: false))
+        XCTAssertNil(RaisedBarPlace(of: "b", in: split, sideBySide: false))
+        XCTAssertNotNil(RaisedBarPlace(of: "a", in: split, sideBySide: false))
+        XCTAssertNotEqual(
+            RaisedBarPlace(of: "a", in: split, sideBySide: true),
+            RaisedBarPlace(of: "b", in: split, sideBySide: true)
+        )
+        XCTAssertEqual(RaisedBarPlace.fade(moved: 0, span: 400), 1)
+        XCTAssertEqual(RaisedBarPlace.fade(moved: -100, span: 400), 0.5)
+        XCTAssertEqual(RaisedBarPlace.fade(moved: 390, span: 400), 0)
+        XCTAssertEqual(RaisedBarPlace.fade(moved: 10, span: 0), 1)
+    }
 }

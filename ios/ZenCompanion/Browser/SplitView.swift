@@ -1434,7 +1434,7 @@ struct SplitPagePicker: View {
                     if page.model.isPrivate {
                         PrivatePageCover()
                     } else {
-                        OpenPageShot(page: page, store: pages)
+                        OpenPageShot(page: page, store: pages, fitsWidth: pages.split(containing: page.id) != nil)
                     }
                 }
                     .frame(width: width, height: height)

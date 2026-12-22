@@ -1971,6 +1971,9 @@ private struct CardOutline: Shape {
 struct OpenPageShot: View {
     let page: OpenPage
     let store: OpenPagesStore
+    /// Half a split has a half's picture: in a whole page's card it keeps the
+    /// card's width instead of being filled up to its height, far too large.
+    var fitsWidth = false
 
     @Environment(\.colorScheme) private var scheme
 
@@ -1982,7 +1985,7 @@ struct OpenPageShot: View {
                     .overlay(alignment: .top) {
                         Image(uiImage: image)
                             .resizable()
-                            .scaledToFill()
+                            .aspectRatio(contentMode: fitsWidth ? .fit : .fill)
                     }
                     .clipped()
             } else if let url = page.url {
