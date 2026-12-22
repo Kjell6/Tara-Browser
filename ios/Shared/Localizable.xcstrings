@@ -3141,12 +3141,12 @@
         }
       }
     },
-    "settings.private_tabs": {
+    "settings.privacy": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Private Tabs"
+            "value": "Privacy"
           }
         }
       }

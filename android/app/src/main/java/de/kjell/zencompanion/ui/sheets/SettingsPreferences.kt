@@ -323,12 +323,13 @@ internal fun SettingsSearchBody(
     }
 }
 
-/** Tabs: how the switcher lays tabs out, and how long unused pages stay. */
+/** Tabs: how the switcher lays tabs out, how long unused pages stay, and link previews. */
 @Composable
 internal fun SettingsTabsBody(
     preferences: PreferencesState,
     onSetTabLayout: (TabLayout) -> Unit,
     onSetKeptPageLifetime: (KeptPageLifetime) -> Unit,
+    onSetLinkPreviews: (Boolean) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -361,22 +362,16 @@ internal fun SettingsTabsBody(
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SettingsSectionLabel(stringResource(R.string.settings_private_tabs_section))
+            SettingsSectionLabel(stringResource(R.string.settings_links_section))
 
             ZenListGroup {
-                PrivateTabLockRow()
-                // Only with the lock on: whether the prompt comes up by itself.
-                val lock by PrivateTabLock.state.collectAsState()
-                if (lock.enabled) {
-                    val context = LocalContext.current
-                    ZenSwitchListItem(
-                        headline = stringResource(R.string.settings_unlock_private_tabs_manually),
-                        supportingText = stringResource(R.string.settings_unlock_private_tabs_manually_subtitle),
-                        icon = Icons.Outlined.TouchApp,
-                        checked = lock.manual,
-                        onCheckedChange = { PrivateTabLock.setUnlocksManually(context, it) },
-                    )
-                }
+                ZenSwitchListItem(
+                    headline = stringResource(R.string.settings_link_previews),
+                    supportingText = stringResource(R.string.settings_link_previews_subtitle),
+                    icon = Icons.Outlined.Visibility,
+                    checked = preferences.linkPreviews,
+                    onCheckedChange = onSetLinkPreviews,
+                )
             }
         }
     }
@@ -429,7 +424,6 @@ internal fun SettingsGlobalBody(
     onSetForceDarkSchedule: (ForceDarkSchedule) -> Unit,
     onSetRequestDesktopSite: (Boolean) -> Unit,
     onSetPageZoom: (Int) -> Unit,
-    onSetLinkPreviews: (Boolean) -> Unit,
 ) {
     val context = LocalContext.current
     var confirmClearData by remember { mutableStateOf(false) }
@@ -539,14 +533,6 @@ internal fun SettingsGlobalBody(
                         passkeys = it
                         BrowserSettings.setBrowserPasskeys(context, it)
                     },
-                )
-
-                ZenSwitchListItem(
-                    headline = stringResource(R.string.settings_link_previews),
-                    supportingText = stringResource(R.string.settings_link_previews_subtitle),
-                    icon = Icons.Outlined.Visibility,
-                    checked = preferences.linkPreviews,
-                    onCheckedChange = onSetLinkPreviews,
                 )
             }
         }
@@ -699,14 +685,33 @@ internal fun SettingsKeptLifetimeRow(
 }
 
 /**
- * The Privacy & blocking sub-screen: HTTPS-only mode and the blocking
- * switches for every site.
+ * The Privacy & blocking sub-screen: the lock on private tabs, the blocking
+ * switches for every site and HTTPS-only mode.
  * Website data lives on Global site settings.
  */
 @Composable
 internal fun SettingsPrivacyBody(onOpenRegionalFilters: () -> Unit) {
     val context = LocalContext.current
     Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SettingsSectionLabel(stringResource(R.string.settings_privacy_section))
+
+            ZenListGroup {
+                PrivateTabLockRow()
+                // Only with the lock on: whether the prompt comes up by itself.
+                val lock by PrivateTabLock.state.collectAsState()
+                if (lock.enabled) {
+                    ZenSwitchListItem(
+                        headline = stringResource(R.string.settings_unlock_private_tabs_manually),
+                        supportingText = stringResource(R.string.settings_unlock_private_tabs_manually_subtitle),
+                        icon = Icons.Outlined.TouchApp,
+                        checked = lock.manual,
+                        onCheckedChange = { PrivateTabLock.setUnlocksManually(context, it) },
+                    )
+                }
+            }
+        }
+
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SettingsSectionLabel(stringResource(R.string.settings_blocking_section))
             SettingsContentBlockingBody(onOpenRegionalFilters)

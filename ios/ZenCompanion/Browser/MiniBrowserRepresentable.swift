@@ -59,6 +59,9 @@ struct MiniBrowserRepresentable: UIViewRepresentable {
     /// A finger came down on this page. The split moves its active pane and
     /// bar here alongside the touch, never instead of it.
     var onTouchDown: (() -> Void)?
+    /// The swipe from the left edge on a page a link opened. WebKit's own one
+    /// only knows the page's history, and that page has none yet.
+    var returnSwipe: ReturnSwipe?
 
     func makeUIView(context: Context) -> PageHostView {
         PageHostView()
@@ -73,6 +76,7 @@ struct MiniBrowserRepresentable: UIViewRepresentable {
         host.contentTopInset = contentTopInset
         host.contentSize = contentSize
         host.onTouch = onTouchDown
+        host.returnSwipe = returnSwipe
         host.show(
             current: model.webView,
             previous: previous,
@@ -118,10 +122,28 @@ struct MiniBrowserRepresentable: UIViewRepresentable {
 
     static func dismantleUIView(_ host: PageHostView, coordinator: ()) {
         host.isLocked = nil
+        host.abandonReturnSwipe()
         host.show(current: nil, previous: nil, next: nil, slidingColor: nil, topOverflow: 0)
         host.setCornerRadius(0)
         host.setTopClip(nil)
         host.setCurrentTopOverflow(0)
+    }
+}
+
+/// What the left edge does on a page that has no history of its own.
+struct ReturnSwipe {
+    /// Whether there is a page to go back to. Asked as the finger comes down.
+    var isAvailable: () -> Bool
+    var onStart: () -> Void
+    /// How far the finger has travelled from the edge.
+    var onMove: (CGFloat) -> Void
+    /// Whether the swipe goes through, and the finger's speed at release.
+    var onEnd: (_ completes: Bool, _ velocity: CGFloat) -> Void
+
+    /// Past half the page, or thrown that far.
+    static func completes(translation: CGFloat, velocity: CGFloat, width: CGFloat) -> Bool {
+        guard translation > 0, velocity > -100 else { return false }
+        return translation + velocity * 0.25 > width * 0.5
     }
 }
 
@@ -164,6 +186,13 @@ final class PageHostView: UIView {
 
     private let touchObserver = PaneTouchRecognizer()
 
+    var returnSwipe: ReturnSwipe?
+    /// Not the system's edge pan: in landscape that one never begins in the
+    /// strip beside the page.
+    private let returnPan = UIPanGestureRecognizer()
+    /// How far into the page a swipe from its edge may start.
+    private static let returnEdge: CGFloat = 20
+
     private var current: WKWebView?
     private var previousPeek: PeekingPage?
     private var nextPeek: PeekingPage?
@@ -195,6 +224,9 @@ final class PageHostView: UIView {
         clipsToBounds = false
         touchObserver.isEnabled = false
         addGestureRecognizer(touchObserver)
+        returnPan.maximumNumberOfTouches = 1
+        returnPan.delegate = self
+        returnPan.addTarget(self, action: #selector(returnPanned))
         lockCover.backgroundColor = UIColor(Palette.background(.dark))
         lockCover.isHidden = true
         lockCover.isUserInteractionEnabled = false
@@ -220,6 +252,61 @@ final class PageHostView: UIView {
 
     deinit {
         if let lockObserver { NotificationCenter.default.removeObserver(lockObserver) }
+    }
+
+    /// The swipe is the window's: in landscape the screen's edge lies beside
+    /// the page, in the strip the sensor housing keeps clear.
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard returnPan.view !== window else { return }
+        returnPan.view?.removeGestureRecognizer(returnPan)
+        window?.addGestureRecognizer(returnPan)
+    }
+
+    /// At the page's left edge or in the strip beside it, with nothing in front.
+    private func startsAtEdge(_ touch: UITouch) -> Bool {
+        guard let touched = touch.view else { return false }
+        let point = touch.location(in: self)
+        guard point.x < Self.returnEdge, point.y >= 0, point.y < bounds.height else { return false }
+        return touched.isDescendant(of: self) || (point.x < 0 && isDescendant(of: touched))
+    }
+
+    /// Only a sideways pull to the right is the swipe; anything else scrolls.
+    override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+        guard recognizer === returnPan else { return super.gestureRecognizerShouldBegin(recognizer) }
+        let velocity = returnPan.velocity(in: window)
+        return velocity.x > abs(velocity.y)
+    }
+
+    /// The host goes while the finger is still down: the swipe ends without
+    /// the page. A turn later, as this comes in the middle of a view update.
+    func abandonReturnSwipe() {
+        let swipe = returnSwipe
+        returnSwipe = nil
+        guard returnPan.state == .began || returnPan.state == .changed else { return }
+        DispatchQueue.main.async { swipe?.onEnd(false, 0) }
+    }
+
+    @objc private func returnPanned() {
+        // In the window: the host itself moves with the finger.
+        let translation = returnPan.translation(in: window).x
+        let velocity = returnPan.velocity(in: window).x
+        switch returnPan.state {
+        case .began:
+            returnSwipe?.onStart()
+            returnSwipe?.onMove(max(0, translation))
+        case .changed:
+            returnSwipe?.onMove(max(0, translation))
+        case .ended:
+            returnSwipe?.onEnd(
+                ReturnSwipe.completes(translation: translation, velocity: velocity, width: bounds.width),
+                velocity
+            )
+        case .cancelled, .failed:
+            returnSwipe?.onEnd(false, 0)
+        default:
+            break
+        }
     }
 
     /// Hides the site of a locked page, or shows it again once unlocked.
@@ -413,6 +500,24 @@ final class PageHostView: UIView {
             let ratio = shot.image.map { $0.size.height / max($0.size.width, 1) } ?? 0
             shot.frame = CGRect(x: dx, y: 0, width: bounds.width, height: bounds.width * ratio)
         }
+    }
+}
+
+extension PageHostView: UIGestureRecognizerDelegate {
+    /// Without a page to return to the touch is the page's and WebKit's alone.
+    func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        recognizer !== returnPan || (startsAtEdge(touch) && returnSwipe?.isAvailable() == true)
+    }
+
+    /// The page scrolls only once the swipe is ruled out, or a page that
+    /// scrolls sideways would take it.
+    func gestureRecognizer(
+        _ recognizer: UIGestureRecognizer,
+        shouldBeRequiredToFailBy other: UIGestureRecognizer
+    ) -> Bool {
+        guard recognizer === returnPan, other is UIPanGestureRecognizer,
+              let scrollView = other.view as? UIScrollView else { return false }
+        return scrollView.isDescendant(of: self)
     }
 }
 

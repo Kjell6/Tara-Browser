@@ -317,7 +317,7 @@
     <string name="browser_zoom_reset">Reset page zoom</string>
     <string name="browser_find_short">Find</string>
     <string name="browser_find_on_page">Find on page</string>
-    <string name="settings_private_tabs_section">Private Tabs</string>
+    <string name="settings_privacy_section">Privacy</string>
     <string name="settings_lock_private_tabs">Lock with biometrics</string>
     <string name="settings_lock_private_tabs_subtitle">Your face, fingerprint or screen lock is needed to open private tabs.</string>
     <string name="settings_lock_private_tabs_unavailable">Set a screen lock on this device to lock private tabs.</string>
