@@ -318,16 +318,6 @@ internal fun splitPillGesture(
                         while (true) {
                             val event = awaitPointerEvent()
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) {
-                                change.consume()
-                                if (dragging) {
-                                    dragState.value?.invoke(SplitPillDrag.Ended)
-                                } else if (!movedFar && change.uptimeMillis - startedAt <= 550) {
-                                    if (enabledState.value) tapState.value()
-                                }
-                                done = true
-                                break
-                            }
                             val here = rootPoint(change.position)
                             val dx = (here.x - startRoot.x) / density
                             val dy = (here.y - startRoot.y) / density
@@ -339,6 +329,16 @@ internal fun splitPillGesture(
                             if (!dragging && distance >= 24f) {
                                 movedFar = true
                                 pressed.value = false
+                            }
+                            if (!change.pressed) {
+                                change.consume()
+                                if (dragging) {
+                                    dragState.value?.invoke(SplitPillDrag.Ended(Size(dx, dy)))
+                                } else if (!movedFar && change.uptimeMillis - startedAt <= 550) {
+                                    if (enabledState.value) tapState.value()
+                                }
+                                done = true
+                                break
                             }
                             if (dragging) {
                                 dragState.value?.invoke(SplitPillDrag.Moved(Size(dx, dy)))

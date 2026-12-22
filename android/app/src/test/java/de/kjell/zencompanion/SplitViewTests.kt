@@ -639,8 +639,8 @@ class SplitViewTests {
 
         controller.pillDrag = SplitPillDrag.Moved(Size(4f, 12f))
         assertEquals(SplitPillDrag.Moved(Size(4f, 12f)), controller.pillDrag)
-        controller.pillDrag = SplitPillDrag.Ended
-        assertEquals(SplitPillDrag.Ended, controller.pillDrag)
+        controller.pillDrag = SplitPillDrag.Ended(Size(4f, 20f))
+        assertEquals(SplitPillDrag.Ended(Size(4f, 20f)), controller.pillDrag)
         controller.pillDrag = SplitPillDrag.Cancelled
         assertEquals(SplitPillDrag.Cancelled, controller.pillDrag)
         controller.pillDrag = null
@@ -708,7 +708,7 @@ class SplitViewTests {
         assertEquals(Rect.Zero, picture.from)
         assertEquals(Rect.Zero, picture.to)
         assertEquals(0f, picture.shift, 0f)
-        val snapshot = SplitSwapSnapshot(picture, picture, SplitPane.FIRST)
+        val snapshot = SplitSwapSnapshot("split", picture, picture, SplitPane.FIRST)
         assertFalse(snapshot.fadesOnly)
         snapshot.fadesOnly = true
         assertTrue(snapshot.fadesOnly)

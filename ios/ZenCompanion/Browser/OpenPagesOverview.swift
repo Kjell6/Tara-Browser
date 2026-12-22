@@ -1615,11 +1615,13 @@ struct OpenPagesOverview: View {
                     kind: kind
                 )
                 AppServices.haptics.pinSucceeded()
-                if let current = pages.tab(containing: page.id), current.isSplit {
+                // The tab as it is now: a split may have come apart meanwhile.
+                guard let current = pages.tab(containing: page.id) else { return }
+                if current.isSplit {
                     // Only the saved half goes; the other stays as a tab.
                     withAnimation(.spring(duration: 0.34, bounce: 0)) { _ = pages.close(page.id) }
                 } else {
-                    close(tab)
+                    close(current)
                 }
             } catch {
                 pinError = error.zenUserMessage

@@ -79,7 +79,9 @@ reference, `SplitView.kt`, `SplitGeometry.kt` and `SplitBrowser.kt` its port.
   page on this screen), the same 16 pt corner and icon-and-name row as the tab
   switcher's cards, and a top-anchored fill crop. Picking a page or submitting
   the field fills the second pane. A split started from a link preview has no
-  picker: the preview becomes the second pane with its live web view.
+  picker: the preview becomes the second pane, on iOS with its live web view. On
+  Android the pane loads the address again and goes to the preview's reading
+  spot, the same as "Open in New Tab" does there.
 - **Transitions.** Entering a split shrinks the page from its full page frame
   into the first pane while the picker is uncovered and the ordinary chrome
   tucks away. Leaving a split (pulling a half shut or the tabs apart

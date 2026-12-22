@@ -316,7 +316,8 @@ struct SplitGeometry {
 enum SplitPillDrag: Equatable {
     /// How far the finger is from where it came down.
     case moved(CGSize)
-    case ended
+    /// Lifted there: the last stretch can come together with the lift.
+    case ended(CGSize)
     case cancelled
 }
 
@@ -478,6 +479,8 @@ struct SplitSwapPicture {
 /// Both pages just before Swap, by the pane each one leaves. The pictures
 /// fly; the live pages change places unseen underneath.
 struct SplitSwapSnapshot {
+    /// The pictures belong to this split and show over no other.
+    let splitID: String
     var first: SplitSwapPicture
     var second: SplitSwapPicture
     /// The pane whose page leaps over the other one.
@@ -1197,7 +1200,9 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
         .onChange(of: controller.pillDrag) { _, drag in
             switch drag {
             case .moved(let translation): dragHandle(translation, geo: geo)
-            case .ended: releaseHandle()
+            case .ended(let translation):
+                dragHandle(translation, geo: geo)
+                releaseHandle()
             case .cancelled: if controller.axis != nil { settleHandle() }
             case nil: break
             }
@@ -1226,7 +1231,11 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
         DragGesture(minimumDistance: 0, coordinateSpace: .global)
             .updating($handleHeld) { _, held, _ in held = true }
             .onChanged { dragHandle($0.translation, geo: geo) }
-            .onEnded { _ in releaseHandle() }
+            .onEnded {
+                // The last stretch can come together with the lift.
+                dragHandle($0.translation, geo: geo)
+                releaseHandle()
+            }
     }
 
     private func dragHandle(_ translation: CGSize, geo: SplitGeometry) {

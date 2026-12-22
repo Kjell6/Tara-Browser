@@ -702,7 +702,10 @@ fun SplitHandle(
     LaunchedEffect(controller, pillDrag) {
         when (val drag = pillDrag) {
             is SplitPillDrag.Moved -> actions.dragHandle(drag.translation)
-            SplitPillDrag.Ended -> actions.releaseHandle()
+            is SplitPillDrag.Ended -> {
+                actions.dragHandle(drag.translation)
+                actions.releaseHandle()
+            }
             SplitPillDrag.Cancelled -> actions.cancelDrag()
             null -> Unit
         }
@@ -735,11 +738,6 @@ fun SplitHandle(
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Main)
                             val change = event.changes.firstOrNull { it.id == down.id } ?: continue
-                            if (!change.pressed) {
-                                change.consume()
-                                up = change
-                                break
-                            }
                             val point = onScreen(change.position)
                             val mdx = point.x - start.x
                             val mdy = point.y - start.y
@@ -750,8 +748,13 @@ fun SplitHandle(
                                 moved = true
                             }
                             val translation = Size(mdx / density, mdy / density)
+                            // With the lift too: the last stretch can come together with it.
                             actions.dragHandle(translation)
                             change.consume()
+                            if (!change.pressed) {
+                                up = change
+                                break
+                            }
                         }
                         hadAxis = controller.axis != null
                         released = true

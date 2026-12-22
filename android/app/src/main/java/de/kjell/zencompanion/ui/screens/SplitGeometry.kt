@@ -374,7 +374,9 @@ data class SplitGeometry(
  */
 sealed interface SplitPillDrag {
     data class Moved(val translation: Size) : SplitPillDrag
-    data object Ended : SplitPillDrag
+
+    /** Lifted there: the last stretch can come together with the lift. */
+    data class Ended(val translation: Size) : SplitPillDrag
     data object Cancelled : SplitPillDrag
 }
 
@@ -659,6 +661,8 @@ data class SplitSwapPicture(
  * the live pages change places unseen underneath.
  */
 data class SplitSwapSnapshot(
+    /** The pictures belong to this split and show over no other page. */
+    val splitId: String,
     var first: SplitSwapPicture,
     var second: SplitSwapPicture,
     /** The pane whose page leaps over the other one. */

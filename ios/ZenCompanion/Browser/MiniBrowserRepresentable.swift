@@ -601,10 +601,17 @@ struct PillPressTarget: UIViewRepresentable {
                     .contains(recognizer.location(in: view))
                 if !inside { setLive(false) }
             case .ended:
+                let point = recognizer.location(in: nil)
+                let move = CGSize(width: point.x - startPoint.x, height: point.y - startPoint.y)
+                // A quick drag can come in one piece with the lift: no tap.
+                if onDrag != nil, hypot(move.width, move.height) >= PillPressTarget.dragThreshold {
+                    dragging = true
+                    setLive(false)
+                }
                 let tapped = live && CACurrentMediaTime() - startedAt <= PillPressTarget.tapLimit
                 if dragging {
                     dragging = false
-                    onDrag?(.ended)
+                    onDrag?(.ended(move))
                 }
                 cancel()
                 if tapped { onTap() }

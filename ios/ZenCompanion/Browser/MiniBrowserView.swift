@@ -1450,7 +1450,8 @@ struct MiniBrowserView: View {
                 morphBackground: pageColor(of: model),
                 // The pictures lie above the lock's covers: once a half is
                 // locked they are gone at once, also in the middle of the leap.
-                swapSnapshot: splitStageLocked(stage.first, stage.second) ? nil : splitSwapSnapshot,
+                swapSnapshot: splitStageLocked(stage.first, stage.second)
+                    || splitSwapSnapshot?.splitID != stage.split?.id ? nil : splitSwapSnapshot,
                 swapSlide: splitSwapSlide,
                 flight: splitFlight,
                 cardLayout: splitCardLayout,
@@ -1528,7 +1529,10 @@ struct MiniBrowserView: View {
                 clipsTop: false,
                 contentTopInset: topInset,
                 topEdgeHidden: pageFloats,
-                contentSize: contentSize,
+                // The host leaves out the strips the pane's frame includes.
+                contentSize: contentSize.map {
+                    CGSize(width: max(1, $0.width - leading - trailing), height: $0.height)
+                },
                 onTouchDown: onTouch
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1770,6 +1774,7 @@ struct MiniBrowserView: View {
             // Lay the old pictures over the panes and swap the live pages
             // under them unseen; once they are on screen they take off.
             splitSwapSnapshot = SplitSwapSnapshot(
+                splitID: split.id,
                 first: swapPicture(of: first, image: box.first),
                 second: swapPicture(of: second, image: box.second),
                 leaper: split.side(of: pages.activeID ?? "") ?? .first,
@@ -1777,6 +1782,13 @@ struct MiniBrowserView: View {
             )
             splitSwapSlide = 0
             placeSwapped()
+            // A leap that never got to run (locked or left at once) must not
+            // keep its pictures, nor hold back the next swap.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                guard splitSwapEpoch == epoch, splitSwapSnapshot != nil else { return }
+                splitSwapSnapshot = nil
+                splitSwapSlide = 0
+            }
         }
     }
 

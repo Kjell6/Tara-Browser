@@ -956,6 +956,11 @@ class BrowserPages(
         recent.remove(session)
         recent.add(session)
         session.webView?.onResume()
+        trimLive()
+    }
+
+    /** Lets the oldest views go past the limit, never one of the tab on screen. */
+    private fun trimLive() {
         val protected = activeTabPageIds().toSet()
         while (live.size > LIVE_LIMIT) {
             val oldest = recent.firstOrNull { it in live && it.id !in protected } ?: break
@@ -975,7 +980,11 @@ class BrowserPages(
     /** A swipe ended. A page stayed on for a moment becomes the most recent one. */
     fun finishSwitching(afterMs: Long = SETTLE_MS) {
         settling.removeCallbacksAndMessages(null)
-        settling.postDelayed({ store.releaseSwitchingOrder() }, afterMs)
+        settling.postDelayed({
+            store.releaseSwitchingOrder()
+            // A swipe wakes its neighbours, two pages for each split.
+            trimLive()
+        }, afterMs)
     }
 
     /** A page was chosen in the deck: it is the current one at once. */

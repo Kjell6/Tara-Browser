@@ -2518,6 +2518,7 @@ private fun BrowserPageScreen(
         splitUi.swapEpoch += 1
         val epoch = splitUi.swapEpoch
         splitUi.swapSnapshot = SplitSwapSnapshot(
+            splitId = split.id,
             first = SplitSwapPicture(
                 image = firstImage,
                 color = colorOf(firstSession),
@@ -5265,7 +5266,7 @@ private fun PageStack(
         val swapLocked = activeSplit != null && listOf(activeSplit.firstId, activeSplit.secondId).any { id ->
             lock.isLocked(pages.session(id)?.privateLockId)
         }
-        splitUi.swapSnapshot?.takeUnless { swapLocked }?.let { snapshot ->
+        splitUi.swapSnapshot?.takeIf { it.splitId == activeSplit?.id && !swapLocked }?.let { snapshot ->
             SplitSwapFlight(
                 snapshot = snapshot,
                 geo = geo,
