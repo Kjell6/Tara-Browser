@@ -1161,12 +1161,14 @@ internal fun MiniBrowserWebView(
                     // Just beside a link, or between two of its lines, the hit
                     // test names nothing though the page takes the press for
                     // that link's: the lifter has found it.
+                    val beside = linkLifter.linkBeside
+                        ?.takeIf { hit.type == WebView.HitTestResult.UNKNOWN_TYPE }
                     val menu = longPressMenu(hit.type, hit.extra, linkOfImage)
-                        ?: linkLifter.linkBeside
-                            ?.takeIf { hit.type == WebView.HitTestResult.UNKNOWN_TYPE }
+                        ?: beside
                             ?.let { longPressMenu(WebView.HitTestResult.SRC_ANCHOR_TYPE, it, null) }
                         ?: return@setOnLongClickListener false
-                    hitLongPress(menu, lastTouchInWindow, linkLifter.take())
+                    val pressed = beside ?: linkOfImage ?: hit.extra
+                    hitLongPress(menu, lastTouchInWindow, linkLifter.take(pressed))
                     true
                 }
 

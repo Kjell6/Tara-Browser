@@ -169,11 +169,10 @@ final class MiniBrowserWebView: WKWebView {
             return
         }
         // Asked twice in one press: the later question takes over, and the
-        // earlier one gets its answer and lifts or opens nothing any more.
+        // earlier one lifts or opens nothing any more. Its answer waits for
+        // the finger too.
         linkQuestion += 1
         let question = linkQuestion
-        linkPress.onOver = nil
-        earlier?()
         endLinkLift()
         // The page's other long presses (selecting the text, dragging the
         // link) would go on under the preview: they sit this press out.
@@ -181,9 +180,10 @@ final class MiniBrowserWebView: WKWebView {
         paused.forEach { $0.isEnabled = false }
         var opened = false
         linkPress.onOver = { [weak self] in
+            earlier?()
             paused.forEach { $0.isEnabled = true }
             answer()
-            if !opened { self?.linkLift?.layDown() }
+            if !opened, self?.linkQuestion == question { self?.linkLift?.layDown() }
         }
         // The same finger, still resting.
         let isResting: @MainActor () -> Bool = { [weak self] in
@@ -229,6 +229,13 @@ final class MiniBrowserWebView: WKWebView {
             .flatMap { $0.gestureRecognizers ?? [] }
             .compactMap { $0 as? UILongPressGestureRecognizer }
             .filter { $0.minimumPressDuration >= 0.3 }
+    }
+
+    /// Another document is on screen: a press still waiting for its hold
+    /// belongs to the one before, and opens nothing.
+    func abandonLinkPress() {
+        linkQuestion += 1
+        endLinkLift()
     }
 
     /// The preview is gone: the page shows its link again.

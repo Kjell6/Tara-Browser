@@ -1092,6 +1092,7 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
         // as a new document for the colour, so a reload of the same address
         // cannot take the previous document's late answer.
         pageGeneration += 1
+        (webView as? MiniBrowserWebView)?.abandonLinkPress()
         // The address arrives with the document; whatever the page asked of
         // itself before this belongs to the document that is gone.
         lastRouteURL = webView.url

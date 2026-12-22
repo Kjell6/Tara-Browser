@@ -28,6 +28,8 @@ import kotlin.math.hypot
  * shrinks back into. All sizes are pixels.
  */
 class LinkLift internal constructor(
+    /** Where the pictured link leads. */
+    internal val url: String,
     /** The link's own lines on [fill], a little wider on every side. */
     val image: Bitmap,
     /** Where [image] sits in the window. */
@@ -104,9 +106,13 @@ internal class LinkLifter(private val page: WebView) {
         }
     }
 
-    /** The press became a long one: the raised link, for the preview to take over. */
-    fun take(): LinkLift? {
-        val taken = lift
+    /**
+     * The press became a long one: the raised link, for the preview of [url]
+     * to take over. A picture of another link is dropped.
+     */
+    fun take(url: String?): LinkLift? {
+        val taken = lift?.takeIf { it.url == url }
+        if (taken == null) view?.layDown()
         lift = null
         linkBeside = null
         view = null
@@ -137,14 +143,14 @@ internal class LinkLifter(private val page: WebView) {
             if (current != press) return@evaluateJavascript
             val found = pressedLinkFrom(answer, page.width.toFloat()) ?: return@evaluateJavascript
             if (beside) linkBeside = found.url
-            if (raises) capture(current, found.lines)
+            if (raises) capture(current, found)
         }
     }
 
-    private fun capture(current: Int, found: List<RectF>) {
+    private fun capture(current: Int, link: PressedLink) {
         val window = page.context.activity()?.window ?: return
         val visible = RectF(0f, 0f, page.width.toFloat(), page.height.toFloat())
-        val lines = found.filter { it.intersect(visible) && it.width() >= 1f && it.height() >= 1f }
+        val lines = link.lines.filter { it.intersect(visible) && it.width() >= 1f && it.height() >= 1f }
         if (lines.isEmpty()) return
         val union = RectF(lines.first())
         lines.forEach { union.union(it) }
@@ -167,13 +173,13 @@ internal class LinkLifter(private val page: WebView) {
         runCatching {
             PixelCopy.request(window, source, picture, { result ->
                 if (result == PixelCopy.SUCCESS && current == press) {
-                    show(window.decorView.width, picture, local, source, lines)
+                    show(link.url, window.decorView.width, picture, local, source, lines)
                 }
             }, handler)
         }
     }
 
-    private fun show(windowWidth: Int, picture: Bitmap, local: Rect, source: Rect, lines: List<RectF>) {
+    private fun show(url: String, windowWidth: Int, picture: Bitmap, local: Rect, source: Rect, lines: List<RectF>) {
         val host = page.parent as? ViewGroup ?: return
         val edge = edgeColor(picture)
         val fill = edge ?: picture.getPixel(0, 0)
@@ -209,7 +215,7 @@ internal class LinkLifter(private val page: WebView) {
         val raised = LinkLiftView(page.context, host, image, fill, rows, if (edge == null) emptyList() else own)
         raised.place(page.left + local.left, page.top + local.top)
         view = raised
-        lift = LinkLift(image, RectF(source), fill, windowWidth, rows, raised)
+        lift = LinkLift(url, image, RectF(source), fill, windowWidth, rows, raised)
         val left = ViewConfiguration.getLongPressTimeout() - (SystemClock.uptimeMillis() - startedAt)
         raised.raise(left.coerceIn(100L, 400L))
     }
