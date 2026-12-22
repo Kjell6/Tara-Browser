@@ -1,8 +1,9 @@
 # Split View
 
 A split shows two real open pages in one tab, with a draggable handle between
-them. It is built into the real browser on iOS (real pages, real chrome, real
-page menu and real tab switcher); it is not the throwaway prototype.
+them. Both platforms build it from the real pages, chrome, page menu and tab
+switcher, and behave the same. iOS came first; `SplitView.swift` is the
+reference, `SplitView.kt`, `SplitGeometry.kt` and `SplitBrowser.kt` its port.
 
 ## What was built (iOS)
 
@@ -256,12 +257,6 @@ Address editing in a split: the editor sits right above the keyboard for
 either half, and the receding split is cut to the display's corners, so the
 black behind its halves does not show in them.
 
-## iOS-only for now
-
-The feature and tests are iOS only; Android has not been changed yet. The
-existing platform-parity rule is intentionally deferred for this branch until
-Android catches up.
-
 ## Fifth round: Swap leaps (20 Dec 2026)
 
 Swap no longer slides the old pictures into the gap. The page of the active
@@ -287,9 +282,27 @@ A half that goes to the background (separated, or its partner taken into another
 split) is laid out once as a whole page behind the browser and pictured again;
 its card would otherwise show the half's picture, cropped and far too large.
 
-## For Android later
+## Both halves are on screen (22 Dec 2026)
 
-Everything below needs an Android equivalent when the parity change lands:
+- A page is on screen when it is in the active tab, not only when it has the
+  bar (`isOnScreen`). That decides whether a crash shows its error panel, a
+  finished load is pictured, a new pin keeps the page and its time counts.
+- The picker belongs to the page it was opened from. Another page coming to the
+  front (a link from another app) or that page closing ends it.
+- With the private tab lock on, a split locks and unlocks as one tab: its
+  private halves open together and stay open while the bar moves between them.
+  Only a locked half is covered, in its own pane. Pulled apart, the half that
+  goes to the background locks again. On the way to its card a private half is
+  covered whichever half has the bar; Android's Recents hides the split then too.
+- Between deck and grid (`TabLayoutPinch`) a split card morphs like a page's.
+  Its grid cell is lower sideways, so the rows below it move up.
+- Android tints the strip under each bar with that pane's own colours
+  (`SplitPaneGround`); a private pane is never read. While the menu is open the
+  strip takes the menu's colour.
+
+## What the Android port covers
+
+The list the port was made from:
 
 - **Store/model (Compose equivalent of `OpenPagesStore` / `OpenTab` /
   `OpenSplit`)**:
