@@ -338,8 +338,8 @@ fun SpacePeekOverlay(
         shown = true
         onShown()
         if (morphs) {
-            // Damping and stiffness of a 0.46 s spring, as on iOS.
-            scope.launch { morph.animateTo(1f, spring(dampingRatio = 0.86f, stiffness = 187f)) }
+            // Damping and stiffness of a 0.34 s spring, as on iOS.
+            scope.launch { morph.animateTo(1f, spring(dampingRatio = 0.86f, stiffness = 342f)) }
         } else if (reduceMotion) {
             scope.launch { fade.animateTo(1f, tween(200)) }
             scope.launch { scale.animateTo(1f, tween(200)) }
