@@ -543,4 +543,19 @@ class OpenPagesSplitTests {
         assertNotNull("It is still on screen", pages.page(first.id))
         assertEquals(1, pages.splits.value.size)
     }
+
+    @Test
+    fun testLeavingASplitCountsBothHalvesAsUsed() {
+        val pages = store()
+        val first = pages.open(a)
+        val second = pages.open(b)
+        val third = pages.open(c, activates = false)
+        pages.makeSplit(first.id, second.id)
+        clock += 50
+
+        pages.activate(third.id)
+
+        assertEquals(clock, pages.page(first.id)?.lastUsedAt)
+        assertEquals(clock, pages.page(second.id)?.lastUsedAt)
+    }
 }

@@ -5109,7 +5109,11 @@ private fun PageStack(
                     }
 
                     if (pane && side != null) {
-                        if (state.readerArticle != null && (session.id == active.id || expanding > 0.001f)) {
+                        // Neither shows, nor is read out, on a locked half.
+                        if (
+                            state.readerArticle != null && !halfLocked &&
+                            (session.id == active.id || expanding > 0.001f)
+                        ) {
                             Box(
                                 Modifier
                                     .matchParentSize()
@@ -5140,7 +5144,7 @@ private fun PageStack(
                                 PrivatePageNote()
                             }
                         }
-                        state.pageError?.let { error ->
+                        state.pageError?.takeUnless { halfLocked }?.let { error ->
                             val failedUrl = state.failedUrl
                             Box(
                                 Modifier
@@ -5994,7 +5998,8 @@ private fun PrivateLockEvents(
     // No picture of a private page in Recents while the lock is on, whichever
     // half of a split it is in.
     val frontIsPrivate = session?.isPrivate == true || (splitId != null && pages.frontTabIsPrivate())
-    val hidesFromRecents = lock.enabled && frontIsPrivate && !showOverview
+    // On its way to the overview the page is still to be seen under its cover.
+    val hidesFromRecents = lock.enabled && frontIsPrivate && (!showOverview || pageFloats)
     // A secure window, as Chrome's incognito tabs: Recents opens on the live
     // task, which the screenshot switch alone does not hide.
     DisposableEffect(activity, hidesFromRecents) {

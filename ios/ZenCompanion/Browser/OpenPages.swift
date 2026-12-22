@@ -555,6 +555,9 @@ final class OpenPagesStore: MiniBrowserPageHost {
             try? await Task.sleep(for: delay)
             guard !Task.isCancelled else { return }
             self?.switchingOrder = nil
+            // A swipe wakes its neighbours, two pages for each split, and one
+            // that came back to its tab activates nothing that would trim them.
+            self?.trimLivePages()
         }
     }
 
@@ -741,6 +744,8 @@ final class OpenPagesStore: MiniBrowserPageHost {
         // A page on screen that lost its half to the new split went to the
         // background without `activate` seeing it: its tab was split up first.
         for page in onScreen where tab(containing: page.id)?.id != split.id { leaveScreen(page) }
+        // `activate` wrote the pages before that page's time was refreshed.
+        persist()
         return split
     }
 

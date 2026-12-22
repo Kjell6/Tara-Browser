@@ -466,11 +466,12 @@ class OpenPagesStore(
     fun activate(id: String) {
         if (page(id) == null) return
         val at = now()
-        val previous = _activeId.value
-        val targetIds = tabContaining(id)?.pages?.map { it.id }?.toSet() ?: setOf(id)
+        // Both halves of a split that leaves were on screen until now.
+        val previousIds = _activeId.value?.let { tabContaining(it) }?.pages.orEmpty().map { it.id }
+        val usedIds = previousIds + (tabContaining(id)?.pages?.map { it.id } ?: listOf(id))
         change { pages ->
             pages.map {
-                if (it.id in targetIds || it.id == previous) it.copy(lastUsedAt = at) else it
+                if (it.id in usedIds) it.copy(lastUsedAt = at) else it
             }
         }
         setActiveId(id)

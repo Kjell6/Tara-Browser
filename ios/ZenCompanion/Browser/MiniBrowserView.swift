@@ -1597,6 +1597,8 @@ struct MiniBrowserView: View {
                 ) {
                     paneModel.closeReader()
                 }
+                // Its header clears the status bar, as the web page does.
+                .safeAreaPadding(.top, topInset)
                 .padding(.leading, leading)
                 .padding(.trailing, trailing)
                 .transition(.opacity)

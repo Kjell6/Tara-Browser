@@ -26,6 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -268,6 +269,7 @@ private fun SplitPickerCard(
     val shape = remember(GridCardCorner) { RoundedCornerShape(GridCardCorner) }
     val inSplit = remember(page.id) { pages.store.splitContaining(page.id) != null }
     LaunchedEffect(page.id) { session?.let(pages::loadShot) }
+    DisposableEffect(page.id) { onDispose { session?.let(pages::dropShot) } }
     Column(
         modifier = Modifier
             .width(widthDp.dp)

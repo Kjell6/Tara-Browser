@@ -1986,6 +1986,7 @@ struct OpenPageShot: View {
                         Image(uiImage: image)
                             .resizable()
                             .aspectRatio(contentMode: fitsWidth ? .fit : .fill)
+                            .fixedSize(horizontal: false, vertical: fitsWidth)
                     }
                     .clipped()
             } else if let url = page.url {
