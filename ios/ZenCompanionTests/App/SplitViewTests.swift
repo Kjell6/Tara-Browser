@@ -389,6 +389,99 @@ final class SplitViewTests: XCTestCase {
         XCTAssertTrue(pages.activeTab?.isSplit == true)
     }
 
+    // MARK: - Both halves are on screen
+
+    func testAnotherPageInFrontEndsThePicker() {
+        let pages = store()
+        let first = pages.open(url: a)
+        pages.beginSplitSetup(from: first.id)
+        XCTAssertTrue(pages.isSettingUpSplit)
+
+        pages.open(url: b)
+
+        XCTAssertFalse(pages.isSettingUpSplit, "The picker went with the page it was opened from")
+        pages.activate(first.id)
+        XCTAssertFalse(pages.isSettingUpSplit)
+    }
+
+    func testClosingThePageEndsItsPicker() {
+        let pages = store()
+        let first = pages.open(url: a)
+        pages.beginSplitSetup(from: first.id)
+
+        pages.close(first.id)
+
+        XCTAssertFalse(pages.isSettingUpSplit)
+    }
+
+    func testACrashInTheOtherHalfIsShownThere() {
+        let pages = store()
+        let first = pages.open(url: a)
+        let second = pages.open(url: b)
+        let hidden = pages.open(url: c)
+        _ = pages.makeSplit(firstID: first.id, secondID: second.id)
+
+        XCTAssertFalse(pages.pageProcessDidTerminate(first.model), "It is on screen: its error panel has to show")
+        XCTAssertFalse(pages.pageProcessDidTerminate(second.model))
+        XCTAssertTrue(pages.pageProcessDidTerminate(hidden.model))
+    }
+
+    func testBothHalvesAreOnScreen() {
+        let pages = store()
+        let first = pages.open(url: a)
+        let second = pages.open(url: b)
+        let hidden = pages.open(url: c)
+        let split = pages.makeSplit(firstID: first.id, secondID: second.id)
+
+        XCTAssertTrue(pages.isOnScreen(first))
+        XCTAssertTrue(pages.isOnScreen(second))
+        XCTAssertFalse(pages.isOnScreen(hidden))
+
+        pages.separateSplit(split!.id)
+        XCTAssertFalse(pages.isOnScreen(first))
+    }
+
+    func testAHalfLeftBehindByANewSplitCountsAsJustUsed() {
+        var clock = Date(timeIntervalSince1970: 1_000)
+        let pages = store(now: { clock })
+        let first = pages.open(url: a)
+        let second = pages.open(url: b)
+        let third = pages.open(url: c)
+        _ = pages.makeSplit(firstID: first.id, secondID: second.id)
+        clock = Date(timeIntervalSince1970: 2_000)
+
+        _ = pages.makeSplit(firstID: second.id, secondID: third.id)
+
+        XCTAssertEqual(first.lastUsedAt, clock, "It was on screen until now")
+    }
+
+    // MARK: - The private tab lock
+
+    func testTheTwoPrivateHalvesOfASplitStayOpenTogether() {
+        let preferences = FakePreferences()
+        preferences.setBool(true, PreferenceKeys.lockPrivateTabs, scope: .standard)
+        let lock = PrivateTabLock(preferences: preferences)
+        let one = UUID(), two = UUID(), other = UUID()
+        lock.didOpenPrivately(one)
+        lock.didOpenPrivately(two, from: one)
+
+        lock.frontPageChanged(to: two, tabIDs: [one, two])
+        XCTAssertFalse(lock.isLocked(page: one))
+        XCTAssertFalse(lock.isLocked(page: two))
+
+        // The half without a lock of its own in front keeps the other open.
+        lock.frontPageChanged(to: nil, tabIDs: [one, two])
+        XCTAssertFalse(lock.isLocked(page: one))
+
+        // Apart, only the one in front stays open.
+        lock.frontPageChanged(to: two, tabIDs: [two])
+        XCTAssertTrue(lock.isLocked(page: one))
+        XCTAssertFalse(lock.isLocked(page: two))
+
+        lock.frontPageChanged(to: other, tabIDs: [other])
+        XCTAssertTrue(lock.isLocked(page: two))
+    }
+
     // MARK: - Handle drag rule
 
     func testHandleFollowsTheFingerBetweenTheLimits() {

@@ -706,7 +706,7 @@ fun MiniBrowserScreen(
         // A card's cover cut short on its way out is this flight's now.
         privateCoverHolds = false
         // Faded in as the page lifts off: covered from the start, without a cut.
-        if (page.isPrivate) scope.launch { privateCoverFade.animateTo(1f, tween(220)) }
+        if (pages.frontTabIsPrivate()) scope.launch { privateCoverFade.animateTo(1f, tween(220)) }
         // Covered from this moment, before the next frame says so: a page
         // still preparing may not claim the download question behind the deck.
         page.onScreen = false
@@ -973,7 +973,7 @@ fun MiniBrowserScreen(
         // In the grid the card grows out of its cell the same way, while the
         // other cells fade (see `OpenPagesOverview`).
         expandingCardId = page.id
-        if (page.isPrivate) {
+        if (pages.frontTabIsPrivate()) {
             privateCoverHolds = true
             scope.launch { privateCoverFade.snapTo(1f) }
         }
@@ -1173,7 +1173,7 @@ fun MiniBrowserScreen(
                     .background(under),
             )
             // The status bar goes dark with the private page's cover.
-            if (session.isPrivate) {
+            if (session.isPrivate && activeSplitNow == null) {
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -1272,8 +1272,8 @@ fun MiniBrowserScreen(
                 )
                 }
                 // On its way to its card the page already is the card: the site
-                // never shows in the move.
-                if ((pageFloats || privateCoverHolds) && session.isPrivate) {
+                // never shows in the move. A split covers its private half itself.
+                if ((pageFloats || privateCoverHolds) && session.isPrivate && activeSplitNow == null) {
                     PrivatePageCover(
                         Modifier.graphicsLayer { alpha = privateCoverFade.value },
                         // The card shows the page between the status bar and
@@ -1846,8 +1846,14 @@ private fun BrowserPageScreen(
         }
     }
     val unlockPageFor: (PageSession) -> Unit = { target ->
+        // TalkBack unlocks without a touch that would have moved to this half.
+        if (pages.active !== target) pages.activate(target.id)
         context.fragmentActivity()?.let { activity ->
-            scope.launch { unlockFront(activity, pages, target) }
+            scope.launch {
+                // Coming to the front calls off any prompt, so this one waits.
+                repeat(2) { withFrameNanos { } }
+                unlockFront(activity, pages, target)
+            }
         }
     }
     // Written by the finger in the event that moved it, so the page follows
@@ -4729,7 +4735,7 @@ private fun PageStack(
                                                 // itself, so a shorter document is safe.
                                                 session.webView?.post { session.webView?.scrollTo(0, position) }
                                             }
-                                            if (session === currentActive) pages.capture(session)
+                                            if (pages.store.isOnScreen(session.id)) pages.capture(session)
                                         }
                                     },
                                     onSiteThemeColorChange = viewModel::onSiteThemeColorChange,
@@ -4996,6 +5002,13 @@ private fun PageStack(
                                     bottom = clearance.dp,
                                 ),
                                 onUnlock = { onUnlockPage(session) },
+                            )
+                        }
+                        // On its way to its card a private half already is the card.
+                        val flightCover = splitFlight?.cover?.toFloat() ?: 0f
+                        if (session.isPrivate && !paneLocked && flightCover > 0f) {
+                            PrivatePageCover(
+                                Modifier.matchParentSize().clip(paneShape).graphicsLayer { alpha = flightCover },
                             )
                         }
                         if (closingPane) {
@@ -5711,8 +5724,13 @@ private fun PrivateLockEvents(
     LaunchedEffect(overviewSettled) {
         if (overviewSettled) PrivateTabLock.lock()
     }
-    LaunchedEffect(session?.id, lockId) {
-        PrivateTabLock.frontPageChanged(lockId)
+    // A split coming apart changes what is in front as well.
+    val splits by pages.store.splits.collectAsState()
+    val splitId = session?.let { front ->
+        splits.firstOrNull { it.firstId == front.id || it.secondId == front.id }?.id
+    }
+    LaunchedEffect(session?.id, lockId, splitId) {
+        PrivateTabLock.frontPageChanged(lockId, pages.frontTabLockIds())
     }
 
     // Each lock asks once. Leaving the app locks again, so coming back asks
@@ -5740,8 +5758,10 @@ private fun PrivateLockEvents(
         session?.let { promptScope.launch { unlockFront(activity, pages, it) } }
     }
 
-    // No picture of a private page in Recents while the lock is on.
-    val hidesFromRecents = lock.enabled && session?.isPrivate == true && !showOverview
+    // No picture of a private page in Recents while the lock is on, whichever
+    // half of a split it is in.
+    val frontIsPrivate = session?.isPrivate == true || (splitId != null && pages.frontTabIsPrivate())
+    val hidesFromRecents = lock.enabled && frontIsPrivate && !showOverview
     // A secure window, as Chrome's incognito tabs: Recents opens on the live
     // task, which the screenshot switch alone does not hide.
     DisposableEffect(activity, hidesFromRecents) {
@@ -5758,7 +5778,7 @@ private fun PrivateLockEvents(
  * front while it was up does not leave this one open behind it.
  */
 private suspend fun unlockFront(activity: FragmentActivity, pages: BrowserPages, session: PageSession): Boolean {
-    if (!PrivateTabLock.unlock(activity, session.privateLockId)) return false
+    if (!PrivateTabLock.unlock(activity, session.privateLockId, pages.frontTabLockIds())) return false
     if (pages.active !== session) {
         PrivateTabLock.lock()
         return false

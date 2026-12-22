@@ -879,6 +879,13 @@ class BrowserPages(
         return tab?.pages?.map { it.id } ?: listOf(activeId)
     }
 
+    /** The private pages of the tab on screen: a split's two lock as one. */
+    fun frontTabLockIds(): Set<String> =
+        activeTabPageIds().mapNotNull { session(it)?.privateLockId }.toSet()
+
+    /** A private page is in the tab on screen, whichever half has the bar. */
+    fun frontTabIsPrivate(): Boolean = activeTabPageIds().any { store.page(it)?.isPrivate == true }
+
     /** The active tab leaves the screen: both halves of a split pause together. */
     private fun leaveActiveTabScreen() {
         activeTabPageIds().forEach(::leaveScreen)

@@ -149,7 +149,11 @@ final class PageHostView: UIView {
 
     /// The finger came down on this host's page.
     var onTouch: (() -> Void)? {
-        didSet { touchObserver.onTouch = onTouch }
+        didSet {
+            touchObserver.onTouch = onTouch
+            // Only a split listens: an ordinary page keeps its touches to itself.
+            touchObserver.isEnabled = onTouch != nil
+        }
     }
 
     private let touchObserver = PaneTouchRecognizer()
@@ -183,6 +187,7 @@ final class PageHostView: UIView {
     override init(frame: CGRect) {
         super.init(frame: frame)
         clipsToBounds = false
+        touchObserver.isEnabled = false
         addGestureRecognizer(touchObserver)
         lockCover.backgroundColor = UIColor(Palette.background(.dark))
         lockCover.isHidden = true

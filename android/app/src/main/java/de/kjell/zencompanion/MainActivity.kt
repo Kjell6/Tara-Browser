@@ -884,7 +884,8 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
                 onClose = { pages.endPeek() },
                 signedIn = signedIn,
                 sendTabProvider = viewModel.sendTabProvider,
-                onOpenInNewPage = if (peekFromSpace) null else {                    {
+                onOpenInNewPage = if (peekFromSpace) null else {
+                    {
                         // The preview becomes a page of its own beside this
                         // one. The page loads the link again, so it takes the
                         // preview's spot along, as Open here does.

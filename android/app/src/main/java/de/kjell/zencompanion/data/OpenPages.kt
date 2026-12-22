@@ -247,6 +247,9 @@ class OpenPagesStore(
 
     private fun setActiveId(id: String?) {
         _activeId.value = id
+        // Another page came to the front (a link from another app, say): the
+        // picker went with the page it was opened from.
+        if (_pendingSplitFirstId.value != id) _pendingSplitFirstId.value = null
         if (id != null) splitContaining(id)?.let { lastActiveHalf[it.id] = id }
     }
 
@@ -297,6 +300,9 @@ class OpenPagesStore(
 
     /** The split on screen, when the current tab is one. */
     val activeSplit: OpenSplit? get() = activeTab?.split
+
+    /** Whether the page shows on screen: the active one, or the other half of its split. */
+    fun isOnScreen(pageId: String): Boolean = activeTab?.contains(pageId) == true
 
     fun tabIdFor(pageId: String): String? =
         splitContaining(pageId)?.id ?: page(pageId)?.let { pageId }
@@ -670,7 +676,7 @@ class OpenPagesStore(
         val page = page(id) ?: return
         if (!page.isKept || !sameDocument(url, page.url)) return
         // Still on screen, it stays if the user browses on from here.
-        if (id == _activeId.value) release(id) else discard(id)
+        if (isOnScreen(id)) release(id) else discard(id)
     }
 
     /**
@@ -796,7 +802,7 @@ class OpenPagesStore(
         val exits = _pages.value.associate { it.id to leaving(it) }
         for (page in _pages.value) promote(page, exits.getValue(page.id))
         val at = now()
-        val onScreen = _activeId.value
+        val onScreen = activeTab?.pages?.map { it.id }.orEmpty().toSet()
         val gone = _pages.value.filterNot { it.isKept }
         // A split only comes back when both halves stayed.
         val stayingIds = _pages.value.filter { it.isKept }.map { it.id }.toSet()
@@ -808,7 +814,7 @@ class OpenPagesStore(
             val ids = staying.map { it.id }.toSet()
             staying.map {
                 it.copy(
-                    lastUsedAt = if (it.id == onScreen) at else it.lastUsedAt,
+                    lastUsedAt = if (it.id in onScreen) at else it.lastUsedAt,
                     // A page's way back ends with the page it led to.
                     openerId = it.openerId?.takeIf { opener -> opener in ids },
                 )

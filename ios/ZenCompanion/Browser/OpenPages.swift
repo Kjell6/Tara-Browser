@@ -277,6 +277,9 @@ final class OpenPagesStore: MiniBrowserPageHost {
     /// The page on screen; nil while the browser is closed.
     private(set) var activeID: String? {
         didSet {
+            // Another page came to the front (a link from another app, say):
+            // the picker went with the page it was opened from.
+            if pendingSplitFirstID != nil, pendingSplitFirstID != activeID { pendingSplitFirstID = nil }
             guard let activeID, let split = split(containing: activeID) else { return }
             lastActiveHalf[split.id] = activeID
         }
@@ -426,6 +429,12 @@ final class OpenPagesStore: MiniBrowserPageHost {
 
     var activeTab: OpenTab? {
         activeID.flatMap { tab(containing: $0) }
+    }
+
+    /// Whether the page shows on screen: the active one, or the other half of
+    /// its split.
+    func isOnScreen(_ page: OpenPage) -> Bool {
+        activeTab?.contains(page.id) == true
     }
 
     func tabID(for pageID: String) -> String? {
@@ -681,6 +690,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
     func makeSplit(firstID: String, secondID: String) -> OpenSplit? {
         guard firstID != secondID, page(firstID) != nil, page(secondID) != nil else { return nil }
         pendingSplitFirstID = nil
+        let onScreen = activeTab?.pages ?? []
         splits.removeAll { split in
             split.firstID == firstID || split.secondID == firstID
                 || split.firstID == secondID || split.secondID == secondID
@@ -688,6 +698,9 @@ final class OpenPagesStore: MiniBrowserPageHost {
         let split = OpenSplit(id: UUID().uuidString, firstID: firstID, secondID: secondID)
         splits.append(split)
         activate(secondID)
+        // A page on screen that lost its half to the new split went to the
+        // background without `activate` seeing it: its tab was split up first.
+        for page in onScreen where tab(containing: page.id)?.id != split.id { leaveScreen(page) }
         return split
     }
 
@@ -1126,13 +1139,13 @@ final class OpenPagesStore: MiniBrowserPageHost {
 
     /// Pages that stay let go of their web views; the others go.
     func endBrowserSession() {
-        let onScreen = activeID
+        let onScreen = Set(activeTab?.pages.map(\.id) ?? [])
         activeID = nil
         for page in pages {
             page.model.commitPendingPinSave()
             page.model.didLeaveScreen()
             // Only what was in use: the others keep counting down.
-            if page.id == onScreen { page.lastUsedAt = now() }
+            if onScreen.contains(page.id) { page.lastUsedAt = now() }
             saveIfItStays(page)
             guard page.isKept else {
                 page.model.sleep()
@@ -1294,7 +1307,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
         guard let page = pages.first(where: { $0.model === model }) else { return }
         saveIfItStays(page)
         saveHistory(of: page)
-        guard page.id == activeID else { return }
+        guard isOnScreen(page) else { return }
         Task { await capture(page) }
     }
 
@@ -1302,7 +1315,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
         guard let page = pages.first(where: { $0.model === model }), page.isKept else { return }
         // Still pinned? A page that moved on stays what it was.
         guard PageTitle.sameDocument(url, page.url) else { return }
-        if page.id == activeID {
+        if isOnScreen(page) {
             // Still on screen; it stays if the user browses on from here.
             release(page)
         } else {
@@ -1311,7 +1324,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
     }
 
     func pageProcessDidTerminate(_ model: MiniBrowserModel) -> Bool {
-        guard let page = pages.first(where: { $0.model === model }), page.id != activeID else { return false }
+        guard let page = pages.first(where: { $0.model === model }), !isOnScreen(page) else { return false }
         putToSleep(page)
         return true
     }
@@ -1473,7 +1486,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
     private func didEnterBackground() {
         for page in pages {
             saveIfItStays(page)
-            if page.id == activeID { page.lastUsedAt = now() }
+            if isOnScreen(page) { page.lastUsedAt = now() }
             saveHistory(of: page)
         }
         persist()

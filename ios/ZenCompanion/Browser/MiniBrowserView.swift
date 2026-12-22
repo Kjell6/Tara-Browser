@@ -346,15 +346,34 @@ struct MiniBrowserView: View {
     @discardableResult
     private func unlockFrontPage() async -> Bool {
         guard let page = pages.active, scenePhase == .active else { return false }
-        guard await privateLock.unlock(page.model.privateLockID) else { return false }
+        guard await privateLock.unlock(page.model.privateLockID, tabIDs: frontTabLockIDs) else { return false }
         // Another page came to the front while Face ID was up: the one it
         // was asked for does not stay open behind it.
         guard pages.activeID == page.id, !showOverview else {
             privateLock.lock()
             return false
         }
-        pages.privatePageUnlocked(page)
+        for member in activeTab?.pages ?? [page] where member.model.isPrivate {
+            pages.privatePageUnlocked(member)
+        }
         return true
+    }
+
+    /// The private pages of the tab on screen: a split's two lock as one.
+    private var frontTabLockIDs: Set<UUID> {
+        Set(activeTab?.pages.compactMap(\.model.privateLockID) ?? [])
+    }
+
+    /// The Unlock button of one half of a split. Moving to that half calls off
+    /// any prompt, so this one waits until it is in front.
+    private func unlockSplitHalf(_ page: OpenPage) {
+        let switches = pages.activeID != page.id
+        if switches { activateSplitHalf(page) }
+        Task {
+            if switches { try? await Task.sleep(for: .milliseconds(100)) }
+            guard pages.activeID == page.id else { return }
+            await unlockFrontPage()
+        }
     }
 
     /// Behind everything: the app's ground, the page stepping back, and
@@ -369,7 +388,7 @@ struct MiniBrowserView: View {
             if model.isPrivate, activeSplit == nil, pageFloats || privateCoverHolds {
                 Palette.background(.dark).opacity(privateCoverFade)
             }
-            if privateLocked, !pageFloats, !showOverview {
+            if privateLocked, activeSplit == nil, !pageFloats, !showOverview {
                 Palette.background(.dark)
             }
         }
@@ -417,11 +436,12 @@ struct MiniBrowserView: View {
                 autoUnlockAsked = key
                 await unlockFrontPage()
             },
-            activePageID: pages.activeID,
+            frontKey: pages.activeID.map { "\($0)-\(pages.tabID(for: $0) ?? "")" },
             lockedAtRest: privateLocked && !pageFloats,
             dialogCount: model.dialogs.count,
             onLocked: pageDidLock,
             frontPageLockID: { pages.active?.model.privateLockID },
+            frontTabLockIDs: { frontTabLockIDs },
             scenePhase: scenePhase,
             onBecameActive: returnStrandedPage
         )
@@ -990,7 +1010,7 @@ struct MiniBrowserView: View {
             .clipShape(PageBottomCut(cut: activeSplit == nil ? pagePose.cut : 0, radius: pagePose.corner))
             // VoiceOver reads nothing of a locked page: the site, its reader
             // article and its error panel all stay under the cover.
-            .accessibilityHidden(privateLocked)
+            .accessibilityHidden(privateLocked && activeSplit == nil)
             .overlay {
                 // On its way to its card the page already is the
                 // card: the site never shows in the move, nor does
@@ -1010,8 +1030,9 @@ struct MiniBrowserView: View {
                 // where they were on the card, until Face ID opens it.
                 // Under the tab switcher the deck's own card is the cover;
                 // this one is the page's only while it is in front or flies.
+                // A split covers only the half that is locked, in its pane.
                 ZStack {
-                    if privateLocked, !showOverview || pageFloats {
+                    if privateLocked, activeSplit == nil, !showOverview || pageFloats {
                         LockedPageCover(
                             method: privateLock.methodName,
                             // On its way to or from its card it is a
@@ -1525,6 +1546,21 @@ struct MiniBrowserView: View {
                 .padding(.trailing, trailing)
                 .transition(.opacity)
             }
+        }
+        // VoiceOver reads nothing of a locked half; its button is on the cover.
+        .accessibilityHidden(locked)
+        .overlay {
+            ZStack {
+                if locked {
+                    LockedPageCover(method: privateLock.methodName, showsButton: !pageFloats) {
+                        unlockSplitHalf(page)
+                    }
+                    // The cover lies over the page that would tell of the touch.
+                    .contentShape(Rectangle())
+                    .simultaneousGesture(TapGesture().onEnded(onTouch))
+                }
+            }
+            .animation(nil, value: locked)
         }
         .background(paneModel.themeColor ?? Palette.background(paneModel.isPrivate ? .dark : scheme))
         .accessibilityLabel(Text(verbatim: page.title))

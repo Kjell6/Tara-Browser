@@ -465,4 +465,61 @@ class OpenPagesSplitTests {
         assertEquals(listOf(first.id, second.id), pages.pages.value.map { it.id })
         assertFalse(pages.splits.value.isEmpty())
     }
+
+    // MARK: - Both halves are on screen
+
+    @Test
+    fun testAnotherPageInFrontEndsThePicker() {
+        val pages = store()
+        val first = pages.open(a)
+        pages.beginSplitSetup(first.id)
+        assertTrue(pages.isSettingUpSplit)
+
+        pages.open(b)
+
+        assertFalse("The picker went with the page it was opened from", pages.isSettingUpSplit)
+        pages.activate(first.id)
+        assertFalse(pages.isSettingUpSplit)
+    }
+
+    @Test
+    fun testClosingThePageEndsItsPicker() {
+        val pages = store()
+        val first = pages.open(a)
+        pages.beginSplitSetup(first.id)
+
+        pages.close(first.id)
+
+        assertFalse(pages.isSettingUpSplit)
+    }
+
+    @Test
+    fun testBothHalvesAreOnScreen() {
+        val pages = store()
+        val first = pages.open(a)
+        val second = pages.open(b)
+        val hidden = pages.open(c)
+        val split = pages.makeSplit(first.id, second.id)!!
+
+        assertTrue(pages.isOnScreen(first.id))
+        assertTrue(pages.isOnScreen(second.id))
+        assertFalse(pages.isOnScreen(hidden.id))
+
+        pages.separateSplit(split.id)
+        assertFalse(pages.isOnScreen(first.id))
+    }
+
+    @Test
+    fun testAPinInTheOtherHalfDoesNotCloseIt() {
+        val pages = store()
+        val first = pages.open(a)
+        val second = pages.open(b)
+        keep(pages, first.id, second.id)
+        pages.makeSplit(first.id, second.id)
+
+        pages.pinned(first.id, a) { one, two -> one == two }
+
+        assertNotNull("It is still on screen", pages.page(first.id))
+        assertEquals(1, pages.splits.value.size)
+    }
 }
