@@ -1760,8 +1760,12 @@ private const val SCROLL_BINDING_SCRIPT = """
         return value !== 'contain' && value !== 'none';
       }
 
-      // `touch-action` that still lets the finger pan the page downwards.
-      function panAllows(style) {
+      // `touch-action` that still lets the finger pan the page downwards. It
+      // doesn't apply to inline text, whatever its computed value says.
+      var replaced = /^(CANVAS|IMG|VIDEO|IFRAME|OBJECT|EMBED|INPUT|AUDIO)$/;
+      function panAllows(node, style) {
+        if (style.display === 'inline' && node instanceof HTMLElement &&
+          !replaced.test(node.tagName)) return true;
         var value = style.touchAction || style.getPropertyValue('touch-action') || 'auto';
         return value === 'auto' || value === 'manipulation' ||
           /\bpan-(y|down)\b/.test(value);
@@ -1775,7 +1779,7 @@ private const val SCROLL_BINDING_SCRIPT = """
           if (node.nodeType !== 1) continue;
           var style = getComputedStyle(node);
           // A game or a canvas that keeps the finger to itself.
-          if (!panAllows(style)) return false;
+          if (!panAllows(node, style)) return false;
           var scrollable = (style.overflowY === 'auto' || style.overflowY === 'scroll') &&
             node.scrollHeight > node.clientHeight;
           if (!scrollable) continue;
@@ -1785,7 +1789,7 @@ private const val SCROLL_BINDING_SCRIPT = """
           if (node.scrollTop > 0) return false;
         }
         var rootStyle = getComputedStyle(document.documentElement);
-        if (!overscrollAllows(rootStyle) || !panAllows(rootStyle)) return false;
+        if (!overscrollAllows(rootStyle) || !panAllows(document.documentElement, rootStyle)) return false;
         if (document.body && !overscrollAllows(getComputedStyle(document.body))) return false;
         return true;
       }
@@ -1808,7 +1812,9 @@ private const val SCROLL_BINDING_SCRIPT = """
           pending = touch;
           // A listener that stops the touch on its way keeps the window's from
           // running: the answer still goes once the event is done.
-          setTimeout(function() { if (pending === touch) answer(touch.allowed); }, 0);
+          setTimeout(function() {
+            if (pending === touch) answer(touch.allowed && !event.defaultPrevented);
+          }, 0);
         } catch (e) {}
       }, { passive: true, capture: true });
 
@@ -1816,15 +1822,19 @@ private const val SCROLL_BINDING_SCRIPT = """
         if (pending) answer(pending.allowed && !event.defaultPrevented);
       }, { passive: true });
 
-      document.addEventListener('touchmove', function() {
-        try { keepActive(); } catch (e) {}
-      }, { passive: true, capture: true });
-
       // A page that cancels only the moves, a swipe game, takes the pull back
       // while the finger is still inside the layout's slop.
-      window.addEventListener('touchmove', function(event) {
+      function withdraw(event) {
         if (pulling && event.defaultPrevented) answer(false);
-      }, { passive: true });
+      }
+
+      document.addEventListener('touchmove', function(event) {
+        try { keepActive(); } catch (e) {}
+        // For a move that is stopped before it reaches the window.
+        if (pulling) setTimeout(function() { withdraw(event); }, 0);
+      }, { passive: true, capture: true });
+
+      window.addEventListener('touchmove', withdraw, { passive: true });
 
       document.addEventListener('touchend', function() {
         // The lift itself may start a momentum scroll: it stays the reader's
