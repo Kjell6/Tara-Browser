@@ -1,15 +1,18 @@
 package de.kjell.zencompanion.ui.screens
 
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.detectTapGestures
 import android.content.ClipData
+import androidx.compose.runtime.rememberCoroutineScope
 import de.kjell.zencompanion.util.Haptics
 import java.text.BreakIterator
 import android.content.ClipboardManager
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
@@ -26,6 +29,7 @@ import androidx.compose.ui.res.painterResource
 import de.kjell.zencompanion.ui.theme.ZenLayout
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateContentSize
@@ -39,6 +43,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -100,6 +105,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -181,6 +187,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import de.kjell.zencompanion.R
 import de.kjell.zencompanion.data.BrowserVisit
 import de.kjell.zencompanion.data.SitePermissionStore
@@ -212,6 +219,7 @@ import androidx.compose.animation.core.animateDpAsState
 import de.kjell.zencompanion.ui.theme.rowPressFeedback
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /**
  * The bar sits on the page's own color, nudged away from it so the plate is
@@ -372,6 +380,20 @@ internal fun MiniBrowserBar(
      */
     minimized: Boolean = false,
     onExpand: () -> Unit = {},
+    /**
+     * A split's active bar: one row (pages, address pill, menu) that folds into
+     * the 24 dp split pill when [minimized]. Hidden while a picker has no bar.
+     */
+    splitBar: Boolean = false,
+    /** The split's active half is a locked private page: no address in its bar. */
+    splitLocked: Boolean = false,
+    /** A drag that starts on a split's pill moves the handle (upper half only). */
+    onPillDrag: ((SplitPillDrag) -> Unit)? = null,
+    /** The active tab is a split: the menu card offers Swap/Separate Tabs. */
+    splitActive: Boolean = false,
+    onSplitView: () -> Unit = {},
+    onSwapSplit: () -> Unit = {},
+    onSeparateSplit: () -> Unit = {},
     /** A new page still being built: its search sheet waits below the screen. */
     searchHeld: Boolean = false,
     /** The page's answers: a private page's never reach the phone's. */
@@ -450,6 +472,7 @@ internal fun MiniBrowserBar(
             blockingSettings.isOn(BlockCategory.TRACKERS, blockingHost))
 
     val motion = MaterialTheme.motionScheme
+    val reducedMotion = rememberReducedMotion()
     // 0 with the full bar, 1 with the pill. One spring drives the pill's
     // size, the label's scale, the glyphs' fade and the dock folding away, so
     // they move as one piece and a tap halfway turns it around smoothly.
@@ -528,6 +551,9 @@ internal fun MiniBrowserBar(
                 animationSpec = tween(if (reduced) 0 else MenuCoverMs),
             ) { barGlow.menu = value }
         }
+        // In the new page's very first frame already: an effect that launches
+        // comes a frame late, and the ground would flash up.
+        if (searchHeld) SideEffect { barGlow.away = 1f }
         LaunchedEffect(barGlow, state.isAddressFocused, rising, searchHeld) {
             // A rising sheet slides over the bar's ground, which stays until
             // it is covered: only the buttons on it fade. A page still flying
@@ -598,8 +624,21 @@ internal fun MiniBrowserBar(
         // The open menu is a sheet that slides up out of the bar and rests on
         // it: the bar's own buttons stay below it, unchanged and usable. It
         // shows only above the bar's top edge, never over the buttons.
+        val menuShown = remember { MutableTransitionState(false) }
+        menuShown.targetState = state.menuExpanded
+        // Swapping and separating move the bar to another place, and a menu still
+        // sliding away would jump along with it: they wait until it is gone.
+        val menuScope = rememberCoroutineScope()
+        val swapNow by rememberUpdatedState(onSwapSplit)
+        val separateNow by rememberUpdatedState(onSeparateSplit)
+        fun onceMenuIsGone(action: () -> Unit) {
+            menuScope.launch {
+                snapshotFlow { menuShown.isIdle && !menuShown.currentState }.first { it }
+                action()
+            }
+        }
         AnimatedVisibility(
-            visible = state.menuExpanded,
+            visibleState = menuShown,
             modifier = Modifier.weight(1f, fill = false).clipToBounds(),
             // No overshoot: a bounce would lift the sheet off the bar for a
             // moment and let the page show through the gap.
@@ -644,6 +683,43 @@ internal fun MiniBrowserBar(
                 onDismiss = viewModel::collapseMenu,
                 onOpenSiteSettings = viewModel::openSiteSettings,
                 onBackToMenu = viewModel::closeSiteSettings,
+                splitActive = splitActive,
+                onSplitView = onSplitView,
+                onSwapSplit = { onceMenuIsGone { swapNow() } },
+                onSeparateSplit = { onceMenuIsGone { separateNow() } },
+                // A split's bar has room for the address only: the rest of the
+                // row (back, forward, reload, stop) stands in its menu.
+                addressRow = if (!splitBar) null else {
+                    {
+                        val closing = { action: () -> Unit ->
+                            viewModel.collapseMenu()
+                            action()
+                        }
+                        NavBar(
+                            canGoBack = state.canGoBack || canReturnToOpener,
+                            canGoForward = state.canGoForward,
+                            effectiveUrl = effectiveUrl,
+                            pageFailed = state.pageError != null,
+                            certificateException = state.loadedUnderCertificateException,
+                            title = state.currentTitle,
+                            isLoading = state.isLoading,
+                            progress = state.progress,
+                            onBack = { closing(if (state.canGoBack) onBack else onReturnToOpener) },
+                            onForward = { closing(onForward) },
+                            onReload = { closing(onReload) },
+                            onStop = { closing(onStop) },
+                            onHardReload = { closing(onHardReload) },
+                            onReloadWithoutBlocking = if (canReloadWithoutBlocking) {
+                                { closing(onReloadWithoutBlocking) }
+                            } else {
+                                null
+                            },
+                            onBeginAddressEdit = onBeginAddressEdit,
+                            barColor = barColor,
+                            inMenu = true,
+                        )
+                    }
+                },
             )
         }
 
@@ -711,8 +787,9 @@ internal fun MiniBrowserBar(
                 .drawBehind {
                     val fade = 1f - sheetAlpha
                     // On the browser's own bar the ground under the strip
-                    // (`barGround`) shows through instead.
-                    if (fade > 0f && barGlow == null) drawRect(zen.background, alpha = fade)
+                    // (`barGround`) shows through instead. A split's bar
+                    // floats over its pane, so it paints no strip of its own.
+                    if (!splitBar && fade > 0f && barGlow == null) drawRect(zen.background, alpha = fade)
                     // Under the open menu the controls stand on the sheet's
                     // colour themselves, reaching a hair up under the sheet:
                     // the ground below is laid out in dp and the rows in
@@ -744,15 +821,17 @@ internal fun MiniBrowserBar(
                 .widthIn(max = ZenLayout.MaxContentWidth + 32.dp)
                 // The background starts above the address row: it should not end
                 // hard against it.
-                .padding(start = 16.dp, end = 16.dp, top = TopGap)
+                .padding(start = 16.dp, end = 16.dp, top = if (splitBar) 0.dp else TopGap)
                 .onGloballyPositioned { onControlsTop(it.boundsInWindow().top) },
         ) {
             // The bar turns into the composer in place. In minimal mode the
             // upper slot comes back while the address is edited, and while the
             // menu is open: the bar then reads as in standard mode, over the
-            // page rather than taking room from it.
+            // page rather than taking room from it. A split's active bar only
+            // shows this row while the address is edited: its resting row is
+            // the one-row dock below.
             AnimatedVisibility(
-                visible = !hidesTopBar || state.menuExpanded,
+                visible = if (splitBar) state.isAddressFocused else (!hidesTopBar || state.menuExpanded),
                 enter = fadeIn(motion.fastEffectsSpec()) +
                     expandVertically(motion.defaultSpatialSpec(), expandFrom = Alignment.Bottom),
                 exit = fadeOut(motion.fastEffectsSpec()) +
@@ -783,37 +862,64 @@ internal fun MiniBrowserBar(
                             onTogglePrivate = onTogglePrivate,
                         )
                     } else {
-                        SwipeableNavBar(swipe = swipe, peeks = barFull, swipes = !minimized) {
-                            NavBar(
-                                canGoBack = state.canGoBack || canReturnToOpener,
-                                canGoForward = state.canGoForward,
-                                effectiveUrl = effectiveUrl,
-                                pageFailed = state.pageError != null,
-                                certificateException = state.loadedUnderCertificateException,
-                                title = state.currentTitle,
-                                isLoading = state.isLoading,
-                                progress = state.progress,
-                                onBack = if (state.canGoBack) onBack else onReturnToOpener,
-                                onForward = onForward,
-                                onReload = onReload,
-                                onStop = onStop,
-                                onHardReload = onHardReload,
-                                onReloadWithoutBlocking = if (canReloadWithoutBlocking) {
-                                    onReloadWithoutBlocking
-                                } else {
-                                    null
-                                },
-                                onBeginAddressEdit = onBeginAddressEdit,
-                                barColor = barColor,
-                                mini = mini,
-                                minimized = minimized,
-                                onExpand = onExpand,
-                            )
+                        if (!splitBar) {
+                            SwipeableNavBar(swipe = swipe, peeks = barFull, swipes = !minimized) {
+                                NavBar(
+                                    canGoBack = state.canGoBack || canReturnToOpener,
+                                    canGoForward = state.canGoForward,
+                                    effectiveUrl = effectiveUrl,
+                                    pageFailed = state.pageError != null,
+                                    certificateException = state.loadedUnderCertificateException,
+                                    title = state.currentTitle,
+                                    isLoading = state.isLoading,
+                                    progress = state.progress,
+                                    onBack = if (state.canGoBack) onBack else onReturnToOpener,
+                                    onForward = onForward,
+                                    onReload = onReload,
+                                    onStop = onStop,
+                                    onHardReload = onHardReload,
+                                    onReloadWithoutBlocking = if (canReloadWithoutBlocking) {
+                                        onReloadWithoutBlocking
+                                    } else {
+                                        null
+                                    },
+                                    onBeginAddressEdit = onBeginAddressEdit,
+                                    barColor = barColor,
+                                    mini = mini,
+                                    minimized = minimized,
+                                    onExpand = onExpand,
+                                )
+                            }
                         }
                     }
                 }
             }
 
+            if (splitBar) {
+                if (!state.isAddressFocused) {
+                    SplitActiveBarRow(
+                        minimized = minimized,
+                        mini = mini,
+                        state = state,
+                        effectiveUrl = effectiveUrl,
+                        locked = splitLocked,
+                        pageCount = pageCount,
+                        onOpenPages = onOpenPages,
+                        onBeginAddressEdit = onBeginAddressEdit,
+                        onToggleMenu = {
+                            if (state.menuExpanded) {
+                                viewModel.collapseMenu()
+                            } else {
+                                beforeMenu { viewModel.toggleMenu() }
+                            }
+                        },
+                        onExpand = onExpand,
+                        onPillDrag = onPillDrag,
+                        swipe = swipe,
+                        reduceMotion = reducedMotion,
+                    )
+                }
+            } else {
             val navigationInset = dockNavigationInset()
             val keyboard = WindowInsets.ime
             val dockAlpha by animateFloatAsState(
@@ -887,9 +993,202 @@ internal fun MiniBrowserBar(
                     }
                 }
             }
+            }
         }
     }
 }
+
+/**
+ * The active split bar's one row: page count, the address pill, the page
+ * menu. Scrolled away it folds into the 24 dp pill (tap expands, a drag from
+ * the upper half's pill feeds the handle).
+ */
+@Composable
+private fun SplitActiveBarRow(
+    minimized: Boolean,
+    /** 0 for the full row, 1 for the pill: the bar's own spring. Read while laying out. */
+    mini: () -> Float,
+    state: MiniBrowserViewModel.State,
+    effectiveUrl: String,
+    /** A locked private half: its address stays to itself. */
+    locked: Boolean,
+    pageCount: Int,
+    onOpenPages: () -> Unit,
+    onBeginAddressEdit: () -> Unit,
+    onToggleMenu: () -> Unit,
+    onExpand: () -> Unit,
+    onPillDrag: ((SplitPillDrag) -> Unit)?,
+    swipe: PageSwipe,
+    reduceMotion: Boolean,
+) {
+    val zen = LocalZenColors.current
+    // See-through over the pane's tinted ground, as on the ordinary bar; under
+    // the open menu the solid fill of the sheet's rows, as there too.
+    val fill by animateColorAsState(
+        targetValue = if (state.menuExpanded) zenListSegmentColor() else BarGlowLook.pane(zen.isDark),
+        animationSpec = tween(if (reduceMotion) 0 else MenuCoverMs),
+        label = "splitBarFill",
+    )
+    // The open menu's last row is the whole address row: the pill makes way.
+    val pillAlpha by animateFloatAsState(
+        targetValue = if (state.menuExpanded) 0f else 1f,
+        animationSpec = tween(if (reduceMotion) 0 else MenuCoverMs),
+        label = "splitBarPill",
+    )
+    val domain = if (locked) {
+        stringResource(R.string.kept_private_tab)
+    } else if (effectiveUrl.isNotEmpty()) {
+        addressDisplay(effectiveUrl)
+    } else {
+        stringResource(R.string.browser_search_placeholder)
+    }
+    // One capsule and one label for both states: the capsule's size, the
+    // label's scale and the side buttons' fade follow [mini], so the row
+    // folds into the pill the way the normal bar does, never swapped in.
+    val measurer = rememberTextMeasurer()
+    // Measured with the theme's text style, as the [Text] below draws it.
+    val labelStyle = LocalTextStyle.current.merge(
+        TextStyle(fontSize = SplitBarTextSize, fontWeight = FontWeight.SemiBold),
+    )
+    val labelWidth = remember(domain, labelStyle) {
+        measurer.measure(domain, labelStyle, softWrap = false, maxLines = 1).size.width
+    }
+    val pressed = remember { mutableStateOf(false) }
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed.value && minimized) 1.1f else 1f,
+        animationSpec = tween(if (reduceMotion) 0 else 110),
+        label = "splitBarPress",
+    )
+    val sidesGone by remember { derivedStateOf { mini() >= 0.999f } }
+    val sideLayer = Modifier.graphicsLayer {
+        val p = mini()
+        alpha = (1f - p * 1.6f).coerceIn(0f, 1f)
+        val scale = 1f - 0.3f * p
+        scaleX = scale
+        scaleY = scale
+    }
+    val sideSemantics = if (minimized) Modifier.clearAndSetSemantics {} else Modifier
+    SwipeTouchArea(swipe = swipe, allowsUp = true, enabled = !minimized) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .layout { measurable, constraints ->
+                    val full = SplitActiveBarHeightDp.dp.toPx()
+                    val pill = SplitPillHeightDp.dp.toPx()
+                    val h = (full + (pill - full) * mini()).roundToInt()
+                    val placeable = measurable.measure(constraints.copy(minHeight = h, maxHeight = h))
+                    layout(placeable.width, h) { placeable.place(0, 0) }
+                },
+        ) {
+            if (!sidesGone) {
+                val pagesDescription = pluralStringResource(R.plurals.browser_page_count, pageCount, pageCount)
+                Box(
+                    Modifier
+                        .align(Alignment.CenterStart)
+                        .wrapContentHeight(unbounded = true)
+                        .then(sideLayer)
+                        .then(sideSemantics),
+                ) {
+                    DockButton(
+                        icon = Icons.Outlined.Add,
+                        description = pagesDescription,
+                        tint = zen.ink,
+                        width = PageDockSide,
+                        height = PageDockSide,
+                        onClick = { if (!minimized) onOpenPages() },
+                        modifier = Modifier.semantics { contentDescription = pagesDescription },
+                        container = fill,
+                        face = { color -> PageCountBadge(count = pageCount, color = color, small = true) },
+                    )
+                }
+                Box(
+                    Modifier
+                        .align(Alignment.CenterEnd)
+                        .wrapContentHeight(unbounded = true)
+                        .then(sideLayer)
+                        .then(sideSemantics),
+                ) {
+                    DockButton(
+                        icon = if (state.menuExpanded) Icons.Outlined.Close else Icons.Outlined.MoreVert,
+                        description = stringResource(
+                            if (state.menuExpanded) R.string.browser_close_menu else R.string.browser_more,
+                        ),
+                        tint = zen.ink,
+                        width = PageDockSide,
+                        height = PageDockSide,
+                        onClick = { if (!minimized) onToggleMenu() },
+                        container = fill,
+                    )
+                }
+            }
+            val touch = if (minimized) {
+                splitPillGesture(domain, onExpand, onPillDrag, enabled = true, pressed = pressed)
+            } else {
+                Modifier.clickable(enabled = !state.menuExpanded, onClick = onBeginAddressEdit)
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .graphicsLayer {
+                        scaleX = pressScale
+                        scaleY = pressScale
+                        alpha = pillAlpha
+                    }
+                    .then(if (state.menuExpanded) Modifier.clearAndSetSemantics { } else Modifier)
+                    .layout { measurable, constraints ->
+                        val p = mini()
+                        val room = (constraints.maxWidth - 2 * PageDockSide.roundToPx()).coerceAtLeast(0)
+                        val fullW = (labelWidth + 2 * SplitBarPadding.roundToPx() + 1)
+                            .coerceIn(96.dp.roundToPx(), maxOf(96.dp.roundToPx(), minOf(220.dp.roundToPx(), room)))
+                        val pillW = (labelWidth * SplitPillTextScale + 2 * SplitPillPadding.toPx() + 1)
+                            .roundToInt()
+                            .coerceAtMost(minOf(220.dp.roundToPx(), constraints.maxWidth))
+                        val w = (fullW + (pillW - fullW) * p).roundToInt()
+                        val fullH = 40.dp.toPx()
+                        val h = (fullH + (SplitPillHeightDp.dp.toPx() - fullH) * p).roundToInt()
+                        val placeable = measurable.measure(Constraints.fixed(w, h))
+                        layout(w, h) { placeable.place(0, 0) }
+                    }
+                    .clip(RoundedCornerShape(50))
+                    .background(fill)
+                    .loadingFill(state.isLoading, state.progress)
+                    .then(touch),
+            ) {
+                Text(
+                    text = domain,
+                    color = if (effectiveUrl.isEmpty()) zen.ink.copy(alpha = 0.6f) else zen.ink,
+                    fontSize = SplitBarTextSize,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    softWrap = false,
+                    modifier = Modifier.layout { measurable, constraints ->
+                        val p = mini()
+                        val scale = 1f + (SplitPillTextScale - 1f) * p
+                        val padding = SplitBarPadding.toPx() + (SplitPillPadding.toPx() - SplitBarPadding.toPx()) * p
+                        val maxW = ((constraints.maxWidth - 2 * padding) / scale).toInt().coerceAtLeast(0)
+                        val placeable = measurable.measure(Constraints(maxWidth = maxW))
+                        layout(constraints.maxWidth, constraints.maxHeight) {
+                            placeable.placeWithLayer(
+                                (constraints.maxWidth - placeable.width) / 2,
+                                (constraints.maxHeight - placeable.height) / 2,
+                            ) {
+                                scaleX = scale
+                                scaleY = scale
+                            }
+                        }
+                    },
+                )
+            }
+        }
+    }
+}
+
+/** The split bar's address: 15 sp in the row, 11.5 sp folded into the pill. */
+private val SplitBarTextSize = 15.sp
+private const val SplitPillTextScale = 11.5f / 15f
+private val SplitBarPadding = 16.dp
+private val SplitPillPadding = 10.dp
 
 /**
  * The browser's bar over a loaded page, drawn by the real [NavBar] and [Dock]
@@ -1497,6 +1796,8 @@ private fun NavBar(
     mini: () -> Float = { 0f },
     minimized: Boolean = false,
     onExpand: () -> Unit = {},
+    /** Standing in the open menu, on the sheet's own colour. */
+    inMenu: Boolean = false,
 ) {
     val zen = LocalZenColors.current
     // The pill's width follows the domain, at the pill's text size.
@@ -1505,25 +1806,6 @@ private fun NavBar(
     val domain = if (effectiveUrl.isNotEmpty()) addressDisplay(effectiveUrl) else ""
     val labelWidth = remember(domain, labelStyle) {
         measurer.measure(domain, labelStyle, softWrap = false, maxLines = 1).size.width
-    }
-    // However the load ends, the fill first reaches the end of the bar and
-    // only then fades away.
-    val fillWidth = remember { Animatable(0f) }
-    val fillAlpha = remember { Animatable(0f) }
-    val fillTint = MaterialTheme.colorScheme.onSurface.copy(alpha = LoadingFillAlpha)
-    val currentProgress by rememberUpdatedState(progress)
-    LaunchedEffect(isLoading) {
-        if (isLoading) {
-            fillWidth.snapTo(0f)
-            fillAlpha.snapTo(1f)
-            snapshotFlow { currentProgress }.collectLatest { next ->
-                if (next > fillWidth.value) fillWidth.animateTo(next, tween(250))
-            }
-        } else if (fillAlpha.value > 0f) {
-            fillWidth.animateTo(1f, tween(280))
-            fillAlpha.animateTo(0f, tween(300))
-            fillWidth.snapTo(0f)
-        }
     }
     // The full bar is laid out at its own size under the pill and clipped to
     // it: the pane morphs between the two, the controls inside stay put.
@@ -1545,17 +1827,14 @@ private fun NavBar(
                 val placeable = measurable.measure(Constraints.fixed(w, h))
                 layout(fullW, h) { placeable.place((fullW - w) / 2, 0) }
             }
-            .pane(DockShape, barColor)
-            // Loading fills the whole bar from its left edge, as on iOS: a
-            // line inside would never sit right against the capsule's curve.
-            .drawBehind {
-                val a = fillAlpha.value
-                if (a > 0f) drawRect(
-                    fillTint,
-                    size = Size(size.width * fillWidth.value, size.height),
-                    alpha = a,
-                )
-            },
+            .then(
+                if (inMenu) {
+                    Modifier.clip(DockShape).background(zenListSegmentColor())
+                } else {
+                    Modifier.pane(DockShape, barColor)
+                },
+            )
+            .loadingFill(isLoading, progress),
     ) {
         Box(
             // Folded into the pill, the full row's actions are out of reach:
@@ -1604,6 +1883,40 @@ private fun NavBar(
                     .semantics { contentDescription = "Show toolbar" },
             )
         }
+    }
+}
+
+/**
+ * Loading fills the whole bar from its left edge, as on iOS: a line inside
+ * would never sit right against the capsule's curve. However the load ends,
+ * the fill first reaches the end of the bar and only then fades away.
+ */
+@Composable
+private fun Modifier.loadingFill(isLoading: Boolean, progress: Float): Modifier {
+    val fillWidth = remember { Animatable(0f) }
+    val fillAlpha = remember { Animatable(0f) }
+    val fillTint = MaterialTheme.colorScheme.onSurface.copy(alpha = LoadingFillAlpha)
+    val currentProgress by rememberUpdatedState(progress)
+    LaunchedEffect(isLoading) {
+        if (isLoading) {
+            fillWidth.snapTo(0f)
+            fillAlpha.snapTo(1f)
+            snapshotFlow { currentProgress }.collectLatest { next ->
+                if (next > fillWidth.value) fillWidth.animateTo(next, tween(250))
+            }
+        } else if (fillAlpha.value > 0f) {
+            fillWidth.animateTo(1f, tween(280))
+            fillAlpha.animateTo(0f, tween(300))
+            fillWidth.snapTo(0f)
+        }
+    }
+    return drawBehind {
+        val a = fillAlpha.value
+        if (a > 0f) drawRect(
+            fillTint,
+            size = Size(size.width * fillWidth.value, size.height),
+            alpha = a,
+        )
     }
 }
 

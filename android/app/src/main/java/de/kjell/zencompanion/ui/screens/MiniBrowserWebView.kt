@@ -39,7 +39,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -84,6 +83,8 @@ import de.kjell.zencompanion.ui.browser.MiniBrowserZoom
 import de.kjell.zencompanion.ui.browser.PlaybackWebView
 import de.kjell.zencompanion.ui.browser.POPUP_WINDOW_SCRIPT
 import de.kjell.zencompanion.ui.browser.PageBlocker
+import de.kjell.zencompanion.ui.browser.PAGE_FILE_BRIDGE
+import de.kjell.zencompanion.ui.browser.PageFileRelay
 import de.kjell.zencompanion.ui.browser.PopupBlocking
 import de.kjell.zencompanion.ui.browser.PopupWindowBridge
 import de.kjell.zencompanion.ui.browser.PopupWindowDecision
@@ -100,6 +101,103 @@ import de.kjell.zencompanion.ui.theme.LocalZenColors
 import de.kjell.zencompanion.util.PageTitle
 import java.io.ByteArrayInputStream
 import java.util.Locale
+
+/**
+ * A page's WebView with everything that belongs to it, so that it can move to
+ * another place on screen without loading again: a link's preview becomes the
+ * other half of a split this way. Main thread, except where noted.
+ */
+internal class MovablePageView {
+    var page: BrowserPullRefresh? = null
+    private var place: Any? = null
+    private var moving = false
+
+    /** The next place that shows the page takes the view over. */
+    fun beginMove() {
+        moving = page != null
+    }
+
+    fun isAt(place: Any): Boolean = !moving && this.place === place
+
+    /**
+     * This holder, if its view is on the way and can live in [context]. One
+     * made for an Activity that has gone since (the screen turned) ends here:
+     * the new place starts afresh, with a holder that owes nothing to it.
+     */
+    fun movingInto(context: Context): MovablePageView? {
+        if (!moving) return null
+        if (page?.context === context) return this
+        release()
+        return null
+    }
+
+    /** The view for [place], if one is on its way there. Null: build one. */
+    fun moveTo(place: Any): BrowserPullRefresh? {
+        this.place = place
+        if (!moving) return null
+        moving = false
+        val moved = page ?: return null
+        (moved.parent as? ViewGroup)?.removeView(moved)
+        return moved
+    }
+
+    /** Stops audio, video and timers, and ends the view. */
+    fun release() {
+        val web = page?.webView ?: return
+        page = null
+        moving = false
+        BackgroundPlayback.released(web)
+        web.stopLoading()
+        web.destroy()
+    }
+
+    // What the page was given; it stays right in the new place.
+    var consent: ConsentScriptSlot? = null
+    val linkCleaner = LinkCleaner { SystemClock.uptimeMillis() }
+    val pageZoomSlot = PageZoomSlot()
+    val desktopViewport = DesktopViewportSlot()
+    val forceDarkSlot = ForceDarkSlot()
+
+    // The callbacks of the place the view is in.
+    var isAddressFocused: Boolean = false
+    lateinit var onTextInputChange: (TextFieldValue) -> Unit
+    lateinit var onPageStarted: () -> Unit
+    lateinit var onDocumentCommitted: (loadedUnderCertificateException: Boolean) -> Unit
+    lateinit var onLoadFailed: (BrowserPageError, String) -> Unit
+    lateinit var onRendererGone: (String?) -> Unit
+    lateinit var onLinkUnavailable: () -> Unit
+    lateinit var onOpenPopup: (message: Message, appOffer: AppOffer?) -> Unit
+    lateinit var onCloseWindow: () -> Unit
+    lateinit var onBlockedPopup: (String) -> Unit
+    lateinit var onBlockedRedirect: (String) -> Unit
+    lateinit var onExternalAppRequested: (appLabel: String?, open: () -> Unit) -> Unit
+    lateinit var onHitLongPress: (BrowserHitMenu, androidx.compose.ui.geometry.Offset?, LinkLift?) -> Unit
+    var liftsLinks: Boolean = false
+    lateinit var onPullRefresh: () -> Unit
+    lateinit var onWebViewReleased: (WebView) -> Unit
+    var onTouchDown: (() -> Unit)? = null
+    lateinit var onTranslationMessage: (String) -> Unit
+    lateinit var onDocumentLoaded: (String) -> Unit
+    lateinit var onRouteChange: (String) -> Unit
+    lateinit var onSiteThemeColorChange: (Color?) -> Unit
+    lateinit var onLoadingChange: (Boolean) -> Unit
+    lateinit var onCurrentUrlChange: (String) -> Unit
+    lateinit var onCanGoBackChange: (Boolean) -> Unit
+    lateinit var onCanGoForwardChange: (Boolean) -> Unit
+    lateinit var onTitleChange: (String) -> Unit
+    lateinit var onPageLoaded: () -> Unit
+    lateinit var onPageDrawn: () -> Unit
+    lateinit var onProgressChange: (Float) -> Unit
+    lateinit var onScrollChange: (scrollY: Int, userDriven: Boolean) -> Unit
+    lateinit var onFindResult: (active: Int, total: Int) -> Unit
+    /** Also read on a WebView thread. */
+    @Volatile
+    lateinit var requests: PageRequests
+    var answerJavaScriptDialogsInline: Boolean = false
+    /** Read on a WebView thread. */
+    @Volatile
+    var privateLockId: String? = null
+}
 
 /** Chrome-like desktop user agent for the "Request Desktop Site" toggle. */
 private const val DesktopUserAgent =
@@ -223,29 +321,88 @@ internal fun MiniBrowserWebView(
      * and the page it belongs to with it.
      */
     answerJavaScriptDialogsInline: Boolean = false,
+    /**
+     * A finger came down on the page, observed without consuming: in a split
+     * this makes that pane the active half on the very first touch.
+     */
+    onTouchDown: (() -> Unit)? = null,
+    /** Keeps the view, for a page that moves elsewhere on screen as it is. */
+    holder: MovablePageView = remember { MovablePageView() },
 ) {
     // The factory runs once; read the live callbacks instead of the first values.
-    val addressFocused by rememberUpdatedState(isAddressFocused)
-    val textInputChange by rememberUpdatedState(onTextInputChange)
-    val onPageStart by rememberUpdatedState(onPageStarted)
-    val documentCommitted by rememberUpdatedState(onDocumentCommitted)
-    val loadFailed by rememberUpdatedState(onLoadFailed)
-    val rendererGone by rememberUpdatedState(onRendererGone)
-    val linkUnavailable by rememberUpdatedState(onLinkUnavailable)
-    val openPopup by rememberUpdatedState(onOpenPopup)
-    val closeWindow by rememberUpdatedState(onCloseWindow)
-    val blockedPopup by rememberUpdatedState(onBlockedPopup)
-    val blockedRedirect by rememberUpdatedState(onBlockedRedirect)
-    val externalAppRequested by rememberUpdatedState(onExternalAppRequested)
-    val hitLongPress by rememberUpdatedState(onHitLongPress)
-    val raisesLinks by rememberUpdatedState(liftsLinks)
-    val pullRefresh by rememberUpdatedState(onPullRefresh)
-    val webViewReleased by rememberUpdatedState(onWebViewReleased)
-    val translationMessage by rememberUpdatedState(onTranslationMessage)
-    val documentLoaded by rememberUpdatedState(onDocumentLoaded)
-    val routeChange by rememberUpdatedState(onRouteChange)
-    val consent = remember { ConsentScriptSlot(handledReload = blockingReload) }
-    val linkCleaner = remember { LinkCleaner { SystemClock.uptimeMillis() } }
+    // The view may move to another place on screen, so its callbacks live with
+    // it and always reach whoever shows it now.
+    holder.isAddressFocused = isAddressFocused
+    holder.onTextInputChange = onTextInputChange
+    holder.onPageStarted = onPageStarted
+    holder.onDocumentCommitted = onDocumentCommitted
+    holder.onLoadFailed = onLoadFailed
+    holder.onRendererGone = onRendererGone
+    holder.onLinkUnavailable = onLinkUnavailable
+    holder.onOpenPopup = onOpenPopup
+    holder.onCloseWindow = onCloseWindow
+    holder.onBlockedPopup = onBlockedPopup
+    holder.onBlockedRedirect = onBlockedRedirect
+    holder.onExternalAppRequested = onExternalAppRequested
+    holder.onHitLongPress = onHitLongPress
+    holder.liftsLinks = liftsLinks
+    holder.onPullRefresh = onPullRefresh
+    holder.onWebViewReleased = onWebViewReleased
+    holder.onTouchDown = onTouchDown
+    holder.onTranslationMessage = onTranslationMessage
+    holder.onDocumentLoaded = onDocumentLoaded
+    holder.onRouteChange = onRouteChange
+    holder.onSiteThemeColorChange = onSiteThemeColorChange
+    holder.onLoadingChange = onLoadingChange
+    holder.onCurrentUrlChange = onCurrentUrlChange
+    holder.onCanGoBackChange = onCanGoBackChange
+    holder.onCanGoForwardChange = onCanGoForwardChange
+    holder.onTitleChange = onTitleChange
+    holder.onPageLoaded = onPageLoaded
+    holder.onPageDrawn = onPageDrawn
+    holder.onProgressChange = onProgressChange
+    holder.onScrollChange = onScrollChange
+    holder.onFindResult = onFindResult
+    holder.requests = requests
+    holder.answerJavaScriptDialogsInline = answerJavaScriptDialogsInline
+    holder.privateLockId = privateLockId
+    val addressFocused by holder::isAddressFocused
+    val textInputChange by holder::onTextInputChange
+    val onPageStart by holder::onPageStarted
+    val documentCommitted by holder::onDocumentCommitted
+    val loadFailed by holder::onLoadFailed
+    val rendererGone by holder::onRendererGone
+    val linkUnavailable by holder::onLinkUnavailable
+    val openPopup by holder::onOpenPopup
+    val closeWindow by holder::onCloseWindow
+    val blockedPopup by holder::onBlockedPopup
+    val blockedRedirect by holder::onBlockedRedirect
+    val externalAppRequested by holder::onExternalAppRequested
+    val hitLongPress by holder::onHitLongPress
+    val raisesLinks by holder::liftsLinks
+    val pullRefresh by holder::onPullRefresh
+    val webViewReleased by holder::onWebViewReleased
+    val touchDown by holder::onTouchDown
+    val translationMessage by holder::onTranslationMessage
+    val documentLoaded by holder::onDocumentLoaded
+    val routeChange by holder::onRouteChange
+    val onSiteThemeColorChange by holder::onSiteThemeColorChange
+    val onLoadingChange by holder::onLoadingChange
+    val onCurrentUrlChange by holder::onCurrentUrlChange
+    val onCanGoBackChange by holder::onCanGoBackChange
+    val onCanGoForwardChange by holder::onCanGoForwardChange
+    val onTitleChange by holder::onTitleChange
+    val onPageLoaded by holder::onPageLoaded
+    val onPageDrawn by holder::onPageDrawn
+    val onProgressChange by holder::onProgressChange
+    val onScrollChange by holder::onScrollChange
+    val onFindResult by holder::onFindResult
+    val requests by holder::requests
+    val answerJavaScriptDialogsInline by holder::answerJavaScriptDialogsInline
+    val consent = remember { holder.consent ?: ConsentScriptSlot(handledReload = blockingReload).also { holder.consent = it } }
+    // This place on screen: the view is let go only by the one that has it.
+    val place = remember { Any() }
+    val linkCleaner = holder.linkCleaner
     // Link cleaning follows tracker blocking: off in Settings, for the page
     // the reader is on, for a host the link leads to, or while the page shows
     // without blocking, the link loads as it is.
@@ -255,12 +412,12 @@ internal fun MiniBrowserWebView(
         val on = !blocker.showingOriginal && settings.isOn(BlockCategory.TRACKERS, pageHost)
         return { host -> on && settings.isOn(BlockCategory.TRACKERS, host) }
     }
-    val pageZoomSlot = remember { PageZoomSlot() }
-    val desktopViewport = remember { DesktopViewportSlot() }
+    val pageZoomSlot = holder.pageZoomSlot
+    val desktopViewport = holder.desktopViewport
     // Element hiding runs in every frame when the WebView can; otherwise once
     // the main document starts, which is all an older WebView offers.
     val cosmeticAtDocumentStart = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
-    val forceDarkSlot = remember { ForceDarkSlot() }
+    val forceDarkSlot = holder.forceDarkSlot
     // The app's own night mode, never a private page's forced dark look.
     val deviceIsDark = isSystemInDarkTheme()
     val forceDarkActive = forceDark &&
@@ -271,6 +428,10 @@ internal fun MiniBrowserWebView(
     // Native Android WebView, inside the platform's pull-to-refresh indicator.
     AndroidView(
         factory = { ctx ->
+            holder.moveTo(place)?.let { moved ->
+                onWebViewCreated(moved.webView)
+                return@AndroidView moved
+            }
             // The page a tapped link is loading. A certificate error reports only
             // its own address, and the WebView may still show the previous page.
             var mainFrameRequest: String? = null
@@ -425,7 +586,7 @@ internal fun MiniBrowserWebView(
                 onPull = { allowed -> webView.post { page.pageAllowsPull = allowed } },
             )
             fun installPageScripts(view: WebView) {
-                requests.installPageFileBridge(view)
+                view.addJavascriptInterface(PageFileRelay { holder.requests.pageFiles }, PAGE_FILE_BRIDGE)
                 // A popup's address and features, reported just before it opens.
                 view.addJavascriptInterface(popupWindows, POPUP_BRIDGE_NAME)
                 // The element rules are asked per document, so a site's own
@@ -484,7 +645,7 @@ internal fun MiniBrowserWebView(
                 // A page keeps believing it is on screen, so its own player does
                 // not pause when the reader leaves the app, and it says whether
                 // it still has sound (see BackgroundPlayback).
-                addJavascriptInterface(MediaBridge(ctx.applicationContext, this, isPrivate, privateLockId), MEDIA_BRIDGE_NAME)
+                addJavascriptInterface(MediaBridge(ctx.applicationContext, this, isPrivate) { holder.privateLockId }, MEDIA_BRIDGE_NAME)
                 if (mediaAtDocumentStart) {
                     WebViewCompat.addDocumentStartJavaScript(this, MEDIA_BACKGROUND_SCRIPT, setOf("*"))
                 }
@@ -500,6 +661,7 @@ internal fun MiniBrowserWebView(
                             origin[0] + event.x,
                             origin[1] + event.y,
                         )
+                        touchDown?.invoke()
                     }
                     false
                 }
@@ -1241,6 +1403,7 @@ internal fun MiniBrowserWebView(
                     wakeLoad?.let(::loadUrl)
                 }
             }
+            holder.page = page
             onWebViewCreated(webView)
             page
         },
@@ -1281,11 +1444,13 @@ internal fun MiniBrowserWebView(
         modifier = Modifier.fillMaxSize(),
         // Stop audio, video and timers when the browser closes.
         onRelease = { page ->
-            val web = page.webView
-            webViewReleased(web)
-            BackgroundPlayback.released(web)
-            web.stopLoading()
-            web.destroy()
+            // A view on its way elsewhere, or there already, is not this
+            // place's to end.
+            if (holder.isAt(place)) {
+                val web = page.webView
+                webViewReleased(web)
+                holder.release()
+            }
         },
     )
 }
@@ -1645,7 +1810,7 @@ internal fun addressDisplay(url: String): String {
  * The cookie banner script added to every document the WebView loads. Swapped
  * whenever the switches change, so a site turned off stops getting it.
  */
-private class ConsentScriptSlot(var handledReload: Int) {
+internal class ConsentScriptSlot(var handledReload: Int) {
     private var handler: ScriptHandler? = null
     private var key: Pair<ContentBlockingSettings, String?>? = null
 
@@ -1775,7 +1940,7 @@ internal object DesktopViewportScript {
  * The desktop viewport script, on every document while desktop mode is on.
  * The mode's own reload brings the page back without it when it goes off.
  */
-private class DesktopViewportSlot {
+internal class DesktopViewportSlot {
     private var handler: ScriptHandler? = null
     private var applied: Boolean? = null
 
@@ -1804,7 +1969,7 @@ private class DesktopViewportSlot {
  * The page zoom script added to every document, swapped when the zoom changes
  * so a page that loads while zoomed never paints at 100% first.
  */
-private class PageZoomSlot {
+internal class PageZoomSlot {
     private var handler: ScriptHandler? = null
     private var applied: Float? = null
 
@@ -1840,7 +2005,7 @@ private const val TAP_CHAIN_MS = 3_000L
  * change to the mode, the schedule or the device's own mode reaches the page
  * that is already up without a reload: the library switches in place.
  */
-private class ForceDarkSlot {
+internal class ForceDarkSlot {
     private var handler: ScriptHandler? = null
     private var applied: Pair<Boolean, Boolean>? = null
 

@@ -67,6 +67,9 @@ struct SpacePeekOverlay: View {
     /// Opens a link's preview as a page of its own, beside the page it was
     /// pressed in. Nil for a space's tab, whose main button already does.
     var onOpenInNewPage: (() -> Void)? = nil
+    /// Opens a link's preview as the second half of a split with the page it
+    /// was pressed in. Nil for a space's tab, which has no page to split with.
+    var onOpenInSplit: (() -> Void)? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// 0 where the card sat, 1 over the whole screen, while it opens.
@@ -142,7 +145,8 @@ struct SpacePeekOverlay: View {
                 closeRequest: closeRequest,
                 onClose: onClose,
                 onOpen: onOpen,
-                onOpenInNewPage: onOpenInNewPage
+                onOpenInNewPage: onOpenInNewPage,
+                onOpenInSplit: onOpenInSplit
             )
             .frame(width: cardWidth, height: frameHeight)
             .mask(alignment: .top) {
@@ -221,7 +225,8 @@ private struct LinkPeekLayer: View {
                 closeRequest: closeRequests,
                 onClose: { closePeek() },
                 onOpen: { openPeek() },
-                onOpenInNewPage: { openPeekInNewPage() }
+                onOpenInNewPage: { openPeekInNewPage() },
+                onOpenInSplit: { openPeekInSplit() }
             )
             .opacity(coverFading ? 0 : 1)
         }
@@ -309,6 +314,13 @@ private struct LinkPeekLayer: View {
         reset()
     }
 
+    /// The preview becomes the other half of a new split with the page it was
+    /// pressed in, keeping its live web view and opening no picker.
+    private func openPeekInSplit() {
+        pages.openPeekInSplit()
+        reset()
+    }
+
     private func reset() {
         shown = false
         exit = nil
@@ -340,6 +352,7 @@ private struct SpacePeekCard: View {
     var onClose: () -> Void
     var onOpen: () -> Void
     var onOpenInNewPage: (() -> Void)?
+    var onOpenInSplit: (() -> Void)?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var dragY: CGFloat = 0
@@ -485,6 +498,15 @@ private struct SpacePeekCard: View {
                     Spacer(minLength: 0)
 
                     moreButton
+
+                    if let onOpenInSplit {
+                        glassButton(
+                            systemImage: "rectangle.split.1x2",
+                            label: Text(verbatim: SplitViewText.openInSplitView)
+                        ) {
+                            openInSplit(onOpenInSplit)
+                        }
+                    }
 
                     glassButton(
                         systemImage: "arrow.up.left.and.arrow.down.right",
@@ -715,6 +737,17 @@ private struct SpacePeekCard: View {
                 fadesAway = true
                 exit = .close
             }
+            try? await Task.sleep(for: .milliseconds(reduceMotion ? 120 : 150))
+            action()
+        }
+    }
+
+    /// Fades the card away, then hands the preview over as the other half of
+    /// a split with the page it was pressed in.
+    private func openInSplit(_ action: @escaping () -> Void) {
+        guard exit == nil, shown else { return }
+        withAnimation(.easeOut(duration: reduceMotion ? 0.12 : 0.15)) { exit = .close }
+        Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(reduceMotion ? 120 : 150))
             action()
         }

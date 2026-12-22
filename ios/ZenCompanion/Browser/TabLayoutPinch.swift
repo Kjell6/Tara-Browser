@@ -81,28 +81,40 @@ struct PageGridGeometry {
         return CGSize(width: side, height: side / Self.aspect)
     }
 
-    private var naturalStride: CGFloat {
-        cell.height + Self.labelGap + Self.labelHeight + Self.rowSpacing
-    }
-
     /// Every card's picture, the cells on screen as measured and the others
-    /// carried on from them in the same rhythm.
-    func slots(count: Int, known: [Int: CGRect]) -> [CGRect] {
+    /// carried on from them in the same rhythm. `aspects` are the cards' own
+    /// shapes: a sideways split's cell is lower than a page's.
+    func slots(count: Int, known: [Int: CGRect], aspects: [CGFloat] = []) -> [CGRect] {
+        func height(_ index: Int) -> CGFloat {
+            cell.width / (aspects.indices.contains(index) ? aspects[index] : Self.aspect)
+        }
+        let rowCount = (max(0, count) + Self.columns - 1) / Self.columns
+        let rowHeights = (0..<rowCount).map { row in
+            (row * Self.columns..<min(count, (row + 1) * Self.columns)).map(height).max() ?? cell.height
+        }
         let anchor = known.min { $0.key < $1.key }
         let anchorRow = (anchor?.key ?? 0) / Self.columns
         let anchorTop = anchor?.value.minY ?? top
         // Two measured rows give the true distance between rows; large type
         // makes the names taller.
-        let other = known.max { $0.key < $1.key }
-        let rows = (other?.key ?? 0) / Self.columns - anchorRow
-        let stride = rows > 0 ? (other!.value.minY - anchorTop) / CGFloat(rows) : naturalStride
+        let otherRow = (known.max { $0.key < $1.key }?.key ?? 0) / Self.columns
+        var between = Self.labelGap + Self.labelHeight + Self.rowSpacing
+        if otherRow > anchorRow, otherRow < rowCount, let other = known.max(by: { $0.key < $1.key }) {
+            let pictures = rowHeights[anchorRow..<otherRow].reduce(0, +)
+            between = (other.value.minY - anchorTop - pictures) / CGFloat(otherRow - anchorRow)
+        }
+        func rowTop(_ row: Int) -> CGFloat {
+            row >= anchorRow
+                ? rowHeights[anchorRow..<row].reduce(anchorTop) { $0 + $1 + between }
+                : rowHeights[row..<anchorRow].reduce(anchorTop) { $0 - $1 - between }
+        }
         return (0..<max(0, count)).map { index in
             if let measured = known[index] { return measured }
             return CGRect(
                 x: Self.margin + CGFloat(index % Self.columns) * (cell.width + Self.columnSpacing),
-                y: anchorTop + CGFloat(index / Self.columns - anchorRow) * stride,
+                y: rowTop(index / Self.columns),
                 width: cell.width,
-                height: cell.height
+                height: height(index)
             )
         }
     }
@@ -217,8 +229,9 @@ final class OverviewTouch {
 /// A card between the two layouts. Both its places are fixed; only the share
 /// of the way is animated, so every card arrives in the same moment.
 struct MorphingPageCard: View, Animatable {
-    let page: OpenPage
+    let tab: OpenTab
     let store: OpenPagesStore
+    let splitLayout: SplitCardLayout
     let deckFrame: CGRect
     let slot: CGRect
     let cardSize: CGSize
@@ -229,6 +242,8 @@ struct MorphingPageCard: View, Animatable {
     var progress: CGFloat
 
     @Environment(\.colorScheme) private var scheme
+
+    private var page: OpenPage { tab.primary }
 
     var animatableData: CGFloat {
         get { progress }
@@ -250,19 +265,20 @@ struct MorphingPageCard: View, Animatable {
             height: start.height + (slot.height - start.height) * t
         )
         // The page keeps its own shape; the cell only cuts off its foot. A
-        // private page's eyes stay in the middle of what the card shows.
-        let pictureHeight = page.model.isPrivate
+        // private page's eyes stay in the middle of what the card shows, and
+        // both halves of a split fit into it.
+        let pictureHeight = page.model.isPrivate || tab.isSplit
             ? rect.height
             : max(rect.height, rect.width * cardSize.height / max(cardSize.width, 1))
         let deckCorner = PageDeckGeometry.cornerRadius
-        let shape = RoundedRectangle(
-            cornerRadius: deckCorner + (OpenPagesOverview.gridCorner - deckCorner) * t,
-            style: .continuous
-        )
+        let corner = deckCorner + (OpenPagesOverview.gridCorner - deckCorner) * t
+        let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
         let deckShare = Double(min(1, max(0, 1 - t)))
         let gridShare = Double(min(1, max(0, t)))
         return Group {
-            if page.model.isPrivate {
+            if tab.isSplit, let split = tab.split {
+                SplitCardContent(tab: tab, store: store, split: split, layout: splitLayout, corner: corner)
+            } else if page.model.isPrivate {
                 PrivatePageCover()
             } else {
                 OpenPageShot(page: page, store: store)
@@ -288,13 +304,13 @@ struct MorphingPageCard: View, Animatable {
         // half of the way, the grid's below it comes in the second.
         .overlay(alignment: .topLeading) {
             if inDeck {
-                OpenPageHeader(page: page, cardWidth: cardSize.width, isFrontCard: isFrontCard, offset: offset, reveal: 1)
+                OpenPageHeader(tab: tab, cardWidth: cardSize.width, isFrontCard: isFrontCard, offset: offset, reveal: 1)
                     .scaleEffect(rect.width / max(cardSize.width, 1), anchor: .topLeading)
                     .opacity(max(0, 1 - Double(t) * 2.5))
             }
         }
         .overlay(alignment: .bottomLeading) {
-            GridPageLabel(page: page)
+            GridPageLabel(tab: tab)
                 .frame(width: max(1, rect.width), alignment: .leading)
                 .alignmentGuide(.bottom) { $0[.top] - PageGridGeometry.labelGap }
                 .opacity(max(0, Double(t) * 2 - 1))

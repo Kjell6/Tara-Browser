@@ -51,6 +51,7 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.outlined.AddBox
 import androidx.compose.material.icons.outlined.AddToPhotos
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.CallSplit
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.IndeterminateCheckBox
 import androidx.compose.material.icons.outlined.MoreHoriz
@@ -113,8 +114,10 @@ import de.kjell.zencompanion.ui.screens.Fullscreen
 import de.kjell.zencompanion.ui.screens.ImageMenu
 import de.kjell.zencompanion.ui.screens.LinkMenu
 import de.kjell.zencompanion.ui.screens.MiniBrowserWebView
+import de.kjell.zencompanion.ui.screens.MovablePageView
 import de.kjell.zencompanion.ui.screens.NoticeBanner
 import de.kjell.zencompanion.ui.screens.PageRequests
+import de.kjell.zencompanion.ui.screens.SplitViewText
 import de.kjell.zencompanion.ui.screens.activity
 import de.kjell.zencompanion.ui.screens.copyLink
 import de.kjell.zencompanion.ui.theme.LocalZenColors
@@ -241,6 +244,8 @@ fun SpacePeekOverlay(
      * pressed in. Null for a space's tab, whose main button already does.
      */
     onOpenInNewPage: (() -> Unit)? = null,
+    /** A link's preview becomes the other half of a new split, no picker. */
+    onOpenInSplit: (() -> Unit)? = null,
 ) {
     val reduceMotion = rememberReducedMotion()
     val scope = rememberCoroutineScope()
@@ -683,6 +688,7 @@ fun SpacePeekOverlay(
                         // The card answers the page's alert/confirm/prompt
                         // itself, as iOS does: nothing may cover the preview.
                         answerJavaScriptDialogsInline = true,
+                        holder = remember { MovablePageView().also { peek.viewHolder = it } },
                         onWebViewCreated = { peek.webView = it },
                         onWebViewReleased = { peek.webView = null },
                         onOpenPopup = { message, _ -> peek.openPopupInPlace(message) },
@@ -731,6 +737,8 @@ fun SpacePeekOverlay(
                             peek.viewModel.onShowingOriginalChange(false)
                             peek.viewModel.clearPageError()
                         },
+                        // Kept for the bar of the page the preview may become.
+                        onDocumentCommitted = peek.viewModel::onDocumentCommitted,
                         onLoadFailed = peek.viewModel::onPageLoadFailed,
                         onRendererGone = { url ->
                             peek.viewModel.onPageLoadFailed(BrowserPageError.CRASHED, url ?: state.currentUrl)
@@ -896,6 +904,17 @@ fun SpacePeekOverlay(
                         sendTabProvider = sendTabProvider,
                         onOpenInNewPage = onOpenInNewPage?.let { action -> { closeThen(action) } },
                     )
+                    if (onOpenInSplit != null) {
+                        PeekDockButton(
+                            icon = Icons.Outlined.CallSplit,
+                            description = SplitViewText.openInSplitView,
+                            backdrop = controlBackdrop,
+                            onClick = {
+                                onDismissing()
+                                onOpenInSplit()
+                            },
+                        )
+                    }
                     PeekDockButton(
                         icon = Icons.Rounded.OpenInFull,
                         description = stringResource(openLabelRes),
@@ -1281,7 +1300,7 @@ private class PeekRequests(private val context: Context) : PageRequests {
 
     override fun askDownload(view: WebView, download: BrowserDownload) = Unit
 
-    override fun installPageFileBridge(view: WebView) = Unit
+    override val pageFiles: PageFileBridge? = null
 
     override fun closePageFiles() = Unit
 

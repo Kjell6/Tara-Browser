@@ -10,8 +10,12 @@ struct ZenCompanionApp: App {
     /// downloading the block lists, the Keychain, the audio session) would
     /// compete with them for WebKit and the main thread, and the simulator
     /// then kills the test host part-way through the suite.
-    private static let isHostingTests =
-        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    private static let isHostingTests: Bool = {
+        #if DEBUG
+        if UITestSupport.isActive { return false }
+        #endif
+        return ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    }()
 
     init() {
         guard !Self.isHostingTests else { return }
@@ -20,6 +24,7 @@ struct ZenCompanionApp: App {
         FirstLaunch.record()
         #if DEBUG
         StoreScreenshots.prepare()
+        UITestSupport.prepare()
         #endif
         // A page's audio and video keep going when the app is in the background.
         BackgroundPlayback.configureAudioSession()
@@ -40,6 +45,7 @@ struct ZenCompanionApp: App {
                     .task { SupporterStore.shared.start() }
                     #if DEBUG
                     .task { await StoreScreenshots.run() }
+                    .task { await UITestSupport.run() }
                     #endif
             }
         }

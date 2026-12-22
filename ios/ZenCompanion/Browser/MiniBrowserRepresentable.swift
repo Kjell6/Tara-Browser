@@ -47,6 +47,18 @@ struct MiniBrowserRepresentable: UIViewRepresentable {
     /// clips its own top corners to this curve.
     var topCornerRadius: CGFloat = 0
     var clipsTop = false
+    /// Extra top inset the page lays out below while its host already starts
+    /// at the screen's top edge (a split pane).
+    var contentTopInset: CGFloat = 0
+    /// The page is on its way to or from its card.
+    var topEdgeHidden = false
+    /// While the split's handle is dragged the pane changes size every frame.
+    /// Giving the page this fixed size instead and clipping it to the pane
+    /// keeps WebKit from laying the document out again on every frame.
+    var contentSize: CGSize?
+    /// A finger came down on this page. The split moves its active pane and
+    /// bar here alongside the touch, never instead of it.
+    var onTouchDown: (() -> Void)?
 
     func makeUIView(context: Context) -> PageHostView {
         PageHostView()
@@ -57,6 +69,10 @@ struct MiniBrowserRepresentable: UIViewRepresentable {
         host.isLocked = { [weak model] in
             PrivateTabLock.shared.isLocked(page: model?.privateLockID)
         }
+        // Before the layout `show` forces, which hands it to the web view.
+        host.contentTopInset = contentTopInset
+        host.contentSize = contentSize
+        host.onTouch = onTouchDown
         host.show(
             current: model.webView,
             previous: previous,
@@ -94,6 +110,7 @@ struct MiniBrowserRepresentable: UIViewRepresentable {
             webView.isUserInteractionEnabled = true
         }
         webView.setBottomClearance(bottomClearance)
+        webView.setTopEdgeHidden(topEdgeHidden)
         webView.setPullToRefreshAllowed(pullToRefreshAllowed)
         model.applyWebpagePreferences()
         model.applyPageZoom()
@@ -114,6 +131,38 @@ struct MiniBrowserRepresentable: UIViewRepresentable {
 final class PageHostView: UIView {
     /// Space between two pages while they slide past each other.
     static let pageGap: CGFloat = 12
+
+    /// A split pane's page starts below the status bar while its host fills
+    /// the screen from the top edge.
+    var contentTopInset: CGFloat = 0 {
+        didSet { if contentTopInset != oldValue { setNeedsLayout() } }
+    }
+
+    /// Fixed size the current page lays out at while a split handle drags.
+    /// The host keeps its own (moving) bounds and clips the page, so dragging
+    /// never relayouts the document frame by frame.
+    var contentSize: CGSize? {
+        didSet {
+            guard contentSize != oldValue else { return }
+            clipsToBounds = contentSize != nil || hasTopClip
+            setNeedsLayout()
+            layoutIfNeeded()
+        }
+    }
+
+    /// The host rounds its own top corners while a page flies as a card.
+    private var hasTopClip = false
+
+    /// The finger came down on this host's page.
+    var onTouch: (() -> Void)? {
+        didSet {
+            touchObserver.onTouch = onTouch
+            // Only a split listens: an ordinary page keeps its touches to itself.
+            touchObserver.isEnabled = onTouch != nil
+        }
+    }
+
+    private let touchObserver = PaneTouchRecognizer()
 
     private var current: WKWebView?
     private var previousPeek: PeekingPage?
@@ -144,6 +193,8 @@ final class PageHostView: UIView {
     override init(frame: CGRect) {
         super.init(frame: frame)
         clipsToBounds = false
+        touchObserver.isEnabled = false
+        addGestureRecognizer(touchObserver)
         lockCover.backgroundColor = UIColor(Palette.background(.dark))
         lockCover.isHidden = true
         lockCover.isUserInteractionEnabled = false
@@ -284,10 +335,11 @@ final class PageHostView: UIView {
     /// A flying page has no strip above it, so the host rounds its top
     /// corners itself; nil lets the page and its neighbours reach past it again.
     func setTopClip(_ radius: CGFloat?) {
+        hasTopClip = radius != nil
         layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
         layer.cornerCurve = .continuous
         layer.cornerRadius = radius ?? 0
-        clipsToBounds = radius != nil
+        clipsToBounds = hasTopClip || contentSize != nil
     }
 
     /// How far the current page's color reaches up into the status bar.
@@ -314,19 +366,36 @@ final class PageHostView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let page = Self.screen(bounds, overflow: webViewOverflow)
+        // A fixed content size keeps the page anchored at the host's top-left
+        // while the pane's moving edge clips or reveals the rest.
+        let pageSize = contentSize ?? bounds.size
+        // A new host takes over a live page before it has a size of its own.
+        // The page keeps its last one until then: laid out at no width, it
+        // would show itself wrapped into a narrow column for a moment.
+        guard pageSize.width > 0, pageSize.height > 0 else { return }
+        var page = Self.screen(CGRect(origin: .zero, size: pageSize), overflow: webViewOverflow)
+        if #unavailable(iOS 26.0), contentTopInset > 0 {
+            // No inset inside the web view before iOS 26: a split pane's page
+            // itself starts below the status bar.
+            page.origin.y += contentTopInset
+            page.size.height = max(1, page.height - contentTopInset)
+        }
         current?.frame = page
         placeNeighbours()
+        // Before iOS 26 the frame itself stays clear of the status bar, so
+        // there is nothing to clear inside it, nor to cut off its picture.
+        var clearance = webViewOverflow
+        if #available(iOS 26.0, *) { clearance = max(clearance, contentTopInset) }
         for view in [current, previousPeek?.webView, nextPeek?.webView] {
-            (view as? MiniBrowserWebView)?.setTopClearance(webViewOverflow)
+            (view as? MiniBrowserWebView)?.setTopClearance(clearance)
         }
         currentBacking.frame = Self.screen(bounds, overflow: currentTopOverflow)
         lockCover.frame = currentBacking.frame
         // The web views now hold their new width: a page zoom is laid out
         // against it, so a rotation has to reach the page's model.
-        if bounds.width > 0, abs(bounds.width - laidOutWidth) > 0.5 {
-            laidOutWidth = bounds.width
-            pageWidthDidChange?(bounds.width)
+        if abs(pageSize.width - laidOutWidth) > 0.5 {
+            laidOutWidth = pageSize.width
+            pageWidthDidChange?(pageSize.width)
         }
     }
 
@@ -344,6 +413,57 @@ final class PageHostView: UIView {
             let ratio = shot.image.map { $0.size.height / max($0.size.width, 1) } ?? 0
             shot.frame = CGRect(x: dx, y: 0, width: bounds.width, height: bounds.width * ratio)
         }
+    }
+}
+
+/// Reports the first finger down on a page without taking anything from the
+/// page. It recognizes alongside WebKit's own tap, pan and pinch gestures and
+/// never cancels touches, so the first touch in an inactive split pane both
+/// reaches the page and moves the active pane there.
+private final class PaneTouchRecognizer: UIGestureRecognizer, UIGestureRecognizerDelegate {
+    var onTouch: (() -> Void)?
+    private var fired = false
+
+    init() {
+        super.init(target: nil, action: nil)
+        cancelsTouchesInView = false
+        delaysTouchesBegan = false
+        delaysTouchesEnded = false
+        delegate = self
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard !fired else { return }
+        fired = true
+        state = .began
+        onTouch?()
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        state = .ended
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+        state = .cancelled
+    }
+
+    override func reset() {
+        super.reset()
+        fired = false
+    }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+    ) -> Bool {
+        true
+    }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldBeRequiredToFailBy other: UIGestureRecognizer
+    ) -> Bool {
+        false
     }
 }
 
@@ -395,11 +515,17 @@ struct PillPressTarget: UIViewRepresentable {
     /// How far the finger may wander past the edge before the press lets go.
     static let slop: CGFloat = 24
 
+    /// How far the finger moves before a press turns into a drag.
+    static let dragThreshold: CGFloat = 10
+
     var onPressChange: (Bool) -> Void
     var onTap: () -> Void
+    /// Set on a pill beside a split's gap: the pill covers part of the
+    /// handle's strip there, so a drag that starts on it moves the handle.
+    var onDrag: ((SplitPillDrag) -> Void)?
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(onPressChange: onPressChange, onTap: onTap)
+        Coordinator(onPressChange: onPressChange, onTap: onTap, onDrag: onDrag)
     }
 
     func makeUIView(context: Context) -> UIView {
@@ -419,6 +545,7 @@ struct PillPressTarget: UIViewRepresentable {
     func updateUIView(_ uiView: UIView, context: Context) {
         context.coordinator.onPressChange = onPressChange
         context.coordinator.onTap = onTap
+        context.coordinator.onDrag = onDrag
     }
 
     static func dismantleUIView(_ uiView: UIView, coordinator: Coordinator) {
@@ -428,14 +555,22 @@ struct PillPressTarget: UIViewRepresentable {
     final class Coordinator: NSObject {
         var onPressChange: (Bool) -> Void
         var onTap: () -> Void
+        var onDrag: ((SplitPillDrag) -> Void)?
+        /// On the screen, not on the pill: the pill moves along with the handle.
+        private var startPoint: CGPoint = .zero
+        private var dragging = false
         private var startedAt: CFTimeInterval = 0
         /// Still a candidate for a tap: short enough and on the pill.
         private var live = false
         private var timeout: DispatchWorkItem?
 
-        init(onPressChange: @escaping (Bool) -> Void, onTap: @escaping () -> Void) {
+        init(
+            onPressChange: @escaping (Bool) -> Void, onTap: @escaping () -> Void,
+            onDrag: ((SplitPillDrag) -> Void)?
+        ) {
             self.onPressChange = onPressChange
             self.onTap = onTap
+            self.onDrag = onDrag
         }
 
         @objc func pressed(_ recognizer: UILongPressGestureRecognizer) {
@@ -443,17 +578,41 @@ struct PillPressTarget: UIViewRepresentable {
             switch recognizer.state {
             case .began:
                 startedAt = CACurrentMediaTime()
+                startPoint = recognizer.location(in: nil)
                 setLive(true)
                 let work = DispatchWorkItem { [weak self] in self?.setLive(false) }
                 timeout = work
                 DispatchQueue.main.asyncAfter(deadline: .now() + PillPressTarget.tapLimit, execute: work)
             case .changed:
+                if let onDrag {
+                    let point = recognizer.location(in: nil)
+                    let move = CGSize(width: point.x - startPoint.x, height: point.y - startPoint.y)
+                    if !dragging, hypot(move.width, move.height) >= PillPressTarget.dragThreshold {
+                        dragging = true
+                        setLive(false)
+                    }
+                    if dragging {
+                        onDrag(.moved(move))
+                        return
+                    }
+                }
                 let inside = view.bounds
                     .insetBy(dx: -PillPressTarget.slop, dy: -PillPressTarget.slop)
                     .contains(recognizer.location(in: view))
                 if !inside { setLive(false) }
             case .ended:
+                let point = recognizer.location(in: nil)
+                let move = CGSize(width: point.x - startPoint.x, height: point.y - startPoint.y)
+                // A quick drag can come in one piece with the lift: no tap.
+                if onDrag != nil, hypot(move.width, move.height) >= PillPressTarget.dragThreshold {
+                    dragging = true
+                    setLive(false)
+                }
                 let tapped = live && CACurrentMediaTime() - startedAt <= PillPressTarget.tapLimit
+                if dragging {
+                    dragging = false
+                    onDrag?(.ended(move))
+                }
                 cancel()
                 if tapped { onTap() }
             default:
@@ -465,6 +624,10 @@ struct PillPressTarget: UIViewRepresentable {
             timeout?.cancel()
             timeout = nil
             setLive(false)
+            if dragging {
+                dragging = false
+                onDrag?(.cancelled)
+            }
         }
 
         private func setLive(_ value: Bool) {

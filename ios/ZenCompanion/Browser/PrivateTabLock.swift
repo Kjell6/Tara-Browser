@@ -9,7 +9,8 @@ import UIKit
 /// Leaving it locks it again at once: the tab switcher, a swipe to another
 /// tab, or the app leaving the screen even for a moment. A tab made private
 /// right here, or opened from the one in front, is open while it stays in
-/// front: the one who made it is holding the phone.
+/// front: the one who made it is holding the phone. A split is one tab: its
+/// private halves open and lock together.
 ///
 /// Off by default. The system asks whether Tara Browser may use Face ID the first
 /// time `authenticate` runs, and that only happens once the setting is
@@ -130,13 +131,14 @@ final class PrivateTabLock {
     }
 
     /// Another page came to the front: the open one locks again, unless it
-    /// is that page itself.
-    func frontPageChanged(to id: UUID?) {
+    /// is that page itself or shares the split on screen with it (`tabIDs`).
+    func frontPageChanged(to id: UUID?, tabIDs: Set<UUID> = []) {
         // Another page in front: a prompt for the one before goes.
         cancelUnlockPrompt()
         guard isEnabled, !unlockedIDs.isEmpty else { return }
-        if let id, unlockedIDs.contains(id) {
-            unlockedIDs = [id]
+        let staying = unlockedIDs.intersection(tabIDs.union(id.map { [$0] } ?? []))
+        if !staying.isEmpty {
+            unlockedIDs = staying
             // The page left behind locked: whatever it plays stops too.
             NotificationCenter.default.post(name: Self.didLock, object: self)
         } else {
@@ -153,16 +155,17 @@ final class PrivateTabLock {
     }
 
     /// Asks for Face ID, with the device passcode as the system's way back,
-    /// and opens the page with this private data.
+    /// and opens the page with this private data, along with the other private
+    /// half of its split (`tabIDs`).
     @discardableResult
-    func unlock(_ id: UUID?) async -> Bool {
+    func unlock(_ id: UUID?, tabIDs: Set<UUID> = []) async -> Bool {
         guard isEnabled, let id else { return true }
         if unlockedIDs.contains(id) { return true }
         let generation = lockCount
         let ok = await authenticate(reason: String(localized: "private_lock.reason.unlock"), opensPage: true)
         // The app left while Face ID was up: that lock stands.
         guard ok, lockCount == generation else { return false }
-        unlockedIDs = [id]
+        unlockedIDs = tabIDs.union([id])
         return true
     }
 
@@ -256,12 +259,16 @@ struct PrivateLockEvents: ViewModifier {
     /// The tab switcher is up or on its way.
     let showOverview: Bool
     let onAutoUnlock: (String) async -> Void
-    let activePageID: String?
+    /// The page in front and the tab it is in: a split coming apart changes
+    /// what is in front as well.
+    let frontKey: String?
     /// The page in front is locked and at rest.
     let lockedAtRest: Bool
     let dialogCount: Int
     let onLocked: () -> Void
     let frontPageLockID: () -> UUID?
+    /// The private pages of the tab in front.
+    let frontTabLockIDs: () -> Set<UUID>
     let scenePhase: ScenePhase
     /// Back in the app, for anything left half done on the way out.
     let onBecameActive: () -> Void
@@ -286,8 +293,8 @@ struct PrivateLockEvents: ViewModifier {
                 // Landed in the tab switcher: the private page is locked.
                 if settled { PrivateTabLock.shared.lock() }
             }
-            .onChange(of: activePageID) { _, _ in
-                PrivateTabLock.shared.frontPageChanged(to: frontPageLockID())
+            .onChange(of: frontKey) { _, _ in
+                PrivateTabLock.shared.frontPageChanged(to: frontPageLockID(), tabIDs: frontTabLockIDs())
             }
             .onChange(of: lockedAtRest, initial: true) { _, locked in
                 if locked { onLocked() }

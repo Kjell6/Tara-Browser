@@ -41,6 +41,20 @@ final class TabLayoutPinchTests: XCTestCase {
         XCTAssertEqual(plain[1].maxX, 402 - PageGridGeometry.margin, accuracy: 0.01)
     }
 
+    func testALowSidewaysSplitCellMovesTheRowsBelowIt() {
+        let grid = PageGridGeometry(width: 402)
+        let usual = PageGridGeometry.aspect
+        let plain = grid.slots(count: 5, known: [:])
+        // Alone in its row it makes the row lower; beside a page it does not.
+        let slots = grid.slots(count: 5, known: [:], aspects: [2, 2, 2, usual, usual])
+        XCTAssertEqual(slots[0].height, plain[0].width / 2, accuracy: 0.01)
+        XCTAssertEqual(slots[2].minY - slots[0].minY, plain[2].minY - plain[0].minY - (plain[0].height - slots[0].height), accuracy: 0.01)
+        XCTAssertEqual(slots[4].minY - slots[2].minY, plain[4].minY - plain[2].minY, accuracy: 0.01)
+        // The same from rows measured further down.
+        let known = grid.slots(count: 5, known: [3: slots[3], 4: slots[4]], aspects: [2, 2, 2, usual, usual])
+        XCTAssertEqual(known[0].minY, slots[0].minY, accuracy: 0.01)
+    }
+
     func testTheGridCentresTheCardAndStopsAtItsEnds() {
         func offset(_ y: CGFloat) -> CGFloat {
             PageGridGeometry.offset(

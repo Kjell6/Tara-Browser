@@ -59,6 +59,22 @@ class TabLayoutPinchTests {
     }
 
     @Test
+    fun aLowSidewaysSplitCellMovesTheRowsBelowIt() {
+        val grid = PageGridGeometry(width = 1080f, density = 3f)
+        val usual = PageGridGeometry.Aspect
+        val aspects = listOf(2f, 2f, 2f, usual, usual)
+        val plain = grid.slots(5, emptyMap())
+        // Alone in its row it makes the row lower; beside a page it does not.
+        val slots = grid.slots(5, emptyMap(), aspects)
+        assertEquals(plain[0].width / 2f, slots[0].height, 0.1f)
+        assertEquals(plain[2].top - (plain[0].height - slots[0].height), slots[2].top, 0.1f)
+        assertEquals(plain[4].top - plain[2].top, slots[4].top - slots[2].top, 0.1f)
+        // The same from rows measured further down.
+        val known = grid.slots(5, mapOf(3 to slots[3], 4 to slots[4]), aspects)
+        assertEquals(slots[0].top, known[0].top, 0.1f)
+    }
+
+    @Test
     fun theCardNearestTheFingersIsPicked() {
         val slots: List<Rect> = PageGridGeometry(width = 1080f, density = 3f).slots(3, emptyMap())
         assertEquals(1, PageGridGeometry.nearest(slots[1].center, slots))

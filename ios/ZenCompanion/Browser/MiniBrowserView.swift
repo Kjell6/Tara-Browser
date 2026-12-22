@@ -1,6 +1,12 @@
 import SwiftUI
 import WebKit
 
+/// Holds the two page pictures while Swap's snapshot callbacks complete.
+private final class SplitSwapCaptureBox {
+    var first: UIImage?
+    var second: UIImage?
+}
+
 /// In-app mini-browser. The page stays full-bleed behind the floating glass
 /// bar, but its layout viewport ends above the bar while the bar is up, so
 /// page content is never trapped under the glass.
@@ -60,6 +66,9 @@ struct MiniBrowserView: View {
     /// a submitted address leaves the page alone, a field that went by itself
     /// (a tap off it, the keyboard swiped down) cancels the edit.
     @State private var addressEnding: AddressEnding?
+    /// The address field is open for a new split's second half: what is picked
+    /// or typed opens there, not in the page already on screen.
+    @State private var searchesForSplit = false
     /// Chrome springs stay off while the sheet presents, so the address bar
     /// rides the sheet instead of running a second animation.
     @State private var animateAddressChrome = false
@@ -89,6 +98,8 @@ struct MiniBrowserView: View {
     /// once the card has gone, and fades away into it.
     @State private var privateCoverHolds = false
     @State private var chromeFade: CGFloat = 1
+    /// The bar coming in at its new place after a swipe, 0 to 1.
+    @State private var barArrival: Double = 1
     /// The pull has let go for the overview; the bar takes no new one.
     @State private var committingPull = false
     @State private var pullPassedPoint = false
@@ -148,6 +159,32 @@ struct MiniBrowserView: View {
     /// Tabs other devices sent here, and the line that announces them.
     @State private var inbox = SendTabInbox.shared
 
+    /// The split's handle, its closed-pane drag and its shared layout, read
+    /// by this view's chrome placement and by the split stage.
+    @State private var splitController = SplitController()
+    /// The pane growing into the whole page while a split is entered or left,
+    /// and how far it has got. The split stage animates this value.
+    @State private var splitMorphPane: SplitPane?
+    @State private var splitMorphProgress: CGFloat = 0
+    /// A newer transition replaced the one waiting on a completion.
+    @State private var splitMorphEpoch = 0
+    /// The status bar's top inset, for a split pane's page layout.
+    @State private var safeTop: CGFloat = MiniBrowserView.windowSafeTop()
+    /// Swap's old page pictures leaping over the already-swapped pages.
+    @State private var splitSwapSnapshot: SplitSwapSnapshot?
+    @State private var splitSwapSlide: CGFloat = 0
+    @State private var splitSwapEpoch = 0
+    /// Which of the two bars belongs to the active page. Each half of a split
+    /// keeps its own, so activating the other one only trades their sizes.
+    @State private var frontBarSlot = 0
+    /// The resting half's pill has faded in. Not read straight from
+    /// `restingBarHidden`: the split lands from its card in a cut, which
+    /// would make the pill pop up.
+    @State private var restingBarShown = false
+    /// The side safe-area strips, where the sensor housing sits sideways.
+    @State private var safeLeft: CGFloat = MiniBrowserView.windowSafeLeft()
+    @State private var safeRight: CGFloat = MiniBrowserView.windowSafeRight()
+
     /// Why the address edit is ending, while it is. See `addressEnding`.
     private enum AddressEnding {
         /// An address was submitted or picked: the page keeps it.
@@ -187,6 +224,59 @@ struct MiniBrowserView: View {
     /// The page on screen.
     private var model: MiniBrowserModel { pages.active?.model ?? placeholder }
 
+    /// The tab on screen: a normal page, or a split's two pages.
+    private var activeTab: OpenTab? { pages.activeTab }
+
+    /// The split on screen, when the current tab is one.
+    private var activeSplit: OpenSplit? { activeTab?.split }
+
+    /// The page waiting for its split picker to choose a second pane.
+    private var startingSplitPage: OpenPage? {
+        pages.pendingSplitFirstID.flatMap { pages.page($0) }
+    }
+
+    private var isSettingUpSplit: Bool { startingSplitPage != nil }
+
+    /// A split, or the picker starting one, fills the screen's edges.
+    private var splitShowing: Bool { startingSplitPage != nil || activeSplit != nil }
+
+    /// The status bar's height for the overview's cards, even while a
+    /// full-screen split has the browser's root running under it.
+    private var overviewTopInset: CGFloat { pageFrame.minY > 0.5 ? pageFrame.minY : safeTop }
+
+    /// The split's strips and proportions, for its card and its flight there.
+    private var splitCardLayout: SplitCardLayout {
+        SplitCardLayout(
+            screen: splitController.size.width > 0 && splitShowing ? splitController.size : Self.windowSize(),
+            top: safeTop, leading: safeLeft, trailing: safeRight
+        )
+    }
+
+    /// The live split between the screen and its card.
+    private var splitFlight: SplitFlight? {
+        guard activeSplit != nil, pageFloats || privateCoverHolds else { return nil }
+        return SplitFlight(
+            lift: pagePose.lift, cut: pagePose.cut, corner: pagePose.corner, cover: privateCoverFade
+        )
+    }
+
+    /// A private page is in the tab on screen, so its move needs the cover.
+    private var coversPrivatePage: Bool {
+        activeTab?.pages.contains { $0.model.isPrivate } ?? model.isPrivate
+    }
+
+    /// The current tab is a split that is there to stay: the address bar sits
+    /// small in the dock's middle. Over the overview too, where the same glass
+    /// is the new-page button.
+    private var wantsSplitBar: Bool {
+        activeSplit != nil && startingSplitPage == nil && !(splitMorphPane != nil && splitMorphProgress > 0)
+    }
+
+    /// Follows `wantsSplitBar` in an animation of its own, so the bar always
+    /// grows and shrinks between its two places, also when the tab itself
+    /// changes in a cut.
+    @State private var splitBar = false
+
     /// The page on screen is private and waits for Face ID: it shows its
     /// card's cover, grown to the page, and the controls to unlock it.
     private var privateLocked: Bool {
@@ -225,6 +315,15 @@ struct MiniBrowserView: View {
     /// How long the overview's cards take to go for a new page, and to come back.
     private static let overviewFade = 0.25
 
+    /// What the page layer is cut to. A split's halves end in the display's
+    /// own corners on black, so its card needs at least those: a smaller
+    /// corner would leave black showing in them. At rest the display's
+    /// corners hide the cut.
+    private var pageLayerCorner: CGFloat {
+        let receded = pageRecedes ? Self.recededCorner / recededScale : 0
+        return splitShowing ? max(receded, DisplayCorners.radius + 1) : receded
+    }
+
     /// Behind the receded page: the tab switcher's fog.
     private var recededBackdrop: some View { NebelwaldBackground(drifts: pageRecedes) }
 
@@ -237,6 +336,8 @@ struct MiniBrowserView: View {
     /// nothing changes.
     private var hidesTopBar: Bool {
         guard pages.active != nil else { return false }
+        // A split always has its address bar, in the dock's middle.
+        if splitBar { return false }
         return privateLocked || (minimalMode && !addressEditing)
     }
 
@@ -262,15 +363,34 @@ struct MiniBrowserView: View {
     @discardableResult
     private func unlockFrontPage() async -> Bool {
         guard let page = pages.active, scenePhase == .active else { return false }
-        guard await privateLock.unlock(page.model.privateLockID) else { return false }
+        guard await privateLock.unlock(page.model.privateLockID, tabIDs: frontTabLockIDs) else { return false }
         // Another page came to the front while Face ID was up: the one it
         // was asked for does not stay open behind it.
         guard pages.activeID == page.id, !showOverview else {
             privateLock.lock()
             return false
         }
-        pages.privatePageUnlocked(page)
+        for member in activeTab?.pages ?? [page] where member.model.isPrivate {
+            pages.privatePageUnlocked(member)
+        }
         return true
+    }
+
+    /// The private pages of the tab on screen: a split's two lock as one.
+    private var frontTabLockIDs: Set<UUID> {
+        Set(activeTab?.pages.compactMap(\.model.privateLockID) ?? [])
+    }
+
+    /// The Unlock button of one half of a split. Moving to that half calls off
+    /// any prompt, so this one waits until it is in front.
+    private func unlockSplitHalf(_ page: OpenPage) {
+        let switches = pages.activeID != page.id
+        if switches { activateSplitHalf(page) }
+        Task {
+            if switches { try? await Task.sleep(for: .milliseconds(100)) }
+            guard pages.activeID == page.id else { return }
+            await unlockFrontPage()
+        }
     }
 
     /// The bar's hold on the address focus. Its field asks for the keyboard as
@@ -294,10 +414,10 @@ struct MiniBrowserView: View {
             recededBackdrop
                 .opacity(pageRecedes ? 1 : 0)
             // The status bar goes dark with the private page's cover.
-            if model.isPrivate, pageFloats || privateCoverHolds {
+            if model.isPrivate, activeSplit == nil, pageFloats || privateCoverHolds {
                 Palette.background(.dark).opacity(privateCoverFade)
             }
-            if privateLocked, !pageFloats, !showOverview {
+            if privateLocked, activeSplit == nil, !pageFloats, !showOverview {
                 Palette.background(.dark)
             }
         }
@@ -314,6 +434,9 @@ struct MiniBrowserView: View {
 
     private func browserAppeared() {
         safeBottom = Self.windowSafeBottom()
+        safeTop = Self.windowSafeTop()
+        safeLeft = Self.windowSafeLeft()
+        safeRight = Self.windowSafeRight()
         // Opened straight into the tab switcher: what ran out of time
         // goes before the list shows it.
         if showOverview { pages.closeExpired() }
@@ -342,11 +465,12 @@ struct MiniBrowserView: View {
                 autoUnlockAsked = key
                 await unlockFrontPage()
             },
-            activePageID: pages.activeID,
+            frontKey: pages.activeID.map { "\($0)-\(pages.tabID(for: $0) ?? "")" },
             lockedAtRest: privateLocked && !pageFloats,
             dialogCount: model.dialogs.count,
             onLocked: pageDidLock,
             frontPageLockID: { pages.active?.model.privateLockID },
+            frontTabLockIDs: { frontTabLockIDs },
             scenePhase: scenePhase,
             onBecameActive: returnStrandedPage
         )
@@ -382,8 +506,9 @@ struct MiniBrowserView: View {
 
     /// Air between the controls and the physical bottom. The home indicator
     /// occupies the bottom of the safe area; the controls sit just above it.
+    /// An iPad's safe area is only as tall as the indicator needs.
     private var chromeBottomPadding: CGFloat {
-        max(8, safeBottom - 14)
+        max(8, safeBottom - (UIDevice.current.userInterfaceIdiom == .pad ? 0 : 14))
     }
 
     /// The bar tucks away while the page scrolls down and returns on the way
@@ -421,7 +546,8 @@ struct MiniBrowserView: View {
     /// the screen bottom, the way Safari's bar does, and a tap brings both
     /// rows back. Minimal mode keeps its dock-only bar leaving outright.
     private var barMinimized: Bool {
-        barCollapsed && !minimalMode && pages.active != nil && !model.findBarShown
+        barCollapsed && pages.active != nil && !model.findBarShown
+            && (activeSplit != nil || !minimalMode)
     }
 
     /// Out of sight: scrolled away, or the find bar stands in for it, which
@@ -429,6 +555,7 @@ struct MiniBrowserView: View {
     /// stays on screen.
     private var chromeHidden: Bool {
         (barCollapsed && !barMinimized) || (model.findBarShown && !showOverview)
+            || (startingSplitPage != nil && !showOverview && !addressEditing)
     }
 
     private var privateChrome: Bool { model.isPrivate && (!overviewControls || searchLeaves) }
@@ -487,7 +614,8 @@ struct MiniBrowserView: View {
 
     /// The page's own color, or the error panel's while it covers the page:
     /// the failed load leaves the previous page's color behind.
-    private var sheetBackground: Color { pageColor(of: model) }
+    /// A split lies on black.
+    private var sheetBackground: Color { activeSplit != nil ? .black : pageColor(of: model) }
 
     /// Nothing has loaded in the page on screen yet: a new tab. It wears the
     /// tab switcher's fog instead of a blank white sheet. A private page keeps
@@ -501,7 +629,7 @@ struct MiniBrowserView: View {
     @ViewBuilder
     private var baseBackdrop: some View {
         Group {
-            if showsEmptyPage {
+            if showsEmptyPage || (activeSplit != nil && showOverview) {
                 NebelwaldBackground()
             } else {
                 sheetBackground
@@ -575,11 +703,82 @@ struct MiniBrowserView: View {
 
     /// The floating bar and dock, over the page, the overview and the
     /// picture flying between them.
+    ///
+    /// In a split the half that is not active has a bar too, always folded to
+    /// the small pill with its address.
     private var chrome: some View {
+        ZStack {
+            ForEach(barSlots, id: \.self) { slot in
+                // One call for both, so a bar stays itself as it changes roles.
+                let isFront = slot == frontBarSlot
+                bar(for: isFront ? pages.active : restingSplitPage, isFront: isFront)
+                    .transition(.opacity)
+            }
+        }
+        .onChange(of: wantsSplitBar, initial: true) { _, wanted in
+            guard splitBar != wanted else { return }
+            withAnimation(barMotion) { splitBar = wanted }
+        }
+        .onChange(of: barSlots.count > 1 && !restingBarHidden, initial: true) { _, shown in
+            withAnimation(shown ? .easeOut(duration: 0.3) : .easeOut(duration: 0.12)) { restingBarShown = shown }
+        }
+        .onChange(of: pages.splits) { old, new in
+            let halves = Set(new.flatMap { [$0.firstID, $0.secondID] })
+            for id in old.flatMap({ [$0.firstID, $0.secondID] }) where !halves.contains(id) && id != pages.activeID {
+                pictureSeparatedPage(id)
+            }
+            pictureSplitOnceSettled()
+        }
+    }
+
+    private var barSlots: [Int] {
+        splitBar && !overviewControls && restingSplitPage != nil ? [0, 1] : [frontBarSlot]
+    }
+
+    /// The half of the split on screen that is not active.
+    private var restingSplitPage: OpenPage? {
+        guard let split = activeSplit, let side = pages.activeID.flatMap({ split.side(of: $0) }) else { return nil }
+        return pages.page(split.pageID(side == .first ? .second : .first))
+    }
+
+    /// The resting half's pill is out of the way while its page moves, the
+    /// address is edited or the menu, which can reach over it, is open.
+    private var restingBarHidden: Bool {
+        addressEditing || model.menuExpanded || showOverview || pageFloats || splitFlight != nil || peeking || pageSwipe != 0
+            || splitMorphPane != nil || splitController.closingPane != nil || splitController.closing
+    }
+
+    private func bar(for page: OpenPage?, isFront: Bool) -> some View {
+        let model = page?.model ?? placeholder
+        let minimized = !isFront || barMinimized
+        let addressEditing = isFront && self.addressEditing
+        let splitLayout = splitChromeLayout(front: isFront)
+        let activeSplitSide: SplitPane? = activeSplit.flatMap { split in
+            pages.activeID.flatMap { split.side(of: $0) }
+        }
+        let splitClosingActive = splitController.closingPane != nil
+            && splitController.closingPane == activeSplitSide
+        let splitMaxWidth = splitLayout.map {
+            min(MiniBrowserChromeMetrics.maxWidth, max(0, $0.frame.width - 32))
+        } ?? (splitShowing
+            // The stage runs under the side strips; the bar keeps out of them.
+            ? min(MiniBrowserChromeMetrics.maxWidth, max(0, paneWidth - 32))
+            : MiniBrowserChromeMetrics.maxWidth)
+        let bottomInset: CGFloat = splitLayout.map {
+            let panel = ($0.size.height - $0.frame.maxY) + splitBarBottomPadding(for: $0, minimized: minimized)
+            // Right above the keyboard, whichever half is edited.
+            return addressEditing ? chromeBottomInset : panel
+        } ?? (chromeBottomInset + (overviewControls ? MiniBrowserChromeMetrics.overviewDockLift : 0))
+        // The bar goes with its pane while the two tabs are pulled apart.
+        let pulled = splitLayout.map {
+            splitController.pullOffset($0.pane, staying: splitMorphPane, progress: splitMorphProgress)
+        } ?? .zero
+        let xOffset = (splitLayout.map { $0.frame.midX - $0.size.width / 2 } ?? 0) + pulled.width
+        let hidden = isFront ? chromeHidden || splitClosingActive : !restingBarShown
         // Hung from an empty layer: with the keyboard up and a full list of
         // suggestions the column is taller than the screen, and laid out as a
         // sibling it would stretch the whole browser, page and bar with it.
-        Color.clear.overlay(alignment: .bottom) {
+        return Color.clear.overlay(alignment: .bottom) {
             MiniBrowserChrome(
                 model: model,
                 pages: pages,
@@ -604,7 +803,7 @@ struct MiniBrowserView: View {
                 onCloseAll: { confirmCloseAll = true },
                 onToggleMenu: toggleMenu,
                 hidesTopBar: hidesTopBar,
-                minimized: barMinimized,
+                minimized: minimized,
                 expandsFromTap: expandingFromTap || expandingAfterPeek,
                 onBeginAddressEdit: beginAddressEditing,
                 onFocusAddress: {
@@ -620,16 +819,27 @@ struct MiniBrowserView: View {
                 onSheetPullStart: { beginPagePull(keepsMenu: true) },
                 onSheetPullChange: updatePagePull,
                 onSheetPullEnd: { endPagePull($0, closesMenu: true) },
+                splitBar: splitBar,
+                isFront: isFront,
+                onSplitView: beginSplitSetup,
+                onSwapSplit: swapSplit,
+                onSeparateSplit: separateSplit,
                 navBar: {
                     MiniBrowserTopBar(
                         model: model,
-                        page: pages.active,
+                        page: page,
                         pages: pages,
                         addressEditing: addressEditing,
                         menuOpen: model.menuExpanded,
+                        splitPlace: !splitBar || addressEditing ? nil
+                            : overviewControls ? .newPage : .address,
+                        privateLocked: isFront ? privateLocked : privateLock.isLocked(page: model.privateLockID),
                         revealsNewPage: revealingNewPage,
-                        minimized: barMinimized,
-                        onExpand: expandFromPill,
+                        minimized: minimized,
+                        onExpand: isFront ? expandFromPill : { if let page { activateSplitHalf(page) } },
+                        // The upper half's pill lies right above the gap.
+                        onPillDrag: splitLayout.map { $0.pane == .first && !$0.sideBySide } == true
+                            ? { splitController.pillDrag = $0 } : nil,
                         expandsFromTap: expandingFromTap || expandingAfterPeek,
                         onToggleMenu: toggleMenu,
                         isAddressFocused: barAddressFocus,
@@ -646,30 +856,154 @@ struct MiniBrowserView: View {
                         onPullEnd: { endPagePull($0) }
                     )
                 },
-                screenWidth: windowWidth > 0 ? windowWidth : paneWidth,
+                screenWidth: splitLayout?.frame.width ?? (windowWidth > 0 ? windowWidth : paneWidth),
+                screenMinX: splitLayout?.frame.minX ?? 0,
                 essentials: essentials
             )
             // On a wide display (iPad, the open iPhone Duo) the bar and the
             // overview's buttons keep a width the thumbs can span, centred,
             // instead of running from edge to edge.
-            .frame(maxWidth: MiniBrowserChromeMetrics.maxWidth)
+            .frame(maxWidth: splitMaxWidth)
             .padding(.horizontal, 16)
-            .padding(.bottom, chromeBottomInset + (overviewControls ? MiniBrowserChromeMetrics.overviewDockLift : 0))
+            .padding(.bottom, bottomInset)
             .animation(.spring(response: 0.24, dampingFraction: 0.82), value: overviewControls)
             .frame(maxWidth: .infinity)
             // Air above a menu or list that fills the height: on an iPhone held
             // sideways there is no status bar to keep it off the top edge.
             .padding(.top, 8)
-            .offset(y: chromeHidden ? 220 : 0)
+            .offset(x: xOffset, y: pulled.height)
+            .offset(y: isFront && chromeHidden ? 220 : 0)
             // The bar stays where it is while the page is pulled: the overview's
             // controls are separate buttons, so they only fade, never ride.
             // With nothing left to show, the cover is on its way out.
-            .opacity(chromeHidden || (pages.active == nil && !showOverview) ? 0 : Double(chromeFade))
-            .allowsHitTesting(!committingPull && !chromeHidden && !searchLeaves)
+            .opacity(hidden || (pages.active == nil && !showOverview) ? 0 : Double(chromeFade) * barSwipeFade)
+            .animation(.easeOut(duration: reduceMotion ? 0.14 : 0.2), value: isSettingUpSplit)
+            .allowsHitTesting(!committingPull && !hidden && !searchLeaves)
             // An explicit value here overrides one from further out, so the
             // drawer's covering is folded in.
-            .accessibilityHidden(chromeHidden || spacesDrawer?.isOpen == true)
+            .accessibilityHidden(hidden || spacesDrawer?.isOpen == true)
+            .environment(\.colorScheme, model.isPrivate && (!overviewControls || searchLeaves) ? .dark : scheme)
+            .environment(\.browserInk, model.isPrivate && (!overviewControls || searchLeaves) ? .white : nil)
+            // Trading places with the other half's bar: one opens, one folds.
+            .animation(barMotion, value: isFront)
         }
+    }
+
+    private func raisedBarPlace(of pageID: String?) -> RaisedBarPlace? {
+        let size = splitController.size.width > 0 ? splitController.size : Self.windowSize()
+        return RaisedBarPlace(
+            of: pageID, in: pageID.flatMap { pages.split(containing: $0) }, sideBySide: size.width > size.height
+        )
+    }
+
+    /// Whether the bar stands somewhere else on the given page's tab.
+    private func barMoves(to pageID: String?) -> Bool {
+        raisedBarPlace(of: pages.activeID) != raisedBarPlace(of: pageID)
+    }
+
+    private var barSwipeFade: Double {
+        guard pageSwipe != 0, !pages.splits.isEmpty else { return barArrival }
+        let target = pageSwipe < 0 ? pages.neighbours.next : pages.neighbours.previous
+        // Nothing before the first tab: the page only gives a little.
+        guard target != nil || pageSwipe < 0, barMoves(to: target?.id) else { return barArrival }
+        return RaisedBarPlace.fade(moved: pageSwipe, span: paneWidth + PageHostView.pageGap) * barArrival
+    }
+
+    /// Goes to the tab a swipe landed on. A bar that stands elsewhere there
+    /// left with the swipe and comes in at its new place.
+    private func activateSwiped(_ id: String) {
+        let moves = barMoves(to: id)
+        pages.activate(id)
+        guard moves else { return }
+        barArrival = 0
+        DispatchQueue.main.async {
+            withAnimation(.easeOut(duration: 0.22)) { barArrival = 1 }
+        }
+    }
+
+    /// Where the active pane's bar sits while a split is on screen, in the
+    /// screen's own coordinates (the split stage fills the screen).
+    private struct SplitChromeLayout {
+        let pane: SplitPane
+        let frame: CGRect
+        let size: CGSize
+        let sideBySide: Bool
+    }
+
+    private func splitChromeLayout(front: Bool) -> SplitChromeLayout? {
+        guard splitBar, !overviewControls, let split = activeSplit, let activeID = pages.activeID else { return nil }
+        let size = splitController.size.width > 0 ? splitController.size : Self.windowSize()
+        guard size.width > 0, size.height > 0 else { return nil }
+        let sideBySide = size.width > size.height
+        let geo = SplitGeometry(
+            size: size,
+            ratio: splitController.ratio,
+            sideBySide: sideBySide,
+            gap: SplitStyle.gap * (1 - splitController.closeShut),
+            morphPane: splitMorphPane,
+            morphProgress: splitMorphProgress,
+            morphTarget: singlePageVisibleFrame(size: size)
+        )
+        let side: SplitPane
+        if let morph = splitMorphPane, splitMorphProgress > 0 {
+            side = morph
+        } else {
+            side = (split.firstID == activeID) == front ? .first : .second
+        }
+        var frame = geo.paneFrame(side)
+        if sideBySide {
+            // The sensor housing and home indicator lie across the outer
+            // screen edges sideways: the bar keeps out of those strips as a
+            // normal page's bar does.
+            if side == .first {
+                let leading = max(frame.minX, safeLeft)
+                frame = CGRect(x: leading, y: frame.minY, width: max(0, frame.maxX - leading), height: frame.height)
+            } else {
+                let trailing = min(frame.maxX, size.width - safeRight)
+                frame = CGRect(x: frame.minX, y: frame.minY, width: max(0, trailing - frame.minX), height: frame.height)
+            }
+        }
+        return SplitChromeLayout(pane: side, frame: frame, size: size, sideBySide: sideBySide)
+    }
+
+    /// Air between the bar and the bottom edge of the active pane: the
+    /// browser's usual bottom padding where the pane meets the screen bottom,
+    /// and a small margin above the gap for the first pane.
+    private func splitBarBottomPadding(for layout: SplitChromeLayout, minimized: Bool) -> CGFloat {
+        splitBarBottomPadding(touchesBottom: layout.frame.maxY >= layout.size.height - 1, minimized: minimized)
+    }
+
+    /// Scrolled away the small pill tucks right in above the edge.
+    private func splitBarBottomPadding(touchesBottom: Bool, minimized: Bool) -> CGFloat {
+        guard touchesBottom else {
+            return minimized ? MiniBrowserChromeMetrics.splitMinimizedGapPadding : 12
+        }
+        return minimized
+            ? MiniBrowserChromeMetrics.minimizedBottomPadding(safeBottom: safeBottom)
+            : chromeBottomPadding
+    }
+
+    /// Height the page in one split pane keeps clear at its bottom for the
+    /// bar: the small pill where the pane is not the active one.
+    private func splitPageClearance(for pageID: String, side: SplitPane) -> CGFloat {
+        guard !isSettingUpSplit, activeSplit != nil else { return 0 }
+        let minimized = pages.activeID != pageID || barMinimized
+        let size = splitController.size.width > 0 ? splitController.size : Self.windowSize()
+        guard size.width > 0, size.height > 0 else { return 0 }
+        let sideBySide = size.width > size.height
+        let geo = SplitGeometry(
+            size: size,
+            ratio: splitController.ratio,
+            sideBySide: sideBySide,
+            gap: SplitStyle.gap * (1 - splitController.closeShut)
+        )
+        let frame = geo.paneFrame(side)
+        let touchesBottom = frame.maxY >= size.height - 1
+        let bottom = splitBarBottomPadding(touchesBottom: touchesBottom, minimized: minimized)
+        let bar: CGFloat = minimized
+            ? MiniBrowserChromeMetrics.splitMinimizedBarHeight
+            : MiniBrowserChromeMetrics.dockHeight
+        return bottom + bar
     }
 
     /// Bottom to top: the page, the overview, the picture flying between them,
@@ -683,17 +1017,27 @@ struct MiniBrowserView: View {
                 newPagePeek
             }
 
-            ZStack {
-                webPane
-                    .overlay {
-                        if let error = model.pageError {
-                            errorPanel(error)
-                        } else if model.isPrivate, model.opensWithSearch {
-                            incognitoNote
-                        }
-                    }
+            if peeking {
+                splitSwipePreviews
+            }
 
-                if let article = model.readerArticle {
+            ZStack {
+                if isSettingUpSplit || activeSplit != nil {
+                    AnyView(splitStage)
+                        .transition(.identity)
+                } else {
+                    webPane
+                        .overlay {
+                            if let error = model.pageError {
+                                errorPanel(error)
+                            } else if model.isPrivate, model.opensWithSearch {
+                                incognitoNote
+                            }
+                        }
+                        .transition(.identity)
+                }
+
+                if let article = model.readerArticle, activeSplit == nil {
                     ReaderView(
                         article: article,
                         scheme: scheme,
@@ -706,15 +1050,16 @@ struct MiniBrowserView: View {
             }
             // A grid cell is shorter than the page: on its way there the page
             // loses its bottom, the way the cell crops its picture.
-            .clipShape(PageBottomCut(cut: pagePose.cut, radius: pagePose.corner))
+            .clipShape(PageBottomCut(cut: activeSplit == nil ? pagePose.cut : 0, radius: pagePose.corner))
             // VoiceOver reads nothing of a locked page: the site, its reader
             // article and its error panel all stay under the cover.
-            .accessibilityHidden(privateLocked)
+            .accessibilityHidden(privateLocked && activeSplit == nil)
             .overlay {
                 // On its way to its card the page already is the
                 // card: the site never shows in the move, nor does
                 // an article open in the reader over it.
-                if model.isPrivate, pageFloats || privateCoverHolds {
+                // A split covers its private half itself.
+                if model.isPrivate, activeSplit == nil, pageFloats || privateCoverHolds {
                     PrivatePageCover()
                         // The page's own outline, corner for corner,
                         // so nothing shows past it.
@@ -728,8 +1073,9 @@ struct MiniBrowserView: View {
                 // where they were on the card, until Face ID opens it.
                 // Under the tab switcher the deck's own card is the cover;
                 // this one is the page's only while it is in front or flies.
+                // A split covers only the half that is locked, in its pane.
                 ZStack {
-                    if privateLocked, !showOverview || pageFloats {
+                    if privateLocked, activeSplit == nil, !showOverview || pageFloats {
                         LockedPageCover(
                             method: privateLock.methodName,
                             // On its way to or from its card it is a
@@ -769,9 +1115,14 @@ struct MiniBrowserView: View {
                         .accessibilityLabel(Text("common.cancel"))
                 }
             }
-            .clipShape(RecedingPageClip(radius: pageRecedes ? Self.recededCorner / recededScale : 0))
+            .clipShape(RecedingPageClip(radius: pageLayerCorner))
             .scaleEffect(pageRecedes ? recededScale : 1, anchor: .top)
             .offset(y: pageRecedes ? 6 : 0)
+
+            if let arrivedSplitSwipe {
+                splitSwipePreview(arrivedSplitSwipe)
+                    .transition(.opacity)
+            }
 
             // On iPhone the menu is a sheet with its own dimming and dismissal.
             if model.menuExpanded, !MiniBrowserChromeMetrics.menuInSheet {
@@ -795,6 +1146,9 @@ struct MiniBrowserView: View {
             // Turning the iPhone changes the home indicator's strip
             // (34pt upright, 21pt sideways); the bar follows it.
             safeBottom = Self.windowSafeBottom()
+            safeTop = Self.windowSafeTop()
+            safeLeft = Self.windowSafeLeft()
+            safeRight = Self.windowSafeRight()
             // The sheet spans the window where the pane is only its
             // safe-area content, and the pane's own width anywhere else.
             windowWidth = MiniBrowserChromeMetrics.sheetWindowWidth(
@@ -810,13 +1164,22 @@ struct MiniBrowserView: View {
         // strip beside the sensor housing the moment the card moved.
         Group {
             ZStack {
-                // Type-erased: the full view type grew deep enough to
-                // overflow the main thread's stack at launch.
+                // Type-erased, like the chrome and the split below: the full
+                // view type grew deep enough to overflow the main thread's
+                // 1 MB stack at launch, which only a real iPhone shows.
                 AnyView(pageLayer)
                 .zIndex(pageFloats ? 2 : 0)
 
                 if showOverview {
                     overview
+                        // A split runs the browser under the status bar; the
+                        // deck ignores the safe area there anyway, but its
+                        // Settings button keeps out of it, so it gets the
+                        // strip back. The side strips the deck keeps out of,
+                        // as it does over an ordinary page.
+                        .safeAreaPadding(.top, splitShowing ? safeTop : 0)
+                        .safeAreaPadding(.leading, splitShowing ? safeLeft : 0)
+                        .safeAreaPadding(.trailing, splitShowing ? safeRight : 0)
                         .id(deckGeneration)
                         .allowsHitTesting(expandingCardID == nil && !overviewHoldsCards)
                         .zIndex(1)
@@ -882,7 +1245,7 @@ struct MiniBrowserView: View {
                         .zIndex(5)
                 }
 
-                chrome
+                AnyView(chrome)
                     // Private pages wear the dark chrome, with the system's
                     // own white for its glyphs; the overview keeps the app's look.
                     .environment(\.colorScheme, privateChrome ? .dark : scheme)
@@ -897,6 +1260,8 @@ struct MiniBrowserView: View {
                     // This stack runs past the bottom safe area; the card is
                     // laid out against the screen's real one.
                     .safeAreaPadding(.bottom, safeBottom)
+                    .safeAreaPadding(.leading, splitShowing ? safeLeft : 0)
+                    .safeAreaPadding(.trailing, splitShowing ? safeRight : 0)
                     .zIndex(pages.peekOpening ? 5.5 : 7)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
@@ -926,7 +1291,10 @@ struct MiniBrowserView: View {
                 transaction.disablesAnimations = true
                 withTransaction(transaction) { privateCoverFade = 0 }
             }
-            .ignoresSafeArea(edges: .bottom)
+            // A split runs under every edge. Out here, not only in the split:
+            // shrunk on its way to its card, it would measure the side strips
+            // larger by that scale, grow, and its pages would lay out anew.
+            .ignoresSafeArea(edges: splitShowing ? .all : .bottom)
             .ignoresSafeArea(.keyboard)
             // The pill sits right above the home indicator. As in Safari, a
             // touch there goes to the pill first; the system's own gestures
@@ -1090,6 +1458,632 @@ struct MiniBrowserView: View {
         }
     }
 
+    // MARK: - Split view
+
+    private var splitPagesOnStage: (first: OpenPage, second: OpenPage?, split: OpenSplit?)? {
+        if let start = startingSplitPage { return (start, nil, nil) }
+        guard let tab = activeTab, let split = tab.split, let second = tab.secondary else { return nil }
+        return (tab.primary, second, split)
+    }
+
+    @ViewBuilder
+    private var splitStage: some View {
+        if let stage = splitPagesOnStage {
+            SplitView(
+                pages: pages,
+                first: stage.first,
+                second: stage.second,
+                split: stage.split,
+                activeID: pages.activeID,
+                controller: splitController,
+                reduceMotion: reduceMotion,
+                safeTop: safeTop,
+                safeBottom: safeBottom,
+                morphPane: splitMorphPane,
+                morphProgress: splitMorphProgress,
+                morphTarget: singlePageVisibleFrame(),
+                morphBackground: pageColor(of: model),
+                // The pictures lie above the lock's covers: once a half is
+                // locked they are gone at once, also in the middle of the leap.
+                swapSnapshot: splitStageLocked(stage.first, stage.second)
+                    || splitSwapSnapshot?.splitID != stage.split?.id ? nil : splitSwapSnapshot,
+                swapSlide: splitSwapSlide,
+                flight: splitFlight,
+                cardLayout: splitCardLayout,
+                onSwapSnapshotAppear: beginSwapSlide,
+                pane: { page, side, active, expanding, sideBySide, contentSize, onTouch in
+                    splitPaneContent(
+                        page, side: side, active: active,
+                        expanding: expanding, sideBySide: sideBySide,
+                        contentSize: contentSize, onTouch: onTouch
+                    )
+                },
+                picker: {
+                    SplitPagePicker(
+                        pages: pages,
+                        excluding: stage.first.id,
+                        scheme: scheme,
+                        safeBottom: safeBottom,
+                        safeTop: splitPaneTopInset(side: .second),
+                        pageAspect: pageCardAspect,
+                        safeLeading: 0,
+                        safeTrailing: safeRight,
+                        onPickPage: { completeSplit(with: $0) },
+                        onSearch: beginSplitSearch,
+                        onCancel: cancelSplitPicker
+                    )
+                },
+                onActivate: activateSplitHalf,
+                onPullShut: pullSplitPaneShut,
+                onRatioCommit: { ratio in
+                    if let split = activeSplit { pages.setSplitRatio(ratio, for: split.id) }
+                },
+                onClosePicker: cancelSplitPicker,
+                onPickPage: completeSplit,
+                onPickURL: completeSplit,
+                onSwap: swapSplit,
+                onEqualSize: equalizeSplit,
+                onSeparate: separateSplit
+            )
+        }
+    }
+
+    private func splitPaneContent(
+        _ page: OpenPage, side: SplitPane, active: Bool, expanding: CGFloat, sideBySide: Bool,
+        contentSize: CGSize?, onTouch: @escaping () -> Void
+    ) -> some View {
+        let paneModel = page.model
+        let isActive = pages.activeID == page.id
+        let visibleActive = isActive || expanding > 0.001
+        let locked = privateLock.isLocked(page: paneModel.privateLockID)
+        let baseClearance = splitPageClearance(for: page.id, side: side)
+        let fullClearance = singlePageBottomClearance
+        let clearance = baseClearance + (fullClearance - baseClearance) * expanding
+        let baseTop = splitPaneTopInset(side: side)
+        let topInset = baseTop + (safeTop - baseTop) * expanding
+        // Sideways the outer pane keeps clear of the sensor housing and home
+        // indicator strip, as a normal page does. Growing into the whole page
+        // the frame itself takes that strip over, so the inset falls away.
+        let baseLeading = sideBySide && side == .first ? safeLeft : 0
+        let baseTrailing = sideBySide && side == .second ? safeRight : 0
+        let leading = baseLeading * max(0, 1 - expanding)
+        let trailing = baseTrailing * max(0, 1 - expanding)
+        return ZStack(alignment: .bottom) {
+            MiniBrowserRepresentable(
+                model: paneModel,
+                locked: locked,
+                bottomClearance: clearance,
+                pullToRefreshAllowed: paneModel.readerArticle == nil && paneModel.pageError == nil,
+                previous: nil,
+                next: nil,
+                slidingColor: nil,
+                topOverflow: 0,
+                currentTopOverflow: 0,
+                cornerRadius: 0,
+                topCornerRadius: 0,
+                clipsTop: false,
+                contentTopInset: topInset,
+                topEdgeHidden: pageFloats,
+                // The host leaves out the strips the pane's frame includes.
+                contentSize: contentSize.map {
+                    CGSize(width: max(1, $0.width - leading - trailing), height: $0.height)
+                },
+                onTouchDown: onTouch
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.leading, leading)
+            .padding(.trailing, trailing)
+
+            if let error = paneModel.pageError {
+                BrowserErrorPanel(
+                    error: error,
+                    host: paneModel.failedURL.map(BrowserInput.displayText(for:)) ?? "",
+                    onRetry: { paneModel.retryFailedLoad() },
+                    onVisitAnyway: {
+                        if error == .httpsUnavailable {
+                            paneModel.continueOverHTTP()
+                        } else {
+                            paneModel.proceedToUntrustedSite()
+                        }
+                    }
+                )
+                .padding(.leading, leading)
+                .padding(.trailing, trailing)
+            } else if let article = paneModel.readerArticle, visibleActive {
+                ReaderView(
+                    article: article,
+                    scheme: scheme,
+                    bottomClearance: clearance
+                ) {
+                    paneModel.closeReader()
+                }
+                // Its header clears the status bar, as the web page does.
+                .safeAreaPadding(.top, topInset)
+                .padding(.leading, leading)
+                .padding(.trailing, trailing)
+                .transition(.opacity)
+            }
+        }
+        .accessibilityLabel(Text(verbatim: page.title))
+        // VoiceOver reads nothing of a locked half, its title included; its
+        // button is on the cover.
+        .accessibilityHidden(locked)
+        .overlay {
+            ZStack {
+                if locked {
+                    LockedPageCover(method: privateLock.methodName, showsButton: !pageFloats) {
+                        unlockSplitHalf(page)
+                    }
+                    // The cover lies over the page that would tell of the touch.
+                    .contentShape(Rectangle())
+                    .simultaneousGesture(TapGesture().onEnded(onTouch))
+                }
+            }
+            .animation(nil, value: locked)
+        }
+        .background(paneModel.themeColor ?? Palette.background(paneModel.isPrivate ? .dark : scheme))
+    }
+
+    /// A page card's proportions: the screen's own page rect, as in the tab
+    /// switcher's deck.
+    private var pageCardAspect: CGFloat {
+        let window = Self.keyWindow
+        let size = window?.bounds.size ?? Self.windowSize()
+        let top = window?.safeAreaInsets.top ?? safeTop
+        let height = max(1, size.height - top)
+        return max(0.25, size.width / height)
+    }
+
+    /// The page's full visible rect when it is the only one on screen: full
+    /// height, clear of the side safe-area strips sideways.
+    private func singlePageVisibleFrame(size: CGSize? = nil) -> CGRect {
+        let window = Self.keyWindow
+        let insets = window?.safeAreaInsets ?? .zero
+        let size = size ?? (splitController.size.width > 0 ? splitController.size : Self.windowSize())
+        guard size.width > 0, size.height > 0 else { return .zero }
+        return CGRect(
+            x: insets.left, y: 0,
+            width: max(0, size.width - insets.left - insets.right),
+            height: size.height
+        )
+    }
+
+    /// Where the page layer sits when it is one page, for the frame the swap
+    /// from a split hands over to.
+    private func singlePageHostFrame() -> CGRect {
+        let window = Self.keyWindow
+        let insets = window?.safeAreaInsets ?? .zero
+        let size = window?.bounds.size ?? Self.windowSize()
+        guard size.width > 0, size.height > 0 else { return pageFrame }
+        return CGRect(
+            x: insets.left, y: insets.top,
+            width: max(0, size.width - insets.left - insets.right),
+            height: max(0, size.height - insets.top)
+        )
+    }
+
+    /// The bottom clearance the page lays out with when it is one page.
+    private var singlePageBottomClearance: CGFloat {
+        let singleMinimized = barCollapsed && pages.active != nil && !model.findBarShown && !minimalMode
+        let singleHidden = (barCollapsed && !singleMinimized) || (model.findBarShown && !showOverview)
+        guard !singleHidden else { return 0 }
+        if singleMinimized { return chromeBottomInset + MiniBrowserChromeMetrics.minimizedBarHeight }
+        let singleHidesTopBar = privateLocked || (minimalMode && !addressEditing)
+        return MiniBrowserChromeMetrics.height(minimal: singleHidesTopBar, above: chromeBottomInset)
+    }
+
+    /// The status bar's strip a split pane's page keeps clear above its
+    /// content: the first pane upright and both panes sideways start at the
+    /// top edge of the screen.
+    private func splitPaneTopInset(side: SplitPane) -> CGFloat {
+        let size = splitController.size.width > 0 ? splitController.size : Self.windowSize()
+        let sideBySide = size.width > size.height
+        return sideBySide || side == .first ? safeTop : 0
+    }
+
+    /// Starts a split from the page menu's Split View row. The page leaves
+    /// the full screen by shrinking into the first pane while the picker is
+    /// uncovered in the second.
+    private func beginSplitSetup() {
+        guard let page = pages.active else { return }
+        guard pages.activeTab?.isSplit != true, !pages.isSettingUpSplit, splitMorphPane == nil else { return }
+        model.collapseMenu()
+        splitController.reset(ratio: 0.5)
+        splitMorphEpoch += 1
+        let epoch = splitMorphEpoch
+        splitMorphPane = .first
+        splitMorphProgress = 1
+        // The page stays exactly where it is while the ordinary chrome tucks
+        // away (on its own animation: an animated change here would slide the
+        // page by the status bar's strip); the picker then comes in under it
+        // as it shrinks into its pane.
+        pages.beginSplitSetup(from: page.id)
+        DispatchQueue.main.async {
+            guard self.splitMorphEpoch == epoch, self.pages.pendingSplitFirstID == page.id,
+                  self.splitMorphPane == .first else { return }
+            withAnimation(
+                self.morphAnimation,
+                completionCriteria: .logicallyComplete
+            ) {
+                self.splitMorphProgress = 0
+            } completion: {
+                guard self.splitMorphEpoch == epoch, self.splitMorphProgress == 0 else { return }
+                self.splitMorphPane = nil
+            }
+        }
+    }
+
+    private func cancelSplitPicker() {
+        splitMorphEpoch += 1
+        pages.cancelSplitSetup()
+        splitController.reset(ratio: 0.5)
+        var placed = Transaction()
+        placed.disablesAnimations = true
+        withTransaction(placed) {
+            splitMorphPane = nil
+            splitMorphProgress = 0
+        }
+    }
+
+    /// Picking an existing open page fills the second pane with it. Picking
+    /// a page that is already in another split takes it from there.
+    private func completeSplit(with page: OpenPage) {
+        guard let first = startingSplitPage, first.id != page.id else {
+            cancelSplitPicker()
+            return
+        }
+        if let split = pages.makeSplit(firstID: first.id, secondID: page.id) {
+            splitMorphEpoch += 1
+            splitMorphPane = nil
+            splitMorphProgress = 0
+            splitController.reset(ratio: split.ratio)
+        } else {
+            cancelSplitPicker()
+        }
+    }
+
+    /// Entering an address in the picker opens it as the second pane's page.
+    private func completeSplit(with url: URL) {
+        guard let first = startingSplitPage else {
+            cancelSplitPicker()
+            return
+        }
+        if let split = pages.makeSplit(firstID: first.id, adding: url) {
+            splitMorphEpoch += 1
+            splitMorphPane = nil
+            splitMorphProgress = 0
+            splitController.reset(ratio: split.ratio)
+        } else {
+            cancelSplitPicker()
+        }
+    }
+
+    private func activateSplitHalf(_ page: OpenPage) {
+        guard pages.activeID != page.id else { return }
+        frontBarSlot = 1 - frontBarSlot
+        pages.activate(page.id)
+        // Also where the page had been scrolled: its bar opens now.
+        expandFromPill()
+    }
+
+    private func swapSplit() {
+        guard let split = activeSplit, splitMorphPane == nil, splitSwapSnapshot == nil else { return }
+        splitSwapEpoch += 1
+        let epoch = splitSwapEpoch
+        let placeSwapped = {
+            var placed = Transaction()
+            placed.disablesAnimations = true
+            withTransaction(placed) { pages.swapSplit(split.id) }
+        }
+        // A web view's picture would show the page behind a lock, the reader
+        // or an error, so those change places without one.
+        guard let first = pages.page(split.firstID)?.model, let second = pages.page(split.secondID)?.model,
+              showsOnlyItsWebView(first), showsOnlyItsWebView(second)
+        else {
+            placeSwapped()
+            return
+        }
+        let group = DispatchGroup()
+        let box = SplitSwapCaptureBox()
+        for (isFirst, model) in [(true, first), (false, second)] {
+            guard let webView = model.webView, webView.bounds.width > 0, webView.bounds.height > 0 else { continue }
+            group.enter()
+            let config = WKSnapshotConfiguration()
+            config.rect = webView.bounds
+            config.afterScreenUpdates = false
+            webView.takeSnapshot(with: config) { image, _ in
+                DispatchQueue.main.async {
+                    if isFirst { box.first = image } else { box.second = image }
+                    group.leave()
+                }
+            }
+        }
+        group.notify(queue: .main) { [self] in
+            guard splitSwapEpoch == epoch else { return }
+            guard box.first != nil || box.second != nil,
+                  activeSplit?.id == split.id, splitMorphPane == nil,
+                  // Locked while the pictures were taken: swap without them.
+                  showsOnlyItsWebView(first), showsOnlyItsWebView(second)
+            else {
+                placeSwapped()
+                return
+            }
+            // Lay the old pictures over the panes and swap the live pages
+            // under them unseen; once they are on screen they take off.
+            splitSwapSnapshot = SplitSwapSnapshot(
+                splitID: split.id,
+                first: swapPicture(of: first, image: box.first),
+                second: swapPicture(of: second, image: box.second),
+                leaper: split.side(of: pages.activeID ?? "") ?? .first,
+                fadesOnly: reduceMotion
+            )
+            splitSwapSlide = 0
+            placeSwapped()
+            // A leap that never got to run (locked or left at once) must not
+            // keep its pictures, nor hold back the next swap.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                guard splitSwapEpoch == epoch, splitSwapSnapshot != nil else { return }
+                splitSwapSnapshot = nil
+                splitSwapSlide = 0
+            }
+        }
+    }
+
+    private func splitStageLocked(_ first: OpenPage, _ second: OpenPage?) -> Bool {
+        privateLock.isLocked(page: first.model.privateLockID)
+            || privateLock.isLocked(page: second?.model.privateLockID)
+    }
+
+    private func showsOnlyItsWebView(_ page: MiniBrowserModel) -> Bool {
+        page.readerArticle == nil && page.pageError == nil
+            && !privateLock.isLocked(page: page.privateLockID)
+    }
+
+    /// `shift` holds the scroll offset until the page has its new place.
+    private func swapPicture(of page: MiniBrowserModel, image: UIImage?) -> SplitSwapPicture {
+        let frame = page.webView.map { $0.convert($0.bounds, to: nil) } ?? .zero
+        return SplitSwapPicture(
+            image: image, color: pageColor(of: page), from: frame, to: frame,
+            shift: page.webView?.scrollView.contentOffset.y ?? 0
+        )
+    }
+
+    /// The swap pictures are on screen where the pages were: start the leap.
+    private func beginSwapSlide() {
+        guard splitSwapSnapshot != nil else { return }
+        let epoch = splitSwapEpoch
+        // One frame later, so the resting pictures are on screen before the
+        // leap starts and the live pages have their new places.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.016) { [self] in
+            guard splitSwapEpoch == epoch, var snapshot = splitSwapSnapshot else { return }
+            // The panes have changed places, so each picture's page is now
+            // in the other one.
+            if let split = activeSplit {
+                snapshot.first = landed(snapshot.first, page: pages.page(split.secondID)?.model)
+                snapshot.second = landed(snapshot.second, page: pages.page(split.firstID)?.model)
+            }
+            splitSwapSnapshot = snapshot
+            if !snapshot.fadesOnly {
+                if let split = activeSplit {
+                    picturesSettledPage(split.secondID, leaving: \.first, epoch: epoch)
+                    picturesSettledPage(split.firstID, leaving: \.second, epoch: epoch)
+                }
+                let touchdown = SplitSwapLeap.duration * SplitSwapLeap.landing
+                DispatchQueue.main.asyncAfter(deadline: .now() + touchdown) {
+                    guard splitSwapEpoch == epoch, splitSwapSnapshot != nil else { return }
+                    UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+                }
+            }
+            // Evenly: the leap has its own easing.
+            withAnimation(snapshot.fadesOnly ? .easeOut(duration: 0.2) : .linear(duration: SplitSwapLeap.duration)) {
+                splitSwapSlide = 1
+            } completion: {
+                guard self.splitSwapEpoch == epoch else { return }
+                self.splitSwapSnapshot = nil
+                self.splitSwapSlide = 0
+            }
+        }
+    }
+
+    /// Pictures a page in its new pane while its old picture is in the air.
+    private func picturesSettledPage(
+        _ id: String, leaving picture: WritableKeyPath<SplitSwapSnapshot, SplitSwapPicture>, epoch: Int
+    ) {
+        guard let webView = pages.page(id)?.model.webView,
+              webView.bounds.width > 0, webView.bounds.height > 0 else { return }
+        let config = WKSnapshotConfiguration()
+        config.rect = webView.bounds
+        webView.takeSnapshot(with: config) { image, _ in
+            DispatchQueue.main.async {
+                guard let image, splitSwapEpoch == epoch, splitSwapSnapshot != nil else { return }
+                withAnimation(.easeOut(duration: 0.08)) {
+                    splitSwapSnapshot?[keyPath: picture].settled = image
+                }
+            }
+        }
+    }
+
+    /// The picture with the place its live page has after the swap.
+    private func landed(_ picture: SplitSwapPicture, page: MiniBrowserModel?) -> SplitSwapPicture {
+        var picture = picture
+        guard let webView = page?.webView else {
+            picture.shift = 0
+            return picture
+        }
+        picture.to = webView.convert(webView.bounds, to: nil)
+        picture.shift -= webView.scrollView.contentOffset.y
+        return picture
+    }
+
+    private func equalizeSplit() {
+        guard let split = activeSplit, splitMorphPane == nil else { return }
+        let epoch = splitController.freezeContent(at: 0.5)
+        withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.3, dampingFraction: 0.82)) {
+            splitController.ratio = 0.5
+        } completion: {
+            splitController.endContentFreeze(epoch)
+        }
+        pages.setSplitRatio(0.5, for: split.id)
+    }
+
+    /// A pane was pulled shut with the handle. The other one grows into the
+    /// whole screen over it; the split ends once it fills it.
+    private func pullSplitPaneShut(_ page: OpenPage) {
+        guard let split = activeSplit, let squeezed = split.side(of: page.id),
+              splitMorphPane == nil else {
+            splitController.finishClosing()
+            return
+        }
+        let remaining: SplitPane = squeezed == .first ? .second : .first
+        // The bar left the squeezed pane; it comes back on the growing one.
+        if pages.activeID == page.id {
+            withAnimation(.easeOut(duration: 0.2)) {
+                frontBarSlot = 1 - frontBarSlot
+                pages.activate(split.pageID(remaining))
+            }
+        }
+        startExitMorph(remaining: remaining) {
+            if SplitStyle.pullShutCloses {
+                _ = self.pages.closeSplitPane(page.id)
+            } else {
+                self.pages.separateSplit(split.id)
+            }
+            self.splitController.finishClosing()
+        }
+    }
+
+    private func separateSplit() {
+        guard let split = activeSplit, let id = pages.activeID, splitMorphPane == nil else {
+            splitController.finishClosing()
+            return
+        }
+        let side: SplitPane = split.firstID == id ? .first : .second
+        startExitMorph(remaining: side) {
+            self.pages.separateSplit(split.id)
+            self.splitController.finishClosing()
+        }
+    }
+
+    /// A half that goes to the background has only ever been pictured at its
+    /// half's size, which its card would show cropped and far too large. It is
+    /// laid out as a whole page once, behind the browser, for a new picture.
+    private func pictureSeparatedPage(_ id: String) {
+        Task { @MainActor in
+            // The split's own host lets go of the page first.
+            try? await Task.sleep(for: .milliseconds(50))
+            guard let page = pages.page(id), !page.model.isPrivate, pages.activeID != id,
+                  pages.split(containing: id) == nil,
+                  let webView = page.model.webView, webView.window == nil,
+                  let window = Self.keyWindow else { return }
+            let frame = singlePageHostFrame()
+            let host = PageHostView(frame: frame)
+            host.isUserInteractionEnabled = false
+            host.accessibilityElementsHidden = true
+            window.insertSubview(host, at: 0)
+            host.show(current: webView, previous: nil, next: nil, slidingColor: nil, topOverflow: frame.minY)
+            // The page lays itself out for its new size.
+            try? await Task.sleep(for: .milliseconds(200))
+            // Opened meanwhile, it has moved to the browser's own host.
+            if webView.superview === host {
+                await pages.capture(page)
+                if webView.superview === host { webView.removeFromSuperview() }
+            }
+            host.removeFromSuperview()
+        }
+    }
+
+    private var morphAnimation: Animation {
+        reduceMotion ? .easeOut(duration: 0.16) : .easeInOut(duration: 0.32)
+    }
+
+    /// Grows one pane of the split into the whole page and then swaps to the
+    /// ordinary page stage at exactly the same geometry. The store changes
+    /// only once the animation has arrived, so nothing jumps.
+    private func startExitMorph(remaining side: SplitPane, then finish: @escaping () -> Void) {
+        splitMorphEpoch += 1
+        let epoch = splitMorphEpoch
+        splitMorphPane = side
+        splitMorphProgress = 0
+        withAnimation(morphAnimation, completionCriteria: .logicallyComplete) {
+            splitMorphProgress = 1
+        } completion: {
+            guard self.splitMorphEpoch == epoch, self.splitMorphProgress == 1 else { return }
+            let hostFrame = self.singlePageHostFrame()
+            var placed = Transaction()
+            placed.disablesAnimations = true
+            withTransaction(placed) {
+                self.pageFrame = hostFrame
+                self.paneWidth = hostFrame.width
+                // The page stage swaps unseen at the same geometry. Never
+                // animated: the browser stops running under the status bar
+                // here, and the whole page would slide down by that strip.
+                // The bar has taken its ordinary shape during the morph.
+                finish()
+                self.splitMorphPane = nil
+                self.splitMorphProgress = 0
+            }
+        }
+    }
+
+    /// A split sliding in while the bar is swiped, and any tab beside a split:
+    /// the whole tab as it will stand there, the split's two halves included.
+    /// Between two ordinary pages the page's own host does this.
+    @ViewBuilder
+    private var splitSwipePreviews: some View {
+        let around = pages.neighbourTabs
+        let fromSplit = activeSplit != nil
+        let span = max(paneWidth, 1) + PageHostView.pageGap
+        if let previous = around.previous, fromSplit || previous.isSplit {
+            splitSwipePreview(previous).offset(x: pageSwipe - span)
+        }
+        if let next = around.next, fromSplit || next.isSplit {
+            splitSwipePreview(next).offset(x: pageSwipe + span)
+        }
+    }
+
+    /// The tab a swipe from or to a split just brought in. Its web views move
+    /// into new hosts and paint nothing for a frame or two: the picture that
+    /// slid in stays over them until they do.
+    @State private var arrivedSplitSwipe: OpenTab?
+
+    private func holdSplitSwipePicture(of pageID: String) {
+        guard let tab = pages.tab(containing: pageID), activeSplit != nil || tab.isSplit,
+              tab.pages.allSatisfy({ $0.shot != nil || $0.model.isPrivate }) else { return }
+        arrivedSplitSwipe = tab
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(180))
+            guard arrivedSplitSwipe?.id == tab.id else { return }
+            withAnimation(.easeOut(duration: 0.12)) { arrivedSplitSwipe = nil }
+        }
+    }
+
+    private func splitSwipePreview(_ tab: OpenTab) -> some View {
+        let page = splitCardLayout.page
+        return Group {
+            if tab.isSplit, let split = tab.split {
+                SplitCardContent(
+                    tab: tab, store: pages, split: split, layout: splitCardLayout,
+                    corner: DisplayCorners.radius, expansion: 1
+                )
+            } else if tab.primary.model.isPrivate {
+                PrivatePageCover()
+            } else {
+                OpenPageShot(page: tab.primary, store: pages)
+                    .background {
+                        // Its color reaches up into the status bar's strip.
+                        pageColor(of: tab.primary.model).padding(.top, -safeTop)
+                    }
+            }
+        }
+        .frame(width: page.width, height: page.height)
+        // The page's own place, whether the stage starts at the screen's top
+        // (beside a split) or under the status bar.
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .allowsHitTesting(false)
+    }
+
+    // MARK: - Overview
+
     private var overview: some View {
         OpenPagesOverview(
             pages: pages,
@@ -1099,11 +2093,14 @@ struct MiniBrowserView: View {
             expandingCardID: expandingCardID,
             expansion: cardExpansion,
             gridFrames: gridFrames,
-            excludedCardID: overviewHoldsCards && pages.activeID != overviewHeldPageID ? pages.activeID : nil,
+            excludedCardID: overviewHoldsCards && pages.activeID != overviewHeldPageID
+                ? pages.activeID.flatMap { pages.tabID(for: $0) }
+                : nil,
             contentOpacity: overviewHoldsCards ? overviewContentFade : 1,
             reveal: overviewReveal,
             aheadReveal: aheadReveal,
-            topInset: pageFrame.minY,
+            topInset: overviewTopInset,
+            splitLayout: splitCardLayout,
             bottomClearance: MiniBrowserChromeMetrics.overviewDockHeight + MiniBrowserChromeMetrics.overviewDockLift
                 + chromeBottomPadding + 10,
             onOpenSettings: onOpenSettings,
@@ -1123,7 +2120,8 @@ struct MiniBrowserView: View {
     /// the screen's edges. Sized up by what the page's scale will take off.
     @ViewBuilder
     private var floatingPageShadow: some View {
-        if pageFloats {
+        // A split draws its own, around the shape it has in flight.
+        if pageFloats, activeSplit == nil {
             // In the page's own color: a new page has nothing painted yet.
             floatingPageShape
                 .fill(sheetBackground)
@@ -1181,13 +2179,15 @@ struct MiniBrowserView: View {
 
     private var webPane: some View {
         let neighbours = pages.neighbours
+        let around = pages.neighbourTabs
         return MiniBrowserRepresentable(
             model: model,
             locked: privateLocked,
             bottomClearance: pageBottomClearance,
             pullToRefreshAllowed: pullToRefreshAllowed,
-            previous: peeking ? neighbours.previous.map(peek) : nil,
-            next: peeking ? neighbours.next.map(peek) : nil,
+            // A split beside this page comes in whole (`splitSwipePreviews`).
+            previous: peeking && around.previous?.isSplit != true ? neighbours.previous.map(peek) : nil,
+            next: peeking && around.next?.isSplit != true ? neighbours.next.map(peek) : nil,
             // A new tab has no page to paint: its web view stays clear, so the
             // fog behind it flies in instead of a white sheet.
             slidingColor: (peeking || pageFloats) && !showsEmptyPage ? UIColor(sheetBackground) : nil,
@@ -1234,11 +2234,30 @@ struct MiniBrowserView: View {
     }
 
     private static func windowSafeBottom() -> CGFloat {
+        keyWindow?.safeAreaInsets.bottom ?? 0
+    }
+
+    private static func windowSafeTop() -> CGFloat {
+        keyWindow?.safeAreaInsets.top ?? 0
+    }
+
+    private static func windowSafeLeft() -> CGFloat {
+        keyWindow?.safeAreaInsets.left ?? 0
+    }
+
+    private static func windowSafeRight() -> CGFloat {
+        keyWindow?.safeAreaInsets.right ?? 0
+    }
+
+    private static func windowSize() -> CGSize {
+        keyWindow?.bounds.size ?? .zero
+    }
+
+    private static var keyWindow: UIWindow? {
         UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
             .flatMap(\.windows)
-            .first(where: \.isKeyWindow)?
-            .safeAreaInsets.bottom ?? 0
+            .first(where: \.isKeyWindow)
     }
 
     private static func windowWidth() -> CGFloat {
@@ -1319,6 +2338,7 @@ private extension MiniBrowserView {
         keyboardOverlap = 0
         guard model.opensWithSearch else {
             holdChromeAnimation()
+            searchesForSplit = false
             editingAddress = false
             startsInSearch = false
             searchBelowScreen = false
@@ -1388,10 +2408,30 @@ private extension MiniBrowserView {
     /// How far up the finger has to go for the page to reach its card's size.
     private var pullTravel: CGFloat { max(screenSize.height * 0.32, 1) }
 
-    /// The page's place in the deck: the front, unless it was just swiped to.
+    /// The tab's place in the deck: the front, unless it was just swiped to.
     private var activeDeckIndex: Int {
-        let ordered = pages.deckOrder
-        return ordered.firstIndex { $0.id == pages.activeID } ?? max(0, ordered.count - 1)
+        let ordered = pages.deckTabs
+        guard let id = pages.activeID.flatMap({ pages.tabID(for: $0) }),
+              let index = ordered.firstIndex(where: { $0.id == id }) else {
+            return max(0, ordered.count - 1)
+        }
+        return index
+    }
+
+    /// The part of the page layer's width a card is a picture of, and the width
+    /// the deck lays out in. A split also covers the strips at the side.
+    private var cardSpan: (minX: CGFloat, width: CGFloat) {
+        guard activeSplit != nil else { return (0, screenSize.width) }
+        let page = splitCardLayout.page
+        return (page.minX, page.width)
+    }
+
+    /// The page layer scales around its own middle, which is not the middle
+    /// of what the card shows when only one side has a strip.
+    private func cardPoseX(midX: CGFloat, scale: CGFloat) -> CGFloat {
+        let middle = screenSize.width / 2
+        let shown = cardSpan.minX + cardSpan.width / 2
+        return cardSpan.minX + midX - middle - (shown - middle) * scale
     }
 
     /// Where the page has to be to lie exactly on its card.
@@ -1399,18 +2439,19 @@ private extension MiniBrowserView {
         guard screenSize.width > 0, screenSize.height > 0 else { return nil }
         if TabLayout.stored(in: AppServices.preferences) == .grid { return gridCardPose() }
         let deck = PageDeckGeometry(
-            screen: screenSize,
-            count: CGFloat(pages.pages.count),
-            topInset: pageFrame.minY
+            screen: CGSize(width: cardSpan.width, height: screenSize.height),
+            count: CGFloat(pages.tabs.count),
+            topInset: overviewTopInset
         )
         let place = CGFloat(activeDeckIndex)
         let card = deck.frame(index: place, focus: place)
-        let scale = card.width / screenSize.width
+        let scale = card.width / cardSpan.width
         return PageCardPose(
-            x: card.midX - screenSize.width / 2,
+            x: cardPoseX(midX: card.midX, scale: scale),
             y: card.maxY - screenSize.height,
             scale: scale,
-            corner: PageDeckGeometry.cornerRadius / scale
+            corner: PageDeckGeometry.cornerRadius / scale,
+            lift: 1
         )
     }
 
@@ -1418,15 +2459,17 @@ private extension MiniBrowserView {
     /// width, its top edge, and only as much of the page as the cell shows.
     /// Nil until the grid has laid the cell out.
     private func gridCardPose() -> PageCardPose? {
-        guard let id = pages.activeID, let cell = gridFrames.frames[id], cell.width > 1 else { return nil }
-        let pageHeight = max(1, screenSize.height - pageFrame.minY)
-        let scale = cell.width / screenSize.width
+        guard let tabID = pages.activeID.flatMap({ pages.tabID(for: $0) }),
+              let cell = gridFrames.frames[tabID], cell.width > 1 else { return nil }
+        let pageHeight = max(1, screenSize.height - overviewTopInset)
+        let scale = cell.width / cardSpan.width
         return PageCardPose(
-            x: cell.midX - screenSize.width / 2,
+            x: cardPoseX(midX: cell.midX, scale: scale),
             y: cell.minY + pageHeight * scale - screenSize.height,
             scale: scale,
             corner: OpenPagesOverview.gridCorner / scale,
-            cut: max(0, pageHeight - cell.height / scale)
+            cut: max(0, pageHeight - cell.height / scale),
+            lift: 1
         )
     }
 
@@ -1436,13 +2479,14 @@ private extension MiniBrowserView {
     /// sheet only goes once the pull is let go on its way to the pages, and
     /// stays if the page comes back.
     private func beginPagePull(keepsMenu: Bool = false) {
-        guard let page = pages.active, !committingPull else { return }
+        guard let page = pages.active, let tab = activeTab, !committingPull else { return }
         transitionEpoch += 1
+        arrivedSplitSwipe = nil
         // A page can pass its lifetime while the browser stays on screen: the
         // list about to come up must not hold one that has. Before the deck's
         // order and size are read below.
         pages.closeExpired()
-        aheadReveal = activeDeckIndex < pages.pages.count - 1 ? 0 : 1
+        aheadReveal = activeDeckIndex < pages.tabs.count - 1 ? 0 : 1
         pullPassedPoint = false
         // A card may still be growing into this page, and that deck has its
         // focus and order from before. A page coming back keeps its deck.
@@ -1457,14 +2501,14 @@ private extension MiniBrowserView {
         if !keepsMenu {
             withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) { model.collapseMenu() }
         }
-        hiddenCardID = page.id
+        hiddenCardID = tab.id
         // Round from the first point on: the display's own curve, so nothing
         // changes where the page meets the screen's edge.
         if let card = cardPose() { pagePose.corner = card.corner }
         pageFloats = true
         // A card's cover cut short on its way out is this flight's now.
         privateCoverHolds = false
-        if model.isPrivate {
+        if coversPrivatePage {
             withAnimation(.easeOut(duration: 0.22)) { privateCoverFade = 1 }
         }
         showOverview = true
@@ -1472,7 +2516,7 @@ private extension MiniBrowserView {
         // they will stay: the deck's buttons, not part of the page in flight.
         withAnimation(.easeOut(duration: 0.18)) { overviewControls = true }
         Task { @MainActor in
-            await pages.capture(page)
+            for member in tab.pages { await pages.capture(member) }
         }
     }
 
@@ -1491,7 +2535,8 @@ private extension MiniBrowserView {
             x: translation.width * 0.6,
             y: min(0, translation.height),
             scale: scale,
-            corner: card.corner
+            corner: card.corner,
+            lift: eased
         )
         let appearing = min(1, max(0, (progress - 0.03) / 0.52))
         overviewReveal = appearing * appearing * (3 - 2 * appearing)
@@ -1645,10 +2690,10 @@ private extension MiniBrowserView {
         overviewControls = true
         // With no flight, a private page is covered as the deck fades in
         // over it, so the site never shows through.
-        if model.isPrivate { privateCoverHolds = true }
+        if coversPrivatePage { privateCoverHolds = true }
         withAnimation(.easeOut(duration: 0.2)) {
             overviewReveal = 1
-            if model.isPrivate { privateCoverFade = 1 }
+            if coversPrivatePage { privateCoverFade = 1 }
         }
     }
 
@@ -1657,7 +2702,7 @@ private extension MiniBrowserView {
         let epoch = transitionEpoch
         overviewControls = false
         // The page coming back: covered under the deck, uncovered with it.
-        if model.isPrivate {
+        if coversPrivatePage {
             var transaction = Transaction()
             transaction.disablesAnimations = true
             withTransaction(transaction) {
@@ -1679,19 +2724,20 @@ private extension MiniBrowserView {
     /// cards lying on it run off over it instead of it jumping in front of them.
     /// In the grid it grows out of its cell while the other cells fade. The
     /// live page takes over under the finished card.
-    private func closeOverview(to page: OpenPage) {
+    private func closeOverview(to tab: OpenTab) {
         guard expandingCardID == nil else { return }
+        let page = pages.representative(of: tab)
         if pageFloats {
             // Tapped while the page was still landing.
-            if page.id == pages.activeID {
+            if tab.contains(pages.activeID) {
                 returnPage()
                 return
             }
             settleFloatingPage()
         }
-        let wasAsleep = page.model.webView == nil
-        let paintsBefore = page.model.paintCount
-        // Chosen here, it is the current page at once. The deck's order still
+        let asleepPages = tab.pages.filter { $0.model.webView == nil }
+            .map { (page: $0, paintsBefore: $0.model.paintCount) }
+        // Chosen here, it is the current tab at once. The deck's order still
         // holds for a moment, so going straight back to the deck — or swiping
         // from the page — finds the tab where it was, not already at the front.
         pages.beginSwitching()
@@ -1704,7 +2750,7 @@ private extension MiniBrowserView {
         transitionEpoch += 1
         let epoch = transitionEpoch
         overviewControls = false
-        if page.model.isPrivate {
+        if tab.pages.contains(where: \.model.isPrivate) {
             var transaction = Transaction()
             transaction.disablesAnimations = true
             withTransaction(transaction) {
@@ -1714,13 +2760,20 @@ private extension MiniBrowserView {
         }
         let grow = {
             withAnimation(PageDeckGeometry.openMotion) {
-                expandingCardID = page.id
+                expandingCardID = tab.id
                 cardExpansion = 1
                 overviewReveal = 0
             } completion: {
                 guard epoch == transitionEpoch else { return }
                 Task { @MainActor in
-                    if wasAsleep { await waitForFirstPaint(of: page, paintsBefore: paintsBefore) }
+                    // A split's halves load side by side, and are waited for so.
+                    await withTaskGroup(of: Void.self) { group in
+                        for member in asleepPages {
+                            group.addTask { @MainActor in
+                                await waitForFirstPaint(of: member.page, paintsBefore: member.paintsBefore)
+                            }
+                        }
+                    }
                     guard epoch == transitionEpoch else { return }
                     // A cut, not a fade: the card shows this very page, and the
                     // two blended into each other dimmed for a few frames.
@@ -1747,13 +2800,29 @@ private extension MiniBrowserView {
         var placed = Transaction()
         placed.disablesAnimations = true
         withTransaction(placed) {
-            expandingCardID = page.id
+            expandingCardID = tab.id
             cardExpansion = 0
         }
         DispatchQueue.main.async {
             guard epoch == transitionEpoch else { return }
             grow()
         }
+    }
+
+    /// The opened card stays over a page that is still loading, and lets
+    /// touches through. Going on from there, by a swipe or the plus, ends the
+    /// wait: it would be cut off otherwise, with the card left on screen.
+    private func settleOpenedCard() {
+        guard showOverview, !overviewControls, !pageFloats, expandingCardID != nil else { return }
+        transitionEpoch += 1
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            showOverview = false
+            expandingCardID = nil
+            cardExpansion = 0
+        }
+        if privateCoverHolds { releasePrivateCover() }
     }
 
     private func releasePrivateCover() {
@@ -1784,8 +2853,8 @@ private extension MiniBrowserView {
         } else {
             page = pages.open(url: url)
         }
-        guard showOverview else { return }
-        closeOverview(to: page)
+        guard showOverview, let tab = pages.tab(containing: page.id) else { return }
+        closeOverview(to: tab)
     }
 
     /// A page from the browser's history. It lands in the page on screen, the
@@ -1800,9 +2869,9 @@ private extension MiniBrowserView {
         } else {
             page = pages.open(url: url)
         }
-        guard showOverview else { return }
+        guard showOverview, let tab = pages.tab(containing: page.id) else { return }
         // The sheet has already closed; the deck goes with it.
-        closeOverview(to: page)
+        closeOverview(to: tab)
     }
 
     /// A page from the Zen archive. The sheet goes and the page lands in the
@@ -1817,8 +2886,8 @@ private extension MiniBrowserView {
         } else {
             page = pages.open(url: url)
         }
-        guard showOverview else { return }
-        closeOverview(to: page)
+        guard showOverview, let tab = pages.tab(containing: page.id) else { return }
+        closeOverview(to: tab)
     }
 
     /// A page from the archive's recently closed list: it comes back as a page
@@ -1827,8 +2896,8 @@ private extension MiniBrowserView {
         guard let url = URL(string: closed.url) else { return }
         ClosedPagesStore.shared.remove(id: closed.id)
         let page = pages.open(url: url, title: closed.title)
-        guard showOverview else { return }
-        closeOverview(to: page)
+        guard showOverview, let tab = pages.tab(containing: page.id) else { return }
+        closeOverview(to: tab)
     }
 
     /// A page that was asleep has an empty web view at first, and fading the
@@ -1888,6 +2957,7 @@ private extension MiniBrowserView {
             return
         }
         model.collapseMenu()
+        settleOpenedCard()
         transitionEpoch += 1
         // The page on screen is the one before the new one, also right after
         // a swipe.
@@ -1896,11 +2966,25 @@ private extension MiniBrowserView {
             pages.open(url: nil)
             return
         }
+        AppServices.haptics.selectionChanged()
+        guard activeSplit != nil else {
+            slideInNewPageFromBar()
+            return
+        }
+        // A split slides off as a picture, which has to show it as it is now.
+        let epoch = transitionEpoch
+        Task {
+            await pictureActivePage()
+            guard epoch == transitionEpoch else { return }
+            slideInNewPageFromBar()
+        }
+    }
+
+    private func slideInNewPageFromBar() {
         holdKeyboardUntilLoaded()
         // The new page starts one page to the right, which leaves the old one
         // exactly where it is.
         slideInNewPage(from: paneWidth + PageHostView.pageGap, speed: 0)
-        AppServices.haptics.selectionChanged()
     }
 
     /// The new page opens at once where it is seen, [offset] from its place,
@@ -1936,6 +3020,7 @@ private extension MiniBrowserView {
     /// it, so it is plain that the link is in a tab of its own.
     private func slideToNewTab(_ id: String) {
         pages.slideTarget = nil
+        settleOpenedCard()
         guard !reduceMotion, pages.neighbours.next?.id == id else {
             pages.activate(id)
             pages.finishSwitching()
@@ -1954,7 +3039,7 @@ private extension MiniBrowserView {
             withTransaction(transaction) {
                 // Another transition took over meanwhile: the tab stays open
                 // where it is, and the page on screen keeps its place.
-                if epoch == transitionEpoch { pages.activate(id) }
+                if epoch == transitionEpoch { activateSwiped(id) }
                 peeking = false
                 pageSwipe = 0
             }
@@ -1965,6 +3050,8 @@ private extension MiniBrowserView {
 
     /// A swipe started: the neighbours wake and take their places beside the page.
     private func beginSwipe() {
+        settleOpenedCard()
+        arrivedSplitSwipe = nil
         pages.beginSwitching()
         pages.prepareNeighbours()
         peeking = true
@@ -1972,8 +3059,23 @@ private extension MiniBrowserView {
     }
 
     private func pictureActivePage() async {
-        guard let page = pages.active else { return }
-        await pages.capture(page)
+        guard let tab = activeTab else { return }
+        // Side by side: a split's halves wait for one picture, not two.
+        await withTaskGroup(of: Void.self) { group in
+            for page in tab.pages { group.addTask { @MainActor in _ = await pages.capture(page) } }
+        }
+    }
+
+    /// A split that was just made, resized or swapped is pictured in its new
+    /// shape once it rests. A quick swipe leaves before its own picture is
+    /// ready, and would show the pages at their old size for a moment.
+    private func pictureSplitOnceSettled() {
+        guard let split = activeSplit else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(700))
+            guard activeSplit == split, pageSwipe == 0, !showOverview else { return }
+            await pictureActivePage()
+        }
     }
 
     /// Back on a page a link opened, once it has no history left: it ends, and
@@ -2023,7 +3125,9 @@ private extension MiniBrowserView {
             transaction.disablesAnimations = true
             withTransaction(transaction) {
                 switch end.target {
-                case .page(let id): pages.activate(id)
+                case .page(let id):
+                    holdSplitSwipePicture(of: id)
+                    activateSwiped(id)
                 case .newPage: pages.open(url: nil)
                 case .stay: break
                 }
@@ -2036,6 +3140,16 @@ private extension MiniBrowserView {
     }
 
     private func beginAddressEditing() {
+        // A split keeps its bar while a half is locked: its address opens
+        // only once Face ID has opened the page.
+        guard !privateLocked else {
+            Task {
+                let page = pages.active
+                guard await unlockFrontPage(), pages.active === page else { return }
+                beginAddressEditing()
+            }
+            return
+        }
         // The full URL is written while the collapsed bar is still a label.
         // The text field is created afterwards, already holding that string.
         addressEnding = nil
@@ -2047,6 +3161,7 @@ private extension MiniBrowserView {
     /// The edit ended and the field let go: the composer goes, and the short
     /// label comes back once the editor is gone.
     private func finishAddressEditing() {
+        searchesForSplit = false
         editingAddress = false
         startsInSearch = false
         if !searchLeaves { searchBelowScreen = false }
@@ -2195,7 +3310,36 @@ private extension MiniBrowserView {
         )
     }
 
+    /// The picker's search field: the browser's own address editor with its
+    /// suggestions, empty, for the split's second half.
+    private func beginSplitSearch() {
+        guard startingSplitPage != nil, !addressEditing else { return }
+        addressEnding = nil
+        model.setScrollHidesBar(false)
+        model.collapseMenu()
+        model.addressText = ""
+        searchesForSplit = true
+        editingAddress = true
+    }
+
+    /// What was typed or picked in the picker's search opens as the second
+    /// half. Nothing to open just goes back to the picker.
+    private func finishSplitSearch(opening url: URL?) {
+        let first = model
+        endAddressEditing(afterSubmit: true)
+        // Once the field has let go, so its page's label is never written
+        // while it is still being edited.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            first.restoreAddressDisplay()
+            if let url, startingSplitPage != nil { completeSplit(with: url) }
+        }
+    }
+
     private func submitAddress() {
+        if searchesForSplit {
+            finishSplitSearch(opening: BrowserInput.resolve(model.addressText, engine: AppServices.searchEngine.current))
+            return
+        }
         // Resolve first. Closing the field clears the "just submitted" latch,
         // and a text change in between must not start a suggest request.
         model.submitAddress()
@@ -2203,6 +3347,10 @@ private extension MiniBrowserView {
     }
 
     private func pickSuggestion(_ suggestion: String) {
+        if searchesForSplit {
+            finishSplitSearch(opening: SearchSuggestions.target(of: suggestion, engine: AppServices.searchEngine.current))
+            return
+        }
         model.selectSuggestion(suggestion)
         endAddressEditing(afterSubmit: true)
     }
@@ -2210,12 +3358,20 @@ private extension MiniBrowserView {
     /// The list's own row for what was typed runs the Return key's path, so
     /// "example.com" opens as an address and a phrase searches.
     private func pickAddress(_ text: String) {
+        if searchesForSplit {
+            finishSplitSearch(opening: BrowserInput.resolve(text, engine: AppServices.searchEngine.current))
+            return
+        }
         model.addressText = text
         model.submitAddress()
         endAddressEditing(afterSubmit: true)
     }
 
     private func pickVisit(_ visit: BrowserVisit) {
+        if searchesForSplit {
+            finishSplitSearch(opening: URL(string: visit.url))
+            return
+        }
         model.openVisit(visit)
         endAddressEditing(afterSubmit: true)
     }
@@ -2377,6 +3533,9 @@ struct PageCardPose: Equatable {
     /// How much of the page's bottom is cut away, in the page's own points:
     /// a grid cell shows only the top of its page.
     var cut: CGFloat = 0
+    /// 0 is the page on screen, 1 its card: a split leaves the safe area's
+    /// strips behind on the way.
+    var lift: CGFloat = 0
 
     static let identity = PageCardPose(x: 0, y: 0, scale: 1, corner: 0)
 }

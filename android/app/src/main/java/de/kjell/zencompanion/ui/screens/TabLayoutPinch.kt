@@ -30,10 +30,12 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import de.kjell.zencompanion.data.OpenPage
+import de.kjell.zencompanion.data.OpenTab
 import de.kjell.zencompanion.data.TabLayout
 import de.kjell.zencompanion.ui.browser.BrowserPages
 import de.kjell.zencompanion.ui.theme.LocalZenColors
@@ -42,6 +44,7 @@ import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * How far a grid card has to be swiped to close (port of iOS `GridCardThrow`).
@@ -109,23 +112,37 @@ internal class PageGridGeometry(
     private val top: Float = 0f,
 ) {
     private val cellWidth = max(1f, (width - (Margin * 2 + ColumnSpacing) * density) / 2f)
-    private val cellHeight = cellWidth / Aspect
-    private val naturalStride = cellHeight + (LabelGap + LabelHeight + RowSpacing) * density
 
-    fun slots(count: Int, known: Map<Int, Rect>): List<Rect> {
+    /** [aspects] are the cards' own shapes: a sideways split's cell is lower than a page's. */
+    fun slots(count: Int, known: Map<Int, Rect>, aspects: List<Float> = emptyList()): List<Rect> {
+        fun height(index: Int): Float = cellWidth / (aspects.getOrNull(index) ?: Aspect)
+        val total = max(0, count)
+        val rowHeights = (0 until total).chunked(Columns) { row -> row.maxOf(::height) }
         val first = known.keys.minOrNull()
         val last = known.keys.maxOrNull()
         val anchorRow = (first ?: 0) / Columns
         val anchorTop = first?.let { known.getValue(it).top } ?: top
-        val rows = (last ?: 0) / Columns - anchorRow
-        val stride = if (last != null && rows > 0) (known.getValue(last).top - anchorTop) / rows else naturalStride
-        return List(max(0, count)) { index ->
+        val lastRow = (last ?: 0) / Columns
+        // Two measured rows give the true distance between rows; large type
+        // makes the names taller.
+        val between = if (last != null && lastRow > anchorRow && lastRow < rowHeights.size) {
+            val pictures = rowHeights.subList(anchorRow, lastRow).sum()
+            (known.getValue(last).top - anchorTop - pictures) / (lastRow - anchorRow)
+        } else {
+            (LabelGap + LabelHeight + RowSpacing) * density
+        }
+        fun rowTop(row: Int): Float = if (row >= anchorRow) {
+            anchorTop + rowHeights.subList(anchorRow, row).sumOf { (it + between).toDouble() }.toFloat()
+        } else {
+            anchorTop - rowHeights.subList(row, anchorRow).sumOf { (it + between).toDouble() }.toFloat()
+        }
+        return List(total) { index ->
             known[index] ?: Rect(
                 Offset(
                     Margin * density + (index % Columns) * (cellWidth + ColumnSpacing * density),
-                    anchorTop + (index / Columns - anchorRow) * stride,
+                    rowTop(index / Columns),
                 ),
-                Size(cellWidth, cellHeight),
+                Size(cellWidth, height(index)),
             )
         }
     }
@@ -238,8 +255,9 @@ private data class MorphOutline(val height: Float, val corner: Float) : Shape {
  */
 @Composable
 internal fun MorphingPageCard(
-    page: OpenPage,
+    tab: OpenTab,
     pages: BrowserPages,
+    splitLayout: SplitCardLayout,
     isCurrent: Boolean,
     isFrontCard: Boolean,
     deckFrame: Rect,
@@ -255,6 +273,8 @@ internal fun MorphingPageCard(
     val zen = LocalZenColors.current
     val density = LocalDensity.current
     val surface = MaterialTheme.colorScheme.surface
+    val page = tab.primary
+    val split = tab.split
     val session = remember(page.id) { pages.session(page.id) }
     val deckCorner = rememberDeckCardCornerPx()
     val gridCorner = with(density) { GridCardCorner.toPx() }
@@ -263,7 +283,9 @@ internal fun MorphingPageCard(
     // Never shorter than the cell will show.
     val boxHeight = max(cardSize.height, cardSize.width * slot.height / max(slot.width, 1f))
     val dim = deckCardDim(offset, zen.isDark)
-    LaunchedEffect(page.id) { session?.let(pages::loadShot) }
+    LaunchedEffect(tab.id) {
+        for (member in tab.pages) pages.session(member.id)?.let(pages::loadShot)
+    }
 
     fun rect(): Rect {
         val t = progress()
@@ -332,7 +354,25 @@ internal fun MorphingPageCard(
                         )
                     },
             ) {
-                if (page.isPrivate) {
+                if (split != null) {
+                    // Both halves fit the part the card shows at every step,
+                    // as they do in the deck and in the cell.
+                    Box(
+                        Modifier.layout { measurable, constraints ->
+                            val height = outline().height.roundToInt().coerceAtLeast(1)
+                            val placeable = measurable.measure(Constraints.fixed(constraints.maxWidth, height))
+                            layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(0, 0) }
+                        },
+                    ) {
+                        SplitCardContent(
+                            tab = tab,
+                            pages = pages,
+                            split = split,
+                            layout = splitLayout,
+                            corner = outline().corner / density.density,
+                        )
+                    }
+                } else if (page.isPrivate) {
                     Box(Modifier.fillMaxSize().background(PrivatePageDark))
                     // Its eyes stay in the middle of what the card shows.
                     Box(Modifier.graphicsLayer { translationY = (outline().height - size.height) / 2f }) {
@@ -347,7 +387,7 @@ internal fun MorphingPageCard(
             if (inDeck) {
                 Box(Modifier.graphicsLayer { alpha = (1f - progress() * 2.5f).coerceIn(0f, 1f) }) {
                     DeckCardHeader(
-                        page = page,
+                        tab = tab,
                         isFrontCard = isFrontCard,
                         cardWidth = with(density) { cardSize.width.toDp() },
                         offset = { offset },
@@ -367,7 +407,7 @@ internal fun MorphingPageCard(
                     alpha = reveal() * (progress() * 2f - 1f).coerceIn(0f, 1f)
                 },
         ) {
-            GridCardLabel(page)
+            GridCardLabel(tab)
         }
     }
 }

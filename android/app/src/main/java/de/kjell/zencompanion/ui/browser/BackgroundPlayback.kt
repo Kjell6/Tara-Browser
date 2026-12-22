@@ -493,11 +493,11 @@ internal class MediaBridge(
     /** A private page's title never leaves the phone's lock screen. */
     private val isPrivate: Boolean,
     /** The private page's lock ID: while it is locked, nothing of it plays. */
-    private val privateLockId: String? = null,
+    private val privateLockId: () -> String? = { null },
 ) {
     @JavascriptInterface
     fun onMediaState(frameId: String, playing: Boolean, playingVideo: Boolean, title: String) {
-        if (playing && PrivateTabLock.state.value.isLocked(privateLockId)) {
+        if (playing && PrivateTabLock.state.value.isLocked(privateLockId())) {
             // Behind its cover a locked page stays silent: it is paused at
             // once, and no notification or player ever learns of it.
             view.post { runCatching { view.evaluateJavascript(PAUSE_ALL_SCRIPT, null) } }

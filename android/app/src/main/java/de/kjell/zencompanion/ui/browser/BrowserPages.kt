@@ -26,6 +26,7 @@ import de.kjell.zencompanion.data.InMemorySiteTranslationRules
 import de.kjell.zencompanion.data.KeptPageLifetime
 import de.kjell.zencompanion.data.OpenPage
 import de.kjell.zencompanion.data.OpenPagesStore
+import de.kjell.zencompanion.data.OpenSplit
 import de.kjell.zencompanion.data.SitePermissionStore
 import de.kjell.zencompanion.data.SitePermissions
 import de.kjell.zencompanion.data.SiteTranslationRule
@@ -37,6 +38,7 @@ import de.kjell.zencompanion.ui.BrowserRepository
 import de.kjell.zencompanion.ui.browser.translation.PageTranslationFactory
 import de.kjell.zencompanion.ui.browser.translation.PageTranslator
 import de.kjell.zencompanion.ui.components.openURLInApp
+import de.kjell.zencompanion.ui.screens.MovablePageView
 import de.kjell.zencompanion.ui.screens.pageHost
 import de.kjell.zencompanion.util.PageTitle
 import de.kjell.zencompanion.util.moveOver
@@ -45,6 +47,7 @@ import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
+import java.util.UUID
 import kotlin.coroutines.resume
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
@@ -118,6 +121,8 @@ class PageSession(
     }
 
     var webView by mutableStateOf<WebView?>(null)
+    /** Keeps the view above while it moves from a preview into the browser. */
+    internal var viewHolder: MovablePageView? = null
     /**
      * A title the page changed after it loaded. WebChromeClient reports a
      * title only while the document loads, so the page script's translated
@@ -504,20 +509,7 @@ class BrowserPages(
             initialPageZoom = zoom,
         )
         val id = page.id
-        viewModel.onPageChange = { url, title -> store.update(id, url, title) }
-        // The page's zoom stays with it: the menu's own changes are written
-        // down, so a restart and a fresh WebView bring the same zoom back.
-        viewModel.onPageZoomChange = { next -> store.updateZoom(id, next) }
-        if (page.zoom == null) store.updateZoom(id, zoom)
-        // The desktop choice stays with the page the same way.
-        viewModel.onPageDesktopChange = { next -> store.updateDesktop(id, next) }
-        if (page.desktop == null) store.updateDesktop(id, desktop)
-        viewModel.onPinStarted = { url -> store.markPinned(id, url) }
-        viewModel.onPinFailed = { store.unmarkPinned(id) }
-        viewModel.onPinned = { url ->
-            store.pinned(id, url, PageTitle::sameDocument)
-            sessions[id]?.let(::holdReleasedShot)
-        }
+        connectToStore(viewModel, page)
         val session = PageSession(
             id,
             viewModel,
@@ -536,6 +528,25 @@ class BrowserPages(
         return session
     }
 
+    /** What the page's chrome changes is written down with the page. */
+    private fun connectToStore(viewModel: MiniBrowserViewModel, page: OpenPage) {
+        val id = page.id
+        viewModel.onPageChange = { url, title -> store.update(id, url, title) }
+        // The page's zoom stays with it: the menu's own changes are written
+        // down, so a restart and a fresh WebView bring the same zoom back.
+        viewModel.onPageZoomChange = { next -> store.updateZoom(id, next) }
+        if (page.zoom == null) store.updateZoom(id, viewModel.state.value.pageZoom)
+        // The desktop choice stays with the page the same way.
+        viewModel.onPageDesktopChange = { next -> store.updateDesktop(id, next) }
+        if (page.desktop == null) store.updateDesktop(id, viewModel.state.value.requestsDesktopSite)
+        viewModel.onPinStarted = { url -> store.markPinned(id, url) }
+        viewModel.onPinFailed = { store.unmarkPinned(id) }
+        viewModel.onPinned = { url ->
+            store.pinned(id, url, PageTitle::sameDocument)
+            sessions[id]?.let(::holdReleasedShot)
+        }
+    }
+
     /** Opens a page and puts it on screen. */
     fun open(
         url: String?,
@@ -549,7 +560,7 @@ class BrowserPages(
         /** False: the page joins beside its opener and the browser slides to it. */
         activates: Boolean = true,
     ): PageSession {
-        if (activates) leaveScreen(store.activeId.value)
+        if (activates) leaveActiveTabScreen()
         // A page opened from a private one is private too, with data of its
         // own. A popup shares its opener's: its sign-in is for that page.
         val openerProfile = openerId?.let(store::page)?.privateProfile
@@ -597,7 +608,8 @@ class BrowserPages(
         lift: LinkLift? = null,
     ) {
         endPeek()
-        val id = "peek-${System.nanoTime()}"
+        // A page's own kind of id: opened in a split, the preview becomes one.
+        val id = UUID.randomUUID().toString()
         val viewModel = MiniBrowserViewModel(
             repository = repository,
             initialUrl = url,
@@ -608,7 +620,14 @@ class BrowserPages(
             initialDesktopSite = desktopSiteDefault,
             initialPageZoom = pageZoomDefault,
         )
-        val session = PageSession(id, viewModel, url, translationFactory, translationScope)
+        val session = PageSession(
+            id,
+            viewModel,
+            url,
+            translationFactory,
+            translationScope,
+            isActive = { peek?.id == id || active?.id == id },
+        )
         session.opensWithSearch = false
         // A link from a private page is previewed privately, in that page's
         // own profile, so it sees the same sign-ins and leaves nothing behind.
@@ -785,11 +804,224 @@ class BrowserPages(
         startPeek(url, title = null, origin = PeekOrigin.Link(from), anchor = at, lift = lift)
     }
 
+    /**
+     * Starts a split from [from]: the page stays in the first pane while the
+     * picker waits in the second for a page or an address.
+     */
+    fun beginSplitSetup(from: String) {
+        store.beginSplitSetup(from)
+    }
+
+    /** Closes the split picker without changing the page on screen. */
+    fun cancelSplitSetup() {
+        store.cancelSplitSetup()
+    }
+
+    /**
+     * Joins two open pages into one split tab. The first is the top/left
+     * pane, the second is the bottom/right one; both halves stay live and
+     * resumed while the split is on screen, and the second becomes active.
+     */
+    fun makeSplit(firstId: String, secondId: String): OpenSplit? {
+        if (firstId == secondId || store.page(firstId) == null || store.page(secondId) == null) return null
+        val previousTabIds = activeTabPageIds()
+        val previousSplits = store.splits.value
+        val split = store.makeSplit(firstId, secondId) ?: return null
+        finishSplitChange(previousTabIds)
+        pictureSeparatedPages(previousSplits)
+        return split
+    }
+
+    /**
+     * Joins a page with a freshly opened page at [adding], for a split started
+     * with an address typed into its picker. The new page gets a live session
+     * like any other page opened by the browser.
+     */
+    fun makeSplit(firstId: String, adding: String, title: String = ""): OpenSplit? {
+        val first = store.page(firstId) ?: return null
+        val previousTabIds = activeTabPageIds()
+        val previousSplits = store.splits.value
+        // Typed beside a private page, it is private too, with data of its own.
+        val profile = first.privateProfile?.let { PrivateBrowsing.newProfile() }
+        val split = store.makeSplit(firstId, adding, title, profile) ?: return null
+        if (profile != null) PrivateTabLock.didOpenPrivately(split.secondId, opener = firstId)
+        finishSplitChange(previousTabIds)
+        pictureSeparatedPages(previousSplits)
+        return split
+    }
+
+    /**
+     * A link preview becomes the second half of a new split with the page it
+     * was pressed in. Null when no link's preview was up, or when its page has
+     * gone: the link then opens as a tab of its own. The preview's own profile
+     * is kept, so a private link stays private in the new page.
+     */
+    fun openPeekInSplit(): OpenSplit? {
+        val origin = peekOrigin as? PeekOrigin.Link ?: return null
+        val preview = peek ?: return null
+        val openerId = origin.session.id
+        if (store.page(openerId) == null) {
+            openPeekAsPage()
+            return null
+        }
+        val url = preview.webView?.url
+            ?: preview.viewModel.state.value.currentUrl.ifEmpty { preview.startUrl }
+        val title = preview.viewModel.state.value.currentTitle
+        peek = null
+        peekOrigin = null
+        peekAnchor = null
+        peekLift?.release()
+        peekLift = null
+        val page = store.open(
+            url,
+            title,
+            openerId = openerId,
+            privateProfile = preview.privateProfile,
+            activates = false,
+            id = preview.id,
+        )
+        // It is the page from now on, just as it is: scrolled, filled in, with
+        // its own way back.
+        connectToStore(preview.viewModel, page)
+        sessions[page.id] = preview
+        if (preview.isPrivate) {
+            preview.lockOwner = page.id
+            PrivateTabLock.didOpenPrivately(page.id, opener = openerId)
+        }
+        preview.viewHolder?.beginMove()
+        val previousTabIds = activeTabPageIds()
+        val previousSplits = store.splits.value
+        val split = store.makeSplit(firstId = openerId, secondId = page.id) ?: return null
+        finishSplitChange(previousTabIds)
+        pictureSeparatedPages(previousSplits)
+        // Loaded as a preview, it is visited and kept as a page from here on.
+        // One still loading says so itself once it is done.
+        if (preview.webView != null && !preview.viewModel.state.value.isLoading) pageLoaded(preview)
+        return split
+    }
+
+    /**
+     * Swaps the two halves' places. The active side stays the same, so both
+     * halves keep their live sessions and the new active half takes the bar.
+     */
+    fun swapSplit(splitId: String) {
+        if (store.split(splitId) == null) return
+        store.swapSplit(splitId)
+        bringActiveTabLive()
+        syncActive()
+    }
+
+    /**
+     * Ends the split, keeping both pages as normal tabs. The half that is not
+     * active becomes a background tab at once: it leaves the screen and its
+     * sound stops; the active page stays on screen.
+     */
+    fun separateSplit(splitId: String) {
+        val split = store.split(splitId) ?: return
+        val previousSplits = store.splits.value
+        val activeId = store.activeId.value
+        val activeSide = activeId?.let { split.sideOf(it) }
+        val otherId = activeId?.let { split.otherId(it) }
+        store.separateSplit(splitId)
+        if (activeSide != null && otherId != null) leaveScreen(otherId)
+        bringActiveTabLive()
+        syncActive()
+        pictureSeparatedPages(previousSplits)
+    }
+
+    /** The halves that were in a split before and are tabs of their own now. */
+    private fun pictureSeparatedPages(before: List<OpenSplit>) {
+        before.flatMap { listOf(it.firstId, it.secondId) }
+            .filter { it != store.activeId.value && store.splitContaining(it) == null }
+            .forEach(::pictureSeparatedPage)
+    }
+
+    /**
+     * The half that went to the background was last pictured in its pane, even
+     * squeezed shut: the card would show a strip of the page. In the stack it
+     * gets the whole page's room again; once it has, it is pictured anew.
+     */
+    private fun pictureSeparatedPage(id: String) {
+        val pane = sessions[id]?.webView?.let { it.width to it.height } ?: return
+        CoroutineScope(Dispatchers.Main.immediate).launch {
+            repeat(SEPARATED_SHOT_TRIES) {
+                delay(SEPARATED_SHOT_MS)
+                val session = sessions[id] ?: return@launch
+                val view = session.webView ?: return@launch
+                // Opened meanwhile, it is pictured like any page on screen.
+                if (store.activeId.value == id || store.splitContaining(id) != null) return@launch
+                // Still the pane's size: the next try finds it laid out.
+                if ((view.width to view.height) == pane) return@repeat
+                // A paused page keeps painting only the strip its pane showed:
+                // it is woken until it has painted the whole of its new size.
+                view.onResume()
+                view.awaitPainted()
+                val pictured = store.splitContaining(id) == null && drawShot(session)
+                if (id !in activeTabPageIds()) view.pausePage()
+                if (pictured) return@launch
+            }
+        }
+    }
+
+    /** Keeps the handle's position on the split, clamped by the store. */
+    fun setSplitRatio(ratio: Float, splitId: String) {
+        store.setSplitRatio(ratio, splitId)
+    }
+
+    /**
+     * The pages of the active tab: one page, or both halves of a split. They
+     * all leave the screen together and are all protected from the live trim.
+     */
+    private fun activeTabPageIds(): List<String> {
+        val activeId = store.activeId.value ?: return emptyList()
+        val tab = store.tabContaining(activeId)
+        return tab?.pages?.map { it.id } ?: listOf(activeId)
+    }
+
+    /** The private pages of the tab on screen: a split's two lock as one. */
+    fun frontTabLockIds(): Set<String> =
+        activeTabPageIds().mapNotNull { session(it)?.privateLockId }.toSet()
+
+    /** A private page is in the tab on screen, whichever half has the bar. */
+    fun frontTabIsPrivate(): Boolean = activeTabPageIds().any { store.page(it)?.isPrivate == true }
+
+    /** The active tab leaves the screen: both halves of a split pause together. */
+    private fun leaveActiveTabScreen() {
+        activeTabPageIds().forEach(::leaveScreen)
+    }
+
+    /** The active tab's pages are all live and resumed; both halves stay awake. */
+    private fun bringActiveTabLive() {
+        val activeId = store.activeId.value ?: return
+        val tab = store.tabContaining(activeId)
+        val pageIds = tab?.pages?.map { it.id } ?: listOf(activeId)
+        pageIds.forEach { id -> session(id)?.let(::bringLive) }
+    }
+
+    /** The store's split change may have moved the active tab: settle both tabs. */
+    private fun finishSplitChange(previousTabIds: List<String>) {
+        val active = store.activeId.value
+        val targetTab = active?.let(store::tabContaining)
+        val targetIds = targetTab?.pages?.map { it.id }?.toSet() ?: setOfNotNull(active)
+        previousTabIds.filter { it !in targetIds }.forEach(::leaveScreen)
+        bringActiveTabLive()
+        syncActive()
+    }
+
     fun activate(id: String) {
+        if (store.page(id) == null) return
         val current = store.activeId.value
-        if (current != id) leaveScreen(current)
+        val currentTab = current?.let(store::tabContaining)
+        val targetTab = store.tabContaining(id)
+        val sameTab = currentTab != null && targetTab != null && currentTab.id == targetTab.id
+        if (current != id && !sameTab) {
+            leaveActiveTabScreen()
+        } else if (current != id) {
+            // Moving to the other half of the same split keeps both pages awake.
+            session(current)?.viewModel?.commitPendingPinSave()
+        }
         store.activate(id)
-        session(id)?.let(::bringLive)
+        bringActiveTabLive()
         syncActive()
     }
 
@@ -816,8 +1048,14 @@ class BrowserPages(
         recent.remove(session)
         recent.add(session)
         session.webView?.onResume()
+        trimLive()
+    }
+
+    /** Lets the oldest views go past the limit, never one of the tab on screen. */
+    private fun trimLive() {
+        val protected = activeTabPageIds().toSet()
         while (live.size > LIVE_LIMIT) {
-            val oldest = recent.firstOrNull { it in live && it.id != store.activeId.value } ?: break
+            val oldest = recent.firstOrNull { it in live && it.id !in protected } ?: break
             recent.remove(oldest)
             live.remove(oldest)
         }
@@ -834,7 +1072,11 @@ class BrowserPages(
     /** A swipe ended. A page stayed on for a moment becomes the most recent one. */
     fun finishSwitching(afterMs: Long = SETTLE_MS) {
         settling.removeCallbacksAndMessages(null)
-        settling.postDelayed({ store.releaseSwitchingOrder() }, afterMs)
+        settling.postDelayed({
+            store.releaseSwitchingOrder()
+            // A swipe wakes its neighbours, two pages for each split.
+            trimLive()
+        }, afterMs)
     }
 
     /** A page was chosen in the deck: it is the current one at once. */
@@ -845,9 +1087,10 @@ class BrowserPages(
 
     /** Wakes the pages beside the active one, so they follow the finger as real pages. */
     fun prepareNeighbours() {
-        val (previous, next) = store.neighbours()
-        listOfNotNull(previous, next).forEach { page ->
-            session(page.id)?.let { session ->
+        val (previousTab, nextTab) = store.neighbourTabs()
+        for (tab in listOfNotNull(previousTab, nextTab)) {
+            for (page in tab.pages) {
+                val session = session(page.id) ?: continue
                 // The swipe shows this picture until the woken page paints.
                 loadShot(session)
                 if (session !in live) live.add(session)
@@ -856,11 +1099,17 @@ class BrowserPages(
                 session.webView?.onResume()
             }
         }
-        active?.let(::capture)
+        captureActiveTab()
+    }
+
+    /** Both halves of a split: it slides off as a picture of itself. */
+    fun captureActiveTab() {
+        activeTabPageIds().forEach { id -> session(id)?.let(::capture) }
     }
 
     fun close(id: String) {
-        store.close(id)?.let { next -> session(next)?.let(::bringLive) }
+        store.close(id)
+        bringActiveTabLive()
         syncActive()
     }
 
@@ -869,8 +1118,32 @@ class BrowserPages(
      * archive entry: it did not close, it was never anything.
      */
     fun discard(id: String) {
-        store.discard(id)?.let { next -> session(next)?.let(::bringLive) }
+        store.discard(id)
+        bringActiveTabLive()
         syncActive()
+    }
+
+    /**
+     * Ends one half of a split as a tab; the other half stays as a normal
+     * full-screen tab. Same as [close], and the page on screen follows the
+     * store's choice afterwards.
+     */
+    fun closeSplitPane(pageId: String): Boolean {
+        val stillOpen = store.closeSplitPane(pageId)
+        bringActiveTabLive()
+        syncActive()
+        return stillOpen
+    }
+
+    /**
+     * Closes a whole card in the tab switcher. For a split both pages close
+     * together, and the next tab's halves (if it is a split) wake as one.
+     */
+    fun closeTab(tabId: String): Boolean {
+        val stillOpen = store.closeTab(tabId)
+        bringActiveTabLive()
+        syncActive()
+        return stillOpen
     }
 
     /**
@@ -1336,6 +1609,13 @@ class BrowserPages(
         /** How long the WebView takes to lay out at the new size after a turn. */
         private const val TURN_LAYOUT_MS = 500L
 
+        /** For a page to lay out at its new size after a split came apart. */
+        private const val SEPARATED_SHOT_MS = 400L
+        private const val SEPARATED_SHOT_TRIES = 4
+
+        /** The longest a woken page may take to paint before it is pictured anyway. */
+        internal const val WOKEN_PAINT_MS = 1_000L
+
         /** Wait between tries at a picture the page had not drawn yet. */
         private const val TURN_SHOT_RETRY_MS = 250L
 
@@ -1408,4 +1688,20 @@ class BrowserPages(
 internal fun WebView.pausePage() {
     evaluateJavascript("document.querySelectorAll('video,audio').forEach(function(m){m.pause()})", null)
     onPause()
+}
+
+/** Waits until what the page holds now, at the size it has now, can be drawn. */
+private suspend fun WebView.awaitPainted() {
+    withTimeoutOrNull(BrowserPages.WOKEN_PAINT_MS) {
+        suspendCancellableCoroutine { waiting ->
+            postVisualStateCallback(
+                0,
+                object : WebView.VisualStateCallback() {
+                    override fun onComplete(requestId: Long) {
+                        if (waiting.isActive) waiting.resume(Unit)
+                    }
+                },
+            )
+        }
+    }
 }

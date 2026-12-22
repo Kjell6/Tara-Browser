@@ -24,6 +24,7 @@ import kotlin.coroutines.resume
  * Leaving it locks it again at once: the tab switcher, a swipe to another
  * tab, or the app leaving the screen even for a moment. A tab made private
  * right here, or opened from the one in front, is open while it stays there.
+ * A split is one tab: its private halves open and lock together.
  * Off by default. Android has no separate question for using biometrics: the
  * system prompt shown when the setting is turned on stands in for it, and the
  * screen lock (PIN, pattern, password) is always the way back.
@@ -87,14 +88,18 @@ object PrivateTabLock {
         _state.value = current.copy(unlocked = current.unlocked + page)
     }
 
-    /** Another page came to the front: the open one locks, unless it is that page. */
-    fun frontPageChanged(page: String?) {
+    /**
+     * Another page came to the front: the open one locks, unless it is that
+     * page or shares the split on screen with it ([tab]).
+     */
+    fun frontPageChanged(page: String?, tab: Set<String> = emptySet()) {
         // Another page in front: a prompt for the one before goes.
         cancelUnlockPrompt()
         val current = _state.value
         if (!current.enabled || current.unlocked.isEmpty()) return
-        if (page != null && page in current.unlocked) {
-            _state.value = current.copy(unlocked = setOf(page))
+        val staying = current.unlocked.intersect(tab + setOfNotNull(page))
+        if (staying.isNotEmpty()) {
+            _state.value = current.copy(unlocked = staying)
             // The page left behind locked: whatever it plays stops too.
             onLock?.invoke()
         } else {
@@ -122,14 +127,15 @@ object PrivateTabLock {
     fun isAvailable(context: Context): Boolean =
         BiometricManager.from(context).canAuthenticate(AUTHENTICATORS) == BiometricManager.BIOMETRIC_SUCCESS
 
-    suspend fun unlock(activity: FragmentActivity, page: String?): Boolean {
+    /** Opens [page], along with the other private half of its split ([tab]). */
+    suspend fun unlock(activity: FragmentActivity, page: String?, tab: Set<String> = emptySet()): Boolean {
         val current = _state.value
         if (!current.enabled || page == null || page in current.unlocked) return true
         val generation = current.lockCount
         val ok = authenticate(activity, activity.getString(R.string.private_lock_reason_unlock), opensPage = true)
         // The app left while the prompt was up: that lock stands.
         if (!ok || _state.value.lockCount != generation) return false
-        _state.value = _state.value.copy(unlocked = setOf(page))
+        _state.value = _state.value.copy(unlocked = tab + page)
         return true
     }
 

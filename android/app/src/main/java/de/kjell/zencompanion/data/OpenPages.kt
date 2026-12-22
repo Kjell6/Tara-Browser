@@ -5,6 +5,7 @@ import de.kjell.zencompanion.util.PageTitle
 import de.kjell.zencompanion.util.moveOver
 import java.io.File
 import java.util.UUID
+import kotlin.math.abs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONArray
@@ -53,6 +54,111 @@ data class OpenPage(
     val isKept: Boolean get() = keptAt != null
     val isPrivate: Boolean get() = privateProfile != null
 }
+
+/**
+ * Which half of a split a page sits in. The first is the top page upright
+ * and the left one sideways; the second is the bottom or right page.
+ */
+enum class SplitPane(val part: Int) {
+    FIRST(0),
+    SECOND(1),
+    ;
+
+    companion object {
+        fun fromPart(part: Int?): SplitPane? = entries.firstOrNull { it.part == part }
+    }
+}
+
+/**
+ * One tab made of two open pages. Both pages stay in [OpenPagesStore.pages]
+ * like any others; the split only joins them as one tab in the deck, the
+ * address bar's order and the screen. Local to this phone.
+ */
+data class OpenSplit(
+    val id: String,
+    val firstId: String,
+    val secondId: String,
+    /** First pane's share of the room left after the gap: 0.2...0.8. */
+    val ratio: Float = DEFAULT_RATIO,
+) {
+    fun pageId(side: SplitPane): String = if (side == SplitPane.FIRST) firstId else secondId
+
+    fun otherId(pageId: String): String? = when (pageId) {
+        firstId -> secondId
+        secondId -> firstId
+        else -> null
+    }
+
+    fun sideOf(pageId: String): SplitPane? = when (pageId) {
+        firstId -> SplitPane.FIRST
+        secondId -> SplitPane.SECOND
+        else -> null
+    }
+
+    companion object {
+        const val DEFAULT_RATIO = 0.5f
+        const val MIN_RATIO = 0.2f
+        const val MAX_RATIO = 0.8f
+        /** A ratio move smaller than this is not a move, as on iOS. */
+        const val RATIO_CHANGE_THRESHOLD = 0.0001f
+
+        fun clampRatio(ratio: Float): Float = minOf(maxOf(ratio, MIN_RATIO), MAX_RATIO)
+    }
+}
+
+/**
+ * Where a split's bar stands when that is not the bottom of the screen, where
+ * an ordinary tab has its own: above the gap, or under one side.
+ */
+data class RaisedBarPlace(val side: SplitPane, val ratio: Float) {
+    companion object {
+        /** Null for a bar at the bottom: a normal tab's, and the lower half's. */
+        fun of(pageId: String?, split: OpenSplit?, sideBySide: Boolean): RaisedBarPlace? {
+            val side = pageId?.let { split?.sideOf(it) } ?: return null
+            return if (sideBySide || side == SplitPane.FIRST) RaisedBarPlace(side, split!!.ratio) else null
+        }
+
+        /**
+         * Swiping to a tab whose bar stands elsewhere, the bar is gone by half
+         * the way, so it never floats over the arriving page.
+         */
+        fun fade(moved: Float, span: Float): Float =
+            if (span <= 0f) 1f else (1f - kotlin.math.abs(moved) / (span / 2f)).coerceAtLeast(0f)
+    }
+}
+
+/**
+ * One card in the tab switcher and one stop in the swipe order: a normal
+ * page, or a split's two pages in their split order.
+ */
+data class OpenTab(
+    /** The page id for a normal tab, the split id for a split. */
+    val id: String,
+    val split: OpenSplit?,
+    /** In split order: first (top/left), second (bottom/right). */
+    val pages: List<OpenPage>,
+) {
+    val primary: OpenPage get() = pages.first()
+    val secondary: OpenPage? get() = pages.getOrNull(1)
+    val isSplit: Boolean get() = pages.size == 2
+
+    fun contains(pageId: String?): Boolean {
+        if (pageId == null) return false
+        return pages.any { it.id == pageId }
+    }
+
+    fun page(id: String?): OpenPage? = pages.firstOrNull { it.id == id }
+}
+
+/** What one read of `pages.json` brought back: the pages, and splits both halves kept. */
+internal data class StoredPages(val pages: List<OpenPage>, val splits: List<OpenSplit>)
+
+private data class DecodedPage(
+    val page: OpenPage,
+    val splitId: String?,
+    val splitPart: Int?,
+    val splitRatio: Float?,
+)
 
 /**
  * How long a page stays once the user has left it. A month by default. The
@@ -122,14 +228,27 @@ class OpenPagesStore(
     private val recordClosedPage: (url: String?, title: String?, reason: ClosedPageReason, at: Long) -> Unit =
         ClosedPages::record,
 ) {
-    private val _pages = MutableStateFlow(read())
+    private val loaded = read()
+    private val _pages = MutableStateFlow(loaded.pages)
+    private val _splits = MutableStateFlow(loaded.splits)
     private val _activeId = MutableStateFlow<String?>(null)
+    private val _pendingSplitFirstId = MutableStateFlow<String?>(null)
+    /** The half each split was last used in. Not persisted. */
+    private val lastActiveHalf = HashMap<String, String>()
 
     /** Oldest first; new pages join at the end, or right after their opener. */
     val pages: StateFlow<List<OpenPage>> = _pages
 
+    /** Splits joining two pages as one tab. Local like the pages themselves. */
+    val splits: StateFlow<List<OpenSplit>> = _splits
+
     /** The page on screen; null while the browser is closed. */
     val activeId: StateFlow<String?> = _activeId
+
+    /** The page whose split is waiting for its second pane. Not persisted. */
+    val pendingSplitFirstId: StateFlow<String?> = _pendingSplitFirstId
+
+    val isSettingUpSplit: Boolean get() = _pendingSplitFirstId.value != null
 
     /** Told about every page that ended, so its WebView can go too. */
     var onPageRemoved: (String) -> Unit = {}
@@ -144,43 +263,138 @@ class OpenPagesStore(
 
     private val _switchingOrder = MutableStateFlow<List<String>?>(null)
 
-    /** Page ids in the order the address bar swipes through, while switching. */
+    /** Tab ids in the order the address bar swipes through, while switching. */
     val switchingOrder: StateFlow<List<String>?> = _switchingOrder
+
+    private fun setActiveId(id: String?) {
+        _activeId.value = id
+        // Another page came to the front (a link from another app, say): the
+        // picker went with the page it was opened from.
+        if (_pendingSplitFirstId.value != id) _pendingSplitFirstId.value = null
+        if (id != null) splitContaining(id)?.let { lastActiveHalf[it.id] = id }
+    }
+
+    // MARK: - Tabs and splits
+
+    /** One entry per tab in list order: a split once, in its split order. */
+    fun tabs(): List<OpenTab> {
+        val pages = _pages.value
+        val byId = pages.associateBy { it.id }
+        val splits = _splits.value
+        val seen = HashSet<String>()
+        val result = ArrayList<OpenTab>()
+        for (page in pages) {
+            val split = splits.firstOrNull { it.firstId == page.id || it.secondId == page.id }
+            if (split != null) {
+                if (!seen.add(split.id)) continue
+                val members = listOfNotNull(byId[split.firstId], byId[split.secondId])
+                if (members.size == 2) {
+                    result.add(OpenTab(id = split.id, split = split, pages = members))
+                } else if (members.isNotEmpty()) {
+                    result.add(OpenTab(id = members[0].id, split = null, pages = listOf(members[0])))
+                }
+            } else {
+                result.add(OpenTab(id = page.id, split = null, pages = listOf(page)))
+            }
+        }
+        return result
+    }
+
+    fun tab(id: String): OpenTab? = tabs().firstOrNull { it.id == id }
+
+    fun tabContaining(pageId: String): OpenTab? {
+        val split = splitContaining(pageId)
+        if (split != null) {
+            val members = listOfNotNull(page(split.firstId), page(split.secondId))
+            if (members.isEmpty()) return null
+            return if (members.size == 2) {
+                OpenTab(id = split.id, split = split, pages = members)
+            } else {
+                OpenTab(id = members[0].id, split = null, pages = members)
+            }
+        }
+        val found = page(pageId) ?: return null
+        return OpenTab(id = found.id, split = null, pages = listOf(found))
+    }
+
+    val activeTab: OpenTab? get() = _activeId.value?.let(::tabContaining)
+
+    /** The split on screen, when the current tab is one. */
+    val activeSplit: OpenSplit? get() = activeTab?.split
+
+    /** Whether the page shows on screen: the active one, or the other half of its split. */
+    fun isOnScreen(pageId: String): Boolean = activeTab?.contains(pageId) == true
+
+    fun tabIdFor(pageId: String): String? =
+        splitContaining(pageId)?.id ?: page(pageId)?.let { pageId }
+
+    /** The name a deck card or accessibility label shows for a tab. */
+    fun title(of: OpenTab): String = of.pages.joinToString(" · ") { it.title }
+
+    fun split(id: String): OpenSplit? = _splits.value.firstOrNull { it.id == id }
+
+    fun splitContaining(pageId: String): OpenSplit? =
+        _splits.value.firstOrNull { it.firstId == pageId || it.secondId == pageId }
+
+    /**
+     * The page a tab's card and swipes stand for: the active one in the tab
+     * on screen, otherwise the half of the split that was used last.
+     */
+    fun representative(of: OpenTab): OpenPage =
+        of.page(_activeId.value) ?: of.page(lastActiveHalf[of.id]) ?: of.primary
+
+    private fun lastUsed(of: OpenTab): Long = of.pages.maxOfOrNull { it.lastUsedAt } ?: Long.MIN_VALUE
+
+    /**
+     * Least recently used first, the tab on screen last: the order of the
+     * deck, where further right is more recent, as with the running apps.
+     */
+    fun recencyTabs(): List<OpenTab> {
+        val active = _activeId.value
+        val all = tabs()
+        return all.filter { !it.contains(active) }.sortedBy(::lastUsed) + all.filter { it.contains(active) }
+    }
 
     /**
      * Least recently used first, the page on screen last: the order of the
      * deck, where further right is more recent, as with the running apps.
      */
-    fun recencyOrder(): List<OpenPage> {
-        val active = _activeId.value
-        return _pages.value.filter { it.id != active }.sortedBy { it.lastUsedAt } +
-            _pages.value.filter { it.id == active }
-    }
+    fun recencyOrder(): List<OpenPage> = recencyTabs().map(::representative)
 
     /**
      * The order the deck and the address bar share. It holds still while the
      * user is switching, so swiping back lands on the page just left and a
      * page swiped to does not jump to the front of the deck yet.
      */
-    fun deckOrder(): List<OpenPage> {
-        val frozen = _switchingOrder.value ?: return recencyOrder()
-        return frozen.mapNotNull(::page) + _pages.value.filter { it.id !in frozen }
+    fun deckTabs(): List<OpenTab> {
+        val frozen = _switchingOrder.value ?: return recencyTabs()
+        val known = frozen.mapNotNull(::tab)
+        val seen = known.map { it.id }.toSet()
+        return known + tabs().filter { it.id !in seen }
     }
 
-    /**
-     * The pages either side of the active one, for the address bar swipe: the
-     * same neighbours the deck shows it between.
-     */
-    fun neighbours(): Pair<OpenPage?, OpenPage?> {
-        val ordered = deckOrder()
-        val index = ordered.indexOfFirst { it.id == _activeId.value }
+    /** Least recently used first, the page on screen last, under the held swipe order. */
+    fun deckOrder(): List<OpenPage> = deckTabs().map(::representative)
+
+    /** The tabs either side of the active one, for the address bar swipe. */
+    fun neighbourTabs(): Pair<OpenTab?, OpenTab?> {
+        val ordered = deckTabs()
+        val active = _activeId.value ?: return null to null
+        val current = tabContaining(active) ?: return null to null
+        val index = ordered.indexOfFirst { it.id == current.id }
         if (index < 0) return null to null
         return ordered.getOrNull(index - 1) to ordered.getOrNull(index + 1)
     }
 
+    /** The pages either side of the active one, for the address bar swipe. */
+    fun neighbours(): Pair<OpenPage?, OpenPage?> {
+        val (previous, next) = neighbourTabs()
+        return previous?.let(::representative) to next?.let(::representative)
+    }
+
     /** A swipe started: the order stays as it is until the user settles. */
     fun beginSwitching() {
-        if (_switchingOrder.value == null) _switchingOrder.value = recencyOrder().map { it.id }
+        if (_switchingOrder.value == null) _switchingOrder.value = recencyTabs().map { it.id }
     }
 
     /** The user settled on a page, or chose one in the deck: it is the current one. */
@@ -208,20 +422,26 @@ class OpenPagesStore(
         openerId: String? = null,
         privateProfile: String? = null,
         activates: Boolean = true,
+        /** A preview that becomes a page keeps its own. */
+        id: String = UUID.randomUUID().toString(),
     ): OpenPage {
         val page = OpenPage(
             privateProfile = privateProfile,
-            id = UUID.randomUUID().toString(),
+            id = id,
             url = url,
             title = title,
             lastUsedAt = now(),
             openedFromSpace = openedFromSpace,
             openerId = openerId,
         )
-        // The page it replaces on screen was in use until now.
+        // The page it replaces on screen was in use until now. Its whole tab
+        // was, so both halves of a split count as used together.
         val previous = _activeId.value
+        val previousTabIds = previous?.let { tabContaining(it)?.pages?.map { p -> p.id }?.toSet() } ?: emptySet()
         val pages = if (activates) {
-            _pages.value.map { if (it.id == previous) it.copy(lastUsedAt = page.lastUsedAt) else it }
+            _pages.value.map {
+                if (it.id == previous || it.id in previousTabIds) it.copy(lastUsedAt = page.lastUsedAt) else it
+            }
         } else {
             _pages.value
         }
@@ -232,25 +452,171 @@ class OpenPagesStore(
             pages + page
         }
         if (activates) {
-            _activeId.value = page.id
+            setActiveId(page.id)
         } else {
             _switchingOrder.value?.let { order ->
-                val at = order.indexOf(openerId)
+                // The held order holds tabs: an opener in a split is its tab.
+                val anchor = openerId?.let { id -> splitContaining(id)?.id ?: id }
+                val at = order.indexOf(anchor)
                 if (at >= 0) _switchingOrder.value = order.take(at + 1) + page.id + order.drop(at + 1)
             }
         }
         return page
     }
 
-    /** Puts a page on screen. */
+    /** Puts a page on screen. All pages of its tab count as used together. */
     fun activate(id: String) {
         if (page(id) == null) return
         val at = now()
-        val previous = _activeId.value
+        // Both halves of a split that leaves were on screen until now.
+        val previousIds = _activeId.value?.let { tabContaining(it) }?.pages.orEmpty().map { it.id }
+        val usedIds = previousIds + (tabContaining(id)?.pages?.map { it.id } ?: listOf(id))
         change { pages ->
-            pages.map { if (it.id == id || it.id == previous) it.copy(lastUsedAt = at) else it }
+            pages.map {
+                if (it.id in usedIds) it.copy(lastUsedAt = at) else it
+            }
         }
-        _activeId.value = id
+        setActiveId(id)
+    }
+
+    // MARK: - Split view
+
+    /**
+     * Starts a split from [from]: the page stays in the first pane while the
+     * picker waits in the second for a page or an address.
+     */
+    fun beginSplitSetup(from: String) {
+        if (page(from) == null || splitContaining(from) != null) return
+        _pendingSplitFirstId.value = from
+    }
+
+    fun cancelSplitSetup() {
+        _pendingSplitFirstId.value = null
+    }
+
+    /**
+     * Joins two open pages into one split tab. The first is the top/left
+     * pane, the second is the bottom/right one. Each page leaves any split it
+     * was in before, whose other half stays open as a normal tab.
+     */
+    fun makeSplit(firstId: String, secondId: String): OpenSplit? {
+        if (firstId == secondId || page(firstId) == null || page(secondId) == null) return null
+        _pendingSplitFirstId.value = null
+        // A page on screen that loses its half to the new split goes to the
+        // background now: it was in use until this moment.
+        val onScreen = _activeId.value?.let(::tabContaining)?.pages.orEmpty().map { it.id }.toSet()
+        val at = now()
+        val split = OpenSplit(id = UUID.randomUUID().toString(), firstId = firstId, secondId = secondId)
+        val nextSplits = _splits.value.filterNot { old ->
+            old.firstId == firstId || old.secondId == firstId ||
+                old.firstId == secondId || old.secondId == secondId
+        } + split
+        change(splits = nextSplits) { pages ->
+            pages.map { if (it.id in onScreen) it.copy(lastUsedAt = at) else it }
+        }
+        activate(secondId)
+        return split
+    }
+
+    /**
+     * Joins a page with a freshly opened page at [url], for a split started
+     * with an address typed into its picker.
+     */
+    fun makeSplit(
+        firstId: String,
+        adding: String,
+        title: String = "",
+        /** The new page's private profile: one of its own beside a private page. */
+        privateProfile: String? = null,
+    ): OpenSplit? {
+        val first = page(firstId) ?: return null
+        _pendingSplitFirstId.value = null
+        val page = OpenPage(
+            id = UUID.randomUUID().toString(),
+            url = adding,
+            title = title,
+            privateProfile = privateProfile,
+            lastUsedAt = now(),
+        )
+        val pages = _pages.value.toMutableList()
+        val at = pages.indexOfFirst { it.id == first.id }
+        pages.add(at + 1, page)
+        _pages.value = pages
+        return makeSplit(firstId = firstId, secondId = page.id)
+    }
+
+    /**
+     * Swaps the two halves' places. The active pane stays the same side of
+     * the split, so it now shows the other page.
+     */
+    fun swapSplit(splitId: String) {
+        val index = _splits.value.indexOfFirst { it.id == splitId }
+        if (index < 0) return
+        val split = _splits.value[index]
+        val activeSide = _activeId.value?.let { split.sideOf(it) }
+        val swapped = split.copy(firstId = split.secondId, secondId = split.firstId)
+        val nextSplits = _splits.value.toMutableList().also { it[index] = swapped }
+        change(splits = nextSplits) { pages -> pages }
+        if (activeSide != null) {
+            setActiveId(swapped.pageId(activeSide))
+        }
+    }
+
+    /** Ends the split, keeping both pages open as normal tabs. */
+    fun separateSplit(splitId: String) {
+        val split = split(splitId) ?: return
+        val nextSplits = _splits.value.filterNot { it.id == splitId }
+        val activeId = _activeId.value
+        val side = activeId?.let { split.sideOf(it) }
+        val at = now()
+        change(splits = nextSplits) { pages ->
+            if (side != null && activeId != null) {
+                val otherId = split.otherId(activeId)
+                pages.map {
+                    if (it.id == activeId || it.id == otherId) it.copy(lastUsedAt = at) else it
+                }
+            } else {
+                pages
+            }
+        }
+    }
+
+    /**
+     * Keeps the handle's position on the split. The value is clamped to the
+     * smallest and largest pane shares.
+     */
+    fun setSplitRatio(ratio: Float, splitId: String) {
+        val index = _splits.value.indexOfFirst { it.id == splitId }
+        if (index < 0) return
+        val clamped = OpenSplit.clampRatio(ratio)
+        val current = _splits.value[index].ratio
+        if (abs(current - clamped) <= OpenSplit.RATIO_CHANGE_THRESHOLD) return
+        val nextSplits = _splits.value.toMutableList().also {
+            it[index] = it[index].copy(ratio = clamped)
+        }
+        change(splits = nextSplits) { pages -> pages }
+    }
+
+    /**
+     * Ends one half of a split as a tab; the other half stays as a normal
+     * full-screen tab. Same as closing that page.
+     */
+    fun closeSplitPane(pageId: String): Boolean = close(pageId) != null
+
+    /**
+     * Closes a whole card in the tab switcher. For a split both pages close
+     * together.
+     */
+    fun closeTab(tabId: String): Boolean {
+        val tab = tab(tabId)
+        if (tab != null && tab.isSplit) {
+            return removePages(tab.pages, ClosedPageReason.MANUAL) != null
+        }
+        val page = page(tabId)
+        if (page != null) return close(page.id) != null
+        val fallback = tabs().firstOrNull { it.id == tabId }
+        if (fallback != null) return removePages(fallback.pages, ClosedPageReason.MANUAL) != null
+        return _activeId.value != null
     }
 
     /** Puts a page where another one is. The swipe follows the same order. */
@@ -340,7 +706,7 @@ class OpenPagesStore(
         val page = page(id) ?: return
         if (!page.isKept || !sameDocument(url, page.url)) return
         // Still on screen, it stays if the user browses on from here.
-        if (id == _activeId.value) release(id) else discard(id)
+        if (isOnScreen(id)) release(id) else discard(id)
     }
 
     /**
@@ -367,21 +733,54 @@ class OpenPagesStore(
      * there, before its files go.
      */
     private fun end(id: String, reason: ClosedPageReason?): String? {
-        val pages = _pages.value
-        val index = pages.indexOfFirst { it.id == id }
-        if (index < 0) return _activeId.value
-        val page = pages[index]
-        recordClosed(page, reason)
-        val rest = pages.filterNot { it.id == id }
-            .map { if (it.openerId == id) it.copy(openerId = page.openerId) else it }
-        change { rest }
-        removeFiles(id)
-        onPageRemoved(id)
-        if (_activeId.value == id) {
-            // The deck runs by recency: the page used last comes back.
-            val next = rest.firstOrNull { it.id == page.openerId } ?: rest.maxByOrNull { it.lastUsedAt }
-            _activeId.value = null
-            next?.let { activate(it.id) }
+        val page = page(id) ?: return _activeId.value
+        return removePages(listOf(page), reason)
+    }
+
+    /**
+     * Takes pages off the list together. A split they belonged to ends with
+     * them; a half left behind becomes a normal full-screen tab. When the
+     * page on screen goes, the other half comes back first, then its opener,
+     * then the tab used last.
+     */
+    private fun removePages(gone: List<OpenPage>, reason: ClosedPageReason?): String? {
+        if (gone.isEmpty()) return _activeId.value
+        val goneIds = gone.map { it.id }.toSet()
+        val activePage = _activeId.value?.let { active -> gone.firstOrNull { it.id == active } }
+        val activeSplit = activePage?.let { splitContaining(it.id) }
+        for (page in gone) recordClosed(page, reason)
+        val nextSplits = _splits.value.filterNot { it.firstId in goneIds || it.secondId in goneIds }
+        change(splits = nextSplits) { pages ->
+            pages.filterNot { it.id in goneIds }.map { page ->
+                var openerId = page.openerId
+                var hops = 0
+                while (openerId != null && openerId in goneIds && hops < gone.size + 1) {
+                    openerId = gone.firstOrNull { it.id == openerId }?.openerId
+                    hops++
+                }
+                if (openerId != page.openerId) {
+                    page.copy(openerId = openerId?.takeIf { it !in goneIds })
+                } else {
+                    page
+                }
+            }
+        }
+        for (page in gone) {
+            removeFiles(page.id)
+            onPageRemoved(page.id)
+        }
+        if (activePage != null && _activeId.value == activePage.id) {
+            setActiveId(null)
+            var next: OpenPage? = null
+            if (activeSplit != null) {
+                next = activeSplit.otherId(activePage.id)?.let(::page)
+            }
+            if (next == null) next = activePage.openerId?.let(::page)
+            if (next == null) {
+                // The deck runs by recency: the tab used last comes back.
+                next = _pages.value.maxByOrNull { it.lastUsedAt }
+            }
+            if (next != null) activate(next.id)
         }
         return _activeId.value
     }
@@ -392,7 +791,10 @@ class OpenPagesStore(
         for (page in _pages.value) recordClosed(page, ClosedPageReason.MANUAL)
         val ids = _pages.value.map { it.id }
         _pages.value = emptyList()
-        _activeId.value = null
+        _splits.value = emptyList()
+        lastActiveHalf.clear()
+        _pendingSplitFirstId.value = null
+        setActiveId(null)
         dir.deleteRecursively()
         ids.forEach(onPageRemoved)
     }
@@ -430,16 +832,19 @@ class OpenPagesStore(
         val exits = _pages.value.associate { it.id to leaving(it) }
         for (page in _pages.value) promote(page, exits.getValue(page.id))
         val at = now()
-        val onScreen = _activeId.value
+        val onScreen = activeTab?.pages?.map { it.id }.orEmpty().toSet()
         val gone = _pages.value.filterNot { it.isKept }
-        _activeId.value = null
-        change { pages ->
+        // A split only comes back when both halves stayed.
+        val stayingIds = _pages.value.filter { it.isKept }.map { it.id }.toSet()
+        val stayingSplits = _splits.value.filter { it.firstId in stayingIds && it.secondId in stayingIds }
+        setActiveId(null)
+        change(splits = stayingSplits) { pages ->
             // Only what was in use: the others keep counting down.
             val staying = pages.filter { it.isKept }
             val ids = staying.map { it.id }.toSet()
             staying.map {
                 it.copy(
-                    lastUsedAt = if (it.id == onScreen) at else it.lastUsedAt,
+                    lastUsedAt = if (it.id in onScreen) at else it.lastUsedAt,
                     // A page's way back ends with the page it led to.
                     openerId = it.openerId?.takeIf { opener -> opener in ids },
                 )
@@ -454,14 +859,20 @@ class OpenPagesStore(
 
     /**
      * Pages past the chosen lifetime close by themselves. The page on
-     * screen is in use, so it is never one of them.
+     * screen is in use, so it is never one of them; a split goes as one tab.
      */
     fun closeExpired(lifetime: KeptPageLifetime) {
         val span = lifetime.millis ?: return
         val deadline = now() - span
-        _pages.value
-            .filter { it.isKept && it.id != _activeId.value && it.lastUsedAt <= deadline }
-            .forEach { closeByItself(it.id) }
+        for (tab in tabs()) {
+            if (tab.contains(_activeId.value)) continue
+            if (!tab.pages.all { it.isKept && it.lastUsedAt <= deadline }) continue
+            if (tab.isSplit) {
+                removePages(tab.pages, ClosedPageReason.AUTOMATIC)
+            } else {
+                closeByItself(tab.primary.id)
+            }
+        }
     }
 
     /**
@@ -495,27 +906,31 @@ class OpenPagesStore(
         historyFile(id).delete()
     }
 
-    private fun change(transform: (List<OpenPage>) -> List<OpenPage>) {
+    private fun change(
+        splits: List<OpenSplit> = _splits.value,
+        transform: (List<OpenPage>) -> List<OpenPage>,
+    ) {
         synchronized(this) {
             val next = transform(_pages.value)
             _pages.value = next
+            if (splits != _splits.value) _splits.value = splits
             dir.mkdirs()
             val temp = File(dir, "$FILE_NAME.tmp")
             // A full disk must not take the app down: the list in memory still
             // holds and the next write tries again.
             val written = runCatching {
-                temp.writeText(encode(persisted(next)))
+                temp.writeText(encode(persisted(next), splits))
                 temp.moveOver(File(dir, FILE_NAME))
             }.getOrDefault(false)
             if (!written) temp.delete()
         }
     }
 
-    private fun read(): List<OpenPage> {
+    private fun read(): StoredPages {
         val file = File(dir, FILE_NAME)
-        if (!file.exists()) return emptyList()
+        if (!file.exists()) return StoredPages(emptyList(), emptyList())
         // A damaged file loses the list, not the app.
-        return runCatching { decode(file.readText()) }.getOrDefault(emptyList())
+        return runCatching { decodeStored(file.readText()) }.getOrDefault(StoredPages(emptyList(), emptyList()))
     }
 
     /** What the store cannot know about a page that is being left. */
@@ -532,7 +947,7 @@ class OpenPagesStore(
                     .also { shared = it }
             }
 
-        internal fun encode(pages: List<OpenPage>): String {
+        internal fun encode(pages: List<OpenPage>, splits: List<OpenSplit> = emptyList()): String {
             val array = JSONArray()
             for (page in pages) {
                 val item = JSONObject()
@@ -548,6 +963,14 @@ class OpenPagesStore(
                 // Same for the page's own desktop choice: absent means the
                 // reader's Settings default starts it.
                 page.desktop?.let { item.put("desktop", it) }
+                // The split both pages belong to, and which side this one is.
+                // Absent for a normal page or one whose split is gone.
+                val split = splits.firstOrNull { it.firstId == page.id || it.secondId == page.id }
+                if (split != null) {
+                    item.put("splitID", split.id)
+                    item.put("splitPart", if (split.firstId == page.id) SplitPane.FIRST.part else SplitPane.SECOND.part)
+                    item.put("splitRatio", split.ratio.toDouble())
+                }
                 array.put(item)
             }
             return array.toString()
@@ -557,15 +980,17 @@ class OpenPagesStore(
         internal fun persisted(pages: List<OpenPage>): List<OpenPage> =
             pages.filter { it.isKept && it.url.isNotEmpty() }
 
-        internal fun decode(raw: String): List<OpenPage> {
+        internal fun decode(raw: String): List<OpenPage> = decodeStored(raw).pages
+
+        internal fun decodeStored(raw: String): StoredPages {
             val array = JSONArray(raw)
             // A page without an address is only a new tab: it is never put
             // back, however it reached the file.
-            return (0 until array.length()).mapNotNull { index ->
+            val decoded = (0 until array.length()).mapNotNull { index ->
                 val item = array.getJSONObject(index)
                 val url = item.getString("url")
                 if (url.isEmpty()) return@mapNotNull null
-                OpenPage(
+                val page = OpenPage(
                     id = item.getString("id"),
                     url = url,
                     title = item.optString("title"),
@@ -590,7 +1015,53 @@ class OpenPagesStore(
                         null
                     },
                 )
+                DecodedPage(
+                    page = page,
+                    splitId = if (item.has("splitID") && !item.isNull("splitID")) {
+                        item.optString("splitID").ifEmpty { null }
+                    } else {
+                        null
+                    },
+                    splitPart = if (item.has("splitPart") && !item.isNull("splitPart")) {
+                        item.optInt("splitPart", -1)
+                    } else {
+                        null
+                    },
+                    splitRatio = if (item.has("splitRatio") && !item.isNull("splitRatio")) {
+                        item.optDouble("splitRatio").takeIf { !it.isNaN() }?.toFloat()
+                    } else {
+                        null
+                    },
+                )
             }
+            val pages = decoded.map { it.page }
+            // Splits are only rebuilt when both halves survived, in the order
+            // their first page appears in the file.
+            val order = ArrayList<String>()
+            val halves = HashMap<String, HashMap<Int, String>>()
+            val ratios = HashMap<String, Float>()
+            for (item in decoded) {
+                val splitId = item.splitId ?: continue
+                val part = SplitPane.fromPart(item.splitPart) ?: continue
+                if (splitId !in halves) {
+                    order.add(splitId)
+                    halves[splitId] = HashMap()
+                }
+                halves[splitId]!![part.part] = item.page.id
+                item.splitRatio?.let { ratios[splitId] = it }
+            }
+            val splits = order.mapNotNull { splitId ->
+                val first = halves[splitId]?.get(SplitPane.FIRST.part) ?: return@mapNotNull null
+                val second = halves[splitId]?.get(SplitPane.SECOND.part) ?: return@mapNotNull null
+                if (first == second) return@mapNotNull null
+                OpenSplit(
+                    id = splitId,
+                    firstId = first,
+                    secondId = second,
+                    ratio = OpenSplit.clampRatio(ratios[splitId] ?: OpenSplit.DEFAULT_RATIO),
+                )
+            }
+            return StoredPages(pages, splits)
         }
     }
 }

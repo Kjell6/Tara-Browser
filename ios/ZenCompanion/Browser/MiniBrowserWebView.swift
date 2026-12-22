@@ -406,6 +406,16 @@ final class MiniBrowserWebView: WKWebView {
         applyClearances()
     }
 
+    /// The soft blur under the status bar goes while the page flies as a
+    /// card, or it would blur the page's first lines, in its picture too.
+    func setTopEdgeHidden(_ hidden: Bool) {
+        guard hidden != topEdgeHidden else { return }
+        topEdgeHidden = hidden
+        configureScrollEdgeEffects()
+    }
+
+    private var topEdgeHidden = false
+
     private func applyClearances() {
         guard #available(iOS 26.0, *) else { return }
         scrollClearanceIsChanging = true
@@ -453,7 +463,7 @@ final class MiniBrowserWebView: WKWebView {
     private func configureScrollEdgeEffects() {
         if #available(iOS 26.0, *) {
             scrollView.bottomEdgeEffect.isHidden = true
-            scrollView.topEdgeEffect.isHidden = topClearance <= 0
+            scrollView.topEdgeEffect.isHidden = topClearance <= 0 || topEdgeHidden
             scrollView.topEdgeEffect.style = .soft
         }
     }
