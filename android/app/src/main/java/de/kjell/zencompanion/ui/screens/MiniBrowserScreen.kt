@@ -2241,6 +2241,10 @@ private fun BrowserPageScreen(
             else -> Unit
         }
     }
+    // The edit ended while a picture was still being read: it comes too late.
+    LaunchedEffect(state.isAddressFocused) {
+        if (!state.isAddressFocused) pickingImage = false
+    }
     // Read as the field opens: the settings are never changed under it.
     val offersImageSearch = remember(state.isAddressFocused) { ImageSearchEngine.offered(context) != null }
 

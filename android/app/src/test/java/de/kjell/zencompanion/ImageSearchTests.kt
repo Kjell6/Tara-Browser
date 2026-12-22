@@ -46,4 +46,29 @@ class ImageSearchTests {
         assertEquals(200 to 100, ImageSearchPictures.fitted(200, 100))
         assertEquals(1200 to 1, ImageSearchPictures.fitted(9000, 2))
     }
+
+    /** Where the EXIF standard puts the stored top-left pixel, for all eight orientations. */
+    @Test
+    fun everyPhotoOrientationIsTurnedUpright() {
+        val expected = mapOf(
+            1 to (-1 to -1), 2 to (1 to -1), 3 to (1 to 1), 4 to (-1 to 1),
+            5 to (-1 to -1), 6 to (1 to -1), 7 to (1 to 1), 8 to (-1 to 1),
+        )
+        // The stored top-right pixel tells a turn from a mirrored one.
+        val expectedRight = mapOf(
+            1 to (1 to -1), 2 to (-1 to -1), 3 to (-1 to 1), 4 to (1 to 1),
+            5 to (-1 to 1), 6 to (1 to 1), 7 to (1 to -1), 8 to (-1 to -1),
+        )
+        fun moved(orientation: Int, x: Int, y: Int): Pair<Int, Int> {
+            val (degrees, mirrored) = ImageSearchPictures.turn(orientation)
+            var point = x to y
+            // Clockwise, with y pointing down.
+            repeat((degrees / 90).toInt()) { point = -point.second to point.first }
+            return if (mirrored) -point.first to point.second else point
+        }
+        for (orientation in 1..8) {
+            assertEquals("$orientation", expected[orientation], moved(orientation, -1, -1))
+            assertEquals("$orientation", expectedRight[orientation], moved(orientation, 1, -1))
+        }
+    }
 }

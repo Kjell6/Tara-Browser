@@ -1,6 +1,7 @@
 package de.kjell.zencompanion
 
 import android.app.Application
+import de.kjell.zencompanion.ui.browser.ImageSearchPictures
 import de.kjell.zencompanion.data.AppContextHolder
 import de.kjell.zencompanion.data.BrowserDownloadHistory
 import de.kjell.zencompanion.data.BrowserHistory
@@ -27,5 +28,6 @@ class ZenCompanionApp : Application() {
         ClosedPages.start(this)
         BrowserDownloadHistory.start(this)
         BrowserDownloadCentre.init(this)
+        ImageSearchPictures.clearLeftovers(this)
     }
 }

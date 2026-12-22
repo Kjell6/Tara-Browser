@@ -20,15 +20,18 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -109,6 +112,18 @@ internal object ImageSearchPictures {
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         }
 
+    /** How a photo's stored pixels become upright: turned first, then mirrored left to right. */
+    fun turn(orientation: Int?): Pair<Float, Boolean> = when (orientation) {
+        ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> 0f to true
+        ExifInterface.ORIENTATION_ROTATE_180 -> 180f to false
+        ExifInterface.ORIENTATION_FLIP_VERTICAL -> 180f to true
+        ExifInterface.ORIENTATION_TRANSPOSE -> 90f to true
+        ExifInterface.ORIENTATION_ROTATE_90 -> 90f to false
+        ExifInterface.ORIENTATION_TRANSVERSE -> 270f to true
+        ExifInterface.ORIENTATION_ROTATE_270 -> 270f to false
+        else -> 0f to false
+    }
+
     /** Before Android 9: the photo's own turn has to be applied by hand. */
     private fun decodeOld(context: Context, uri: Uri): Bitmap? {
         val resolver = context.contentResolver
@@ -121,18 +136,23 @@ internal object ImageSearchPictures {
         val orientation = resolver.openInputStream(uri)?.use {
             ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
         }
-        val degrees = when (orientation) {
-            ExifInterface.ORIENTATION_ROTATE_90 -> 90f
-            ExifInterface.ORIENTATION_ROTATE_180 -> 180f
-            ExifInterface.ORIENTATION_ROTATE_270 -> 270f
-            else -> return bitmap
+        val (degrees, mirrored) = turn(orientation)
+        if (degrees == 0f && !mirrored) return bitmap
+        val upright = Matrix().apply {
+            postRotate(degrees)
+            if (mirrored) postScale(-1f, 1f)
         }
-        return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, Matrix().apply { postRotate(degrees) }, true)
+        return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, upright, true)
     }
 
     /** One photo at a time, gone again as soon as it is read. */
     fun cameraFile(context: Context): File =
         File(context.cacheDir, "image_search").apply { mkdirs() }.resolve("photo.jpg")
+
+    /** A photo left behind when the app ended before it was read. */
+    fun clearLeftovers(context: Context) {
+        File(context.cacheDir, "image_search").deleteRecursively()
+    }
 }
 
 /** Long enough for any picker to close; the answer never hangs on it. */
@@ -161,10 +181,16 @@ internal fun rememberImageSearchPicker(onOutcome: (ImageSearchOutcome) -> Unit):
         }
     }
 
+    // One picture at a time: a new pick drops one that is still being read.
+    var reading by remember { mutableStateOf<Job?>(null) }
+
     fun read(uri: Uri?, then: () -> Unit = {}) {
-        scope.launch {
-            val jpeg = uri?.let { withContext(Dispatchers.IO) { ImageSearchPictures.jpeg(context, it) } }
-            withContext(Dispatchers.IO) { then() }
+        reading = scope.launch {
+            val jpeg = try {
+                uri?.let { withContext(Dispatchers.IO) { ImageSearchPictures.jpeg(context, it) } }
+            } finally {
+                then()
+            }
             answer(jpeg?.let(ImageSearchOutcome::Picked) ?: ImageSearchOutcome.Failed)
         }
     }
@@ -199,6 +225,7 @@ internal fun rememberImageSearchPicker(onOutcome: (ImageSearchOutcome) -> Unit):
 
     return remember(library, camera, permission) {
         { source ->
+            reading?.cancel()
             when (source) {
                 ImageSearchSource.LIBRARY -> try {
                     library.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))

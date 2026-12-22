@@ -1208,6 +1208,8 @@ final class MiniBrowserModel {
             webView?.load(imageSearch.request())
             return
         }
+        // Another address takes the page: the picture is not sent again.
+        imageSearch = nil
         webView?.load(URLRequest(url: url))
     }
 
@@ -2642,7 +2644,7 @@ final class MiniBrowserModel {
             }
             return
         }
-        guard ignoringCache, imageSearch == nil else {
+        guard ignoringCache, imageSearch?.url != failedURL else {
             load(url: failedURL)
             return
         }

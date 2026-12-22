@@ -70,8 +70,9 @@ struct MiniBrowserView: View {
     /// or typed opens there, not in the page already on screen.
     @State private var searchesForSplit = false
     /// A picture is being picked for the search: the keyboard is away for the
-    /// picker, and the edit goes on behind it.
-    @State private var pickingSearchImage = false
+    /// picker, and the edit goes on behind it. Named, so a picture that arrives
+    /// after its edit has ended finds no taker.
+    @State private var searchImagePick: UUID?
     /// Chrome springs stay off while the sheet presents, so the address bar
     /// rides the sheet instead of running a second animation.
     @State private var animateAddressChrome = false
@@ -1452,7 +1453,7 @@ struct MiniBrowserView: View {
                     // label only after that update, so the text write cannot
                     // hit a live editor.
                     DispatchQueue.main.async {
-                        guard !isAddressFocused, !pickingSearchImage else { return }
+                        guard !isAddressFocused, searchImagePick == nil else { return }
                         let ending = addressEnding
                         addressEnding = nil
                         guard ending != nil else {
@@ -3363,9 +3364,10 @@ private extension MiniBrowserView {
     /// Picks a picture and searches with it. Given up, the field and its
     /// keyboard are back as they were.
     private func pickSearchImage(from source: ImageSearchSource) {
-        guard !pickingSearchImage else { return }
+        guard searchImagePick == nil else { return }
         let target = model
-        pickingSearchImage = true
+        let pick = UUID()
+        searchImagePick = pick
         editingAddress = true
         Task {
             let outcome = await ImageSearchPicker.pick(from: source)
@@ -3374,7 +3376,8 @@ private extension MiniBrowserView {
                let engine = ImageSearchEngine.offered(engineID: AppServices.searchEngine.current.id) {
                 search = ImageSearch(engine: engine, jpeg: jpeg)
             }
-            pickingSearchImage = false
+            guard searchImagePick == pick else { return }
+            searchImagePick = nil
             // The tab may have changed behind the picker.
             guard model === target, addressEditing else { return }
             if let search {
@@ -3427,6 +3430,7 @@ private extension MiniBrowserView {
     /// the page only once the load starts.
     private func endAddressEditing(afterSubmit: Bool = false) {
         if afterSubmit { addressEnding = .submitted }
+        searchImagePick = nil
         if isAddressFocused {
             isAddressFocused = false
         } else {
