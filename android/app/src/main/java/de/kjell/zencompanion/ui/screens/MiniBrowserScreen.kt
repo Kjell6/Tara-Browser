@@ -3582,6 +3582,37 @@ private fun BrowserPageScreen(
                         .then(if (splitShowing) Modifier else Modifier.padding(bottom = reservedBottom))
                         .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f * menuScrim)),
                 )
+                // The strip under a split's bar takes on the sheet standing on
+                // it, like the ordinary bar's ground does, inside the pane's
+                // own corners.
+                if (activeBarFrame != null && activeSplitSide != null) {
+                    val paneFrame = splitGeometry.paneFrame(activeSplitSide)
+                    val stripShape = SplitPaneShape(
+                        SplitStyle.paneRadii(
+                            activeSplitSide,
+                            splitUiSideBySide,
+                            rememberDisplayCornerPx() / density.density,
+                        ),
+                    )
+                    ZenTheme(darkTheme = chromeIsDark, jumps = colorJumps, systemInk = session.isPrivate) {
+                        Box(
+                            Modifier
+                                .offset(paneFrame.left.dp, paneFrame.top.dp)
+                                .size(paneFrame.width.dp, paneFrame.height.dp)
+                                .graphicsLayer { alpha = menuScrim }
+                                .clip(stripShape),
+                        ) {
+                            Spacer(
+                                Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    // A hair up under the sheet: no gap from rounding.
+                                    .height((splitBarBottomGap + SplitActiveBarHeightDp + 1f).dp)
+                                    .background(LocalZenColors.current.grouped),
+                            )
+                        }
+                    }
+                }
             }
             if (state.menuExpanded) {
                 Box(
