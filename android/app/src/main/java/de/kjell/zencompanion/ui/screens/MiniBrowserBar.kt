@@ -382,6 +382,8 @@ internal fun MiniBrowserBar(
      * the 24 dp split pill when [minimized]. Hidden while a picker has no bar.
      */
     splitBar: Boolean = false,
+    /** The split's active half is a locked private page: no address in its bar. */
+    splitLocked: Boolean = false,
     /** A drag that starts on a split's pill moves the handle (upper half only). */
     onPillDrag: ((SplitPillDrag) -> Unit)? = null,
     /** The active tab is a split: the menu card offers Swap/Separate Tabs. */
@@ -666,6 +668,38 @@ internal fun MiniBrowserBar(
                 onSplitView = onSplitView,
                 onSwapSplit = onSwapSplit,
                 onSeparateSplit = onSeparateSplit,
+                // A split's bar has room for the address only: the rest of the
+                // row (back, forward, reload, stop) stands in its menu.
+                addressRow = if (!splitBar) null else {
+                    {
+                        val closing = { action: () -> Unit ->
+                            viewModel.collapseMenu()
+                            action()
+                        }
+                        NavBar(
+                            canGoBack = state.canGoBack || canReturnToOpener,
+                            canGoForward = state.canGoForward,
+                            effectiveUrl = effectiveUrl,
+                            pageFailed = state.pageError != null,
+                            certificateException = state.loadedUnderCertificateException,
+                            title = state.currentTitle,
+                            isLoading = state.isLoading,
+                            progress = state.progress,
+                            onBack = { closing(if (state.canGoBack) onBack else onReturnToOpener) },
+                            onForward = { closing(onForward) },
+                            onReload = { closing(onReload) },
+                            onStop = { closing(onStop) },
+                            onHardReload = { closing(onHardReload) },
+                            onReloadWithoutBlocking = if (canReloadWithoutBlocking) {
+                                { closing(onReloadWithoutBlocking) }
+                            } else {
+                                null
+                            },
+                            onBeginAddressEdit = onBeginAddressEdit,
+                            barColor = barColor,
+                        )
+                    }
+                },
             )
         }
 
@@ -847,6 +881,7 @@ internal fun MiniBrowserBar(
                         mini = mini,
                         state = state,
                         effectiveUrl = effectiveUrl,
+                        locked = splitLocked,
                         pageCount = pageCount,
                         onOpenPages = onOpenPages,
                         onBeginAddressEdit = onBeginAddressEdit,
@@ -954,6 +989,8 @@ private fun SplitActiveBarRow(
     mini: () -> Float,
     state: MiniBrowserViewModel.State,
     effectiveUrl: String,
+    /** A locked private half: its address stays to itself. */
+    locked: Boolean,
     pageCount: Int,
     onOpenPages: () -> Unit,
     onBeginAddressEdit: () -> Unit,
@@ -971,7 +1008,9 @@ private fun SplitActiveBarRow(
         animationSpec = tween(if (reduceMotion) 0 else MenuCoverMs),
         label = "splitBarFill",
     )
-    val domain = if (effectiveUrl.isNotEmpty()) {
+    val domain = if (locked) {
+        stringResource(R.string.kept_private_tab)
+    } else if (effectiveUrl.isNotEmpty()) {
         addressDisplay(effectiveUrl)
     } else {
         stringResource(R.string.browser_search_placeholder)
@@ -1083,6 +1122,7 @@ private fun SplitActiveBarRow(
                     }
                     .clip(RoundedCornerShape(50))
                     .background(fill)
+                    .loadingFill(state.isLoading, state.progress)
                     .then(touch),
             ) {
                 Text(
@@ -1736,25 +1776,6 @@ private fun NavBar(
     val labelWidth = remember(domain, labelStyle) {
         measurer.measure(domain, labelStyle, softWrap = false, maxLines = 1).size.width
     }
-    // However the load ends, the fill first reaches the end of the bar and
-    // only then fades away.
-    val fillWidth = remember { Animatable(0f) }
-    val fillAlpha = remember { Animatable(0f) }
-    val fillTint = MaterialTheme.colorScheme.onSurface.copy(alpha = LoadingFillAlpha)
-    val currentProgress by rememberUpdatedState(progress)
-    LaunchedEffect(isLoading) {
-        if (isLoading) {
-            fillWidth.snapTo(0f)
-            fillAlpha.snapTo(1f)
-            snapshotFlow { currentProgress }.collectLatest { next ->
-                if (next > fillWidth.value) fillWidth.animateTo(next, tween(250))
-            }
-        } else if (fillAlpha.value > 0f) {
-            fillWidth.animateTo(1f, tween(280))
-            fillAlpha.animateTo(0f, tween(300))
-            fillWidth.snapTo(0f)
-        }
-    }
     // The full bar is laid out at its own size under the pill and clipped to
     // it: the pane morphs between the two, the controls inside stay put.
     val full = remember { IntArray(2) }
@@ -1776,16 +1797,7 @@ private fun NavBar(
                 layout(fullW, h) { placeable.place((fullW - w) / 2, 0) }
             }
             .pane(DockShape, barColor)
-            // Loading fills the whole bar from its left edge, as on iOS: a
-            // line inside would never sit right against the capsule's curve.
-            .drawBehind {
-                val a = fillAlpha.value
-                if (a > 0f) drawRect(
-                    fillTint,
-                    size = Size(size.width * fillWidth.value, size.height),
-                    alpha = a,
-                )
-            },
+            .loadingFill(isLoading, progress),
     ) {
         Box(
             // Folded into the pill, the full row's actions are out of reach:
@@ -1834,6 +1846,40 @@ private fun NavBar(
                     .semantics { contentDescription = "Show toolbar" },
             )
         }
+    }
+}
+
+/**
+ * Loading fills the whole bar from its left edge, as on iOS: a line inside
+ * would never sit right against the capsule's curve. However the load ends,
+ * the fill first reaches the end of the bar and only then fades away.
+ */
+@Composable
+private fun Modifier.loadingFill(isLoading: Boolean, progress: Float): Modifier {
+    val fillWidth = remember { Animatable(0f) }
+    val fillAlpha = remember { Animatable(0f) }
+    val fillTint = MaterialTheme.colorScheme.onSurface.copy(alpha = LoadingFillAlpha)
+    val currentProgress by rememberUpdatedState(progress)
+    LaunchedEffect(isLoading) {
+        if (isLoading) {
+            fillWidth.snapTo(0f)
+            fillAlpha.snapTo(1f)
+            snapshotFlow { currentProgress }.collectLatest { next ->
+                if (next > fillWidth.value) fillWidth.animateTo(next, tween(250))
+            }
+        } else if (fillAlpha.value > 0f) {
+            fillWidth.animateTo(1f, tween(280))
+            fillAlpha.animateTo(0f, tween(300))
+            fillWidth.snapTo(0f)
+        }
+    }
+    return drawBehind {
+        val a = fillAlpha.value
+        if (a > 0f) drawRect(
+            fillTint,
+            size = Size(size.width * fillWidth.value, size.height),
+            alpha = a,
+        )
     }
 }
 

@@ -710,9 +710,6 @@ final class OpenPagesStore: MiniBrowserPageHost {
     func makeSplit(firstID: String, adding url: URL, title: String? = nil) -> OpenSplit? {
         guard let first = page(firstID) else { return nil }
         pendingSplitFirstID = nil
-        splits.removeAll { split in
-            split.firstID == firstID || split.secondID == firstID
-        }
         let model = makeModel(url)
         if let title { model.restore(title: title) }
         // Typed beside a private page, it is private too, with data of its own.
@@ -727,11 +724,15 @@ final class OpenPagesStore: MiniBrowserPageHost {
 
     /// The link preview becomes the second half of a new split with the page
     /// it was pressed in, keeping its live web view. Nil when no link's
-    /// preview was up.
+    /// preview was up, or when its page has gone: the link then opens as a
+    /// tab of its own.
     @discardableResult
     func openPeekInSplit() -> OpenSplit? {
-        guard case .link(let from) = peekOrigin, let model = peek,
-              let opener = pages.first(where: { $0.model === from }) else { return nil }
+        guard case .link(let from) = peekOrigin, let model = peek else { return nil }
+        guard let opener = pages.first(where: { $0.model === from }) else {
+            openPeekAsPage()
+            return nil
+        }
         released(peekOrigin)
         peek = nil
         peekOrigin = nil

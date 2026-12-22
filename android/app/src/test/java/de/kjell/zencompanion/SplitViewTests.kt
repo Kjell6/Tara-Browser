@@ -977,6 +977,22 @@ class SplitViewTests {
     }
 
     @Test
+    fun aCardCutAboveTheBarGrowsIntoTheLiveSplitsOwnPlace() {
+        // 400 × 800 with a 24 dp status bar; the card stops 100 dp above the foot.
+        val layout = SplitCardLayout(Size(400f, 800f), 24f, 0f, 0f)
+        val grown = layout.cardGeometry(
+            cardSize = Size(400f, 676f),
+            ratio = 0.5f,
+            corner = 16f,
+            screenRadius = 40f,
+            expansion = 1f,
+        )
+        assertRect(rect(0f, -24f, 400f, 800f), grown.whole)
+        assertRect(rect(0f, -24f, 400f, 393f), grown.first.frame)
+        assertRect(rect(0f, 383f, 400f, 393f), grown.second.frame)
+    }
+
+    @Test
     fun cardGeometryHandlesZeroCardAndTabletSizes() {
         val layout = SplitCardLayout(Size(400f, 800f), 24f, 0f, 0f)
         val tiny = layout.cardGeometry(

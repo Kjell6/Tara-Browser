@@ -807,14 +807,18 @@ class BrowserPages(
 
     /**
      * A link preview becomes the second half of a new split with the page it
-     * was pressed in. Null when no link's preview was up. The preview's own
-     * profile is kept, so a private link stays private in the new page.
+     * was pressed in. Null when no link's preview was up, or when its page has
+     * gone: the link then opens as a tab of its own. The preview's own profile
+     * is kept, so a private link stays private in the new page.
      */
     fun openPeekInSplit(): OpenSplit? {
         val origin = peekOrigin as? PeekOrigin.Link ?: return null
         val preview = peek ?: return null
         val openerId = origin.session.id
-        if (store.page(openerId) == null) return null
+        if (store.page(openerId) == null) {
+            openPeekAsPage()
+            return null
+        }
         val url = preview.webView?.url
             ?: preview.viewModel.state.value.currentUrl.ifEmpty { preview.startUrl }
         val title = preview.viewModel.state.value.currentTitle

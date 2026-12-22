@@ -389,6 +389,19 @@ final class SplitViewTests: XCTestCase {
         XCTAssertTrue(pages.activeTab?.isSplit == true)
     }
 
+    func testALinkPreviewWhosePageHasGoneOpensAsATabInsteadOfASplit() {
+        let pages = store()
+        let opener = pages.open(url: a, title: "A")
+        pages.startPeek(url: b, title: "B", origin: .link(from: opener.model))
+        pages.close(opener.id)
+
+        XCTAssertNil(pages.openPeekInSplit())
+
+        XCTAssertNil(pages.peek)
+        XCTAssertEqual(pages.pages.map(\.url), [b])
+        XCTAssertTrue(pages.splits.isEmpty)
+    }
+
     // MARK: - Both halves are on screen
 
     func testAnotherPageInFrontEndsThePicker() {

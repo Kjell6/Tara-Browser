@@ -514,11 +514,6 @@ internal fun OpenPagesOverview(
      * representative page: the half of a split used last.
      */
     onOpenTab: ((OpenTab) -> Unit)? = null,
-    /**
-     * A card's pin was chosen, with its tab so a split's whole tab can close
-     * after the write lands. When null, [onPin] gets the one page only.
-     */
-    onPinTab: ((OpenTab, OpenPage, PinDestination) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -736,7 +731,6 @@ internal fun OpenPagesOverview(
                     pinsIntoFolders = saveKind == SaveKind.PINNED,
                     splitLayout = layoutForCards,
                     onOpen = { tab -> chooseTab(tab) },
-                    onPinTab = onPinTab,
                     onPin = onPin,
                     onShare = onShare,
                     onBookmark = onBookmark,
@@ -765,7 +759,6 @@ internal fun OpenPagesOverview(
                     bottomBandPx = bottomBandPx,
                     splitLayout = layoutForCards,
                     onOpen = { tab -> chooseTab(tab) },
-                    onPinTab = onPinTab,
                     onPin = onPin,
                     onShare = onShare,
                     onBookmark = onBookmark,
@@ -842,7 +835,6 @@ private fun OpenPagesDeck(
     bottomBandPx: Float,
     splitLayout: SplitCardLayout,
     onOpen: (OpenTab) -> Unit,
-    onPinTab: ((OpenTab, OpenPage, PinDestination) -> Unit)?,
     onPin: (OpenPage, PinDestination) -> Unit,
     onShare: (OpenPage) -> Unit,
     onBookmark: (OpenPage) -> Unit,
@@ -1332,8 +1324,7 @@ private fun OpenPagesDeck(
                             throwAway(tab)
                         },
                         onPin = { destination ->
-                            if (onPinTab != null) onPinTab(tab, menuPage, destination)
-                            else onPin(menuPage, destination)
+                            onPin(menuPage, destination)
                         },
                         onShare = { onShare(menuPage) },
                         onBookmark = { onBookmark(menuPage) },
@@ -1439,7 +1430,6 @@ private fun OpenPagesGrid(
     signedIn: Boolean,
     pinsIntoFolders: Boolean,
     onOpen: (OpenTab) -> Unit,
-    onPinTab: ((OpenTab, OpenPage, PinDestination) -> Unit)?,
     onPin: (OpenPage, PinDestination) -> Unit,
     onShare: (OpenPage) -> Unit,
     /** Opens the bookmark sheet for a card's page. */
@@ -1579,8 +1569,7 @@ private fun OpenPagesGrid(
                             onOpen(tab)
                         },
                         onPin = { destination ->
-                            if (onPinTab != null) onPinTab(tab, menuPage, destination)
-                            else onPin(menuPage, destination)
+                            onPin(menuPage, destination)
                         },
                         onShare = { onShare(menuPage) },
                         onBookmark = { onBookmark(menuPage) },

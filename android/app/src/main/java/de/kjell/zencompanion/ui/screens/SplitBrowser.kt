@@ -63,7 +63,10 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -350,7 +353,15 @@ internal fun splitPillGesture(
                     }
                 }
             }
-            .semantics { contentDescription = label }
+            .semantics {
+                contentDescription = label
+                role = Role.Button
+                // The gesture above is touch only: TalkBack and switches tap here.
+                onClick {
+                    if (enabledState.value) tapState.value()
+                    true
+                }
+            }
     } else {
         Modifier
     }
@@ -369,13 +380,17 @@ internal fun SplitRestingPillOverlay(
     restingSession: PageSession,
     splitInsets: SplitLayoutInsets,
     visible: Boolean,
+    /** A locked private half: its address stays to itself. */
+    locked: Boolean,
     reduceMotion: Boolean,
     onActivate: () -> Unit,
     onPillDrag: ((SplitPillDrag) -> Unit)?,
 ) {
     val state by restingSession.viewModel.state.collectAsState()
     val url = state.currentUrl.ifEmpty { restingSession.startUrl.ifEmpty { state.failedUrl } }
-    val label = if (url.isEmpty()) {
+    val label = if (locked) {
+        androidx.compose.ui.res.stringResource(R.string.kept_private_tab)
+    } else if (url.isEmpty()) {
         androidx.compose.ui.res.stringResource(R.string.browser_search_placeholder)
     } else {
         addressDisplay(url)

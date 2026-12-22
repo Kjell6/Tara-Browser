@@ -1333,29 +1333,8 @@ fun MiniBrowserScreen(
                                         )
                                     }
                                     Haptics.perform(context, Haptics.Kind.CONFIRM)
+                                    // Of a split only the saved half goes; the other stays as a tab.
                                     pages.close(page.id)
-                                } catch (e: CancellationException) {
-                                    throw e
-                                } catch (e: Exception) {
-                                    pinErrorRes = FriendlyError.messageRes(e)
-                                }
-                            }
-                        },
-                        onPinTab = { tab, page, destination ->
-                            scope.launch {
-                                try {
-                                    // Leaving the browser must not cut the write off.
-                                    withContext(NonCancellable) {
-                                        browserRepository.addTab(
-                                            url = page.url,
-                                            title = PageTitle.headline(page.title, page.url),
-                                            spaceId = destination.spaceId,
-                                            folderId = if (saveKind == SaveKind.NORMAL) null else destination.folderId,
-                                            kind = saveKind,
-                                        )
-                                    }
-                                    Haptics.perform(context, Haptics.Kind.CONFIRM)
-                                    if (tab.isSplit) pages.closeTab(tab.id) else pages.close(page.id)
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (e: Exception) {
@@ -1798,6 +1777,9 @@ private fun BrowserPageScreen(
     val tabCount = remember(openPages, splits) { pages.store.tabs().size }
     val splitUi = rememberSplitUiState()
     val splitController = splitUi.controller
+    // One controller serves every split in turn: each brings its own ratio,
+    // set before anything below draws with it.
+    remember(activeSplit?.id) { activeSplit?.let { splitController.reset(it.ratio) } }
     val reduceMotion = rememberReducedMotion()
     val screenDensity = LocalDensity.current.density
     val splitCornerDp = rememberDisplayCornerPx() / screenDensity.coerceAtLeast(0.01f)
@@ -2621,12 +2603,14 @@ private fun BrowserPageScreen(
     // the setting is ignored there. An empty new tab keeps the bar, and while
     // the address is edited the composer takes the upper slot as always.
     // A locked private page shows only the dock too: nothing of its address.
-    val hidesTopBar = locked || (
+    val singleHidesTopBar = locked || (
         minimalChrome &&
             LocalSpacesDrawer.current != null &&
             effectiveUrl.isNotEmpty() &&
             !state.isAddressFocused
         )
+    // A split always has its address bar, in the dock's middle.
+    val hidesTopBar = singleHidesTopBar && activeSplit == null
 
     // The bar stays put while a sheet, a reader, the find bar or a banner is up.
     // A long-pressed link's card takes the screen: the bar folds away while
@@ -2789,7 +2773,7 @@ private fun BrowserPageScreen(
     val reservedHeight = if (barMinimized) {
         minimizedBarHeight() + barBottomGap(navigationBarInset)
     } else {
-        collapsedBarHeight(hidesTopBar) + barBottomGap(navigationBarInset)
+        collapsedBarHeight(singleHidesTopBar) + barBottomGap(navigationBarInset)
     }
     val reservedBottom by animateDpAsState(
         targetValue = if (chromeShown) reservedHeight else 0.dp,
@@ -3695,6 +3679,7 @@ private fun BrowserPageScreen(
                             scroll.downRun = 0
                         },
                         splitBar = wantsSplitBar,
+                        splitLocked = locked,
                         onPillDrag = activePillDrag,
                         splitActive = activeSplit != null,
                         onSplitView = ::beginSplitSetup,
@@ -3738,7 +3723,20 @@ private fun BrowserPageScreen(
                         focusRequester = focusRequester,
                         ridesKeyboard = ridesKeyboard,
                         onAddressFocusedChange = viewModel::onAddressFocusChange,
-                        onBeginAddressEdit = { if (!barGesture) viewModel.beginAddressEdit() },
+                        onBeginAddressEdit = {
+                            val activity = context.fragmentActivity()
+                            if (barGesture) {
+                                Unit
+                            } else if (!locked) {
+                                viewModel.beginAddressEdit()
+                            } else if (activity != null) {
+                                // A split keeps its bar while a half is locked:
+                                // its address opens only with the page.
+                                scope.launch {
+                                    if (unlockFront(activity, pages, session)) viewModel.beginAddressEdit()
+                                }
+                            }
+                        },
                         onCancelAddressEdit = {
                             if (splitUi.searchingForSplit) {
                                 splitUi.searchingForSplit = false
@@ -3951,6 +3949,7 @@ private fun BrowserPageScreen(
                         singleClearance = singleClearanceDp,
                     ),
                     visible = !restingSplitHidden,
+                    locked = lock.isLocked(restingSplitSession.privateLockId),
                     reduceMotion = reduceMotion,
                     onActivate = { activateSplitHalf(restingSplitPage.id) },
                     onPillDrag = restingPillDrag,
@@ -4514,6 +4513,8 @@ private fun PageStack(
                     }
                 }
 
+                val halfLocked = pane && lock.isLocked(session.privateLockId)
+                val lockedTitle = stringResource(R.string.kept_private_tab)
                 val hostModifier = if (pane && side != null) {
                     Modifier
                         .offset {
@@ -4534,7 +4535,11 @@ private fun PageStack(
                         }
                         .zIndex(if (morphing) 2f else 0f)
                         .semantics {
-                            contentDescription = pages.store.page(session.id)?.title ?: state.currentTitle
+                            contentDescription = if (halfLocked) {
+                                lockedTitle
+                            } else {
+                                pages.store.page(session.id)?.title ?: state.currentTitle
+                            }
                             if (activeIndicator) selected = true
                             isTraversalGroup = true
                         }
@@ -4611,6 +4616,9 @@ private fun PageStack(
                                 // sides with softer corners than the dim.
                                 .clip(paneShape)
                                 .then(blurModifier)
+                                // TalkBack reads nothing of a locked half; its
+                                // unlock button is on the cover above this.
+                                .then(if (halfLocked) Modifier.clearAndSetSemantics { } else Modifier)
                         } else {
                             Modifier.fillMaxSize()
                         },

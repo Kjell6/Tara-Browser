@@ -975,7 +975,8 @@ struct MiniBrowserChrome<NavBar: View>: View {
     private var menuPanel: some View {
         VStack(spacing: 0) {
             menuPage
-            if hidesTopBar {
+            // A split's bar has room for the address only.
+            if hidesTopBar || splitBar {
                 menuNavigationRow
                     .padding(.top, 14)
             }

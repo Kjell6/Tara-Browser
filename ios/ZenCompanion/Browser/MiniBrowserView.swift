@@ -1547,7 +1547,9 @@ struct MiniBrowserView: View {
                 .transition(.opacity)
             }
         }
-        // VoiceOver reads nothing of a locked half; its button is on the cover.
+        .accessibilityLabel(Text(verbatim: page.title))
+        // VoiceOver reads nothing of a locked half, its title included; its
+        // button is on the cover.
         .accessibilityHidden(locked)
         .overlay {
             ZStack {
@@ -1563,7 +1565,6 @@ struct MiniBrowserView: View {
             .animation(nil, value: locked)
         }
         .background(paneModel.themeColor ?? Palette.background(paneModel.isPrivate ? .dark : scheme))
-        .accessibilityLabel(Text(verbatim: page.title))
     }
 
     /// A page card's proportions: the screen's own page rect, as in the tab
@@ -2995,6 +2996,16 @@ private extension MiniBrowserView {
     }
 
     private func beginAddressEditing() {
+        // A split keeps its bar while a half is locked: its address opens
+        // only once Face ID has opened the page.
+        guard !privateLocked else {
+            Task {
+                let page = pages.active
+                guard await unlockFrontPage(), pages.active === page else { return }
+                beginAddressEditing()
+            }
+            return
+        }
         // The full URL is written while the collapsed bar is still a label.
         // The text field is created afterwards, already holding that string.
         addressEnding = nil

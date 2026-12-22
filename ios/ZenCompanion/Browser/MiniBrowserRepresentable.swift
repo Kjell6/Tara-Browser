@@ -67,6 +67,8 @@ struct MiniBrowserRepresentable: UIViewRepresentable {
         host.isLocked = { [weak model] in
             PrivateTabLock.shared.isLocked(page: model?.privateLockID)
         }
+        // Before the layout `show` forces, which hands it to the web view.
+        host.contentTopInset = contentTopInset
         host.contentSize = contentSize
         host.onTouch = onTouchDown
         host.show(
@@ -76,7 +78,6 @@ struct MiniBrowserRepresentable: UIViewRepresentable {
             slidingColor: slidingColor,
             topOverflow: topOverflow
         )
-        host.contentTopInset = contentTopInset
         // Carried by the SwiftUI animation that changed it, so the corners
         // round, and the strip goes, in step with the page shrinking into its card.
         if #available(iOS 18.0, *) {
@@ -130,7 +131,9 @@ final class PageHostView: UIView {
 
     /// A split pane's page starts below the status bar while its host fills
     /// the screen from the top edge.
-    var contentTopInset: CGFloat = 0
+    var contentTopInset: CGFloat = 0 {
+        didSet { if contentTopInset != oldValue { setNeedsLayout() } }
+    }
 
     /// Fixed size the current page lays out at while a split handle drags.
     /// The host keeps its own (moving) bounds and clips the page, so dragging
@@ -352,7 +355,13 @@ final class PageHostView: UIView {
         // The page keeps its last one until then: laid out at no width, it
         // would show itself wrapped into a narrow column for a moment.
         guard pageSize.width > 0, pageSize.height > 0 else { return }
-        let page = Self.screen(CGRect(origin: .zero, size: pageSize), overflow: webViewOverflow)
+        var page = Self.screen(CGRect(origin: .zero, size: pageSize), overflow: webViewOverflow)
+        if #unavailable(iOS 26.0), contentTopInset > 0 {
+            // No inset inside the web view before iOS 26: a split pane's page
+            // itself starts below the status bar.
+            page.origin.y += contentTopInset
+            page.size.height = max(1, page.height - contentTopInset)
+        }
         current?.frame = page
         let step = bounds.width + Self.pageGap
         previousPeek?.webView?.frame = page.offsetBy(dx: -step, dy: 0)

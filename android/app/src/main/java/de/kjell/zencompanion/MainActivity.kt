@@ -897,36 +897,26 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
                             if (pages.peek !== peek) return@launch
                             val page = pages.openPeekAsPage(inNewTab = true) ?: return@launch
                             if (handover == null) return@launch
-                            val start = android.os.SystemClock.elapsedRealtime()
-                            var ready = false
-                            while (android.os.SystemClock.elapsedRealtime() - start < 8000) {
-                                val state = page.viewModel.state.value
-                                if (state.pageError != null) return@launch
-                                if (page.webView != null && !state.isLoading && state.progress > 0.7f) {
-                                    ready = true
-                                    break
-                                }
-                                delay(50)
-                            }
-                            // A page that never settled gets no late jump.
-                            if (!ready) return@launch
-                            delay(150)
-                            // Only on the tab still in front, and only while
-                            // the reader has not scrolled it on their own.
-                            val view = page.webView ?: return@launch
-                            val state = page.viewModel.state.value
-                            if (pages.active?.id == page.id && view.scrollY == 0 &&
-                                state.pageError == null && !state.isLoading
-                            ) {
-                                ScrollHandover.apply(view, handover)
-                            }
+                            carryReadingSpot(page, handover) { pages.active?.id == page.id }
                         }
                     }
                 },
                 onOpenInSplit = if (peekFromSpace) {
                     null
                 } else {
-                    { pages.openPeekInSplit() }
+                    {
+                        // The other half loads the link again too, and takes
+                        // the preview's spot along the same way.
+                        val previewView = peek.webView
+                        peekScope.launch {
+                            val handover = previewView?.let { ScrollHandover.anchor(it) }
+                            if (pages.peek !== peek) return@launch
+                            val split = pages.openPeekInSplit() ?: return@launch
+                            val page = pages.session(split.secondId) ?: return@launch
+                            if (handover == null) return@launch
+                            carryReadingSpot(page, handover) { pages.store.isOnScreen(page.id) }
+                        }
+                    }
                 },
                 onOpen = {
                     if (peekFromSpace) {
@@ -1197,4 +1187,35 @@ private fun rememberDrawerClosePan(
     }
 
     return Modifier.nestedScroll(connection)
+}
+
+/**
+ * Scrolls a page that loads a preview's link again to where the preview was
+ * read to, once it has settled. Not on a page that left the screen meanwhile
+ * ([onScreen]), and not once the reader has scrolled it on their own.
+ */
+private suspend fun carryReadingSpot(
+    page: de.kjell.zencompanion.ui.browser.PageSession,
+    handover: String,
+    onScreen: () -> Boolean,
+) {
+    val start = android.os.SystemClock.elapsedRealtime()
+    var ready = false
+    while (android.os.SystemClock.elapsedRealtime() - start < 8000) {
+        val state = page.viewModel.state.value
+        if (state.pageError != null) return
+        if (page.webView != null && !state.isLoading && state.progress > 0.7f) {
+            ready = true
+            break
+        }
+        delay(50)
+    }
+    // A page that never settled gets no late jump.
+    if (!ready) return
+    delay(150)
+    val view = page.webView ?: return
+    val state = page.viewModel.state.value
+    if (onScreen() && view.scrollY == 0 && state.pageError == null && !state.isLoading) {
+        ScrollHandover.apply(view, handover)
+    }
 }

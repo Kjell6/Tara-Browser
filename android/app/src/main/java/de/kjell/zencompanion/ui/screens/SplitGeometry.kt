@@ -949,7 +949,9 @@ fun SplitCardLayout.cardGeometry(
     val pageRect = page
     val scale = if (pageRect.width > 0f) cardSize.width / pageRect.width else 0f
     val grown = expansion.coerceIn(0f, 1f)
-    val cut = max(0f, pageRect.height - cardSize.height / max(scale, 0.01f))
+    // The card stops above the bar's band, the live split does not: grown, it
+    // takes the band in as well, past the card's own bounds.
+    val cut = max(0f, pageRect.height - cardSize.height / max(scale, 0.01f)) * (1f - grown)
     val frames = frames(ratio = ratio, lift = 1f - grown, cut = cut)
     val outer = corner + (screenRadius * scale - corner) * grown
     val inner = SplitStyle.innerCorner * scale

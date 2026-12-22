@@ -284,7 +284,8 @@ final class SplitViewUITests: XCTestCase {
 
         // Open the remaining tab from the switcher.
         app.staticTexts["Page A"].firstMatch.tap()
-        XCTAssertTrue(app.staticTexts["Page A"].waitForExistence(timeout: 5), app.debugDescription)
+        // The page's own field: the card carries the title, but no field.
+        XCTAssertTrue(app.textFields["Top input"].waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertFalse(app.staticTexts["Page C"].exists)
         attach("after-open-a")
     }
@@ -784,6 +785,8 @@ private final class LocalPages: @unchecked Sendable {
     var pageC: String { "http://127.0.0.1:\(port)/c" }
     private let listener: NWListener
     private let queue = DispatchQueue(label: "SplitViewUITests.LocalPages")
+    /// Keeps each connection alive until it is done; only touched on `queue`.
+    private var connections: [ObjectIdentifier: NWConnection] = [:]
 
     init() throws {
         listener = try NWListener(using: .tcp, on: .any)
@@ -808,13 +811,17 @@ private final class LocalPages: @unchecked Sendable {
     }
 
     private func accept(_ connection: NWConnection) {
+        let id = ObjectIdentifier(connection)
+        connections[id] = connection
         connection.stateUpdateHandler = { [weak self, weak connection] state in
             guard let self, let connection else { return }
             switch state {
             case .ready:
                 self.receive(connection, buffer: Data())
-            case .failed, .cancelled:
+            case .failed:
                 connection.cancel()
+            case .cancelled:
+                self.connections[id] = nil
             default:
                 break
             }

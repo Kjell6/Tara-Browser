@@ -64,6 +64,20 @@ class BrowserPagesSplitTests {
     }
 
     @Test
+    fun aLinkPreviewWhosePageHasGoneOpensAsATabInsteadOfASplit() {
+        val (pages, store) = browser()
+        val opener = pages.open(a, "A")
+        pages.startPeek(b, title = "B", origin = PeekOrigin.Link(opener))
+        pages.close(opener.id)
+
+        assertNull(pages.openPeekInSplit())
+
+        assertNull(pages.peek)
+        assertEquals(listOf(b), store.pages.value.map { it.url })
+        assertTrue(store.splits.value.isEmpty())
+    }
+
+    @Test
     fun bothHalvesOfTheActiveSplitStayLiveAndProtectedFromTrim() {
         val (pages, store) = browser()
         val others = (1..5).map { pages.open("https://other$it.example/") }
