@@ -222,3 +222,128 @@ final class BrowserInputTests: XCTestCase {
         XCTAssertNil(BrowserInput.incomingWebAddress(URL(string: "https://")!))
     }
 }
+
+/// A preview opens for a resting finger only, never for one that scrolls.
+final class LinkPressTests: XCTestCase {
+    private let press = LinkPress(startedAt: 100, start: CGPoint(x: 50, y: 300))
+
+    func testWaitsForTheRestOfTheHold() {
+        XCTAssertEqual(press.remainingHold(at: 100.17), 0.33, accuracy: 0.001)
+        XCTAssertEqual(press.remainingHold(at: 101), 0)
+    }
+
+    func testASmallWobbleIsStillALongPress() {
+        var press = press
+        press.move(to: CGPoint(x: 53, y: 305))
+        XCTAssertFalse(press.isOver)
+    }
+
+    func testScrollingAwayEndsItEvenWhenTheFingerComesBack() {
+        var press = press
+        press.move(to: CGPoint(x: 50, y: 285))
+        press.move(to: press.start)
+        XCTAssertTrue(press.isOver)
+    }
+
+    func testLiftingEndsIt() {
+        var press = press
+        press.end()
+        XCTAssertTrue(press.isOver)
+    }
+
+    /// A busy phone asks about a link long after the finger scrolled on: that
+    /// is still that finger's question, and opens nothing.
+    func testALateQuestionStillBelongsToTheFinger() {
+        var press = press
+        press.move(to: CGPoint(x: 50, y: 285), at: 100.4)
+        press.end(at: 100.9)
+        XCTAssertEqual(press.overAt, 100.4)
+        XCTAssertTrue(press.isAsked(at: 102.5))
+        XCTAssertFalse(press.isAsked(at: 130))
+    }
+}
+
+/// The link a preview grows out of.
+final class LinkLiftTests: XCTestCase {
+    private func picture(_ draw: (UIGraphicsImageRendererContext) -> Void) -> UIImage {
+        UIGraphicsImageRenderer(size: CGSize(width: 100, height: 40)).image { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 100, height: 40))
+            draw(context)
+        }
+    }
+
+    func testAPlainPageGivesItsColorEvenWithWordsCrossingTheEdge() {
+        let image = picture { context in
+            UIColor.black.setFill()
+            context.fill(CGRect(x: 0, y: 10, width: 6, height: 12))
+        }
+        var white: CGFloat = 0
+        LinkLift.edgeColor(of: image)?.getWhite(&white, alpha: nil)
+        XCTAssertEqual(white, 1, accuracy: 0.01)
+    }
+
+    func testAPhotoBehindTheLinkHasNoEdgeColor() {
+        let image = picture { context in
+            for x in 0..<100 {
+                UIColor(hue: CGFloat(x) / 100, saturation: 1, brightness: 1, alpha: 1).setFill()
+                context.fill(CGRect(x: x, y: 0, width: 1, height: 40))
+            }
+        }
+        XCTAssertNil(LinkLift.edgeColor(of: image))
+    }
+
+    /// A link that ends one line and starts the next: two plates around the
+    /// words, nothing beside them.
+    func testThePlateKeepsToTheTextOfEachLine() {
+        let size = CGSize(width: 416, height: 66)
+        let rows = LinkOutline.rows(
+            of: [CGRect(x: 288, y: 8, width: 120, height: 22), CGRect(x: 8, y: 38, width: 150, height: 22)],
+            in: size
+        )
+        XCTAssertEqual(rows, [
+            CGRect(x: 282, y: 4, width: 132, height: 30), CGRect(x: 2, y: 34, width: 162, height: 30)
+        ])
+        let plate = LinkOutline.path(rows: rows, corner: 8)
+        XCTAssertTrue(plate.contains(CGPoint(x: 340, y: 19)))
+        XCTAssertTrue(plate.contains(CGPoint(x: 80, y: 49)))
+        XCTAssertFalse(plate.contains(CGPoint(x: 100, y: 15)))
+        XCTAssertFalse(plate.contains(CGPoint(x: 250, y: 50)))
+        XCTAssertFalse(plate.contains(CGPoint(x: 282.5, y: 4.5)), "corners are round")
+    }
+
+    func testLinesUnderEachOtherShareOnePlate() {
+        let rows = LinkOutline.rows(
+            of: [CGRect(x: 100, y: 8, width: 200, height: 20), CGRect(x: 8, y: 44, width: 292, height: 20)],
+            in: CGSize(width: 308, height: 72)
+        )
+        let plate = LinkOutline.path(rows: rows, corner: 8)
+        XCTAssertTrue(plate.contains(CGPoint(x: 200, y: 36)), "no gap between the lines")
+        XCTAssertFalse(plate.contains(CGPoint(x: 40, y: 18)))
+    }
+
+    func testPiecesOfOneLineAreOneRow() {
+        let rows = LinkOutline.rows(
+            of: [CGRect(x: 10, y: 10, width: 40, height: 20), CGRect(x: 50, y: 12, width: 60, height: 18)],
+            in: CGSize(width: 200, height: 60)
+        )
+        XCTAssertEqual(rows, [CGRect(x: 4, y: 6, width: 112, height: 28)])
+    }
+
+    func testThePlateFillsOutIntoTheWholeCard() {
+        let rows = [CGRect(x: 282, y: 4, width: 132, height: 30), CGRect(x: 2, y: 34, width: 162, height: 30)]
+        let size = CGSize(width: 370, height: 500)
+        XCTAssertEqual(LinkOutline.spread(rows, over: size, by: 0), rows)
+        let full = LinkOutline.spread(rows, over: size, by: 1)
+        XCTAssertEqual(full[0].union(full[1]), CGRect(origin: .zero, size: size))
+        XCTAssertEqual(full[0].maxY, full[1].minY)
+    }
+
+    func testTheMorphStartsAsTheLinkAndEndsAsTheCard() {
+        let link = CGSize(width: 120, height: 40), card = CGSize(width: 370, height: 560)
+        XCTAssertEqual(LinkMorphCurve.size(0, from: link, to: card), link)
+        XCTAssertEqual(LinkMorphCurve.size(1, from: link, to: card), card)
+        XCTAssertEqual(LinkMorphCurve.ease(0.2, from: 0.3, to: 0.75), 0)
+        XCTAssertEqual(LinkMorphCurve.ease(1.02, from: 0.3, to: 0.75), 1)
+    }
+}

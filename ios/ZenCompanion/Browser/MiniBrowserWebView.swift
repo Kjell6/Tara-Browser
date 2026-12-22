@@ -1,6 +1,101 @@
 import WebKit
 import UIKit
 
+/// One finger's press on the page, and whether it is a long press.
+///
+/// WebKit asks for a link's menu about 0.17 s into a touch, long before the
+/// system's own long press is through. A finger that rests briefly before it
+/// scrolls gets asked about too, so the question alone must not open a preview.
+struct LinkPress: Equatable {
+    /// How long a finger has to rest on a link, as for the system's long press.
+    static let holdDuration: TimeInterval = 0.5
+    /// How far it may wander meanwhile, as for the system's long press.
+    static let allowableMovement: CGFloat = 10
+
+    let startedAt: TimeInterval
+    let start: CGPoint
+    /// When it was seen to be lifted, moved away or joined by a second finger.
+    private(set) var overAt: TimeInterval?
+    /// From then on it can never be a long press.
+    var isOver: Bool { overAt != nil }
+
+    init(startedAt: TimeInterval, start: CGPoint) {
+        self.startedAt = startedAt
+        self.start = start
+    }
+
+    mutating func move(to point: CGPoint, at now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        if hypot(point.x - start.x, point.y - start.y) > Self.allowableMovement { end(at: now) }
+    }
+
+    mutating func end(at now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        if overAt == nil { overAt = now }
+    }
+
+    /// Whether WebKit's question at `now` can still be about this press. On a
+    /// busy phone it arrives late, well after the finger scrolled away or
+    /// left. Only much later is it from something else, such as VoiceOver.
+    func isAsked(at now: TimeInterval) -> Bool {
+        guard let overAt else { return true }
+        return now - overAt < 5
+    }
+
+    func remainingHold(at now: TimeInterval) -> TimeInterval {
+        max(0, Self.holdDuration - (now - startedAt))
+    }
+}
+
+/// Watches the finger on the page without ever taking a touch from it.
+private final class LinkPressRecognizer: UIGestureRecognizer {
+    /// The latest finger press, kept after its end. Nil for a mouse or
+    /// trackpad, whose secondary click asks for the menu on purpose.
+    private(set) var press: LinkPress? {
+        didSet {
+            guard press?.isOver != false, let ended = onOver else { return }
+            onOver = nil
+            ended()
+        }
+    }
+    /// Runs once, as soon as the current press cannot be a long one any more
+    /// or, after it was one, when the finger is gone.
+    var onOver: (() -> Void)?
+
+    init() {
+        super.init(target: nil, action: nil)
+        cancelsTouchesInView = false
+        delaysTouchesEnded = false
+    }
+
+    override func canPrevent(_ other: UIGestureRecognizer) -> Bool { false }
+    override func canBePrevented(by other: UIGestureRecognizer) -> Bool { false }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard let touch = touches.first else { return }
+        if numberOfTouches > 1 || touches.count > 1 {
+            press?.end()
+        } else if touch.type == .indirectPointer {
+            press = nil
+        } else {
+            press = LinkPress(startedAt: touch.timestamp, start: touch.location(in: nil))
+        }
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard let touch = touches.first else { return }
+        press?.move(to: touch.location(in: nil))
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        press?.end()
+        state = .failed
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+        press?.end()
+        state = .failed
+    }
+}
+
 /// WKWebView for the mini-browser: the web content, nothing else.
 ///
 /// The web view stays full-bleed: the glass bar floats over it and media keeps
@@ -30,6 +125,124 @@ final class MiniBrowserWebView: WKWebView {
     /// Where that finger came down, in window coordinates. A long-pressed
     /// link's preview grows out of this point, so it reads as that link.
     private(set) var lastTouchPoint: CGPoint?
+    private let linkPress = LinkPressRecognizer()
+
+    /// The pressed link, lifted off the page or grown into its preview.
+    private var linkLift: LinkLiftView?
+    /// Counts WebKit's questions, so only the latest one lifts and opens.
+    private var linkQuestion = 0
+    /// The press that has already opened its preview.
+    private var openedPress: LinkPress?
+
+    /// Follows a press on a link, from the moment WebKit asks for its menu.
+    ///
+    /// The link lifts off the page while the finger rests, and `open` gets the
+    /// lifted link once the press is a long one. It says whether a preview
+    /// grows out of it: the page then keeps the link's place empty until
+    /// `endLinkLift`. A finger that lifts or scrolls first lays the link back
+    /// down. Without a finger (a trackpad click, VoiceOver) it opens at once.
+    ///
+    /// `answer` gives WebKit its menu, and only when the finger is gone: an
+    /// earlier answer makes the system lift the link a second time.
+    func followLinkPress(
+        on url: URL,
+        answer: @escaping () -> Void,
+        open: @escaping @MainActor (LinkLift?) -> Bool
+    ) {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard let press = linkPress.press, press.isAsked(at: now) else {
+            answer()
+            _ = open(nil)
+            return
+        }
+        guard !press.isOver else {
+            answer()
+            return
+        }
+        let earlier = linkPress.onOver
+        if openedPress == press {
+            // Its preview is there already: nothing more to do but answer.
+            linkPress.onOver = {
+                earlier?()
+                answer()
+            }
+            return
+        }
+        // Asked twice in one press: the later question takes over, and the
+        // earlier one lifts or opens nothing any more. Its answer waits for
+        // the finger too.
+        linkQuestion += 1
+        let question = linkQuestion
+        endLinkLift()
+        // The page's other long presses (selecting the text, dragging the
+        // link) would go on under the preview: they sit this press out.
+        let paused = pageLongPresses.filter(\.isEnabled)
+        paused.forEach { $0.isEnabled = false }
+        var opened = false
+        linkPress.onOver = { [weak self] in
+            earlier?()
+            paused.forEach { $0.isEnabled = true }
+            answer()
+            if !opened, self?.linkQuestion == question { self?.linkLift?.layDown() }
+        }
+        // The same finger, still resting.
+        let isResting: @MainActor () -> Bool = { [weak self] in
+            guard let self, !opened, let current = self.linkPress.press else { return false }
+            return self.linkQuestion == question && current == press && !self.scrollView.isDragging
+        }
+        if !UIAccessibility.isReduceMotionEnabled {
+            let point = convert(press.start, from: nil)
+            Task { @MainActor [weak self] in
+                guard let self, let lift = await LinkLift.capture(url, at: point, in: self), isResting() else { return }
+                let view = LinkLiftView(lift: lift, in: self)
+                self.linkLift = view
+                self.addSubview(view)
+                view.liftUp(over: max(0.12, press.remainingHold(at: ProcessInfo.processInfo.systemUptime)))
+            }
+        }
+        let hold = press.remainingHold(at: now)
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(hold))
+            // After a stall the finger's moves may still be waiting in line:
+            // they get to say first that it has scrolled away.
+            if ProcessInfo.processInfo.systemUptime - now > hold + 0.05 {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            guard let self, isResting() else { return }
+            opened = true
+            self.openedPress = press
+            // The system's own long press never completes here, so neither
+            // does its haptic.
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            if open(self.linkLift?.lift) {
+                self.linkLift?.handOver()
+            } else {
+                self.linkLift?.layDown()
+            }
+        }
+    }
+
+    /// The long presses WebKit keeps on its content, but not its quick ones
+    /// (highlighting, looking at pictures), which a tap needs too.
+    private var pageLongPresses: [UILongPressGestureRecognizer] {
+        scrollView.subviews
+            .flatMap { $0.gestureRecognizers ?? [] }
+            .compactMap { $0 as? UILongPressGestureRecognizer }
+            .filter { $0.minimumPressDuration >= 0.3 }
+    }
+
+    /// Another document is on screen: a press still waiting for its hold
+    /// belongs to the one before, and opens nothing.
+    func abandonLinkPress() {
+        linkQuestion += 1
+        endLinkLift()
+    }
+
+    /// The preview is gone: the page shows its link again.
+    func endLinkLift() {
+        linkLift?.removeFromSuperview()
+        linkLift = nil
+    }
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         if event?.type == .touches {
@@ -228,6 +441,7 @@ final class MiniBrowserWebView: WKWebView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
+        if linkPress.view == nil { addGestureRecognizer(linkPress) }
         configureScrollEdgeEffects()
         installKeyboardAccessory()
         syncRefreshControl()

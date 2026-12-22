@@ -66,6 +66,8 @@ import de.kjell.zencompanion.data.SitePermission
 import de.kjell.zencompanion.data.SitePermissionStore
 import de.kjell.zencompanion.data.certificateFingerprint
 import de.kjell.zencompanion.data.documentLoadedUnderCertificateException
+import de.kjell.zencompanion.ui.browser.LinkLift
+import de.kjell.zencompanion.ui.browser.LinkLifter
 import de.kjell.zencompanion.ui.browser.AppLoadClock
 import de.kjell.zencompanion.ui.browser.AppOffer
 import de.kjell.zencompanion.ui.browser.BackgroundPlayback
@@ -152,9 +154,15 @@ internal fun MiniBrowserWebView(
     /** Long press on a link or an image. */
     /**
      * A long press found something. The second value is where the finger
-     * came down, in window pixels, so a link's preview can grow out of it.
+     * came down, in window pixels, so a link's preview can grow out of it;
+     * the third is the link itself, raised off the page (see [liftsLinks]).
      */
-    onHitLongPress: (BrowserHitMenu, androidx.compose.ui.geometry.Offset?) -> Unit,
+    onHitLongPress: (BrowserHitMenu, androidx.compose.ui.geometry.Offset?, LinkLift?) -> Unit,
+    /**
+     * A link rises off the page while a finger rests on it, for its preview
+     * to grow out of. Whoever sets this releases the lift it is handed.
+     */
+    liftsLinks: Boolean = false,
     onLoadingChange: (Boolean) -> Unit,
     /** The document finished loading. */
     onPageLoaded: () -> Unit,
@@ -230,6 +238,7 @@ internal fun MiniBrowserWebView(
     val blockedRedirect by rememberUpdatedState(onBlockedRedirect)
     val externalAppRequested by rememberUpdatedState(onExternalAppRequested)
     val hitLongPress by rememberUpdatedState(onHitLongPress)
+    val raisesLinks by rememberUpdatedState(liftsLinks)
     val pullRefresh by rememberUpdatedState(onPullRefresh)
     val webViewReleased by rememberUpdatedState(onWebViewReleased)
     val translationMessage by rememberUpdatedState(onTranslationMessage)
@@ -480,7 +489,9 @@ internal fun MiniBrowserWebView(
                     WebViewCompat.addDocumentStartJavaScript(this, MEDIA_BACKGROUND_SCRIPT, setOf("*"))
                 }
                 // The page is answering this touch for a few seconds after it.
+                val linkLifter = LinkLifter(this)
                 setOnTouchListener { view, event ->
+                    linkLifter.onTouch(event, enabled = raisesLinks)
                     if (event.actionMasked == MotionEvent.ACTION_DOWN) {
                         lastTouchAt = SystemClock.uptimeMillis()
                         val origin = IntArray(2)
@@ -1147,9 +1158,17 @@ internal fun MiniBrowserWebView(
                     // previews setting: the menu never changes, only which of
                     // its actions can act. Null when neither side has an action,
                     // and no empty menu opens.
+                    // Just beside a link, or between two of its lines, the hit
+                    // test names nothing though the page takes the press for
+                    // that link's: the lifter has found it.
+                    val beside = linkLifter.linkBeside
+                        ?.takeIf { hit.type == WebView.HitTestResult.UNKNOWN_TYPE }
                     val menu = longPressMenu(hit.type, hit.extra, linkOfImage)
+                        ?: beside
+                            ?.let { longPressMenu(WebView.HitTestResult.SRC_ANCHOR_TYPE, it, null) }
                         ?: return@setOnLongClickListener false
-                    hitLongPress(menu, lastTouchInWindow)
+                    val pressed = beside ?: linkOfImage ?: hit.extra
+                    hitLongPress(menu, lastTouchInWindow, linkLifter.take(pressed))
                     true
                 }
 

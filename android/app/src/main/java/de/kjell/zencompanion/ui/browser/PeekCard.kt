@@ -76,11 +76,14 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.asComposePath
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.luminance
@@ -131,6 +134,7 @@ import de.kjell.zencompanion.ui.theme.ZenTheme
 import de.kjell.zencompanion.ui.theme.liftBorder
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /** How a preview card is leaving: back to the spaces, or on into the browser. */
 private enum class PeekExit { CLOSE, OPEN }
@@ -201,6 +205,11 @@ fun SpacePeekOverlay(
      */
     anchor: androidx.compose.ui.geometry.Offset? = null,
     /**
+     * The pressed link raised off its page. The card starts as that piece of
+     * the page, turns into the preview, and turns back into it on closing.
+     */
+    lift: LinkLift? = null,
+    /**
      * Opening grows the card over the whole screen instead of fading it: the
      * page it shows is the page the browser then shows. The caller ends the
      * preview, through [coverFading], once the browser shows that page.
@@ -242,8 +251,17 @@ fun SpacePeekOverlay(
     // A link's card starts small at the finger and grows out of it, so the
     // press and the preview read as one movement.
     val fromLink = anchor != null
-    val fade = remember { Animatable(0f) }
-    val scale = remember { Animatable(if (fromLink && !reduceMotion) LinkStartScale else 0.92f) }
+    // The lift goes with the preview, a moment before the card does.
+    val link = remember { lift }
+    val windowWidth = androidx.compose.ui.platform.LocalView.current.rootView.width
+    // After a rotation the link is elsewhere, and the card only fades.
+    val morphs = link != null && !reduceMotion && link.windowWidth == windowWidth
+    // 0 as the pressed link on its page, 1 as the preview.
+    val morph = remember { Animatable(if (morphs) 0f else 1f) }
+    val fade = remember { Animatable(if (morphs) 1f else 0f) }
+    val scale = remember {
+        Animatable(if (morphs) 1f else if (fromLink && !reduceMotion) LinkStartScale else 0.92f)
+    }
     // 0 as a card, 1 grown over the whole screen on its way to becoming the page.
     val grow = remember { Animatable(0f) }
     val coverAlpha by androidx.compose.animation.core.animateFloatAsState(
@@ -272,6 +290,10 @@ fun SpacePeekOverlay(
     DisposableEffect(requests) {
         onDispose { requests.endFullscreen() }
     }
+    // Back closes the card. The app's own handler for it can be older than the
+    // one of a page opened since, which would then take Back under the card.
+    val closeCard = remember { mutableStateOf({}) }
+    BackHandler(enabled = exit == null) { closeCard.value() }
     // Back leaves the video's full screen first, then the card, as in the
     // browser. Composed after the screen's own peek handler, so it wins.
     BackHandler(enabled = requests.isFullscreen) { requests.exitFullscreen() }
@@ -315,7 +337,10 @@ fun SpacePeekOverlay(
         if (exit != null) return@LaunchedEffect
         shown = true
         onShown()
-        if (reduceMotion) {
+        if (morphs) {
+            // Damping and stiffness of a 0.46 s spring, as on iOS.
+            scope.launch { morph.animateTo(1f, spring(dampingRatio = 0.86f, stiffness = 187f)) }
+        } else if (reduceMotion) {
             scope.launch { fade.animateTo(1f, tween(200)) }
             scope.launch { scale.animateTo(1f, tween(200)) }
         } else {
@@ -336,6 +361,15 @@ fun SpacePeekOverlay(
         if (exit != null) return
         exit = PeekExit.CLOSE
         onDismissing()
+        if (morphs) {
+            // Back into the link, and only gone once it lies there.
+            scope.launch {
+                launch { animate(dragY, 0f, animationSpec = tween(200)) { value, _ -> dragY = value } }
+                morph.animateTo(0f, spring(dampingRatio = 1f, stiffness = 380f))
+                onClose()
+            }
+            return
+        }
         scope.launch {
             launch { fade.animateTo(0f, tween(120, easing = LinearOutSlowInEasing)) }
             launch { scale.animateTo(if (fromLink && !reduceMotion) 0.55f else 0.92f, tween(120)) }
@@ -384,6 +418,8 @@ fun SpacePeekOverlay(
         }
     }
 
+    closeCard.value = { if (shown) close() }
+
     LaunchedEffect(closeRequest) {
         if (closeRequest > 0) close()
     }
@@ -397,6 +433,24 @@ fun SpacePeekOverlay(
     }
 
     val density = LocalDensity.current
+    // The raised link in the card's own space; the card lays it back down flat.
+    fun linkFrame(): androidx.compose.ui.geometry.Rect? {
+        val bounds = cardBounds ?: return null
+        val frame = link?.takeIf { morphs }?.frame ?: return null
+        val grow = if (exit == PeekExit.CLOSE) {
+            0f
+        } else {
+            LinkLift.raisedScale(frame.width(), frame.height(), density.density) - 1f
+        }
+        val dx = frame.width() * grow / 2
+        val dy = frame.height() * grow / 2
+        return androidx.compose.ui.geometry.Rect(
+            frame.left - dx - bounds.left,
+            frame.top - dy - bounds.top,
+            frame.right + dx - bounds.left,
+            frame.bottom + dy - bounds.top,
+        )
+    }
     val downClosePx = with(density) { 120.dp.toPx() }
     val upOpenPx = with(density) { 80.dp.toPx() }
     // The drag's range is dp too: clamped in raw pixels, a slow upward drag
@@ -514,23 +568,100 @@ fun SpacePeekOverlay(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(pageHeight)
-                    .shadow(
-                        elevation = if (growing) 0.dp else 24.dp,
-                        shape = pageShape,
-                        clip = false,
-                        ambientColor = Color.Black.copy(alpha = 0.35f),
-                        spotColor = Color.Black.copy(alpha = 0.35f),
-                    )
-                    .clip(pageShape)
-                    .background(cardColor),
+                    // The plate's own shadow, as long as the card is not a
+                    // plain shape the system can cast one for.
+                    .drawBehind {
+                        val p = morph.value
+                        val from = linkFrame() ?: return@drawBehind
+                        val strength = if (exit == PeekExit.CLOSE) 0f else 0.3f * (1f - morphSpread(p))
+                        if (link == null || strength <= 0f) return@drawBehind
+                        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+                        paint.color = link.fill
+                        paint.setShadowLayer(
+                            10.dp.toPx(), 0f, 5.dp.toPx(), (strength * 255).toInt() shl 24,
+                        )
+                        drawContext.canvas.nativeCanvas.run {
+                            save()
+                            translate(from.left * (1f - p), from.top * (1f - p))
+                            drawPath(
+                                morphPlate(link, from.width, from.height, size.width, size.height, p, this@drawBehind.density),
+                                paint,
+                            )
+                            restore()
+                        }
+                    }
+                    // The page keeps the card's size on its way out of the
+                    // link, so it never re-wraps: this only uncovers it.
+                    .graphicsLayer {
+                        val p = morph.value
+                        val from = linkFrame()
+                        val settled = p.coerceIn(0f, 1f)
+                        if (from != null) {
+                            translationX = from.left * (1f - p)
+                            translationY = from.top * (1f - p)
+                            // Nothing of the card before its place is known.
+                            this.alpha = 1f
+                        } else if (morphs && p < 1f) {
+                            this.alpha = 0f
+                        }
+                        shadowElevation = if (growing) {
+                            0f
+                        } else {
+                            24.dp.toPx() * settled * (if (from == null) 1f else morphSpread(p))
+                        }
+                        ambientShadowColor = Color.Black.copy(alpha = 0.35f)
+                        spotShadowColor = Color.Black.copy(alpha = 0.35f)
+                        this.shape = if (from == null || link == null || p == 1f) {
+                            pageShape
+                        } else if (morphSpread(p) < 1f) {
+                            PlateShape(morphPlate(link, from.width, from.height, size.width, size.height, p, this.density))
+                        } else {
+                            MorphShape(
+                                width = from.width + (size.width - from.width) * p,
+                                height = from.height + (size.height - from.height) * p,
+                                corner = morphCorner(settled, this.density),
+                            )
+                        }
+                        clip = true
+                    }
+                    .drawBehind {
+                        // As the link the card has its page's colour; the
+                        // preview's own comes in with the preview.
+                        val from = link?.takeIf { morphs }?.let { Color(it.fill) }
+                        drawRect(
+                            when {
+                                from == null -> cardColor
+                                !painted -> from
+                                else -> lerp(from, cardColor, morphEase(morph.value, 0.3f, 0.75f))
+                            },
+                            // A link can be wider than the card it becomes.
+                            size = androidx.compose.ui.geometry.Size(
+                                maxOf(size.width, linkFrame()?.width ?: 0f),
+                                maxOf(size.height, linkFrame()?.height ?: 0f),
+                            ),
+                        )
+                    },
             ) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val from = linkFrame() ?: return@graphicsLayer
+                            val p = morph.value
+                            val s = 1f + (from.width / size.width - 1f) * (1f - p)
+                            scaleX = s
+                            scaleY = s
+                            transformOrigin = TransformOrigin(0f, 0f)
+                            this.alpha = morphEase(p, 0.3f, 0.75f)
+                        },
+                ) {
                 // Until the page has painted, the card wears the chrome's own
                 // surface instead of a white sheet, so a dark site never
                 // flashes light on its way in.
                 // Until the page has painted the card wears the background of
                 // the page it came from, and the page then dissolves in over it.
                 if (pageAlpha < 1f) {
-                    Box(Modifier.matchParentSize().background(placeholderColor ?: zen.background))
+                    Box(Modifier.matchParentSize().background(link?.let { Color(it.fill) } ?: placeholderColor ?: zen.background))
                 }
                 key(peek.webViewGeneration) {
                     Box(Modifier.fillMaxSize().graphicsLayer { alpha = pageAlpha }) {
@@ -575,7 +706,7 @@ fun SpacePeekOverlay(
                         onExternalAppRequested = { appLabel, open ->
                             peek.viewModel.onExternalAppRequested(appLabel, open)
                         },
-                        onHitLongPress = { menu, _ ->
+                        onHitLongPress = { menu, _, _ ->
                             val link = menu.link
                             Haptics.perform(context, Haptics.Kind.LONG_PRESS)
                             // A web link peeks in the card when previews are
@@ -619,6 +750,31 @@ fun SpacePeekOverlay(
                         forceDarkSchedule = forceDarkSchedule,
                     )
                     }
+                }
+                }
+
+                // The link itself, until the page has taken its place.
+                if (morphs && link != null) {
+                    val picture = remember(link) { link.image.asImageBitmap() }
+                    Box(
+                        Modifier.matchParentSize().drawBehind {
+                            val p = morph.value
+                            val from = linkFrame() ?: return@drawBehind
+                            if (p >= 0.5f) return@drawBehind
+                            val zoom = 1f + (size.width / from.width - 1f) * p
+                            val width = from.width * zoom
+                            val height = from.height * zoom
+                            drawImage(
+                                picture,
+                                dstOffset = androidx.compose.ui.unit.IntOffset(
+                                    ((from.width + (size.width - from.width) * p - width) / 2).roundToInt(),
+                                    ((from.height + (size.height - from.height) * p - height) / 2).roundToInt(),
+                                ),
+                                dstSize = androidx.compose.ui.unit.IntSize(width.roundToInt(), height.roundToInt()),
+                                alpha = 1f - morphEase(p, 0.12f, 0.5f),
+                            )
+                        },
+                    )
                 }
 
                 // A link nobody can take (an app scheme with its app missing)
@@ -668,7 +824,8 @@ fun SpacePeekOverlay(
                 Modifier
                     .fillMaxWidth()
                     .height(PeekControlRow)
-                    .graphicsLayer { this.alpha = if (shown) 1f else 0f },
+                    // They belong to the finished card and come in as it settles.
+                    .graphicsLayer { this.alpha = if (shown) morphEase(morph.value, 0.7f, 1f) else 0f },
             ) {
                 Box(
                     Modifier
@@ -1023,6 +1180,79 @@ private class RevealShape(private val height: Float, private val corner: Float) 
             radiusY = corner,
         ),
     )
+}
+
+/** The part of the card uncovered so far, from its top-left corner. */
+private class MorphShape(
+    private val width: Float,
+    private val height: Float,
+    private val corner: Float,
+) : androidx.compose.ui.graphics.Shape {
+    override fun createOutline(
+        size: androidx.compose.ui.geometry.Size,
+        layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+        density: androidx.compose.ui.unit.Density,
+    ): androidx.compose.ui.graphics.Outline = androidx.compose.ui.graphics.Outline.Rounded(
+        androidx.compose.ui.geometry.RoundRect(
+            left = 0f,
+            top = 0f,
+            right = width.coerceAtLeast(0f),
+            bottom = height.coerceAtLeast(0f),
+            radiusX = corner,
+            radiusY = corner,
+        ),
+    )
+}
+
+/** The plate around a link's text while it fills out into the card. */
+private class PlateShape(private val path: android.graphics.Path) : androidx.compose.ui.graphics.Shape {
+    override fun createOutline(
+        size: androidx.compose.ui.geometry.Size,
+        layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+        density: androidx.compose.ui.unit.Density,
+    ): androidx.compose.ui.graphics.Outline =
+        androidx.compose.ui.graphics.Outline.Generic(path.asComposePath())
+}
+
+/** How far the plate has filled out: a full rectangle well before the card is there. */
+private fun morphSpread(progress: Float): Float = morphEase(progress, 0f, 0.4f)
+
+private fun morphCorner(settled: Float, density: Float): Float =
+    (LinkLift.CORNER_DP * (1f - settled) + PeekCorner.value * settled) * density
+
+/** The link's plate at [p], in the card's space; the link is [width] by [height] there. */
+private fun morphPlate(
+    link: LinkLift,
+    width: Float,
+    height: Float,
+    cardWidth: Float,
+    cardHeight: Float,
+    p: Float,
+    density: Float,
+): android.graphics.Path {
+    val nowWidth = width + (cardWidth - width) * p
+    val nowHeight = height + (cardHeight - height) * p
+    // The rows stay under the link's words, which grow with the card.
+    val zoom = 1f + (cardWidth / width - 1f) * p
+    val raised = width / link.image.width
+    val rows = link.rows.map {
+        PlateRow(
+            nowWidth / 2 + (it.left * raised - width / 2) * zoom,
+            nowHeight / 2 + (it.top * raised - height / 2) * zoom,
+            nowWidth / 2 + (it.right * raised - width / 2) * zoom,
+            nowHeight / 2 + (it.bottom * raised - height / 2) * zoom,
+        )
+    }
+    return platePath(
+        spreadRows(rows, nowWidth, nowHeight, morphSpread(p)),
+        morphCorner(p.coerceIn(0f, 1f), density),
+    )
+}
+
+/** 0 before [from], 1 after [to], smooth between them. */
+internal fun morphEase(value: Float, from: Float, to: Float): Float {
+    val t = ((value - from) / (to - from)).coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
 }
 
 /** How small a long-pressed link's card is as it leaves the finger. */
