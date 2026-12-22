@@ -114,6 +114,7 @@ import de.kjell.zencompanion.ui.screens.Fullscreen
 import de.kjell.zencompanion.ui.screens.ImageMenu
 import de.kjell.zencompanion.ui.screens.LinkMenu
 import de.kjell.zencompanion.ui.screens.MiniBrowserWebView
+import de.kjell.zencompanion.ui.screens.MovablePageView
 import de.kjell.zencompanion.ui.screens.NoticeBanner
 import de.kjell.zencompanion.ui.screens.PageRequests
 import de.kjell.zencompanion.ui.screens.SplitViewText
@@ -687,6 +688,7 @@ fun SpacePeekOverlay(
                         // The card answers the page's alert/confirm/prompt
                         // itself, as iOS does: nothing may cover the preview.
                         answerJavaScriptDialogsInline = true,
+                        holder = remember { MovablePageView().also { peek.viewHolder = it } },
                         onWebViewCreated = { peek.webView = it },
                         onWebViewReleased = { peek.webView = null },
                         onOpenPopup = { message, _ -> peek.openPopupInPlace(message) },
@@ -1296,7 +1298,7 @@ private class PeekRequests(private val context: Context) : PageRequests {
 
     override fun askDownload(view: WebView, download: BrowserDownload) = Unit
 
-    override fun installPageFileBridge(view: WebView) = Unit
+    override val pageFiles: PageFileBridge? = null
 
     override fun closePageFiles() = Unit
 

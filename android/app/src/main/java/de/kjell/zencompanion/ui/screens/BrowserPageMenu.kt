@@ -349,38 +349,6 @@ private fun MenuPage(
             )
         }
 
-        // The split actions, in a card of their own, apart from the page tools.
-        ZenListGroup {
-            if (splitActive) {
-                MenuRow(
-                    icon = Icons.Outlined.SwapHoriz,
-                    title = SplitViewText.swap,
-                    onClick = {
-                        onDismiss()
-                        onSwapSplit()
-                    },
-                )
-                MenuRow(
-                    icon = Icons.Outlined.HorizontalSplit,
-                    title = SplitViewText.separateTabs,
-                    onClick = {
-                        onDismiss()
-                        onSeparateSplit()
-                    },
-                )
-            } else {
-                MenuRow(
-                    icon = Icons.Outlined.CallSplit,
-                    title = SplitViewText.splitView,
-                    enabled = state.currentUrl.isNotEmpty() && state.pageError == null,
-                    onClick = {
-                        onDismiss()
-                        onSplitView()
-                    },
-                )
-            }
-        }
-
         if (canSendToDevice) {
             ZenListGroup {
                 MenuRow(
@@ -451,6 +419,38 @@ private fun MenuPage(
                     ),
                     trailing = translateTrailing,
                     onClick = onTranslateRow,
+                )
+            }
+        }
+
+        // The split actions, in a card of their own, apart from the page tools.
+        ZenListGroup {
+            if (splitActive) {
+                MenuRow(
+                    icon = Icons.Outlined.SwapHoriz,
+                    title = SplitViewText.swap,
+                    onClick = {
+                        onDismiss()
+                        onSwapSplit()
+                    },
+                )
+                MenuRow(
+                    icon = Icons.Outlined.HorizontalSplit,
+                    title = SplitViewText.separateTabs,
+                    onClick = {
+                        onDismiss()
+                        onSeparateSplit()
+                    },
+                )
+            } else {
+                MenuRow(
+                    icon = Icons.Outlined.CallSplit,
+                    title = SplitViewText.splitView,
+                    enabled = state.currentUrl.isNotEmpty() && state.pageError == null,
+                    onClick = {
+                        onDismiss()
+                        onSplitView()
+                    },
                 )
             }
         }

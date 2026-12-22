@@ -797,7 +797,6 @@ internal class PageFileBridge(
         return token
     }
 
-    @JavascriptInterface
     fun begin(token: String, name: String?, mimeType: String?): Boolean {
         val pending = synchronized(this) { expected.remove(token) } ?: return false
         val file = runCatching { PageFile.inDocument(context, pending.uri) }.getOrNull()
@@ -810,17 +809,14 @@ internal class PageFileBridge(
         return true
     }
 
-    @JavascriptInterface
     fun chunk(token: String, base64: String) {
         val current = synchronized(this) { open[token] } ?: return
         val written = runCatching { current.first.output.write(Base64.decode(base64, Base64.DEFAULT)) }
         if (written.isFailure) close(token, saved = false)
     }
 
-    @JavascriptInterface
     fun end(token: String) = close(token, saved = true)
 
-    @JavascriptInterface
     fun fail(token: String) {
         val pending = synchronized(this) { expected.remove(token) }
         if (pending != null) {
@@ -852,6 +848,31 @@ internal class PageFileBridge(
         val current = synchronized(this) { open.remove(token) } ?: return
         val kept = current.first.finish(saved)
         if (tell) onFinished(current.second, kept, if (kept) null else DownloadFailure.SAVE)
+    }
+}
+
+/**
+ * What the page itself calls: the file goes to the bridge of whoever shows the
+ * page now, since a preview's page can move into the browser as it is.
+ */
+internal class PageFileRelay(private val target: () -> PageFileBridge?) {
+    @JavascriptInterface
+    fun begin(token: String, name: String?, mimeType: String?): Boolean =
+        target()?.begin(token, name, mimeType) ?: false
+
+    @JavascriptInterface
+    fun chunk(token: String, base64: String) {
+        target()?.chunk(token, base64)
+    }
+
+    @JavascriptInterface
+    fun end(token: String) {
+        target()?.end(token)
+    }
+
+    @JavascriptInterface
+    fun fail(token: String) {
+        target()?.fail(token)
     }
 }
 

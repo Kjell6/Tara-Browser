@@ -422,10 +422,12 @@ class OpenPagesStore(
         openerId: String? = null,
         privateProfile: String? = null,
         activates: Boolean = true,
+        /** A preview that becomes a page keeps its own. */
+        id: String = UUID.randomUUID().toString(),
     ): OpenPage {
         val page = OpenPage(
             privateProfile = privateProfile,
-            id = UUID.randomUUID().toString(),
+            id = id,
             url = url,
             title = title,
             lastUsedAt = now(),

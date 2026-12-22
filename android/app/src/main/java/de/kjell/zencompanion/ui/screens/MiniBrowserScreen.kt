@@ -4881,6 +4881,11 @@ private fun PageStack(
                         ) {
                             key(session.webViewGeneration) {
                                 MiniBrowserWebView(
+                                    // A preview that became this page brings its view.
+                                    holder = remember {
+                                        session.viewHolder?.takeIf { it.isMoving }
+                                            ?: MovablePageView().also { session.viewHolder = it }
+                                    },
                                     privateProfile = session.privateProfile,
                                     privateLockId = session.privateLockId,
                                     certificateExceptions = session.permissions,

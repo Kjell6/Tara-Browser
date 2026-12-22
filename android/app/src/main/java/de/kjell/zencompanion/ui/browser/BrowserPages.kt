@@ -38,6 +38,7 @@ import de.kjell.zencompanion.ui.BrowserRepository
 import de.kjell.zencompanion.ui.browser.translation.PageTranslationFactory
 import de.kjell.zencompanion.ui.browser.translation.PageTranslator
 import de.kjell.zencompanion.ui.components.openURLInApp
+import de.kjell.zencompanion.ui.screens.MovablePageView
 import de.kjell.zencompanion.ui.screens.pageHost
 import de.kjell.zencompanion.util.PageTitle
 import de.kjell.zencompanion.util.moveOver
@@ -46,6 +47,7 @@ import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
+import java.util.UUID
 import kotlin.coroutines.resume
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
@@ -119,6 +121,8 @@ class PageSession(
     }
 
     var webView by mutableStateOf<WebView?>(null)
+    /** Keeps the view above while it moves from a preview into the browser. */
+    internal var viewHolder: MovablePageView? = null
     /**
      * A title the page changed after it loaded. WebChromeClient reports a
      * title only while the document loads, so the page script's translated
@@ -505,20 +509,7 @@ class BrowserPages(
             initialPageZoom = zoom,
         )
         val id = page.id
-        viewModel.onPageChange = { url, title -> store.update(id, url, title) }
-        // The page's zoom stays with it: the menu's own changes are written
-        // down, so a restart and a fresh WebView bring the same zoom back.
-        viewModel.onPageZoomChange = { next -> store.updateZoom(id, next) }
-        if (page.zoom == null) store.updateZoom(id, zoom)
-        // The desktop choice stays with the page the same way.
-        viewModel.onPageDesktopChange = { next -> store.updateDesktop(id, next) }
-        if (page.desktop == null) store.updateDesktop(id, desktop)
-        viewModel.onPinStarted = { url -> store.markPinned(id, url) }
-        viewModel.onPinFailed = { store.unmarkPinned(id) }
-        viewModel.onPinned = { url ->
-            store.pinned(id, url, PageTitle::sameDocument)
-            sessions[id]?.let(::holdReleasedShot)
-        }
+        connectToStore(viewModel, page)
         val session = PageSession(
             id,
             viewModel,
@@ -535,6 +526,25 @@ class BrowserPages(
             session.lastVisit = historyAddress(page.url)
         }
         return session
+    }
+
+    /** What the page's chrome changes is written down with the page. */
+    private fun connectToStore(viewModel: MiniBrowserViewModel, page: OpenPage) {
+        val id = page.id
+        viewModel.onPageChange = { url, title -> store.update(id, url, title) }
+        // The page's zoom stays with it: the menu's own changes are written
+        // down, so a restart and a fresh WebView bring the same zoom back.
+        viewModel.onPageZoomChange = { next -> store.updateZoom(id, next) }
+        if (page.zoom == null) store.updateZoom(id, viewModel.state.value.pageZoom)
+        // The desktop choice stays with the page the same way.
+        viewModel.onPageDesktopChange = { next -> store.updateDesktop(id, next) }
+        if (page.desktop == null) store.updateDesktop(id, viewModel.state.value.requestsDesktopSite)
+        viewModel.onPinStarted = { url -> store.markPinned(id, url) }
+        viewModel.onPinFailed = { store.unmarkPinned(id) }
+        viewModel.onPinned = { url ->
+            store.pinned(id, url, PageTitle::sameDocument)
+            sessions[id]?.let(::holdReleasedShot)
+        }
     }
 
     /** Opens a page and puts it on screen. */
@@ -598,7 +608,8 @@ class BrowserPages(
         lift: LinkLift? = null,
     ) {
         endPeek()
-        val id = "peek-${System.nanoTime()}"
+        // A page's own kind of id: opened in a split, the preview becomes one.
+        val id = UUID.randomUUID().toString()
         val viewModel = MiniBrowserViewModel(
             repository = repository,
             initialUrl = url,
@@ -609,7 +620,14 @@ class BrowserPages(
             initialDesktopSite = desktopSiteDefault,
             initialPageZoom = pageZoomDefault,
         )
-        val session = PageSession(id, viewModel, url, translationFactory, translationScope)
+        val session = PageSession(
+            id,
+            viewModel,
+            url,
+            translationFactory,
+            translationScope,
+            isActive = { peek?.id == id || active?.id == id },
+        )
         session.opensWithSearch = false
         // A link from a private page is previewed privately, in that page's
         // own profile, so it sees the same sign-ins and leaves nothing behind.
@@ -854,21 +872,31 @@ class BrowserPages(
         peekAnchor = null
         peekLift?.release()
         peekLift = null
-        preview.viewModel.commitPendingPinSave()
-        preview.webView?.pausePage()
-        val page = open(
+        val page = store.open(
             url,
             title,
-            openedFromSpace = false,
             openerId = openerId,
-            profile = preview.privateProfile,
+            privateProfile = preview.privateProfile,
             activates = false,
+            id = preview.id,
         )
+        // It is the page from now on, just as it is: scrolled, filled in, with
+        // its own way back.
+        connectToStore(preview.viewModel, page)
+        sessions[page.id] = preview
+        if (preview.isPrivate) {
+            preview.lockOwner = page.id
+            PrivateTabLock.didOpenPrivately(page.id, opener = openerId)
+        }
+        preview.viewHolder?.beginMove()
         val previousTabIds = activeTabPageIds()
         val previousSplits = store.splits.value
         val split = store.makeSplit(firstId = openerId, secondId = page.id) ?: return null
         finishSplitChange(previousTabIds)
         pictureSeparatedPages(previousSplits)
+        // Loaded as a preview, it is visited and kept as a page from here on.
+        // One still loading says so itself once it is done.
+        if (preview.webView != null && !preview.viewModel.state.value.isLoading) pageLoaded(preview)
         return split
     }
 

@@ -16,6 +16,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -61,6 +62,44 @@ class BrowserPagesSplitTests {
         val liveIds = pages.live.map { it.id }.toSet()
         assertTrue(opener.id in liveIds)
         assertTrue(second!!.id in liveIds)
+    }
+
+    @Test
+    fun theLinkPreviewItselfBecomesTheOtherHalf() {
+        val (pages, store) = browser()
+        val opener = pages.open(a, title = "A")
+        pages.startPeek(b, title = "B", origin = PeekOrigin.Link(opener))
+        val preview = pages.peek!!
+        preview.viewModel.onCurrentUrlChange(c)
+        preview.viewModel.zoomIn()
+        val zoom = preview.viewModel.state.value.pageZoom
+
+        val split = pages.openPeekInSplit()!!
+
+        // The same live page, where the reader had got to in it.
+        assertSame(preview, pages.session(split.secondId))
+        assertEquals(preview.id, split.secondId)
+        assertEquals(c, store.page(split.secondId)?.url)
+        assertEquals(zoom, store.page(split.secondId)?.zoom)
+        // From now on what changes in it is the page's.
+        preview.viewModel.onCurrentUrlChange(a)
+        assertEquals(a, store.page(split.secondId)?.url)
+        preview.viewModel.zoomIn()
+        assertEquals(preview.viewModel.state.value.pageZoom, store.page(split.secondId)?.zoom)
+    }
+
+    @Test
+    fun aPrivatePreviewInASplitGoesByItsOwnLock() {
+        val (pages, store) = browser()
+        val opener = pages.open(a, title = "A", profile = "p1")
+        pages.startPeek(b, title = "B", origin = PeekOrigin.Link(opener))
+        val preview = pages.peek!!
+        assertEquals(opener.id, preview.privateLockId)
+
+        val split = pages.openPeekInSplit()!!
+
+        assertEquals("p1", store.page(split.secondId)?.privateProfile)
+        assertEquals(split.secondId, preview.privateLockId)
     }
 
     @Test

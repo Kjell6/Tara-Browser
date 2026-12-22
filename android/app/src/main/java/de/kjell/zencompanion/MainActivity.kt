@@ -906,17 +906,8 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
                     null
                 } else {
                     {
-                        // The other half loads the link again too, and takes
-                        // the preview's spot along the same way.
-                        val previewView = peek.webView
-                        peekScope.launch {
-                            val handover = previewView?.let { ScrollHandover.anchor(it) }
-                            if (pages.peek !== peek) return@launch
-                            val split = pages.openPeekInSplit() ?: return@launch
-                            val page = pages.session(split.secondId) ?: return@launch
-                            if (handover == null) return@launch
-                            carryReadingSpot(page, handover) { pages.store.isOnScreen(page.id) }
-                        }
+                        // The preview is the other half as it is.
+                        pages.openPeekInSplit()
                     }
                 },
                 onOpen = {

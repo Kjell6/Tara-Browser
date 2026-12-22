@@ -57,7 +57,6 @@ import de.kjell.zencompanion.ui.browser.BrowserPrompt
 import de.kjell.zencompanion.ui.browser.CreateDownloadDocument
 import de.kjell.zencompanion.ui.browser.DownloadFailure
 import de.kjell.zencompanion.ui.browser.DownloadTarget
-import de.kjell.zencompanion.ui.browser.PAGE_FILE_BRIDGE
 import de.kjell.zencompanion.ui.browser.PageFileBridge
 import de.kjell.zencompanion.ui.browser.PageSession
 import de.kjell.zencompanion.ui.browser.announcedDownloadName
@@ -80,7 +79,8 @@ internal interface PageRequests {
     fun download(view: WebView, download: BrowserDownload)
     /** Asks the reader first, the way a page's own download does. */
     fun askDownload(view: WebView, download: BrowserDownload)
-    fun installPageFileBridge(view: WebView)
+    /** Takes the files the page reads itself; null where nothing is downloaded. */
+    val pageFiles: PageFileBridge?
     /** The page left its document or its WebView: its unfinished files end. */
     fun closePageFiles()
     fun chooseFiles(callback: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams): Boolean
@@ -310,7 +310,7 @@ internal class BrowserPageRequests(
     }
 
     private fun requestsFor(session: PageSession): PageRequests = object : PageRequests {
-        private val pageFiles = PageFileBridge(context, downloads) { taskId, saved, reason ->
+        override val pageFiles = PageFileBridge(context, downloads) { taskId, saved, reason ->
             if (saved) {
                 BrowserDownloadCentre.pageFileSaved(taskId)
             } else {
@@ -361,10 +361,6 @@ internal class BrowserPageRequests(
 
         override fun httpLogin(prompt: BrowserPrompt.HttpLogin) {
             session.prompts += prompt
-        }
-
-        override fun installPageFileBridge(view: WebView) {
-            view.addJavascriptInterface(pageFiles, PAGE_FILE_BRIDGE)
         }
 
         override fun closePageFiles() = pageFiles.closeAll()
