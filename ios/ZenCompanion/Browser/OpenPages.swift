@@ -363,6 +363,8 @@ final class OpenPagesStore: MiniBrowserPageHost {
     @ObservationIgnored private let closedPages: ClosedPagesStore
     /// Page ids in the order the address bar swipes through, while switching.
     private var switchingOrder: [String]?
+    /// What it was before a swipe back to an opener moved that one.
+    private var orderBeforeReturning: [String]?
     @ObservationIgnored private var switchingRelease: Task<Void, Never>?
     @ObservationIgnored private let makeModel: @MainActor (URL?) -> MiniBrowserModel
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
@@ -554,7 +556,14 @@ final class OpenPagesStore: MiniBrowserPageHost {
         guard let leaving = tabID(for: id), let opener = tabID(for: openerID), leaving != opener else { return }
         var order = deckTabs.map(\.id).filter { $0 != opener }
         order.insert(opener, at: order.firstIndex(of: leaving) ?? order.endIndex)
+        orderBeforeReturning = switchingOrder
         switchingOrder = order
+    }
+
+    /// The swipe back let go too early: the tabs stand as they did before it.
+    func cancelReturning() {
+        switchingOrder = orderBeforeReturning
+        orderBeforeReturning = nil
     }
 
     /// A swipe ended. A page stayed on for a moment becomes the most recent

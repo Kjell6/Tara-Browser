@@ -297,6 +297,11 @@ final class OpenPagesTests: XCTestCase {
         pages.beginReturning(from: linked.id, to: opener.id)
         XCTAssertEqual(pages.neighbours.previous?.id, opener.id)
 
+        // Let go too early: the tab before is the one it was.
+        pages.cancelReturning()
+        XCTAssertEqual(pages.neighbours.previous?.id, other.id)
+
+        pages.beginReturning(from: linked.id, to: opener.id)
         pages.activate(opener.id)
         pages.close(linked.id)
         pages.releaseSwitchingOrder()

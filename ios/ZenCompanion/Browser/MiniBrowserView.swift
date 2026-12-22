@@ -3097,7 +3097,8 @@ private extension MiniBrowserView {
     /// the button's, once the page has no history left.
     private var returnSwipeOpener: OpenPage? {
         guard activeSplit == nil, !isSettingUpSplit, !model.canGoBack, !showOverview, !pageFloats,
-              !addressEditing, !model.menuExpanded, !peeking, pageSwipe == 0,
+              !addressEditing, !model.menuExpanded, model.readerArticle == nil, pages.peek == nil,
+              !peeking, pageSwipe == 0,
               let openerID = pages.active?.openerID else { return nil }
         return pages.page(openerID)
     }
@@ -3117,8 +3118,9 @@ private extension MiniBrowserView {
     private func finishReturnSwipe(completes: Bool, velocity: CGFloat) {
         guard let id = returningPageID else { return }
         returningPageID = nil
-        // The page may have closed itself under the finger.
-        let opener = pages.activeID == id ? pages.active?.openerID.flatMap(pages.page) : nil
+        // Under the finger the page may have closed itself, or moved on and
+        // have a history of its own now.
+        let opener = pages.activeID == id && !model.canGoBack ? pages.active?.openerID.flatMap(pages.page) : nil
         let target: PageSwipeEnd.Target = completes ? opener.map { .page($0.id) } ?? .stay : .stay
         finishSwipe(PageSwipeEnd(target: target, direction: 1, velocity: velocity), closing: id)
     }
@@ -3136,6 +3138,7 @@ private extension MiniBrowserView {
                 pageSwipe = 0
             } completion: {
                 guard pageSwipe == 0 else { return }
+                if closing != nil { pages.cancelReturning() }
                 peeking = false
                 revealingNewPage = false
             }
@@ -3165,12 +3168,15 @@ private extension MiniBrowserView {
             withTransaction(transaction) {
                 switch end.target {
                 case .page(let id):
+                    if let closing {
+                        pages.releaseSwitchingOrder()
+                        // Another tab came up during the slide, or the opener
+                        // is gone: nothing closes.
+                        guard pages.activeID == closing, pages.page(id) != nil else { break }
+                    }
                     holdSplitSwipePicture(of: id)
                     activateSwiped(id)
-                    if let closing {
-                        pages.close(closing)
-                        pages.releaseSwitchingOrder()
-                    }
+                    if let closing { pages.close(closing) }
                 case .newPage: pages.open(url: nil)
                 case .stay: break
                 }

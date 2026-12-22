@@ -65,6 +65,22 @@ final class SplitViewUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Page C"].exists)
     }
 
+    func testSwipingBackFromALinksNewTabInLandscape() throws {
+        app.launchEnvironment["TARA_UI_TEST_OPEN"] = server.pageA
+        app.launch()
+        let link = app.links["New tab to C"]
+        XCTAssertTrue(link.waitForExistence(timeout: 20))
+        link.tap()
+        XCTAssertTrue(app.staticTexts["Page C"].waitForExistence(timeout: 8), app.debugDescription)
+        // The sensor housing on the left.
+        XCUIDevice.shared.orientation = .landscapeLeft
+        Thread.sleep(forTimeInterval: 2)
+        attach("landscape")
+        swipeFromLeftEdge(to: 0.8, holding: 0)
+        XCTAssertTrue(app.staticTexts["Page A"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.staticTexts["Page C"].waitForNonExistence(timeout: 5))
+    }
+
     private func swipeFromLeftEdge(to end: CGFloat, holding: TimeInterval) {
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.002, dy: 0.5)).press(
             forDuration: 0.05,
