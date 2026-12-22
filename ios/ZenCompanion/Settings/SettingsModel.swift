@@ -368,7 +368,7 @@ final class SettingsModel {
         self.browserControlsMode = BrowserControlsMode.stored(in: preferences)
         self.tabLayout = TabLayout.stored(in: preferences)
         self.pageZoom = Self.loadPageZoom(preferences)
-        self.requestDesktopSite = preferences.bool(PreferenceKeys.requestDesktopSite, scope: .standard)
+        self.requestDesktopSite = DesktopSiteSetting.stored(in: preferences)
         self.linkPreviews = LinkPreviewsSetting.enabled(in: preferences)
         self.translationTargetLanguage =
             preferences.string(PreferenceKeys.translationTargetLanguage, scope: .standard) ?? ""

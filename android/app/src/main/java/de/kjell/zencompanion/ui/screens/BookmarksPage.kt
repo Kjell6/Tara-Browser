@@ -37,7 +37,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DriveFileMove
@@ -214,8 +213,6 @@ internal fun BookmarksPage(
     /** Opens a bookmark in the mini-browser, exactly like a tab row. */
     onOpenUrl: (String, String?) -> Unit,
     modifier: Modifier = Modifier,
-    /** Set when the page is opened on its own (a sheet): shows a close button. */
-    onClose: (() -> Unit)? = null,
     /** The page is the one on screen: only then does it go to the network. */
     isActive: Boolean = true,
 ) {
@@ -346,7 +343,6 @@ internal fun BookmarksPage(
                 newFolderParentId = null
                 showNewFolder = true
             },
-            onClose = onClose,
         )
 
         state.errorRes?.let { errorRes ->
@@ -596,7 +592,6 @@ private fun BookmarksHeader(
     source: BookmarksSource,
     canAddFolders: Boolean,
     onNewFolder: () -> Unit,
-    onClose: (() -> Unit)?,
 ) {
     val ink = MaterialTheme.colorScheme.onSurface
     val colors = LocalZenColors.current
@@ -634,22 +629,6 @@ private fun BookmarksHeader(
                 Icon(
                     imageVector = Icons.Outlined.CreateNewFolder,
                     contentDescription = stringResource(R.string.bookmarks_new_folder),
-                )
-            }
-        }
-        if (onClose != null) {
-            FilledTonalIconButton(
-                onClick = onClose,
-                modifier = Modifier.size(48.dp),
-                shapes = IconButtonDefaults.shapes(),
-                colors = IconButtonDefaults.filledTonalIconButtonColors(
-                    containerColor = colors.lift,
-                    contentColor = ink,
-                ),
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Close,
-                    contentDescription = stringResource(R.string.common_done),
                 )
             }
         }

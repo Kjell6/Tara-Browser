@@ -548,7 +548,10 @@ final class MiniBrowserModelTests: XCTestCase {
 
     /// Desktop mode ignores the viewport, so it keeps WebKit's own page zoom.
     func testDesktopModeZoomsWithPageZoom() {
-        let (model, _) = makeModel(initialURL: nil)
+        let preferences = FakePreferences()
+        // Not the device's default: an iPad starts with the desktop site.
+        preferences.setBool(false, PreferenceKeys.requestDesktopSite, scope: .standard)
+        let (model, _) = makeModel(initialURL: nil, preferences: preferences)
         model.toggleDesktopSite()
         let webView = WKWebView(frame: .zero)
         model.webView = webView
@@ -559,7 +562,10 @@ final class MiniBrowserModelTests: XCTestCase {
 
     /// A woken page gets a new web view, and gets the page's zoom again.
     func testAWokenPageGetsItsZoomAgain() {
-        let (model, _) = makeModel(initialURL: nil)
+        let preferences = FakePreferences()
+        // Not the device's default: an iPad starts with the desktop site.
+        preferences.setBool(false, PreferenceKeys.requestDesktopSite, scope: .standard)
+        let (model, _) = makeModel(initialURL: nil, preferences: preferences)
         model.applyPageZoomSetting(1.2)
 
         let woken = WKWebView(frame: .zero)
@@ -593,6 +599,8 @@ final class MiniBrowserModelTests: XCTestCase {
     /// before pages kept a choice starts at the reader's setting.
     func testRestoredPageKeepsItsOwnDesktopChoice() {
         let preferences = FakePreferences()
+        // Not the device's default: an iPad starts with the desktop site.
+        preferences.setBool(false, PreferenceKeys.requestDesktopSite, scope: .standard)
         let (fresh, _) = makeModel(initialURL: URL(string: "https://example.com"), preferences: preferences)
         XCTAssertFalse(fresh.requestsDesktopSite)
 
@@ -606,7 +614,10 @@ final class MiniBrowserModelTests: XCTestCase {
     }
 
     func testDesktopSiteTogglesWithoutAWebView() {
-        let (model, _) = makeModel(initialURL: URL(string: "https://example.com"))
+        let preferences = FakePreferences()
+        // Not the device's default: an iPad starts with the desktop site.
+        preferences.setBool(false, PreferenceKeys.requestDesktopSite, scope: .standard)
+        let (model, _) = makeModel(initialURL: URL(string: "https://example.com"), preferences: preferences)
         XCTAssertFalse(model.requestsDesktopSite)
         model.toggleDesktopSite()
         XCTAssertTrue(model.requestsDesktopSite)

@@ -3,8 +3,7 @@ import UIKit
 import UniformTypeIdentifiers
 
 /// A bookmarks page: one per source that is on, before the first space in the
-/// pager, and the same page as a sheet when there is no pager (signed out, no
-/// spaces).
+/// pager, or before the page that stands in for the spaces.
 ///
 /// A plain list of favicon-and-title rows. An open folder becomes a card that
 /// holds its own row and its contents; a folder open inside it is a card
@@ -20,8 +19,6 @@ struct BookmarksPageView: View {
     /// sources have a page.
     var title: String = String(localized: "bookmarks.title")
     var onOpen: (BookmarkRow) -> Void = { _ in }
-    var onClose: (() -> Void)? = nil
-    var drawsBackground = false
     var isActive = true
 
     @State private var model: BookmarksModel
@@ -71,16 +68,12 @@ struct BookmarksPageView: View {
         scheme: ColorScheme,
         title: String = String(localized: "bookmarks.title"),
         onOpen: @escaping (BookmarkRow) -> Void = { _ in },
-        onClose: (() -> Void)? = nil,
-        drawsBackground: Bool = false,
         isActive: Bool = true
     ) {
         _model = State(initialValue: model)
         self.scheme = scheme
         self.title = title
         self.onOpen = onOpen
-        self.onClose = onClose
-        self.drawsBackground = drawsBackground
         self.isActive = isActive
     }
 
@@ -104,11 +97,6 @@ struct BookmarksPageView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background {
-            if drawsBackground {
-                Palette.background(scheme).ignoresSafeArea()
-            }
-        }
         .task(id: isActive) { await model.setActive(isActive) }
         .onDisappear { Task { await model.setActive(false) } }
         // A write from the Share Extension lands in another process: coming
@@ -172,10 +160,6 @@ struct BookmarksPageView: View {
                     folderParentID = nil
                     isAddingFolder = true
                 }
-            }
-
-            if let onClose {
-                GlassIconButton(systemName: "xmark", scheme: scheme, label: "common.done", action: onClose)
             }
         }
         .padding(.leading, Self.sideMargin + Self.rowPadding)

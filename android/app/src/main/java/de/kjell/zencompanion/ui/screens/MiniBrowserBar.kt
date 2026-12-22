@@ -4,6 +4,7 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.detectTapGestures
 import android.content.ClipData
+import de.kjell.zencompanion.util.Haptics
 import java.text.BreakIterator
 import android.content.ClipboardManager
 import androidx.compose.runtime.DisposableEffect
@@ -1440,6 +1441,21 @@ private fun SwipeableNavBar(
         val span = current.span()
         return if (span > 0f) current.offset() * (barWidth + gap) / span else current.offset()
     }
+    // On a wide screen (a tablet, a phone held sideways) the bar ends far from
+    // the screen's edges. What waits beside it would pop up in the middle of
+    // the page and vanish there again, so there the bars fade into each other
+    // and a new page brings no pill.
+    val floatMargin = with(LocalDensity.current) { 120.dp.toPx() }
+    fun floats(): Boolean = barWidth > 0 && current.span() - barWidth > floatMargin
+    fun progress(): Float {
+        val span = current.span()
+        return if (span > 0f) (abs(current.offset()) / span).coerceIn(0f, 1f) else 0f
+    }
+    fun peekAlpha(): Float = when {
+        current.offset() == 0f -> 0f
+        floats() -> progress()
+        else -> 1f
+    }
     SwipeTouchArea(
         swipe = swipe,
         allowsUp = true,
@@ -1451,14 +1467,14 @@ private fun SwipeableNavBar(
                 peek,
                 Modifier.graphicsLayer {
                     translationX = barOffset() - (barWidth + gap)
-                    alpha = if (current.offset() == 0f) 0f else 1f
+                    alpha = peekAlpha()
                 },
             )
         }
         if (peeks) swipe.next?.let { peek ->
             if (peek.url == null) {
                 NewPagePill(
-                    width = { (-barOffset() - gap).coerceAtLeast(0f) },
+                    width = { if (floats()) 0f else (-barOffset() - gap).coerceAtLeast(0f) },
                     start = { barOffset() + barWidth + gap },
                 )
             } else {
@@ -1466,12 +1482,17 @@ private fun SwipeableNavBar(
                     peek,
                     Modifier.graphicsLayer {
                         translationX = barOffset() + barWidth + gap
-                        alpha = if (current.offset() == 0f) 0f else 1f
+                        alpha = peekAlpha()
                     },
                 )
             }
         }
-        Box(Modifier.graphicsLayer { translationX = barOffset() }) { bar() }
+        Box(
+            Modifier.graphicsLayer {
+                translationX = barOffset()
+                alpha = if (floats()) 1f - progress() else 1f
+            },
+        ) { bar() }
     }
 }
 
@@ -2203,6 +2224,7 @@ private fun Dock(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val zen = LocalZenColors.current
+        val context = LocalContext.current
         val pagesDescription = pluralStringResource(R.plurals.browser_page_count, pageCount, pageCount)
         DockButton(
             icon = Icons.Outlined.Add,
@@ -2229,7 +2251,10 @@ private fun Dock(
                 height = PagePlusHeight,
                 iconSize = PageDockIcon,
                 emphasized = true,
-                onClick = onNewPage,
+                onClick = {
+                    Haptics.perform(context, Haptics.Kind.IMPACT)
+                    onNewPage()
+                },
             )
         } else {
             LeaveBrowserButton(ink = ink, side = PageDockSide, iconSize = PageDockIcon, onClick = onClose)
@@ -2319,6 +2344,8 @@ internal fun OverviewDock(
     val side = lerp(DockSide, PageDockSide, p)
     val glyph = lerp(24.dp, PageDockIcon, p)
 
+    val context = LocalContext.current
+
     /** A tap opens a new page. */
     val plus: @Composable () -> Unit = {
         DockButton(
@@ -2330,7 +2357,10 @@ internal fun OverviewDock(
             iconSize = glyph,
             container = fill,
             emphasized = true,
-            onClick = onNewPage,
+            onClick = {
+                Haptics.perform(context, Haptics.Kind.IMPACT)
+                onNewPage()
+            },
         )
     }
 

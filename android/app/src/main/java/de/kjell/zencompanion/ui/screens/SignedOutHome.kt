@@ -63,7 +63,7 @@ private const val DemoTapWindowMs = 2_000L
  * The home screen without an account: the same layout as the spaces screen,
  * six essentials and four tab rows as a wireframe, and the sign-in prompt below
  * them. The browser's own chrome carries History and Settings, so no action
- * bar sits on top. No space switcher: it needs an account.
+ * bar sits on top. The bookmarks pages sit beside it in the same pager.
  */
 @Composable
 internal fun SignedOutHome(

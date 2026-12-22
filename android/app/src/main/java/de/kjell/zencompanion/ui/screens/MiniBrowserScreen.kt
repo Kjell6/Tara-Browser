@@ -352,6 +352,8 @@ fun MiniBrowserScreen(
     minimalChrome: Boolean = false,
     /** How the open pages are arranged: the app switcher or a two-column grid. */
     tabLayout: TabLayout = TabLayout.APP_SWITCHER,
+    /** A pinch in the tab switcher chose the other layout. */
+    onSetTabLayout: (TabLayout) -> Unit = {},
     /** A long press on a link previews it; off falls back to the plain menu. */
     linkPreviews: Boolean = true,
     /** Sends the current page to another device of this account. */
@@ -724,18 +726,20 @@ fun MiniBrowserScreen(
         val eased = 1f - (1f - progress).pow(1.7f)
         val appearing = ((progress - 0.03f) / 0.52f).coerceIn(0f, 1f)
         val scale = 1f - (1f - card.scale) * eased
-        // A grid cell cuts more off than the bar's strip; the bottom that
-        // still shows stays with the finger.
-        val extraCut = (card.cut - bottomBand) * eased
+        // The whole page under the finger, bottom edge with it, the way it
+        // goes into the app switcher: a grid cell's cut, taken from the
+        // bottom while the finger goes up, pulled the page down against it.
+        // The landing cuts it to the cell (see `landOnCard`).
+        val dragCut = min(card.cut, bottomBand)
         // The page's corner is the card's from the first point on.
         floatCorner = card.corner
         floatCardScale = card.scale
         // All of these in this frame: a launch per pointer event queued them
         // behind each other, and the page trailed the finger.
         poseX.snap(translation.x * 0.6f)
-        poseY.snap(min(0f, translation.y) + extraCut * scale)
+        poseY.snap(min(0f, translation.y))
         poseScale.snap(scale)
-        poseBandCut.snap(card.cut * eased)
+        poseBandCut.snap(dragCut * eased)
         poseLift.snap(eased)
         overviewReveal.snap(appearing * appearing * (3f - 2f * appearing))
         chromeAlpha.snap(1f - ((progress - 0.1f) / 0.3f).coerceIn(0f, 1f))
@@ -1302,6 +1306,7 @@ fun MiniBrowserScreen(
                         spaces = allSpaces,
                         saveKind = saveKind,
                         tabLayout = tabLayout,
+                        onSetTabLayout = onSetTabLayout,
                         gridFrames = gridFrames,
                         hiddenCardId = hiddenCardId,
                         expandingCardId = expandingCardId,

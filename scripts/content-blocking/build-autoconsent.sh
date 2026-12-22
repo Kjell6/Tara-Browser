@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the cookie banner script from DuckDuckGo's autoconsent (MPL-2.0) and
 # copies it into both apps. Run it to move to a new autoconsent release:
-#   scripts/content-blocking/build-autoconsent.sh 16.61.0
+#   scripts/content-blocking/build-autoconsent.sh 19.4.0
 set -euo pipefail
 version="${1:?usage: build-autoconsent.sh <autoconsent version>}"
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -16,7 +16,7 @@ npm install --silent --no-audit --no-fund "@duckduckgo/autoconsent@$version" esb
 npx esbuild entry.js --bundle --format=iife --target=es2019 --minify --legal-comments=none --outfile=bundle.js >/dev/null
 
 header="/* DuckDuckGo autoconsent $version, MPL-2.0: https://github.com/duckduckgo/autoconsent
-   Source of this build: scripts/content-blocking in the Z-Sync repository. */"
+   Source of this build: scripts/content-blocking in the Tara Browser repository. */"
 for out in "$root/ios/ZenCompanion/Browser/ContentBlocking/autoconsent.js" \
            "$root/android/app/src/main/assets/content-blocking/autoconsent.js"; do
     mkdir -p "$(dirname "$out")"

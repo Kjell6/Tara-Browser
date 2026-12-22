@@ -390,8 +390,8 @@ internal val COSMETIC_SCRIPT = """
 /**
  * Wraps the autoconsent bundle so it does nothing on the sites in [skip]. The
  * check uses the top page's host, which frames read from `ancestorOrigins`.
- * [mode] selects the banner answer: accept switches the bundle's auto action
- * to opt-in, and teaches its heuristic detector how to take that path.
+ * [mode] selects the banner answer, which the bundle reads from
+ * `taraCookieMode` (see `scripts/content-blocking/autoconsent-entry.js`).
  */
 internal fun consentScriptSource(
     bundle: String,
@@ -409,23 +409,6 @@ internal fun consentScriptSource(
           } catch (e) {}
           host = host.toLowerCase().replace(/^www\./, '');
           if (skip.indexOf(host) !== -1) return;
-    """.trimIndent() + "\n" + acceptingSource(bundle, mode) + "\n})();"
-}
-
-/**
- * The bundle with its auto action on opt-in. Known consent managers already
- * implement opt-in; the heuristic detector only implements opt-out, so its own
- * method is replaced to click the button it classified as "accept". Should a
- * later bundle no longer contain those exact strings, it runs unchanged; a test
- * checks the bundled one. The iOS app does the same.
- */
-private fun acceptingSource(bundle: String, mode: CookieBannerMode): String {
-    if (mode != CookieBannerMode.ACCEPT) return bundle
-    val rest = """openCmp(){throw new Error("Not Implemented")}async test(){let e=this.getTargetButton()"""
-    return bundle
-        .replace("""autoAction:"optOut",isMainWorld""", """autoAction:"optIn",isMainWorld""")
-        .replace(
-            """optIn(){throw new Error("Not Implemented")}$rest""",
-            """optIn(){let e=this.popups[0],t=e&&e.buttons.find(function(i){return i.regexClassification==="accept"});return t?this.clickElement(t.element):Promise.resolve(!1)}$rest""",
-        )
+          var taraCookieMode = "${if (mode == CookieBannerMode.ACCEPT) "accept" else "decline"}";
+    """.trimIndent() + "\n" + bundle + "\n})();"
 }

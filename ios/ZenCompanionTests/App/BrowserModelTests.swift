@@ -855,6 +855,40 @@ final class BrowserModelTests: XCTestCase {
         XCTAssertEqual(model.pagerPosition, 2, "a space tap moves the pager off the bookmarks page")
     }
 
+    func testBookmarksPageIsReachableWithoutSpaces() {
+        let model = makeModel(FakeSpacesRepository())
+        model.setBookmarkSources([.local])
+
+        model.showBookmarks()
+        XCTAssertEqual(model.pagerPosition, -1)
+
+        model.pagerMoved(to: 0)
+        XCTAssertFalse(model.isShowingBookmarks)
+        XCTAssertEqual(model.pagerPosition, 0)
+    }
+
+    func testThePageWithoutSpacesKeepsTheSelectedSpaceForLater() {
+        let model = makeModel(FakeSpacesRepository())
+        model.setBookmarkSources([.local])
+        model.snapshot = snapshot(["a", "b"])
+        model.pagerMoved(to: 1)
+
+        model.snapshot = snapshot([])
+        XCTAssertEqual(model.pagerPosition, 0)
+        model.showBookmarks()
+        model.pagerMoved(to: 0)
+        XCTAssertEqual(model.pagerPosition, 0)
+
+        model.snapshot = snapshot(["a", "b"])
+        XCTAssertEqual(model.pagerPosition, 1)
+    }
+
+    func testBarFloatsOnlyWhereTheScreenIsMuchWiderThanIt() {
+        XCTAssertFalse(MiniBrowserTopBar.floatsInPage(barWidth: 370, pageSpan: 414), "iPhone upright")
+        XCTAssertTrue(MiniBrowserTopBar.floatsInPage(barWidth: 560, pageSpan: 1222), "iPad sideways")
+        XCTAssertFalse(MiniBrowserTopBar.floatsInPage(barWidth: 0, pageSpan: 1222), "not laid out yet")
+    }
+
     func testSigningOutLeavesTheBookmarksPage() {
         let model = makeModel(FakeSpacesRepository())
         model.setBookmarkSources([.local])
@@ -1007,4 +1041,38 @@ private final class SelectionSpy: HapticsPlaying {
     func pinSucceeded() {}
     func selectionChanged() { selectionChanges += 1 }
     func mediumImpact() {}
+}
+
+/// Where a swipe on the spaces pager goes when the finger lets go.
+final class PagerReleaseTests: XCTestCase {
+    func testAQuickSwipeTurnsThePageHoweverShort() {
+        // Let go at 425 of 560, gliding to 267, and the same the other way.
+        XCTAssertEqual(PagerRelease.flickedPage(proposed: 267, velocity: -0.3165, start: 1, lastPage: 1, pageWidth: 560), 0)
+        XCTAssertEqual(PagerRelease.flickedPage(proposed: 293, velocity: 0.3165, start: 0, lastPage: 1, pageWidth: 560), 1)
+    }
+
+    func testAHardFlickPastTheEndTurnsOnePageAndNeverBack() {
+        XCTAssertEqual(PagerRelease.flickedPage(proposed: 0, velocity: -2, start: 1, lastPage: 3, pageWidth: 560), 0)
+        XCTAssertEqual(PagerRelease.flickedPage(proposed: 0, velocity: -1.5, start: 0, lastPage: 3, pageWidth: 560), 0)
+        XCTAssertEqual(PagerRelease.flickedPage(proposed: 1680, velocity: 2, start: 3, lastPage: 3, pageWidth: 560), 3)
+    }
+
+    func testAFlickBackReturnsToThePageItCameFrom() {
+        // Dragged from page 1 towards page 0, then flicked the other way.
+        XCTAssertEqual(PagerRelease.flickedPage(proposed: 650, velocity: 0.4, start: 1, lastPage: 3, pageWidth: 560), 1)
+    }
+
+    func testASlowSwipeLeavesThePageToTheSnap() {
+        XCTAssertNil(PagerRelease.flickedPage(proposed: 400, velocity: -0.05, start: 1, lastPage: 1, pageWidth: 560))
+        XCTAssertNil(PagerRelease.flickedPage(proposed: 400, velocity: -0.5, start: 1, lastPage: 1, pageWidth: 0))
+    }
+
+    func testOnlyAPagerBetweenTwoPagesIsMoved() {
+        XCTAssertEqual(PagerRelease.nearestPage(offset: 270, pageWidth: 560), 0)
+        XCTAssertEqual(PagerRelease.nearestPage(offset: 290, pageWidth: 560), 1)
+        XCTAssertNil(PagerRelease.nearestPage(offset: 560, pageWidth: 560))
+        // Laid out on whole pixels, a page ends up slightly narrower.
+        XCTAssertNil(PagerRelease.nearestPage(offset: 353.67, pageWidth: 353.76))
+        XCTAssertNil(PagerRelease.nearestPage(offset: 100, pageWidth: 0))
+    }
 }

@@ -14,7 +14,8 @@ final class DesktopViewportTests: XCTestCase {
             .contains { $0.source == DesktopViewportScript.source }
     }
 
-    func testDesktopSiteAddsTheViewportScriptAndTakesItAwayAgain() {
+    func testDesktopSiteAddsTheViewportScriptAndTakesItAwayAgain() throws {
+        try XCTSkipUnless(DesktopViewportScript.isNeeded(on: UIDevice.current.userInterfaceIdiom), "phone only")
         let model = MiniBrowserModel(initialURL: nil, preferences: FakePreferences())
         let webView = MiniBrowserWebDriver.attach(to: model)
 
@@ -30,9 +31,17 @@ final class DesktopViewportTests: XCTestCase {
         XCTAssertFalse(hasViewportScript(webView))
     }
 
+    /// On iPad a responsive page keeps the window's own width; only a phone
+    /// gets the widened one.
+    func testOnlyAPhoneNeedsTheViewportScript() {
+        XCTAssertTrue(DesktopViewportScript.isNeeded(on: .phone))
+        XCTAssertFalse(DesktopViewportScript.isNeeded(on: .pad))
+    }
+
     /// The script itself, in a plain web view: a `width=device-width` page
     /// lays out at the desktop width, also when the tag comes in later.
     func testScriptLaysAResponsivePageOutAtDesktopWidth() async throws {
+        try XCTSkipUnless(DesktopViewportScript.isNeeded(on: UIDevice.current.userInterfaceIdiom), "phone only")
         let configuration = WKWebViewConfiguration()
         configuration.userContentController.addUserScript(WKUserScript(
             source: DesktopViewportScript.source,
@@ -70,6 +79,7 @@ final class DesktopViewportTests: XCTestCase {
     /// A page that swaps in a whole new head brings its viewport tag inside
     /// it, as one inserted node.
     func testScriptRewritesATagInsideAReplacedHead() async throws {
+        try XCTSkipUnless(DesktopViewportScript.isNeeded(on: UIDevice.current.userInterfaceIdiom), "phone only")
         let configuration = WKWebViewConfiguration()
         configuration.userContentController.addUserScript(WKUserScript(
             source: DesktopViewportScript.source,

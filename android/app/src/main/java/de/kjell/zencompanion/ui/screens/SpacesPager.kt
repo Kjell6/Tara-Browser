@@ -59,12 +59,16 @@ internal fun SpacesPager(
     onMoveTab: (String, String, String?) -> Unit,
     onPinTab: (String, String) -> Unit,
     onOpenUrl: (String, String?) -> Unit,
+    /** A bookmark is no tab of a space: the options for those do not apply to it. */
+    onOpenBookmark: (String, String?) -> Unit,
     /** Owned by `SpacesBrowserScreen`, which reads the live position for the background. */
     pagerState: PagerState,
     /** The same live swipe the background uses, so the tiles change with it. */
     swipe: State<SpaceSwipePosition>,
     /** System dark mode, the fallback for spaces without a theme of their own. */
     systemDark: Boolean,
+    /** The page that stands in for the spaces while there are none. */
+    spacelessHome: @Composable () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -184,7 +188,7 @@ internal fun SpacesPager(
                         BookmarksPage(
                             source = source,
                             showsSourceInTitle = bookmarkPageCount > 1,
-                            onOpenUrl = onOpenUrl,
+                            onOpenUrl = onOpenBookmark,
                             isActive = page == pagerState.settledPage,
                         )
                     }
@@ -192,7 +196,14 @@ internal fun SpacesPager(
             }
             return@HorizontalPager
         }
-        val space = spaces[spaceIndex]
+        if (spaces.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                Box(Modifier.widthIn(max = ZenLayout.MaxContentWidth).fillMaxHeight()) { spacelessHome() }
+            }
+            return@HorizontalPager
+        }
+        // The pages can outlive the spaces by a frame when an account goes.
+        val space = spaces.getOrNull(spaceIndex) ?: return@HorizontalPager
         val spaceEssentials = essentialsBySpace[space.id].orEmpty()
         val prevSpace = pagerTarget(page - 1, bookmarkPageCount)?.let(spaces::getOrNull)
         val nextSpace = pagerTarget(page + 1, bookmarkPageCount)?.let(spaces::getOrNull)

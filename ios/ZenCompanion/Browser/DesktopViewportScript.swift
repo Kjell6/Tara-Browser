@@ -1,4 +1,4 @@
-import Foundation
+import UIKit
 
 /// "Request Desktop Site" for pages that size themselves to the screen. The
 /// desktop user agent alone leaves `<meta name="viewport"
@@ -14,6 +14,10 @@ import Foundation
 enum DesktopViewportScript {
     /// Safari's and Chrome's layout width for a desktop page on a phone.
     static let width = 980
+
+    /// An iPad's own width is a desktop width: there a responsive page lays
+    /// out at the window's width, as in Safari, instead of being scaled.
+    static func isNeeded(on idiom: UIUserInterfaceIdiom) -> Bool { idiom != .pad }
 
     static let source = """
     (function () {

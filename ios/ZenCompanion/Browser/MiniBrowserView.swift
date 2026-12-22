@@ -942,9 +942,9 @@ struct MiniBrowserView: View {
                 // not show through the empty web view.
                 if holdsNewPageSearch {
                     ZStack {
-                        RoundedRectangle(cornerRadius: pagePose.corner, style: .continuous)
-                            .fill(defaultBackground)
                         if model.isPrivate {
+                            RoundedRectangle(cornerRadius: pagePose.corner, style: .continuous)
+                                .fill(defaultBackground)
                             RoundedRectangle(cornerRadius: pagePose.corner, style: .continuous)
                                 .fill(Palette.lift(scheme))
                         } else {
@@ -2078,7 +2078,9 @@ struct MiniBrowserView: View {
             // A split beside this page comes in whole (`splitSwipePreviews`).
             previous: peeking && around.previous?.isSplit != true ? neighbours.previous.map(peek) : nil,
             next: peeking && around.next?.isSplit != true ? neighbours.next.map(peek) : nil,
-            slidingColor: peeking || pageFloats ? UIColor(sheetBackground) : nil,
+            // A new tab has no page to paint: its web view stays clear, so the
+            // fog behind it flies in instead of a white sheet.
+            slidingColor: (peeking || pageFloats) && !showsEmptyPage ? UIColor(sheetBackground) : nil,
             topOverflow: pageFrame.minY,
             currentTopOverflow: pageStrip,
             cornerRadius: revealingNewPage ? DisplayCorners.radius : pagePose.corner,
@@ -2101,25 +2103,13 @@ struct MiniBrowserView: View {
         return MiniBrowserChromeMetrics.height(minimal: hidesTopBar, above: chromeBottomInset)
     }
 
-    /// What waits past the last page: not a page yet, so it does not pretend to
-    /// be one. A blank sheet grows up out of the background as the finger
-    /// pulls it in, the way Safari's does.
+    /// What waits past the last page: the fog a new tab shows, already in
+    /// place over the whole screen. The page slides off it, so nothing changes
+    /// colour once the tab is there.
     private var newPagePeek: some View {
-        let span = paneWidth + PageHostView.pageGap
-        let progress = span > 0 ? min(1, max(0, -pageSwipe / span)) : 0
-        return ZStack {
-            Palette.background(scheme)
-                .ignoresSafeArea()
-            // The new tab shows the deck's fog, not a white sheet, so pulling
-            // in one is no colour change.
-            NebelwaldBackground()
-                .clipShape(RoundedRectangle(cornerRadius: DisplayCorners.radius, style: .continuous))
-                .ignoresSafeArea()
-                .scaleEffect(0.9 + 0.1 * progress)
-                .offset(x: (1 - progress) * paneWidth * 0.3)
-                .opacity(0.45 + 0.55 * progress)
-        }
-        .allowsHitTesting(false)
+        NebelwaldBackground()
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
     }
 
     private func peek(_ page: OpenPage) -> PeekingPage {
@@ -2391,14 +2381,15 @@ private extension MiniBrowserView {
         let progress = min(1, max(0, -translation.height / pullTravel))
         let eased = 1 - pow(1 - progress, 1.7)
         let scale = 1 - (1 - card.scale) * eased
-        let cut = card.cut * eased
+        // The whole page under the finger, bottom edge with it, the way it
+        // goes into the app switcher: a grid cell's cut, taken from the
+        // bottom while the finger goes up, pulled the page down against it.
+        // The landing cuts it to the cell (see `landOnCard`).
         pagePose = PageCardPose(
             x: translation.width * 0.6,
-            // The bottom that still shows stays with the finger.
-            y: min(0, translation.height) + cut * scale,
+            y: min(0, translation.height),
             scale: scale,
             corner: card.corner,
-            cut: cut,
             lift: eased
         )
         let appearing = min(1, max(0, (progress - 0.03) / 0.52))

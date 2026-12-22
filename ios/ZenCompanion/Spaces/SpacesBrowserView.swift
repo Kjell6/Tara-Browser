@@ -48,14 +48,12 @@ struct SpacesBrowserView: View {
     private enum ActiveSheet: Identifiable, Equatable {
         case account
         case syncSetup
-        case bookmarks
         case whatsNew
 
         var id: String {
             switch self {
             case .account: return "account"
             case .syncSetup: return "syncSetup"
-            case .bookmarks: return "bookmarks"
             case .whatsNew: return "whatsNew"
             }
         }
@@ -101,12 +99,9 @@ struct SpacesBrowserView: View {
     /// reads it, so the pages are not rebuilt per frame.
     @State private var swipe = SpaceSwipeState()
     /// One model per bookmarks page: Custom and Zen. The pager shows the
-    /// sources that are on; the sheet used when there is no pager shows the
-    /// source picked in the sheet, or the first of them.
+    /// sources that are on.
     @State private var customBookmarks = BookmarksModel(source: .local)
     @State private var zenBookmarks = BookmarksModel(source: .zen)
-    /// The source the standalone bookmark sheet shows while both are on.
-    @State private var sheetBookmarkSource: BookmarksSource?
 
     private func bookmarksModel(for source: BookmarksSource) -> BookmarksModel {
         source == .local ? customBookmarks : zenBookmarks
@@ -156,6 +151,9 @@ struct SpacesBrowserView: View {
         ))
     }
 
+    /// The page the last swipe on the pager chose.
+    @State private var pagerChoice = PagerSnapBehavior.Choice()
+
     private var isSignedIn: Bool { account != nil }
 
     /// Scrolls the pager back to the selected space at once. Deferred one
@@ -169,6 +167,29 @@ struct SpacesBrowserView: View {
             }
         }
     }
+
+    /// The pager id of the page a swipe chose, which counts from the first
+    /// bookmarks page.
+    private func pagerID(forPage page: Int) -> Int {
+        let bookmarkPages = model.bookmarkSources.count
+        let lastSpace = max(model.snapshot.spaces.count, 1) - 1
+        return min(max(page - bookmarkPages, -bookmarkPages), lastSpace)
+    }
+
+    /// Turns the pager to the page a swipe chose.
+    private func turnPager(_ pager: ScrollViewProxy, toPage page: Int) {
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+            pager.scrollTo(pagerID(forPage: page), anchor: .leading)
+        }
+    }
+
+    /// The switcher's highlight and the model follow the turn.
+    private func pagerIsTurning(toPage page: Int) {
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+            model.pagerMoved(to: pagerID(forPage: page))
+        }
+    }
+
     private var isDemo: Bool { account?.isDemo == true }
 
     private var effectiveScheme: ColorScheme {
@@ -324,13 +345,11 @@ struct SpacesBrowserView: View {
             spacesScreen(inset: inset, showsBackHandle: fullScreen)
                 .safeAreaPadding(.leading, sideInsets.leading)
                 .safeAreaPadding(.trailing, sideInsets.trailing)
-                // Before the first page (or anywhere without a pager) a swipe
-                // to the right brings the browser back with the finger. The
-                // bookmarks page is that first page now: at it, the swipe
-                // closes the drawer again.
-                .drawerClosePan(drawer) { [model, isSignedIn] in
-                    !isSignedIn || model.snapshot.spaces.isEmpty
-                        || model.pagerPosition == (model.firstBookmarksPage ?? 0)
+                // On the first page a swipe to the right brings the browser
+                // back with the finger. That page is the first bookmarks page
+                // while a source is on.
+                .drawerClosePan(drawer) { [model] in
+                    model.pagerPosition == (model.firstBookmarksPage ?? 0)
                 }
                 .modifier(DrawerBackLayer(drawer: drawer))
 
@@ -375,33 +394,10 @@ struct SpacesBrowserView: View {
                 .ignoresSafeArea()
 
                 VStack(spacing: 0) {
-                    // Without a pager (signed out or no spaces) the bookmarks
-                    // page has no place to swipe to, so a quiet row opens it
-                    // as a sheet. With a pager the page sits before the first
-                    // space and the switcher's leading glyph reaches it.
-                    if (!isSignedIn || model.snapshot.spaces.isEmpty), !model.bookmarkSources.isEmpty {
-                        bookmarksRow(scheme: effectiveScheme)
-                    }
-
                     // The browser is the search and Settings has moved up to
                     // its overview, so the spaces open straight into content.
-                    if !isSignedIn {
-                        signedOutHome(scheme: effectiveScheme)
-                            .frame(maxWidth: SpacesLayout.maxWidth)
-                    } else if model.snapshot.spaces.isEmpty {
-                        Spacer(minLength: 0)
-                        if model.zeroSpaces {
-                            ZeroSpacesHelp(reloading: model.reloading, scheme: effectiveScheme, onSetup: {
-                                activeSheet = .syncSetup
-                            }, onRetry: {
-                                Task { await model.reload() }
-                            })
-                            .frame(maxWidth: SpacesLayout.maxWidth)
-                        } else {
-                            stateArea(scheme: effectiveScheme)
-                                .frame(maxWidth: SpacesLayout.maxWidth)
-                        }
-                        Spacer(minLength: 0)
+                    if !isSignedIn || model.snapshot.spaces.isEmpty {
+                        spacelessPager(scheme: effectiveScheme)
                     } else {
                         if model.showSyncSetupHint {
                             SyncSetupHint(scheme: effectiveScheme) {
@@ -498,7 +494,7 @@ struct SpacesBrowserView: View {
                             // scroll view reaches into the side safe areas,
                             // so `.paging` steps further than a page is wide
                             // and every later space lands further left.
-                            .scrollTargetBehavior(.viewAligned(limitBehavior: .always))
+                            .scrollTargetBehavior(PagerSnapBehavior(choice: pagerChoice))
                             // A new width builds a new pager. Paging keeps its
                             // offset in points, so after the width changes
                             // (full-screen spaces on or off, rotating, iPhone
@@ -551,6 +547,12 @@ struct SpacesBrowserView: View {
                             .onPagerSettleCompat { _, isIdle in
                                 model.pagerSettledChanged(isIdle)
                             }
+                            .onPagerReleaseCompat(
+                                pageWidth: width,
+                                choice: pagerChoice,
+                                turn: { turnPager(pager, toPage: $0) },
+                                onTurning: { pagerIsTurning(toPage: $0) }
+                            )
                             .onChange(of: model.selectedIndex) { _, _ in
                                 model.selectedIndexChangedFromPager()
                             }
@@ -698,41 +700,6 @@ struct SpacesBrowserView: View {
                 SyncSetupSheet(scheme: scheme, onRefresh: {
                     Task { await model.reload() }
                 })
-                .presentationDetents([.large])
-                .presentationDragIndicator(.visible)
-            case .bookmarks:
-                // Signed out or without spaces there is no pager to hold the
-                // page, so the drawer row opens it here. The page keeps its
-                // own title and Done. Both sources are on: the sheet lets the
-                // reader choose, since there is no pager to swipe.
-                let sources = model.bookmarkSources
-                let sheetSource = sheetBookmarkSource.flatMap { sources.contains($0) ? $0 : nil }
-                    ?? sources.first ?? .local
-                VStack(spacing: 0) {
-                    if sources.count > 1 {
-                        Picker(String(localized: "bookmarks.destination"), selection: Binding(
-                            get: { sheetSource },
-                            set: { sheetBookmarkSource = $0 }
-                        )) {
-                            ForEach(sources, id: \.self) { source in
-                                Text(BookmarkDestinationNames.shortTitle(source)).tag(source)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                        .padding(.horizontal, BookmarksPageView.sideMargin + 8)
-                        .padding(.top, 10)
-                    }
-                    BookmarksPageView(
-                        model: bookmarksModel(for: sheetSource),
-                        scheme: scheme,
-                        onOpen: { openBookmark($0) },
-                        onClose: { activeSheet = nil },
-                        drawsBackground: true
-                    )
-                    // Each source's page keeps its own open folders: a new
-                    // identity per source, as the pager gives its pages.
-                    .id(sheetSource)
-                }
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
             case .whatsNew:
@@ -1003,13 +970,9 @@ struct SpacesBrowserView: View {
             }
             drawer.open()
         case .bookmarks:
-            if !isSignedIn || model.snapshot.spaces.isEmpty {
-                activeSheet = .bookmarks
-            } else {
-                activeSheet = nil
-                model.showBookmarks()
-                drawer.open()
-            }
+            activeSheet = nil
+            model.showBookmarks()
+            drawer.open()
         case .essentials:
             activeSheet = .account
         case .space(let id):
@@ -1086,44 +1049,106 @@ struct SpacesBrowserView: View {
 
     // MARK: States (shown until the first successful sync)
 
-    /// The drawer's row to the bookmarks page. With a pager it jumps there;
-    /// signed out or without spaces there is no pager, so the same page is
-    /// presented as a sheet.
-    private func bookmarksRow(scheme: ColorScheme) -> some View {
-        Button {
-            if !isSignedIn || model.snapshot.spaces.isEmpty {
-                activeSheet = .bookmarks
-            } else {
-                withAnimation(.spring(response: 0.32, dampingFraction: 0.9)) {
-                    model.showBookmarks()
+    /// The pager while there are no spaces: signed out, still loading, or an
+    /// account without any. The bookmarks pages sit before the one page that
+    /// stands in for the spaces, reached by the same swipe and the same
+    /// switcher as with spaces.
+    @ViewBuilder
+    private func spacelessPager(scheme: ColorScheme) -> some View {
+        GeometryReader { proxy in
+            let width = proxy.size.width
+            let height = proxy.size.height
+            ScrollViewReader { pager in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(spacing: 0) {
+                        ForEach(model.bookmarkSources, id: \.self) { source in
+                            let pageID = model.bookmarksPageID(for: source)
+                            BookmarksPageView(
+                                model: bookmarksModel(for: source),
+                                scheme: scheme,
+                                title: bookmarksTitle(for: source),
+                                onOpen: { openBookmark($0) },
+                                isActive: model.bookmarkPage == pageID && drawer.isOpen
+                            )
+                            .frame(maxWidth: SpacesLayout.maxWidth)
+                            .frame(width: width, height: height)
+                            .id(pageID)
+                        }
+
+                        spacelessHome(scheme: scheme)
+                            .frame(maxWidth: SpacesLayout.maxWidth)
+                            .frame(width: width, height: height)
+                            .id(0)
+                    }
+                    .scrollTargetLayout()
                 }
+                .scrollTargetBehavior(PagerSnapBehavior(choice: pagerChoice))
+                .scrollDisabled(model.bookmarkSources.isEmpty)
+                // As in the spaces' pager: a new width builds a new pager, and
+                // the pages end at the safe area sideways.
+                .id(width)
+                .mask { Rectangle().padding(.vertical, -10_000) }
+                .scrollPosition(id: Binding(
+                    get: { model.pagerPosition },
+                    set: { if let val = $0 { model.pagerMoved(to: val) } }
+                ))
+                .onPagerReleaseCompat(
+                    pageWidth: width,
+                    choice: pagerChoice,
+                    turn: { turnPager(pager, toPage: $0) },
+                    onTurning: { pagerIsTurning(toPage: $0) }
+                )
+                .onChange(of: width) { _, _ in realignPager(pager) }
+                .onChange(of: drawer.isOpen) { _, open in
+                    if open { realignPager(pager) }
+                }
+                .onAppear { realignPager(pager) }
             }
-        } label: {
-            // The same row as a bookmark or tab row: a 28pt icon slot, the
-            // title at row size, a chevron, and at least a 44pt target. The
-            // old 13pt label read as a caption, not the way in.
-            HStack(spacing: 12) {
-                Image(systemName: "bookmark")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Palette.ink(scheme).opacity(0.7))
-                    .frame(width: 28, height: 28)
-                Text("bookmarks.title")
-                    .zenFont(17, weight: .medium)
-                    .foregroundStyle(Palette.ink(scheme))
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Palette.ink(scheme).opacity(0.3))
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 9)
-            .frame(minHeight: 44, alignment: .leading)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(PressedButtonStyle())
-        .frame(maxWidth: SpacesLayout.maxWidth)
-        .accessibilityAddTraits(model.isShowingBookmarks ? [.isSelected] : [])
+        .containerCornerOffsetCompat(.top)
+
+        if !model.bookmarkSources.isEmpty {
+            SpaceSwitcher(
+                spaces: [],
+                selectedIndex: .constant(0),
+                scheme: scheme,
+                bookmarkSources: model.bookmarkSources,
+                showingBookmarkSource: model.bookmarkSource(forPage: model.pagerPosition),
+                onSelectBookmarks: { source in
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                        model.pagerMoved(to: model.bookmarksPageID(for: source))
+                    }
+                },
+                onSelectHome: {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                        model.pagerMoved(to: 0)
+                    }
+                }
+            )
+            .padding(.bottom, 4)
+            .frame(maxWidth: SpacesLayout.maxWidth)
+        }
+    }
+
+    /// What stands where the spaces would be.
+    private func spacelessHome(scheme: ColorScheme) -> some View {
+        VStack(spacing: 0) {
+            if !isSignedIn {
+                signedOutHome(scheme: scheme)
+            } else {
+                Spacer(minLength: 0)
+                if model.zeroSpaces {
+                    ZeroSpacesHelp(reloading: model.reloading, scheme: scheme, onSetup: {
+                        activeSheet = .syncSetup
+                    }, onRetry: {
+                        Task { await model.reload() }
+                    })
+                } else {
+                    stateArea(scheme: scheme)
+                }
+                Spacer(minLength: 0)
+            }
+        }
     }
 
     /// A quiet line between the content and the space switcher, shown only
@@ -1192,8 +1217,7 @@ struct SpacesBrowserView: View {
 
     /// The signed-in layout with the account's content as a skeleton: six
     /// essentials and four tab rows, then the sign-in prompt where the rest
-    /// of the space would be. The space switcher is left out, since it does
-    /// not work without an account.
+    /// of the space would be.
     @ViewBuilder
     private func signedOutHome(scheme: ColorScheme) -> some View {
         if verticalSizeClass == .compact {

@@ -17,6 +17,9 @@ struct SpaceSwitcher: View {
     var showingBookmarkSource: BookmarksSource? = nil
     /// A bookmark glyph's tap: jump the pager to that source's page.
     var onSelectBookmarks: (BookmarksSource) -> Void = { _ in }
+    /// The way back from the bookmarks while there are no spaces: one glyph
+    /// for the page that stands in for them. Not shown once there are spaces.
+    var onSelectHome: () -> Void = {}
 
     private var isShowingBookmarks: Bool { showingBookmarkSource != nil }
 
@@ -31,7 +34,7 @@ struct SpaceSwitcher: View {
     }
 
     /// Extra items: one per bookmarks page before the first space.
-    private var itemCount: Int { spaces.count + bookmarkSources.count }
+    private var itemCount: Int { max(1, spaces.count) + bookmarkSources.count }
 
     /// Shrink the touch targets slightly as the count grows so more
     /// spaces fit without scrolling; beyond that we scroll.
@@ -68,7 +71,7 @@ struct SpaceSwitcher: View {
         GeometryReader { geo in
             let available = geo.size.width
             // Content width including the side padding used inside the scroll view.
-            let hasDivider = !bookmarkSources.isEmpty && !spaces.isEmpty
+            let hasDivider = !bookmarkSources.isEmpty
             let contentWidth = CGFloat(itemCount) * itemSize
                 + CGFloat(max(0, itemCount - 1)) * itemSpacing
                 + (hasDivider ? 1.5 + itemSpacing : 0) // the rule and its gap
@@ -96,13 +99,26 @@ struct SpaceSwitcher: View {
                             .accessibilityAddTraits(isSelected ? [.isSelected] : [])
                         }
 
-                        if !bookmarkSources.isEmpty, !spaces.isEmpty {
+                        if !bookmarkSources.isEmpty {
                             // Bookmarks are pages of their own, not spaces: a
                             // thin rule keeps the two groups apart.
                             Capsule()
                                 .fill(Palette.ink(scheme).opacity(0.18))
                                 .frame(width: 1.5, height: iconSize * 0.9)
                                 .accessibilityHidden(true)
+                        }
+
+                        if spaces.isEmpty {
+                            Button(action: onSelectHome) {
+                                Image(systemName: "square.stack")
+                                    .font(.system(size: iconSize * 0.82, weight: .semibold))
+                                    .foregroundStyle(Palette.ink(scheme).opacity(isShowingBookmarks ? 0.35 : 1))
+                                    .frame(width: itemSize, height: rowHeight)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(LiquidPressButtonStyle())
+                            .accessibilityLabel(Text("settings.spaces"))
+                            .accessibilityAddTraits(isShowingBookmarks ? [] : [.isSelected])
                         }
 
                         ForEach(Array(spaces.enumerated()), id: \.element.id) { index, space in

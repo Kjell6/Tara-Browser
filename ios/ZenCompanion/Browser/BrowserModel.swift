@@ -209,7 +209,9 @@ final class BrowserModel {
     /// its index. The pager binds this instead of `selectedIndex` so the
     /// pages before the first space have a home without renumbering spaces.
     var pagerPosition: Int {
-        get { bookmarkPage ?? selectedIndex }
+        // Without spaces one page stands in for them, whatever space was
+        // selected before.
+        get { bookmarkPage ?? (snapshot.spaces.isEmpty ? 0 : selectedIndex) }
         set { pagerMoved(to: newValue) }
     }
 
@@ -256,6 +258,12 @@ final class BrowserModel {
         }
         let cameFromBookmarks = isShowingBookmarks
         bookmarkPage = nil
+        if snapshot.spaces.isEmpty {
+            // The page that stands in for the spaces is none of them: the
+            // selected space stays for when they are back.
+            if cameFromBookmarks { haptics.selectionChanged() }
+            return
+        }
         if position != storedSelectedIndex {
             // The usual path: the write arms the tick and the view's
             // `onChange(of: selectedIndex)` persists and follows it.
@@ -269,10 +277,9 @@ final class BrowserModel {
         }
     }
 
-    /// The drawer row and the switcher's bookmark glyph: jumps the pager to
-    /// the bookmarks page. Only exists while there is a pager to jump in.
+    /// A widget's way in: jumps the pager to the bookmarks page.
     func showBookmarks() {
-        guard !snapshot.spaces.isEmpty, let first = firstBookmarksPage else { return }
+        guard let first = firstBookmarksPage else { return }
         pagerMoved(to: first)
     }
 
@@ -472,7 +479,6 @@ final class BrowserModel {
                 // likely not enabled on the desktop yet. Dedicated help view.
                 loadError = nil
                 zeroSpaces = true
-                bookmarkPage = nil
                 snapshot = fresh
                 reloading = false
                 loading = false

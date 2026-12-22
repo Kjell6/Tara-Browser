@@ -12,6 +12,7 @@ import android.view.View
  *  - UISelectionFeedbackGenerator.selectionChanged → CLOCK_TICK
  *  - UINotificationFeedbackGenerator(.success)     → CONFIRM
  *  - UINotificationFeedbackGenerator(.error)       → REJECT
+ *  - a medium impact (cards snap over or close)   → GESTURE_THRESHOLD_ACTIVATE
  *  - a medium impact (a long press)                → LONG_PRESS
  *
  * The feedback goes through a [View] rather than the [Vibrator] so the phone's
@@ -24,7 +25,7 @@ import android.view.View
  * Kept as `perform(context, kind)` so the call sites read the same as before.
  */
 object Haptics {
-    enum class Kind { SELECTION, CONFIRM, LONG_PRESS, REJECT }
+    enum class Kind { SELECTION, CONFIRM, IMPACT, LONG_PRESS, REJECT }
 
     fun perform(context: Context, kind: Kind) {
         perform(context.findActivity()?.window?.decorView, kind)
@@ -46,6 +47,12 @@ object Haptics {
         }
         Kind.CONFIRM -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             HapticFeedbackConstants.CONFIRM
+        } else {
+            HapticFeedbackConstants.VIRTUAL_KEY
+        }
+        // A gesture past the point where it takes hold.
+        Kind.IMPACT -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE
         } else {
             HapticFeedbackConstants.VIRTUAL_KEY
         }

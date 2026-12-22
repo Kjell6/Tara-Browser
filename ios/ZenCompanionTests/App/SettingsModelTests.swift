@@ -152,10 +152,19 @@ final class SettingsModelTests: XCTestCase {
 
     // MARK: - Desktop site and link previews
 
-    func testRequestDesktopSiteIsOffByDefaultAndPersists() {
+    func testOnlyAnIPadStartsWithTheDesktopSite() {
+        XCTAssertTrue(DesktopSiteSetting.isDefault(on: .pad))
+        XCTAssertFalse(DesktopSiteSetting.isDefault(on: .phone))
+
+        let prefs = FakePreferences()
+        prefs.setBool(false, PreferenceKeys.requestDesktopSite, scope: .standard)
+        XCTAssertFalse(DesktopSiteSetting.stored(in: prefs), "a stored choice beats the device's default")
+    }
+
+    func testRequestDesktopSiteStartsAtTheDeviceDefaultAndPersists() {
         let prefs = FakePreferences()
         let model = makeModel(prefs)
-        XCTAssertFalse(model.requestDesktopSite)
+        XCTAssertEqual(model.requestDesktopSite, DesktopSiteSetting.isDefault)
 
         model.requestDesktopSite = true
 

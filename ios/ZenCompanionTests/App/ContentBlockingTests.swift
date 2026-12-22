@@ -509,31 +509,17 @@ final class ContentBlockingTests: XCTestCase {
         XCTAssertTrue(script.contains("HTMLElement.prototype.click"))
     }
 
-    func testAcceptSwitchesTheBundleToOptIn() {
-        let bundle = #"initialize({autoAction:"optOut",isMainWorld:!0,enabled:!0})"#
-        let decline = consentScriptSource(bundle: bundle, skip: [], mode: .decline)
-        XCTAssertTrue(decline.contains(#"autoAction:"optOut",isMainWorld"#))
-        let accept = consentScriptSource(bundle: bundle, skip: [], mode: .accept)
-        XCTAssertTrue(accept.contains(#"autoAction:"optIn",isMainWorld"#))
-        XCTAssertFalse(accept.contains(#"autoAction:"optOut",isMainWorld"#))
-    }
-
-    /// The heuristic detector only implements opt-out; accept mode replaces
-    /// its method so a banner it classifies still gets its accept button.
-    func testAcceptTeachesTheHeuristicDetectorToOptIn() throws {
+    /// The bundle reads the chosen answer from the wrapper's `taraCookieMode`.
+    func testTheWrapperHandsTheModeToTheBundle() throws {
         let url = try XCTUnwrap(Bundle.main.url(forResource: "autoconsent", withExtension: "js"))
         let bundle = try String(contentsOf: url, encoding: .utf8)
-        let accept = consentScriptSource(bundle: bundle, skip: [], mode: .accept)
-        XCTAssertTrue(accept.contains(#"regexClassification==="accept""#))
-        XCTAssertTrue(accept.contains(#"autoAction:"optIn",isMainWorld"#))
-        XCTAssertFalse(accept.contains(
-            #"optIn(){throw new Error("Not Implemented")}openCmp(){throw new Error("Not Implemented")}async test(){let e=this.getTargetButton()"#
-        ))
-        // Declining leaves the shipped bundle exactly as it is.
+        XCTAssertTrue(bundle.contains("taraCookieMode"))
         let decline = consentScriptSource(bundle: bundle, skip: [], mode: .decline)
-        XCTAssertTrue(decline.contains(
-            #"optIn(){throw new Error("Not Implemented")}openCmp(){throw new Error("Not Implemented")}async test(){let e=this.getTargetButton()"#
-        ))
+        XCTAssertTrue(decline.contains(#"var taraCookieMode = "decline";"#))
+        XCTAssertTrue(decline.contains(bundle))
+        let accept = consentScriptSource(bundle: bundle, skip: [], mode: .accept)
+        XCTAssertTrue(accept.contains(#"var taraCookieMode = "accept";"#))
+        XCTAssertTrue(accept.contains(bundle))
     }
 
     /// Peter Lowe's file writes `!Version:` without the space EasyList has

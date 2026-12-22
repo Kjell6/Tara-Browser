@@ -11,22 +11,16 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -94,7 +88,7 @@ fun SpacesBrowserScreen(
     onSelectSpace: (Int) -> Unit,
     /** One bookmarks page per effective source, before the first space (Custom, then Zen). */
     bookmarkSources: List<BookmarksSource> = emptyList(),
-    /** Jumps to a bookmarks page of the pager (its index), or opens the bookmarks sheet. */
+    /** Jumps to a bookmarks page of the pager (its index), with or without spaces. */
     onShowBookmarks: (Int) -> Unit = {},
     onRefresh: () -> Unit,
     onDeleteTab: (String) -> Unit,
@@ -102,6 +96,7 @@ fun SpacesBrowserScreen(
     onMoveTab: (String, String, String?) -> Unit,
     onPinTab: (String, String) -> Unit,
     onOpenBrowser: (url: String?, title: String?) -> Unit = { _, _ -> },
+    onOpenBookmark: (url: String, title: String?) -> Unit = { _, _ -> },
     onDismissSyncSetupHint: () -> Unit = {},
     /** Width of the browser card that covers the spaces while it is open. */
     contentStartInset: Dp = 0.dp,
@@ -124,7 +119,8 @@ fun SpacesBrowserScreen(
             bookmarkSources.size,
         ),
         initialPageOffsetFraction = 0f,
-        pageCount = { spaces.size + bookmarkSources.size },
+        // Without spaces one page stands in for them, after the bookmarks.
+        pageCount = { spaces.size.coerceAtLeast(1) + bookmarkSources.size },
     )
     // The live pager position, and with it the background blend and the
     // essentials' lift. Kept as a State so only the background and the
@@ -170,33 +166,58 @@ fun SpacesBrowserScreen(
                 // centred column; only the background reaches the edges.
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                if (!signedIn) {
-                    SignedOutHome(
+                val pager: @Composable (Modifier) -> Unit = { pagerModifier ->
+                    SpacesPager(
+                        spaces = spaces,
+                        essentialsBySpace = essentialsBySpace,
                         essentialsColumns = essentialsColumns,
-                        sessionNotice = sessionNotice,
-                        onSignIn = onSignIn,
-                        onOpenHelp = onOpenSignInHelp,
-                        onEnterDemo = onEnterDemo,
-                        modifier = Modifier
-                            .weight(1f)
-                            .widthIn(max = ZenLayout.MaxContentWidth),
+                        // A space restored before the spaces are there has no page yet.
+                        selectedIndex = if (spaces.isEmpty()) 0 else state.selectedIndex,
+                        bookmarkSources = bookmarkSources,
+                        bookmarksPage = state.bookmarksPage,
+                        onSelect = onSelectSpace,
+                        onShowBookmarks = onShowBookmarks,
+                        onDeleteTab = onDeleteTab,
+                        onRenameTab = onRenameTab,
+                        onMoveTab = onMoveTab,
+                        onPinTab = onPinTab,
+                        onOpenUrl = { url, title -> onOpenBrowser(url, title) },
+                        onOpenBookmark = onOpenBookmark,
+                        pagerState = pagerState,
+                        swipe = swipe,
+                        systemDark = systemDark,
+                        spacelessHome = {
+                            if (!signedIn) {
+                                SignedOutHome(
+                                    essentialsColumns = essentialsColumns,
+                                    sessionNotice = sessionNotice,
+                                    onSignIn = onSignIn,
+                                    onOpenHelp = onOpenSignInHelp,
+                                    onEnterDemo = onEnterDemo,
+                                )
+                            } else {
+                                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
+                                    if (state.zeroSpaces) {
+                                        ZeroSpacesHelp(
+                                            loading = state.loading,
+                                            onSetup = { showSyncSetup = true },
+                                            onRetry = onRefresh,
+                                        )
+                                    } else {
+                                        StateArea(
+                                            loading = state.loading,
+                                            errorRes = state.loadErrorRes,
+                                            onRetry = onRefresh,
+                                        )
+                                    }
+                                }
+                            }
+                        },
+                        modifier = pagerModifier,
                     )
-                } else if (spaces.isEmpty()) {
-                    Spacer(Modifier.weight(1f))
-                    if (state.zeroSpaces) {
-                        ZeroSpacesHelp(
-                            loading = state.loading,
-                            onSetup = { showSyncSetup = true },
-                            onRetry = onRefresh,
-                        )
-                    } else {
-                        StateArea(
-                            loading = state.loading,
-                            errorRes = state.loadErrorRes,
-                            onRetry = onRefresh,
-                        )
-                    }
-                    Spacer(Modifier.weight(1f))
+                }
+                if (spaces.isEmpty()) {
+                    pager(Modifier.weight(1f))
                 } else {
                     androidx.compose.animation.AnimatedVisibility(
                         visible = state.showSyncSetupHint,
@@ -221,61 +242,35 @@ fun SpacesBrowserScreen(
                         onRefresh = onRefresh,
                         modifier = Modifier.weight(1f),
                     ) {
-                        SpacesPager(
-                            spaces = spaces,
-                            essentialsBySpace = essentialsBySpace,
-                            essentialsColumns = essentialsColumns,
-                            selectedIndex = state.selectedIndex,
-                            bookmarkSources = bookmarkSources,
-                            bookmarksPage = state.bookmarksPage,
-                            onSelect = onSelectSpace,
-                            onShowBookmarks = onShowBookmarks,
-                            onDeleteTab = onDeleteTab,
-                            onRenameTab = onRenameTab,
-                            onMoveTab = onMoveTab,
-                            onPinTab = onPinTab,
-                            onOpenUrl = { url, title -> onOpenBrowser(url, title) },
-                            pagerState = pagerState,
-                            swipe = swipe,
-                            systemDark = systemDark,
-                            modifier = Modifier.fillMaxSize(),
-                        )
+                        pager(Modifier.fillMaxSize())
                     }
                 }
 
                 // Bottom: the space switcher. The disclaimer that used to sit
                 // here lives in Settings (About); repeating it on the home
-                // screen only cost a row of height. Signed out the switcher is
-                // part of the skeleton, so nothing goes below the content.
-                if (signedIn) {
-                    if (spaces.isNotEmpty()) {
-                        Column(
-                            modifier = Modifier
-                                .widthIn(max = ZenLayout.MaxContentWidth)
-                                .fillMaxWidth()
-                                .homeBottomBarPadding(),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            // Sits between the content and the switcher: the dock
-                            // keeps its shape and the text never reads as part of
-                            // the toolbar below it.
-                            StatusLine(state = state, onRetry = onRefresh)
-                            SpaceSwitcher(
-                                spaces = spaces,
-                                selectedIndex = state.selectedIndex,
-                                bookmarkSources = bookmarkSources,
-                                bookmarksPage = state.bookmarksPage,
-                                onSelect = onSelectSpace,
-                                onShowBookmarks = onShowBookmarks,
-                            )
-                        }
-                    } else if (bookmarkSources.isNotEmpty()) {
-                        BookmarksEntryRow(onOpen = { onShowBookmarks(0) })
+                // screen only cost a row of height. Without spaces it still
+                // leads to the bookmarks and back.
+                if (spaces.isNotEmpty() || bookmarkSources.isNotEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .widthIn(max = ZenLayout.MaxContentWidth)
+                            .fillMaxWidth()
+                            .homeBottomBarPadding(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        // Sits between the content and the switcher: the dock
+                        // keeps its shape and the text never reads as part of
+                        // the toolbar below it.
+                        if (spaces.isNotEmpty()) StatusLine(state = state, onRetry = onRefresh)
+                        SpaceSwitcher(
+                            spaces = spaces,
+                            selectedIndex = state.selectedIndex,
+                            bookmarkSources = bookmarkSources,
+                            bookmarksPage = state.bookmarksPage,
+                            onSelect = onSelectSpace,
+                            onShowBookmarks = onShowBookmarks,
+                        )
                     }
-                } else if (BookmarksSource.LOCAL in bookmarkSources) {
-                    // The account's content is a skeleton, but the Custom
-                    // bookmarks are this device's own: they stay reachable.
-                    BookmarksEntryRow(onOpen = { onShowBookmarks(0) })
                 }
             }
         }
@@ -289,38 +284,6 @@ fun SpacesBrowserScreen(
                 showSyncSetup = false
                 onRefresh()
             },
-        )
-    }
-}
-
-/**
- * The way into the bookmarks page where there is no pager to swipe: signed
- * out, or an account without spaces. A quiet row at the bottom, in the
- * switcher's place.
- */
-@Composable
-private fun BookmarksEntryRow(onOpen: () -> Unit) {
-    val ink = MaterialTheme.colorScheme.onSurface
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .widthIn(max = ZenLayout.MaxContentWidth)
-            .fillMaxWidth()
-            .homeBottomBarPadding()
-            .clickable(role = Role.Button, onClick = onOpen)
-            .padding(horizontal = 20.dp, vertical = 12.dp),
-    ) {
-        Icon(
-            imageVector = Icons.Outlined.BookmarkBorder,
-            contentDescription = null,
-            tint = ink.copy(alpha = 0.7f),
-            modifier = Modifier.size(22.dp),
-        )
-        Spacer(Modifier.width(12.dp))
-        Text(
-            text = stringResource(R.string.bookmarks_title),
-            style = MaterialTheme.typography.bodyLarge,
-            color = ink,
         )
     }
 }

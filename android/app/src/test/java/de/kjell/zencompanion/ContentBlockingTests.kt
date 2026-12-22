@@ -179,23 +179,18 @@ class ContentBlockingTests {
     }
 
     @Test
-    fun acceptTurnsTheBundledScriptToOptIn() {
-        // The real bundle: a later one without these strings must fail here,
-        // not quietly keep declining.
+    fun theWrapperHandsTheModeToTheBundle() {
+        // The real bundle reads the chosen answer from the wrapper's variable.
         val bundle = File("src/main/assets/content-blocking/autoconsent.js").readText()
-        val notImplemented =
-            """optIn(){throw new Error("Not Implemented")}openCmp(){throw new Error("Not Implemented")}async test(){let e=this.getTargetButton()"""
-        assertTrue(bundle.contains("""autoAction:"optOut",isMainWorld"""))
-        assertTrue(bundle.contains(notImplemented))
+        assertTrue(bundle.contains("taraCookieMode"))
 
         val decline = consentScriptSource(bundle, emptySet(), CookieBannerMode.DECLINE)
+        assertTrue(decline.contains("""var taraCookieMode = "decline";"""))
         assertTrue(decline.contains(bundle))
 
         val accept = consentScriptSource(bundle, emptySet(), CookieBannerMode.ACCEPT)
-        assertTrue(accept.contains("""autoAction:"optIn",isMainWorld"""))
-        assertFalse(accept.contains("""autoAction:"optOut",isMainWorld"""))
-        assertFalse(accept.contains(notImplemented))
-        assertTrue(accept.contains("""i.regexClassification==="accept""""))
+        assertTrue(accept.contains("""var taraCookieMode = "accept";"""))
+        assertTrue(accept.contains(bundle))
     }
 
     @Test

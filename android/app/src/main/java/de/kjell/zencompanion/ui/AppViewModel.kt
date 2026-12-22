@@ -665,6 +665,8 @@ class AppViewModel(
     }
 
     fun selectSpace(index: Int) {
+        // Without spaces the pager's last page stands in for them.
+        if (_browser.value.snapshot.spaces.isEmpty()) return hideBookmarks()
         val space = _browser.value.snapshot.spaces.getOrNull(index) ?: return
         _browser.value = _browser.value.copy(selectedIndex = index, bookmarksPage = null)
         browserRepository.setLastSpaceId(space.id)
@@ -748,13 +750,10 @@ class AppViewModel(
             if (fresh.spaces.isEmpty()) {
                 // Sync worked but the account has no spaces: Zen Sync is
                 // likely not enabled on the desktop yet. Dedicated help state.
-                // The bookmarks page has no space to sit in front of, and iOS
-                // drops back to the space list here too.
                 _browser.value = _browser.value.copy(
                     loading = false,
                     loadErrorRes = null,
                     zeroSpaces = true,
-                    bookmarksPage = null,
                     snapshot = fresh,
                 )
                 return

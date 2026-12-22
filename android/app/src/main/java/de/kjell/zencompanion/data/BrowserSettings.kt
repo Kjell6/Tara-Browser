@@ -256,10 +256,19 @@ object BrowserSettings {
             .apply()
     }
 
-    /** Whether pages load the desktop version of a site; off when never chosen. */
-    fun getRequestDesktopSite(context: Context): Boolean =
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getBoolean(KEY_REQUEST_DESKTOP_SITE, false)
+    /**
+     * Whether pages load the desktop version of a site. Never chosen, a large
+     * tablet asks for it, as Chrome does there: the mobile site leaves wide
+     * empty margins on its screen. Everything smaller starts with the mobile one.
+     */
+    fun getRequestDesktopSite(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (prefs.contains(KEY_REQUEST_DESKTOP_SITE)) return prefs.getBoolean(KEY_REQUEST_DESKTOP_SITE, false)
+        return desktopSiteByDefault(context.resources?.configuration?.smallestScreenWidthDp ?: 0)
+    }
+
+    /** 720dp is where Android's own 10-inch tablets start. */
+    internal fun desktopSiteByDefault(smallestScreenWidthDp: Int): Boolean = smallestScreenWidthDp >= 720
 
     fun setRequestDesktopSite(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

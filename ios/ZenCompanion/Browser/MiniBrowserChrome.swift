@@ -840,7 +840,10 @@ struct MiniBrowserChrome<NavBar: View>: View {
     /// A new page, the middle of the dock: a wide capsule, on a page and over
     /// the overview alike.
     private var newPageButton: some View {
-        Button(action: dockTap(onNewPage)) {
+        Button(action: dockTap {
+            AppServices.haptics.mediumImpact()
+            onNewPage()
+        }) {
             Image(systemName: "plus")
                 .font(.system(size: overviewShown ? 20 : 19, weight: .semibold))
                 .foregroundStyle(ink)
@@ -2690,6 +2693,7 @@ struct MiniBrowserTopBar: View {
             // goes with the finger and fades before it reaches them.
             .opacity(splitPlace == nil ? 1 : splitShare(at: barOffset))
             .offset(x: barOffset)
+            .opacity(floatsInPage ? 1 - swipeProgress : 1)
             .background { peekBars }
             .background {
                 // A split's pill is small: a swipe or a pull may start anywhere
@@ -2758,6 +2762,21 @@ struct MiniBrowserTopBar: View {
         .allowsHitTesting(false)
     }
 
+    /// How much of a whole swipe to the next page is done, 0 to 1.
+    private var swipeProgress: Double {
+        pageSpan > 0 ? min(1, Double(abs(swipeOffset) / pageSpan)) : 0
+    }
+
+    /// On a wide screen (iPad, an iPhone held sideways) the bar ends far from
+    /// the screen's edges. What waits beside it would pop up in the middle of
+    /// the page and vanish there again, so there the bars fade into each other
+    /// and a new page brings no pill.
+    private var floatsInPage: Bool { Self.floatsInPage(barWidth: barWidth, pageSpan: pageSpan) }
+
+    static func floatsInPage(barWidth: CGFloat, pageSpan: CGFloat) -> Bool {
+        barWidth > 0 && pageSpan - barWidth > 120
+    }
+
     /// The neighbours' bars wait just off the edges and follow the finger.
     @ViewBuilder
     private var peekBars: some View {
@@ -2779,10 +2798,11 @@ struct MiniBrowserTopBar: View {
                     EmptyView()
                 } else if let next = neighbours.next, !revealsNewPage {
                     peekBar(next).offset(x: barOffset + barSpan)
-                } else if offersNewPage || revealsNewPage, barOffset < 0 {
+                } else if offersNewPage || revealsNewPage, barOffset < 0, !floatsInPage {
                     newPagePill
                 }
             }
+            .opacity(floatsInPage ? swipeProgress : 1)
         }
     }
 

@@ -341,8 +341,8 @@ enum CookieBannerClicks {
 
 /// Wraps the autoconsent bundle so it does nothing on the sites in `skip`.
 /// The check uses the top page's host, which frames read from `ancestorOrigins`.
-/// `mode` selects the banner answer: accept switches the bundle's auto action
-/// to opt-in, and teaches its heuristic detector how to take that path.
+/// `mode` selects the banner answer, which the bundle reads from
+/// `taraCookieMode` (see `scripts/content-blocking/autoconsent-entry.js`).
 func consentScriptSource(bundle: String, skip: Set<String>, mode: CookieBannerMode = .decline) -> String {
     let sites = skip.sorted()
         .map { "\"" + $0.replacingOccurrences(of: "\\", with: "").replacingOccurrences(of: "\"", with: "") + "\"" }
@@ -357,6 +357,7 @@ func consentScriptSource(bundle: String, skip: Set<String>, mode: CookieBannerMo
       } catch (e) {}
       host = host.toLowerCase().replace(/^www\\./, '');
       if (skip.indexOf(host) !== -1) return;
+      var taraCookieMode = "\(mode == .accept ? "accept" : "decline")";
       try {
         // A script click right after the reader's own tap or key belongs to
         // the reader (a page's button that clicks something else), so its
@@ -377,26 +378,9 @@ func consentScriptSource(bundle: String, skip: Set<String>, mode: CookieBannerMo
           return nativeClick.apply(this, arguments);
         };
       } catch (e) {}
-    \(acceptingSource(bundle, mode: mode))
+    \(bundle)
     })();
     """
-}
-
-/// The bundle with its auto action on opt-in. Known CMPs already implement
-/// opt-in; the heuristic detector only implements opt-out, so its own method
-/// is replaced to click the button it classified as "accept". Should a later
-/// bundle no longer contain those exact strings, it runs unchanged.
-private func acceptingSource(_ bundle: String, mode: CookieBannerMode) -> String {
-    guard mode == .accept else { return bundle }
-    var source = bundle.replacingOccurrences(
-        of: #"autoAction:"optOut",isMainWorld"#,
-        with: #"autoAction:"optIn",isMainWorld"#
-    )
-    source = source.replacingOccurrences(
-        of: #"optIn(){throw new Error("Not Implemented")}openCmp(){throw new Error("Not Implemented")}async test(){let e=this.getTargetButton()"#,
-        with: #"optIn(){let e=this.popups[0],t=e&&e.buttons.find(function(i){return i.regexClassification==="accept"});return t?this.clickElement(t.element):Promise.resolve(!1)}openCmp(){throw new Error("Not Implemented")}async test(){let e=this.getTargetButton()"#
-    )
-    return source
 }
 
 /// A short, stable name for a list without a version line: twelve hex digits

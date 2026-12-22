@@ -104,6 +104,8 @@ final class OpenPagesTests: XCTestCase {
     func testAPageKeepsItsDesktopChoiceAcrossARestart() {
         let directory = tempDirectory()
         let preferences = FakePreferences()
+        // Not the device's default: an iPad starts with the desktop site.
+        preferences.setBool(false, PreferenceKeys.requestDesktopSite, scope: .standard)
         let pages = store(directory: directory, preferences: preferences)
         let mobile = pages.open(url: a, title: "A")
         pages.pageDidFinishLoading(mobile.model)

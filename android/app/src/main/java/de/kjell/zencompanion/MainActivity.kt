@@ -14,18 +14,11 @@ import de.kjell.zencompanion.ui.browser.PrivateTabLock
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -33,7 +26,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,8 +39,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -70,15 +60,12 @@ import de.kjell.zencompanion.ui.browser.PictureInPicture
 import de.kjell.zencompanion.ui.browser.ScrollHandover
 import de.kjell.zencompanion.ui.browser.SpacePeekOverlay
 import de.kjell.zencompanion.ui.browser.SpacePeekScrim
-import de.kjell.zencompanion.ui.bookmarks.BookmarkDestinationNames
-import de.kjell.zencompanion.ui.components.BookmarkSourceIcon
 import de.kjell.zencompanion.ui.components.DefaultBrowser
 import de.kjell.zencompanion.ui.components.nonBrowserApp
 import de.kjell.zencompanion.ui.components.nonBrowserAppLabel
 import de.kjell.zencompanion.ui.components.openURLExternally
 import de.kjell.zencompanion.ui.components.openURLInApp
 import de.kjell.zencompanion.ui.screens.DrawerMotion
-import de.kjell.zencompanion.ui.screens.BookmarksPage
 import de.kjell.zencompanion.ui.screens.BrowserLinkAction
 import de.kjell.zencompanion.ui.screens.DrawerBackHandle
 import de.kjell.zencompanion.ui.screens.DrawerReturnStrip
@@ -301,12 +288,6 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var showSignIn by remember { mutableStateOf(false) }
     var showSignInHelp by remember { mutableStateOf(false) }
-    // The bookmarks page on its own, for when there is no pager to hold it
-    // (signed out, or an account without spaces).
-    var showBookmarksSheet by remember { mutableStateOf(false) }
-    // The source the standalone bookmarks sheet shows. With two sources on it
-    // starts on the one opened last; its chips switch between them.
-    var sheetSourceChoice by rememberSaveable { mutableStateOf<String?>(null) }
     val sessionNotice by viewModel.sessionNotice.collectAsState()
     val context = LocalContext.current
     val onboardingStore = remember { OnboardingStore(context.applicationContext) }
@@ -344,7 +325,7 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
         whatsNewLifecycle.withResumed {
             val forced = BuildConfig.DEBUG &&
                 (context as? Activity)?.intent?.getBooleanExtra("showWhatsNew", false) == true
-            val covered = showOnboarding || showSettings || showSignIn || showBookmarksSheet
+            val covered = showOnboarding || showSettings || showSignIn
             if (covered || session?.isDemo == true || !viewModel.mayShowWhatsNew) return@withResumed
             if (!forced && !whatsNewStore.shouldPresent()) return@withResumed
             whatsNewStore.markPresented()
@@ -449,11 +430,8 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
     fun openPage(url: String?, title: String?, openedFromSpace: Boolean, appOffer: AppOffer? = null) {
         pages.updateSpaces(spaces, currentSpace.id)
         pages.open(url, title, openedFromSpace, appOffer = appOffer)
-        // A sheet would cover the page; close it like tapping a link does. The
-        // bookmarks sheet goes too: an incoming VIEW intent or a received tab
-        // opens behind it otherwise.
+        // A sheet would cover the page; close it like tapping a link does.
         showSettings = false
-        showBookmarksSheet = false
         drawer.showRequestedPage()
     }
 
@@ -636,40 +614,27 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
         when (link) {
             // A new tab with the field focused and the keyboard up.
             WidgetLink.Search -> {
-                showBookmarksSheet = false
                 openBrowser(null, null)
             }
             WidgetLink.Tabs -> {
                 pages.endPeek()
-                showBookmarksSheet = false
                 drawer.close()
                 overviewRequests += 1
             }
             // The space looked at last, never the bookmarks page.
             WidgetLink.Spaces -> {
-                showBookmarksSheet = false
                 if (browser.bookmarksPage != null) viewModel.hideBookmarks()
                 drawer.open()
             }
             WidgetLink.Bookmarks -> {
-                if (signedIn && spaces.isNotEmpty()) {
-                    showBookmarksSheet = false
-                    viewModel.showBookmarks(0)
-                    drawer.open()
-                } else if (bookmarkSources.isNotEmpty()) {
-                    if (bookmarkSources.none { it.storageValue == sheetSourceChoice }) {
-                        sheetSourceChoice = bookmarkSources.first().storageValue
-                    }
-                    showBookmarksSheet = true
-                }
+                if (bookmarkSources.isNotEmpty()) viewModel.showBookmarks(0)
+                drawer.open()
             }
             // The search essentials live in Settings.
             WidgetLink.Essentials -> {
-                showBookmarksSheet = false
                 showSettings = true
             }
             is WidgetLink.Space -> {
-                showBookmarksSheet = false
                 val index = spaces.indexOfFirst { it.id == link.id }
                 if (index >= 0) viewModel.selectSpace(index)
                 drawer.open()
@@ -761,26 +726,14 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
             onEnterDemo = { viewModel.enterDemo() },
             onSelectSpace = { viewModel.selectSpace(it) },
             bookmarkSources = bookmarkSources,
-            onShowBookmarks = { page ->
-                // With a pager, the switcher animates to that page. Without
-                // one (signed out, no spaces) the first source opens on its
-                // own; with both sources on, the reader picks which one.
-                if (signedIn && spaces.isNotEmpty()) {
-                    viewModel.showBookmarks(page)
-                } else if (bookmarkSources.isNotEmpty()) {
-                    // Keep the last used source when it is still on.
-                    if (bookmarkSources.none { it.storageValue == sheetSourceChoice }) {
-                        sheetSourceChoice = bookmarkSources.first().storageValue
-                    }
-                    showBookmarksSheet = true
-                }
-            },
+            onShowBookmarks = { viewModel.showBookmarks(it) },
             onRefresh = { viewModel.refresh() },
             onDeleteTab = { id -> viewModel.deleteTab(id) },
             onRenameTab = { id, label -> viewModel.renameTab(id, label) },
             onMoveTab = { id, spaceId, folderId -> viewModel.moveTab(id, spaceId, folderId) },
             onPinTab = { id, spaceId -> viewModel.pinTab(id, spaceId) },
             onOpenBrowser = { url, title -> openBrowser(url, title, openedFromSpace = url != null) },
+            onOpenBookmark = { url, title -> openBrowser(url, title, savedLink = true) },
             onDismissSyncSetupHint = { viewModel.dismissSyncSetupHint() },
             // The browser card covers this strip while the spaces are open.
             contentStartInset = widthDp - travelDp,
@@ -790,11 +743,13 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
                     rememberDrawerClosePan(
                         drawer = drawer,
                         // The pager takes a rightward swipe unless it is on
-                        // its leftmost page (bookmarks, or the first space);
-                        // without one, nothing does.
-                        pager = signedIn && spaces.isNotEmpty(),
-                        canStart = !signedIn || spaces.isEmpty() || browser.bookmarksPage == 0 ||
-                            (bookmarkSources.isEmpty() && browser.selectedIndex == 0),
+                        // its leftmost page: bookmarks, or the first space
+                        // (or what stands in for the spaces).
+                        canStart = if (bookmarkSources.isNotEmpty()) {
+                            browser.bookmarksPage == 0
+                        } else {
+                            spaces.isEmpty() || browser.selectedIndex == 0
+                        },
                     ),
                 )
                 .then(behindPeek),
@@ -818,6 +773,7 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
                 forceDarkSchedule = preferences.forceDarkSchedule,
                 minimalChrome = preferences.controlsMode == BrowserControlsMode.MINIMAL,
                 tabLayout = preferences.tabLayout,
+                onSetTabLayout = { viewModel.setTabLayout(it) },
                 linkPreviews = preferences.linkPreviews,
                 sendTabProvider = viewModel.sendTabProvider,
                 essentials = widgetEssentials,
@@ -1153,51 +1109,6 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
         )
     }
 
-    val sheetSource = bookmarkSources.firstOrNull { it.storageValue == sheetSourceChoice }
-        ?: bookmarkSources.firstOrNull()
-    if (showBookmarksSheet && sheetSource != null) {
-        ZenSheet(
-            onDismiss = { showBookmarksSheet = false },
-            skipPartiallyExpanded = true,
-        ) {
-            Column(Modifier.fillMaxSize()) {
-                if (bookmarkSources.size > 1) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 24.dp, end = 24.dp, top = 8.dp),
-                    ) {
-                        bookmarkSources.forEach { source ->
-                            FilterChip(
-                                selected = source == sheetSource,
-                                onClick = { sheetSourceChoice = source.storageValue },
-                                label = { Text(BookmarkDestinationNames.shortTitle(source)) },
-                                leadingIcon = {
-                                    BookmarkSourceIcon(source = source, size = 16.dp)
-                                },
-                            )
-                        }
-                    }
-                }
-                // Keyed by the source: the page's holder and its coroutine
-                // scope must not survive a source switch, or the old holder's
-                // collectors stay alive and multiply the page's reads.
-                key(sheetSource) {
-                    BookmarksPage(
-                        source = sheetSource,
-                        showsSourceInTitle = false,
-                        onOpenUrl = { url, title ->
-                            showBookmarksSheet = false
-                            openBrowser(url, title, savedLink = true)
-                        },
-                        onClose = { showBookmarksSheet = false },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-        }
-    }
 }
 
 /** How far the finger has come toward closing the drawer, across drag events. */
@@ -1207,9 +1118,8 @@ private class DrawerPanTravel {
 
 /**
  * A swipe to the right on the spaces brings the browser back with the finger.
- * It starts only where the spaces pager cannot scroll right (its first space)
- * or where there is none (signed out, no spaces), so paging between spaces and
- * vertical scrolling stay untouched. Once past the end, a release closes the
+ * It starts only where the spaces pager cannot scroll right (its first page),
+ * so paging between spaces and vertical scrolling stay untouched. Once past the end, a release closes the
  * drawer when it went far enough or flicked toward the browser.
  *
  * With a pager the drag arrives as the scroll the pager could not take; without
@@ -1218,9 +1128,7 @@ private class DrawerPanTravel {
 @Composable
 private fun rememberDrawerClosePan(
     drawer: SpacesDrawerState,
-    /** A spaces pager is on screen and takes a rightward swipe. */
-    pager: Boolean,
-    /** The first space is in view, or there is no pager at all. */
+    /** The pager's first page is in view. */
     canStart: Boolean,
 ): Modifier {
     // Read when the drag arrives, not when this is built: the pager moves on.
@@ -1287,29 +1195,5 @@ private fun rememberDrawerClosePan(
         }
     }
 
-    val drag: Modifier = if (pager) {
-        Modifier
-    } else {
-        Modifier.pointerInput(drawer, canStart) {
-            if (!canStart) return@pointerInput
-            val tracker = VelocityTracker()
-            var dragged = 0f
-            detectHorizontalDragGestures(
-                onDragStart = {
-                    dragged = 0f
-                    tracker.resetTracking()
-                },
-                onDragEnd = { drawer.endTracking(-tracker.calculateVelocity().x) },
-                onDragCancel = { drawer.endTracking(0f) },
-            ) { change, amount ->
-                change.consume()
-                if (!drawer.isOpen) return@detectHorizontalDragGestures
-                dragged = (dragged + amount).coerceAtLeast(0f)
-                tracker.addPosition(change.uptimeMillis, change.position)
-                drawer.track(-dragged)
-            }
-        }
-    }
-
-    return Modifier.nestedScroll(connection).then(drag)
+    return Modifier.nestedScroll(connection)
 }

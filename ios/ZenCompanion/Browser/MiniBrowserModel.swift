@@ -139,6 +139,22 @@ enum PageZoomSetting {
     }
 }
 
+/// The reader's "Request desktop site" setting. With nothing stored an iPad
+/// asks for the desktop site, as Safari does there: the mobile one leaves wide
+/// empty margins on its screen. An iPhone starts with the mobile site.
+@MainActor
+enum DesktopSiteSetting {
+    static var isDefault: Bool { isDefault(on: UIDevice.current.userInterfaceIdiom) }
+
+    static func isDefault(on idiom: UIUserInterfaceIdiom) -> Bool { idiom == .pad }
+
+    static func stored(in preferences: PreferencesStoring) -> Bool {
+        preferences.hasObject(PreferenceKeys.requestDesktopSite, scope: .standard)
+            ? preferences.bool(PreferenceKeys.requestDesktopSite, scope: .standard)
+            : isDefault
+    }
+}
+
 /// The reader's "Link previews" setting. On when nothing is stored, so both
 /// a fresh install and an upgrade keep the long-press preview. The one reader
 /// of the default: the settings sheet and the browser both start from here.
@@ -934,7 +950,7 @@ final class MiniBrowserModel {
         // The settings decide where a new page starts. The page menu still
         // changes either for this page alone.
         pageZoom = PageZoomSetting.stored(in: preferences)
-        requestsDesktopSite = preferences.bool(PreferenceKeys.requestDesktopSite, scope: .standard)
+        requestsDesktopSite = DesktopSiteSetting.stored(in: preferences)
         // A bookmark written anywhere in the app (the menu, the share
         // extension's own process excepted) lands in the open menu too.
         bookmarkChangeObserver.token = NotificationCenter.default.addObserver(
@@ -2472,7 +2488,7 @@ final class MiniBrowserModel {
             forMainFrameOnly: true,
             in: BlockedResourceReport.world
         ))
-        if requestsDesktopSite {
+        if requestsDesktopSite, DesktopViewportScript.isNeeded(on: UIDevice.current.userInterfaceIdiom) {
             controller.addUserScript(WKUserScript(
                 source: DesktopViewportScript.source,
                 injectionTime: .atDocumentStart,

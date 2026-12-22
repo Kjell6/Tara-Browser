@@ -105,6 +105,10 @@ struct NebelwaldBackground: View {
             }
             .frame(width: size.width, height: size.height)
             .clipped()
+            // All there at once: the size arrives a moment after the view, and
+            // when an animation has started by then, the fog would fade in
+            // over the nearly white base. The drift runs off the clock.
+            .transaction { $0.animation = nil }
         }
         .allowsHitTesting(false)
     }

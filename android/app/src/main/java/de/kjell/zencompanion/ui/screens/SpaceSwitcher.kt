@@ -17,6 +17,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import de.kjell.zencompanion.data.BookmarksSource
 import de.kjell.zencompanion.ui.bookmarks.bookmarksPageTitle
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -60,13 +63,13 @@ fun SpaceSwitcher(
     val showingBookmarks = bookmarksPage != null && bookmarkPageCount > 0
     // A thin rule sits between the bookmark pages and the spaces, and counts
     // as one more item in the row.
-    val hasDivider = bookmarkPageCount > 0 && spaces.isNotEmpty()
+    val hasDivider = bookmarkPageCount > 0
 
     // Shrink touch targets slightly as the count grows so more spaces fit
     // without scrolling; beyond that the LazyRow scrolls. The row holds the
     // bookmarks item in front of the spaces (iOS: `spaces.count + 1`), so the
     // thresholds count that leading item too.
-    val itemCount = spaces.size + bookmarkPageCount + if (hasDivider) 1 else 0
+    val itemCount = spaces.size.coerceAtLeast(1) + bookmarkPageCount + if (hasDivider) 1 else 0
     val itemWidth: Dp = when {
         itemCount <= 5 -> 36.dp
         itemCount <= 8 -> 32.dp
@@ -146,6 +149,26 @@ fun SpaceSwitcher(
                             shape = CircleShape,
                         ),
                 )
+            }
+        }
+        // No spaces: one glyph leads back to the page that stands in for them.
+        if (spaces.isEmpty()) {
+            item(key = "spaceless-home") {
+                SwitcherGlyphItem(
+                    isSelected = !showingBookmarks,
+                    label = stringResource(R.string.settings_spaces_section),
+                    itemWidth = itemWidth,
+                    itemHeight = itemHeight,
+                    iconSize = iconSize,
+                    onClick = { onSelect(0) },
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Layers,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(iconSize),
+                    )
+                }
             }
         }
         items(
