@@ -63,7 +63,7 @@ final class SplitViewUITests: XCTestCase {
         XCTAssertTrue(waitForActive("Page B", timeout: 4), "Top pane becomes active alongside the touch")
         topField.typeText("hello top")
         attach("top-typing")
-        XCTAssertEqual(topField.value as? String, "hello top")
+        XCTAssertTrue(waitForValue(topField, "hello top"), "\(String(describing: topField.value))")
         dismissKeyboardIfNeeded()
         app.buttons["Echo B"].tap()
         XCTAssertTrue(app.staticTexts["hello top"].waitForExistence(timeout: 3), app.debugDescription)
@@ -75,7 +75,7 @@ final class SplitViewUITests: XCTestCase {
         XCTAssertTrue(waitForActive("Page A", timeout: 4), "Bottom pane becomes active alongside the touch")
         bottomField.typeText("hello bottom")
         attach("bottom-typing")
-        XCTAssertEqual(bottomField.value as? String, "hello bottom")
+        XCTAssertTrue(waitForValue(bottomField, "hello bottom"), "\(String(describing: bottomField.value))")
         dismissKeyboardIfNeeded()
         app.buttons["Echo A"].tap()
         XCTAssertTrue(app.staticTexts["hello bottom"].waitForExistence(timeout: 3), app.debugDescription)
@@ -204,7 +204,7 @@ final class SplitViewUITests: XCTestCase {
         XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 5), "First touch focuses the left field")
         XCTAssertTrue(waitForActive("Page B", timeout: 4), "Left pane becomes active alongside the touch")
         leftField.typeText("left")
-        XCTAssertEqual(leftField.value as? String, "left")
+        XCTAssertTrue(waitForValue(leftField, "left"), "\(String(describing: leftField.value))")
         attach("landscape-left-typing")
         dismissKeyboardIfNeeded()
         let rightField = app.textFields["Top input"]
@@ -212,7 +212,7 @@ final class SplitViewUITests: XCTestCase {
         XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 5), "First touch focuses the right field")
         XCTAssertTrue(waitForActive("Page A", timeout: 4), "Right pane becomes active alongside the touch")
         rightField.typeText("right")
-        XCTAssertEqual(rightField.value as? String, "right")
+        XCTAssertTrue(waitForValue(rightField, "right"), "\(String(describing: rightField.value))")
         attach("landscape-right-typing")
         dismissKeyboardIfNeeded()
 
@@ -269,6 +269,8 @@ final class SplitViewUITests: XCTestCase {
         attach("grid-with-split")
 
         // Close the split card from the switcher (the right-hand card).
+        // The buttons fade in once the overview has settled.
+        XCTAssertTrue(app.buttons["Close page"].firstMatch.waitForExistence(timeout: 5), app.debugDescription)
         let closes = app.buttons.matching(NSPredicate(format: "label == 'Close page'")).allElementsBoundByIndex
         let close = closes.first(where: { $0.frame.midX > app.frame.midX }) ?? closes.first
         XCTAssertNotNil(close, app.debugDescription)
@@ -402,7 +404,7 @@ final class SplitViewUITests: XCTestCase {
         XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 5), "Inactive field takes the first touch")
         XCTAssertTrue(waitForActive("Page B", timeout: 4), "Top pane becomes active alongside the touch")
         topField.typeText("first")
-        XCTAssertEqual(topField.value as? String, "first")
+        XCTAssertTrue(waitForValue(topField, "first"), "\(String(describing: topField.value))")
         attach("first-touch-types-inactive-top")
         dismissKeyboardIfNeeded()
 
@@ -540,7 +542,7 @@ final class SplitViewUITests: XCTestCase {
         XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 5), "Upper page takes the first touch after swap")
         XCTAssertTrue(waitForActive("Page A", timeout: 4), "Upper page becomes active on the first touch")
         topField.typeText("after swap top")
-        XCTAssertEqual(topField.value as? String, "after swap top")
+        XCTAssertTrue(waitForValue(topField, "after swap top"), "\(String(describing: topField.value))")
         attach("swap-type-top")
         dismissKeyboardIfNeeded()
 
@@ -549,7 +551,7 @@ final class SplitViewUITests: XCTestCase {
         XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 5), "Lower page takes the first touch after swap")
         XCTAssertTrue(waitForActive("Page B", timeout: 4), "Lower page becomes active on the first touch")
         bottomField.typeText("after swap bottom")
-        XCTAssertEqual(bottomField.value as? String, "after swap bottom")
+        XCTAssertTrue(waitForValue(bottomField, "after swap bottom"), "\(String(describing: bottomField.value))")
         attach("swap-type-bottom")
         dismissKeyboardIfNeeded()
     }
@@ -744,6 +746,12 @@ final class SplitViewUITests: XCTestCase {
         XCTAssertGreaterThan(gap, 0, "The editor is above the keyboard", file: file, line: line)
         // The keyboard's own row of suggestions may count as outside it.
         XCTAssertLessThan(gap, 90, "The editor sits on the keyboard", file: file, line: line)
+    }
+
+    /// A web field reports what was typed a moment after the last key.
+    private func waitForValue(_ field: XCUIElement, _ value: String, timeout: TimeInterval = 5) -> Bool {
+        let typed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: field)
+        return XCTWaiter().wait(for: [typed], timeout: timeout) == .completed
     }
 
     private func openSplitWithPageA() {

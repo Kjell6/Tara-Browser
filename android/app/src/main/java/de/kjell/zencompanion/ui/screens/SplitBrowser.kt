@@ -386,7 +386,11 @@ internal fun SplitRestingPillOverlay(
     onActivate: () -> Unit,
     onPillDrag: ((SplitPillDrag) -> Unit)?,
 ) {
-    val state by restingSession.viewModel.state.collectAsState()
+    // Keyed: as the halves trade places the collector would show the other
+    // page's address for one more frame.
+    val state = androidx.compose.runtime.key(restingSession.id) {
+        restingSession.viewModel.state.collectAsState().value
+    }
     val url = state.currentUrl.ifEmpty { restingSession.startUrl.ifEmpty { state.failedUrl } }
     val label = if (locked) {
         androidx.compose.ui.res.stringResource(R.string.kept_private_tab)

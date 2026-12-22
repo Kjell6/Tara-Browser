@@ -1,9 +1,11 @@
 package de.kjell.zencompanion.ui.screens
 
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.detectTapGestures
 import android.content.ClipData
+import androidx.compose.runtime.rememberCoroutineScope
 import de.kjell.zencompanion.util.Haptics
 import java.text.BreakIterator
 import android.content.ClipboardManager
@@ -40,8 +42,8 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.expandVertically
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -217,6 +219,7 @@ import androidx.compose.animation.core.animateDpAsState
 import de.kjell.zencompanion.ui.theme.rowPressFeedback
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /**
  * The bar sits on the page's own color, nudged away from it so the plate is
@@ -618,8 +621,21 @@ internal fun MiniBrowserBar(
         // The open menu is a sheet that slides up out of the bar and rests on
         // it: the bar's own buttons stay below it, unchanged and usable. It
         // shows only above the bar's top edge, never over the buttons.
+        val menuShown = remember { MutableTransitionState(false) }
+        menuShown.targetState = state.menuExpanded
+        // Swapping and separating move the bar to another place, and a menu still
+        // sliding away would jump along with it: they wait until it is gone.
+        val menuScope = rememberCoroutineScope()
+        val swapNow by rememberUpdatedState(onSwapSplit)
+        val separateNow by rememberUpdatedState(onSeparateSplit)
+        fun onceMenuIsGone(action: () -> Unit) {
+            menuScope.launch {
+                snapshotFlow { menuShown.isIdle && !menuShown.currentState }.first { it }
+                action()
+            }
+        }
         AnimatedVisibility(
-            visible = state.menuExpanded,
+            visibleState = menuShown,
             modifier = Modifier.weight(1f, fill = false).clipToBounds(),
             // No overshoot: a bounce would lift the sheet off the bar for a
             // moment and let the page show through the gap.
@@ -666,8 +682,8 @@ internal fun MiniBrowserBar(
                 onBackToMenu = viewModel::closeSiteSettings,
                 splitActive = splitActive,
                 onSplitView = onSplitView,
-                onSwapSplit = onSwapSplit,
-                onSeparateSplit = onSeparateSplit,
+                onSwapSplit = { onceMenuIsGone { swapNow() } },
+                onSeparateSplit = { onceMenuIsGone { separateNow() } },
                 // A split's bar has room for the address only: the rest of the
                 // row (back, forward, reload, stop) stands in its menu.
                 addressRow = if (!splitBar) null else {
@@ -697,6 +713,7 @@ internal fun MiniBrowserBar(
                             },
                             onBeginAddressEdit = onBeginAddressEdit,
                             barColor = barColor,
+                            inMenu = true,
                         )
                     }
                 },
@@ -1001,12 +1018,18 @@ private fun SplitActiveBarRow(
     reduceMotion: Boolean,
 ) {
     val zen = LocalZenColors.current
-    // See-through over the pane's tinted ground, as on the ordinary bar. Over
-    // the open menu's scrim the buttons need their solid fill.
+    // See-through over the pane's tinted ground, as on the ordinary bar; under
+    // the open menu the solid fill of the sheet's rows, as there too.
     val fill by animateColorAsState(
-        targetValue = if (state.menuExpanded) zen.chrome else BarGlowLook.pane(zen.isDark),
+        targetValue = if (state.menuExpanded) zenListSegmentColor() else BarGlowLook.pane(zen.isDark),
         animationSpec = tween(if (reduceMotion) 0 else MenuCoverMs),
         label = "splitBarFill",
+    )
+    // The open menu's last row is the whole address row: the pill makes way.
+    val pillAlpha by animateFloatAsState(
+        targetValue = if (state.menuExpanded) 0f else 1f,
+        animationSpec = tween(if (reduceMotion) 0 else MenuCoverMs),
+        label = "splitBarPill",
     )
     val domain = if (locked) {
         stringResource(R.string.kept_private_tab)
@@ -1097,7 +1120,7 @@ private fun SplitActiveBarRow(
             val touch = if (minimized) {
                 splitPillGesture(domain, onExpand, onPillDrag, enabled = true, pressed = pressed)
             } else {
-                Modifier.clickable(onClick = onBeginAddressEdit)
+                Modifier.clickable(enabled = !state.menuExpanded, onClick = onBeginAddressEdit)
             }
             Box(
                 modifier = Modifier
@@ -1105,7 +1128,9 @@ private fun SplitActiveBarRow(
                     .graphicsLayer {
                         scaleX = pressScale
                         scaleY = pressScale
+                        alpha = pillAlpha
                     }
+                    .then(if (state.menuExpanded) Modifier.clearAndSetSemantics { } else Modifier)
                     .layout { measurable, constraints ->
                         val p = mini()
                         val room = (constraints.maxWidth - 2 * PageDockSide.roundToPx()).coerceAtLeast(0)
@@ -1767,6 +1792,8 @@ private fun NavBar(
     mini: () -> Float = { 0f },
     minimized: Boolean = false,
     onExpand: () -> Unit = {},
+    /** Standing in the open menu, on the sheet's own colour. */
+    inMenu: Boolean = false,
 ) {
     val zen = LocalZenColors.current
     // The pill's width follows the domain, at the pill's text size.
@@ -1796,7 +1823,13 @@ private fun NavBar(
                 val placeable = measurable.measure(Constraints.fixed(w, h))
                 layout(fullW, h) { placeable.place((fullW - w) / 2, 0) }
             }
-            .pane(DockShape, barColor)
+            .then(
+                if (inMenu) {
+                    Modifier.clip(DockShape).background(zenListSegmentColor())
+                } else {
+                    Modifier.pane(DockShape, barColor)
+                },
+            )
             .loadingFill(isLoading, progress),
     ) {
         Box(

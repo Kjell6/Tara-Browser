@@ -85,6 +85,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.ScaleFactor
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -438,7 +439,7 @@ private fun SplitCardPane(
                 page = page,
                 session = session,
                 surface = surface,
-                contentScale = ContentScale.Crop,
+                contentScale = SplitShotScale,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(
@@ -447,6 +448,23 @@ private fun SplitCardPane(
                         end = half.trailing.coerceAtLeast(0f).dp,
                     ),
             )
+        }
+    }
+}
+
+/**
+ * A half's picture is as wide as its pane and stops above the pane's bar, so
+ * it keeps its size and the page's colour goes on below it, as on screen. Only
+ * a picture taken in another shape (the phone turned since) fills the pane.
+ */
+private val SplitShotScale = object : ContentScale {
+    override fun computeScaleFactor(srcSize: Size, dstSize: Size): ScaleFactor {
+        val wide = dstSize.width / max(srcSize.width, 1f)
+        val left = dstSize.height - srcSize.height * wide
+        return if (left <= dstSize.height * 0.4f) {
+            ScaleFactor(wide, wide)
+        } else {
+            ContentScale.Crop.computeScaleFactor(srcSize, dstSize)
         }
     }
 }

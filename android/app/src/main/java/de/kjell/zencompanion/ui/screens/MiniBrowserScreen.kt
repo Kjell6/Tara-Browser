@@ -1188,9 +1188,11 @@ fun MiniBrowserScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .zIndex(if (pageFloats || barOverDeck.value > 0f) 2f else 0f)
+                    // A split has no bar strip to show over the growing card:
+                    // its panes reach the screen's foot.
+                    .zIndex(if (pageFloats || (barOverDeck.value > 0f && activeSplitNow == null)) 2f else 0f)
                     .graphicsLayer {
-                        if (!pageFloats && barOverDeck.value > 0f) {
+                        if (!pageFloats && barOverDeck.value > 0f && activeSplitNow == null) {
                             // Only the bar's strip comes over the deck; the
                             // growing card shows the rest.
                             alpha = barOverDeck.value
@@ -1393,10 +1395,16 @@ fun MiniBrowserScreen(
             dockFade.animateTo(if (overviewControls) 1f else 0f, tween(200))
         }
         // Standing in for the page's dock it is whole: the morph is what changes.
-        val dockAlpha = if (dockHandoff) 1f else dockFade.value
+        // A split's bar sits in its pane, not here: beside it the dock only
+        // fades, in its own shape.
+        val dockAlpha = when {
+            !dockHandoff -> dockFade.value
+            activeSplitNow != null -> 1f - dockMorph.value
+            else -> 1f
+        }
         if (showOverview && dockAlpha > 0f) {
             OverviewDock(
-                morph = if (dockHandoff) dockMorph.value else 0f,
+                morph = if (dockHandoff && activeSplitNow == null) dockMorph.value else 0f,
                 pageCount = tabCount,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -2669,12 +2677,13 @@ private fun BrowserPageScreen(
     }
     val statusUpperSession = remember(statusFirstId) { statusFirstId?.let { pages.session(it) } }
     val statusUpperState = statusUpperSession?.viewModel?.state?.collectAsState()?.value
+    val statusSurface = MaterialTheme.colorScheme.surface
     val splitStatusPageIsDark = if (
         splitShowing && statusUpperState != null && statusUpperSession != null && !splitStatusSideways
     ) {
         var upper = statusUpperState.siteThemeColor
         if (statusUpperState.pageError != null) upper = null
-        val surface = if (statusUpperSession.isPrivate) PrivatePageDark else MaterialTheme.colorScheme.surface
+        val surface = if (statusUpperSession.isPrivate) PrivatePageDark else statusSurface
         (upper ?: surface).nudgedForBar().luminance() < 0.5f
     } else {
         pageIsDark
@@ -4217,8 +4226,12 @@ private fun PageStack(
         )
         val screenRadiusDp = if (densityValue > 0f) displayCornerPx / densityValue else 0f
         val activeState by active.viewModel.state.collectAsState()
+        // Read on every pass: read only while a page has no color of its own,
+        // it shifts the composition once the color arrives, and every page
+        // below is built anew, loading again from the top.
+        val pageSurface = MaterialTheme.colorScheme.surface
         val morphBackground = activeState.siteThemeColor?.takeIf { activeState.pageError == null }
-            ?: if (active.isPrivate) PrivatePageDark else MaterialTheme.colorScheme.surface
+            ?: if (active.isPrivate) PrivatePageDark else pageSurface
         val layoutForSwipe = splitLayout ?: SplitCardLayout(
             screen = screenDp,
             top = splitInsets.top,
@@ -4479,7 +4492,7 @@ private fun PageStack(
                     Modifier
                 }
                 val paneBackground = state.siteThemeColor?.takeIf { state.pageError == null }
-                    ?: if (session.isPrivate) PrivatePageDark else MaterialTheme.colorScheme.surface
+                    ?: if (session.isPrivate) PrivatePageDark else pageSurface
 
                 // Android WebView draws as a native child view and ignores
                 // Compose's shaped clip: clip the view itself to the flight

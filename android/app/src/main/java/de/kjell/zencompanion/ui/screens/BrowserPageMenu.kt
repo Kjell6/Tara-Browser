@@ -183,8 +183,8 @@ internal fun BrowserPageMenu(
     onOpenSiteSettings: () -> Unit,
     onBackToMenu: () -> Unit,
     /**
-     * Minimal mode: the hidden upper row's address and navigation, last and
-     * nearest the dock.
+     * A split's address and navigation, for which its bar has no room: under
+     * the scrolling rows, always in reach, nearest the bar.
      */
     addressRow: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -222,6 +222,7 @@ internal fun BrowserPageMenu(
             BottomSheetDefaults.DragHandle(Modifier.align(Alignment.CenterHorizontally))
             AnimatedContent(
                 targetState = showsSiteSettings,
+                modifier = Modifier.weight(1f, fill = false),
                 transitionSpec = {
                     // Forward pushes in from the end, back returns from the start.
                     val dir = if (targetState) 1 else -1
@@ -278,7 +279,6 @@ internal fun BrowserPageMenu(
                             canTranslatePage = canTranslatePage,
                             onTranslateRow = onTranslateRow,
                             onDismiss = onDismiss,
-                            addressRow = addressRow,
                             splitActive = splitActive,
                             onSplitView = onSplitView,
                             onSwapSplit = onSwapSplit,
@@ -286,6 +286,9 @@ internal fun BrowserPageMenu(
                         )
                     }
                 }
+            }
+            if (addressRow != null) {
+                Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)) { addressRow() }
             }
         }
     }
@@ -317,7 +320,6 @@ private fun MenuPage(
     canTranslatePage: Boolean,
     onTranslateRow: () -> Unit,
     onDismiss: () -> Unit,
-    addressRow: (@Composable () -> Unit)?,
     splitActive: Boolean,
     onSplitView: () -> Unit,
     onSwapSplit: () -> Unit,
@@ -482,8 +484,6 @@ private fun MenuPage(
             }
         }
         ZenTileRow(tiles)
-
-        addressRow?.invoke()
     }
 }
 
