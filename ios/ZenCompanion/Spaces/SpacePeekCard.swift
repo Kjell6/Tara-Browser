@@ -572,7 +572,7 @@ private struct SpacePeekCard: View {
         if reduceMotion {
             withAnimation(.easeOut(duration: 0.2)) { shown = true }
         } else if morphs {
-            withAnimation(.spring(response: 0.46, dampingFraction: 0.86)) { shown = true }
+            withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) { shown = true }
         } else if anchor != nil {
             withAnimation(.spring(response: 0.42, dampingFraction: 0.84)) { shown = true }
         } else {

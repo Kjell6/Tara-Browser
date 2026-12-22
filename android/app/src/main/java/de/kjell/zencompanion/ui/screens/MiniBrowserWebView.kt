@@ -550,6 +550,9 @@ internal fun MiniBrowserWebView(
                 webViewClient = object : WebViewClient() {
                     override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                         super.onPageStarted(view, url, favicon)
+                        // A press still resting was asked about the document before
+                        // this one: its link no longer counts.
+                        linkLifter.cancel()
                         // Its server redirects are part of reaching this page.
                         navigationInFlight = true
                         // A new document has not finished, and cannot be a route.
