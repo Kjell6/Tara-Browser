@@ -268,15 +268,12 @@ final class SplitViewUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Page C · Page B"].waitForExistence(timeout: 4), app.debugDescription)
         attach("grid-with-split")
 
-        // Close the split card from the switcher (the right-hand card).
-        // The buttons fade in once the overview has settled.
-        XCTAssertTrue(app.buttons["Close page"].firstMatch.waitForExistence(timeout: 5), app.debugDescription)
-        let closes = app.buttons.matching(NSPredicate(format: "label == 'Close page'")).allElementsBoundByIndex
-        let close = closes.first(where: { $0.frame.midX > app.frame.midX }) ?? closes.first
-        XCTAssertNotNil(close, app.debugDescription)
+        // Close the split card from the switcher: a swipe takes a grid card away.
         let cardBefore = app.staticTexts["Page A"].firstMatch.frame
         attach("grid-before-close")
-        close?.tap()
+        let splitCard = app.staticTexts["Page C · Page B"].firstMatch
+        splitCard.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: splitCard.coordinate(withNormalizedOffset: CGVector(dx: 1.1, dy: 0.5)))
         XCTAssertTrue(waitForDisappearance(app.staticTexts["Page C · Page B"], timeout: 5), app.debugDescription)
         XCTAssertTrue(app.staticTexts["Page A"].waitForExistence(timeout: 4), app.debugDescription)
         let cardAfter = app.staticTexts["Page A"].firstMatch.frame
