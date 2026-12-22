@@ -372,7 +372,7 @@ internal fun MiniBrowserBar(
      */
     minimized: Boolean = false,
     onExpand: () -> Unit = {},
-    /** A new page still flying in: its search sheet waits below the screen. */
+    /** A new page still being built: its search sheet waits below the screen. */
     searchHeld: Boolean = false,
     /** The page's answers: a private page's never reach the phone's. */
     permissions: SitePermissionStore = SitePermissions,
@@ -655,7 +655,8 @@ internal fun MiniBrowserBar(
         // The essentials, above the field until something is typed.
         AnimatedVisibility(
             visible = showsEssentials,
-            modifier = Modifier.weight(1f, fill = false),
+            // On a blank page they ride up with the sheet they stand on.
+            modifier = Modifier.weight(1f, fill = false).graphicsLayer { translationY = riseOffset() },
             enter = fadeIn(animationSpec = motion.fastEffectsSpec()) +
                 expandVertically(animationSpec = tween(suggestionMs), expandFrom = Alignment.Bottom),
             exit = fadeOut(animationSpec = motion.fastEffectsSpec()) +
@@ -675,7 +676,7 @@ internal fun MiniBrowserBar(
         }
         AnimatedVisibility(
             visible = state.isAddressFocused && state.suggestionRows.isNotEmpty() && !showsEssentials,
-            modifier = Modifier.weight(1f, fill = false),
+            modifier = Modifier.weight(1f, fill = false).graphicsLayer { translationY = riseOffset() },
             enter = fadeIn(animationSpec = motion.fastEffectsSpec()) +
                 expandVertically(
                     animationSpec = tween(suggestionMs),

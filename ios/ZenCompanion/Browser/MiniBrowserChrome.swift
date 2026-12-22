@@ -203,6 +203,11 @@ struct MiniBrowserChrome<NavBar: View>: View {
     /// While the address is being typed the bar rides on the keyboard, and the
     /// dock would only sit under the keys: it is dropped then.
     var addressEditing = false
+    /// A new page's search sheet waits under the screen's edge and rises from there.
+    var sheetBelowScreen = false
+    /// It goes there in view, over the overview's dock, from `sheetLift` above it.
+    var sheetLeaves = false
+    var sheetLift: CGFloat = 0
     /// A tapped suggestion goes through the same submit path as typed text.
     var onPickSuggestion: (String) -> Void
     /// The row that acts on what was typed opens it the way Return does.
@@ -447,7 +452,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
                     }
 
                     navBar()
-                        .opacity(overviewShown ? 0 : 1)
+                        .opacity(overviewShown && !sheetLeaves ? 0 : 1)
                         .allowsHitTesting(!overviewShown)
                         .accessibilityHidden(overviewShown || coveredByDrawer)
                 }
@@ -468,9 +473,17 @@ struct MiniBrowserChrome<NavBar: View>: View {
                             .transition(.opacity)
                     }
                 }
+                // Out of sight under the screen's edge, home indicator and all.
+                // At first the height is still that of the bar it opens from.
+                .offset(y: sheetBelowScreen
+                    ? max(sheetFrame.height, 170) + Self.suggestionTopInset + (sheetLeaves ? 100 : 60)
+                    : sheetLeaves ? -sheetLift : 0)
+                // There at once and whole: what shows is only the way up.
+                .transaction(value: sheetBelowScreen) { if sheetBelowScreen, !sheetLeaves { $0.animation = nil } }
+                .zIndex(1)
             }
 
-            if !addressEditing, !minimized {
+            if !addressEditing || sheetLeaves, !minimized {
                 dockRow
                     // Sinks and fades under the bar that shrinks into its place.
                     .transition(dockTransition)

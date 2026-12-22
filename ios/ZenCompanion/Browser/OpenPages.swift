@@ -36,6 +36,8 @@ final class OpenPage: Identifiable {
     /// The page a link opened this one from. Back returns there once this
     /// page's own history runs out.
     var openerID: String?
+    /// A new tab opened from the tab switcher: given up, it leads back there.
+    @ObservationIgnored var openedFromOverview = false
     /// When the page was saved to stay; nil until then.
     var keptAt: Date?
     var lastUsedAt: Date
@@ -154,7 +156,8 @@ enum LeaveAction: Equatable {
 enum EmptyAddressEnding: Equatable {
     /// The page before it comes back on screen.
     case back(previousID: String)
-    /// Nothing came before it: the open pages' overview takes its place.
+    /// It was opened from the open pages' overview, or nothing came before it:
+    /// the overview takes its place.
     case overview
 }
 
@@ -671,15 +674,15 @@ final class OpenPagesStore: MiniBrowserPageHost {
     /// loaded something, which stays as it is.
     func emptyAddressEnding(of id: String) -> EmptyAddressEnding? {
         guard let page = page(id), page.model.opensWithSearch else { return nil }
-        if let previous = neighbours.previous, previous.id != id {
+        if !page.openedFromOverview, let previous = neighbours.previous, previous.id != id {
             return .back(previousID: previous.id)
         }
         return .overview
     }
 
     /// Ends a page nothing was ever loaded in: the page before it comes back,
-    /// or the overview does when none came before. Returns the page left on
-    /// screen, nil when no page is left.
+    /// or the overview does when it was opened there or none came before.
+    /// Returns the page left active, nil when no page is left.
     @discardableResult
     func endEmptyAddress(_ id: String) -> OpenPage? {
         guard let ending = emptyAddressEnding(of: id) else { return page(id) }
@@ -1004,10 +1007,16 @@ final class OpenPagesStore: MiniBrowserPageHost {
         guard page.shot == nil else { return }
         let file = fileURL(page.id, "jpg")
         let generation = page.shotGeneration
-        let data = await Task.detached(priority: .utility) { try? Data(contentsOf: file) }.value
+        // Read and decoded off the main thread, and soon: the cards come up
+        // while the page flies to its own, and a JPEG decoded at its first draw
+        // would hold them back until the flight is over.
+        let image = await Task.detached(priority: .userInitiated) { () -> UIImage? in
+            guard let data = try? Data(contentsOf: file), let image = UIImage(data: data) else { return nil }
+            return image.preparingForDisplay() ?? image
+        }.value
         // Let go again while it loaded: the card is no longer near the focus.
         guard page.shotGeneration == generation else { return }
-        if page.shot == nil, let data, let image = UIImage(data: data) {
+        if page.shot == nil, let image {
             page.shot = image
             // What the disk holds, so letting go of it costs nothing.
             page.shotStored = true
