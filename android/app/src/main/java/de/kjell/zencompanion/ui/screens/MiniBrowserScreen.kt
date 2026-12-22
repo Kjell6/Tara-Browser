@@ -1363,6 +1363,7 @@ fun MiniBrowserScreen(
                         topInsetPx = topBand,
                         bottomBandPx = bottomBand,
                         splitLayout = splitLayout,
+                        recede = { if (excludedCardId != null) newPageFade.value else 0f },
                         onOpen = ::closeOverview,
                         onOpenTab = { tab -> closeOverview(pages.store.representative(tab)) },
                         onPin = { page, destination ->

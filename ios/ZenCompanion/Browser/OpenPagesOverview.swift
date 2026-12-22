@@ -564,6 +564,12 @@ struct OpenPagesOverview: View {
         }
     }
 
+    /// How far the deck has stepped back for a new page: 1 at rest, a tenth
+    /// smaller once it has faded.
+    private var recedeScale: CGFloat {
+        1 - 0.1 * CGFloat(1 - contentOpacity)
+    }
+
     /// Everything the overview draws, deck or grid. One screen-filling view,
     /// so the gestures attached to it answer a touch anywhere on the screen.
     private func stack(_ deck: PageDeckGeometry) -> some View {
@@ -597,6 +603,9 @@ struct OpenPagesOverview: View {
                 // far the fingers have taken it.
                 .coordinateSpace(.named(Self.cardSpace))
                 .scaleEffect(zoom, anchor: zoomAnchor)
+                // A new page takes over: the deck steps back as it fades, the
+                // way a page does behind the address sheet.
+                .scaleEffect(recedeScale, anchor: .top)
                 // Fading for a new page: the fog the deck lies on comes up
                 // over it, so the cards go as one picture and never show
                 // through each other. Only then: a compositing group around

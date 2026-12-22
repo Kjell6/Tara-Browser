@@ -469,6 +469,9 @@ private val SplitShotScale = object : ContentScale {
     }
 }
 
+/** How much smaller the cards get as they step back for a new page. */
+private const val RecedeShrink = 0.1f
+
 private enum class DeckDrag { SIDEWAYS, UP, IGNORED }
 
 private enum class DeckTouch { TAP, DRAG, LIFTED }
@@ -532,6 +535,11 @@ internal fun OpenPagesOverview(
      * representative page: the half of a split used last.
      */
     onOpenTab: ((OpenTab) -> Unit)? = null,
+    /**
+     * How far the cards have stepped back for a new page: 0 at rest, 1 once
+     * they are gone. Only the cards; the fog they lie on stays as it is.
+     */
+    recede: () -> Float = { 0f },
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -577,11 +585,20 @@ internal fun OpenPagesOverview(
     /** The point that stays put while the cards grow or shrink. */
     var zoomOrigin by remember { mutableStateOf(TransformOrigin.Center) }
     var snapJob by remember { mutableStateOf<Job?>(null) }
-    val zoomed = Modifier.graphicsLayer {
-        transformOrigin = zoomOrigin
-        scaleX = zoom.value
-        scaleY = zoom.value
-    }
+    val zoomed = Modifier
+        .graphicsLayer {
+            transformOrigin = zoomOrigin
+            scaleX = zoom.value
+            scaleY = zoom.value
+        }
+        // A new page takes over: the cards step back as they go, the way a
+        // page does behind the address sheet. Read in the draw phase.
+        .graphicsLayer {
+            val scale = 1f - RecedeShrink * recede()
+            transformOrigin = TransformOrigin(0.5f, 0f)
+            scaleX = scale
+            scaleY = scale
+        }
 
     fun finishMorph() {
         morph = null
