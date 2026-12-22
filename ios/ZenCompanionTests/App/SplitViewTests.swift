@@ -528,6 +528,9 @@ final class SplitViewTests: XCTestCase {
         XCTAssertEqual(SplitHandleAxis.of(CGSize(width: 8, height: 8), sideBySide: false), .resize, "A slanted drag resizes")
         XCTAssertEqual(SplitHandleAxis.of(CGSize(width: 9, height: 2), sideBySide: true), .resize)
         XCTAssertEqual(SplitHandleAxis.of(CGSize(width: 2, height: 9), sideBySide: true), .pullApart)
+        // One long first step moves the handle, less the slop alone.
+        XCTAssertEqual(SplitHandleAxis.origin(of: CGSize(width: 0, height: 60)).height, SplitStyle.dragSlop, accuracy: 0.001)
+        XCTAssertEqual(SplitHandleAxis.origin(of: CGSize(width: -60, height: 0)).width, -SplitStyle.dragSlop, accuracy: 0.001)
     }
 
     func testPullingApartFollowsTheFingerThenResistsOnceArmed() {

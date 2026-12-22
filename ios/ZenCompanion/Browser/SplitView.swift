@@ -210,6 +210,16 @@ enum SplitHandleAxis: Equatable {
         let along = abs(sideBySide ? translation.height : translation.width)
         return along > across * SplitStyle.sideDominance ? .pullApart : .resize
     }
+
+    /// Where the drag takes hold: the point its slop was used up. The first
+    /// step to get here can be long, a quick flick or a frame that came late,
+    /// and the handle follows all of it.
+    static func origin(of translation: CGSize) -> CGSize {
+        let reach = hypot(translation.width, translation.height)
+        guard reach > SplitStyle.dragSlop else { return translation }
+        let share = SplitStyle.dragSlop / reach
+        return CGSize(width: translation.width * share, height: translation.height * share)
+    }
 }
 
 /// One step of pulling the two tabs apart along the gap.
@@ -1225,7 +1235,7 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
             guard let axis = SplitHandleAxis.of(translation, sideBySide: geo.sideBySide) else { return }
             // While picking there is only one tab: nothing to pull apart.
             controller.axis = second == nil ? .resize : axis
-            controller.dragOrigin = translation
+            controller.dragOrigin = SplitHandleAxis.origin(of: translation)
             if controller.axis == .resize { controller.beginDrag() }
         }
         let dx = translation.width - controller.dragOrigin.width

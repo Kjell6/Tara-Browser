@@ -885,7 +885,7 @@ private class SplitHandleActions(
             val axis = SplitHandleAxis.of(translation, geo.sideBySide) ?: return
             finishActiveSettle()
             controller.axis = if (!hasSecond) SplitHandleAxis.RESIZE else axis
-            controller.dragOrigin = translation
+            controller.dragOrigin = SplitHandleAxis.origin(translation)
             if (controller.axis == SplitHandleAxis.RESIZE) controller.beginDrag()
         }
         val dx = translation.width - controller.dragOrigin.width

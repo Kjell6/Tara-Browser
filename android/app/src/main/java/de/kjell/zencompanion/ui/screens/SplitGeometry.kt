@@ -249,6 +249,18 @@ enum class SplitHandleAxis {
             val along = abs(if (sideBySide) translation.height else translation.width)
             return if (along > across * SplitStyle.sideDominance) PULL_APART else RESIZE
         }
+
+        /**
+         * Where the drag takes hold: the point its slop was used up. The first
+         * step to get here can be long, a quick flick or a frame that came late,
+         * and the handle follows all of it.
+         */
+        fun origin(translation: Size): Size {
+            val reach = hypot(translation.width.toDouble(), translation.height.toDouble()).toFloat()
+            if (reach <= SplitStyle.dragSlop) return translation
+            val share = SplitStyle.dragSlop / reach
+            return Size(translation.width * share, translation.height * share)
+        }
     }
 }
 

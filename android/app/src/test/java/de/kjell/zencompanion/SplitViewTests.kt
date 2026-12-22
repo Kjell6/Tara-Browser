@@ -437,6 +437,9 @@ class SplitViewTests {
         assertNull(SplitHandleAxis.of(Size(3f, 3f), sideBySide = false))
         assertEquals(SplitHandleAxis.RESIZE, SplitHandleAxis.of(Size(1f, 8f), sideBySide = false))
         assertEquals(SplitHandleAxis.PULL_APART, SplitHandleAxis.of(Size(-9f, 2f), sideBySide = false))
+        // One long first step moves the handle, less the slop alone.
+        assertEquals(SplitStyle.dragSlop, SplitHandleAxis.origin(Size(0f, 60f)).height, 0.001f)
+        assertEquals(-SplitStyle.dragSlop, SplitHandleAxis.origin(Size(-60f, 0f)).width, 0.001f)
         assertEquals(
             "A slanted drag resizes",
             SplitHandleAxis.RESIZE,
