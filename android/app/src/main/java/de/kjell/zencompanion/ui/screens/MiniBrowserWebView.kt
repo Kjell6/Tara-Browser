@@ -1461,8 +1461,8 @@ internal fun MiniBrowserWebView(
  * A WebView scrolls its content itself and never says whether it can scroll
  * up. The page answers that over the scroll bridge, but only after the touch
  * has started: the layout first asks while it hands the touch down to itself,
- * and the page's `touchstart` listener answers once the WebView has seen that
- * same event. So the down is let through at the top of the document, which is
+ * and the page answers once it has handled the first move, which it may keep
+ * for itself. So the down is let through at the top of the document, which is
  * where the layout records the pointer and the offset the pull is measured
  * from; every move after it waits for the page's answer. A move that arrives
  * before the answer is ignored, and the next one after it starts the pull. A
@@ -1565,8 +1565,7 @@ private fun focusedNodeHref(view: WebView): String? {
  *
  * The layout asks this before it looks at the event itself, and an answer of
  * true drops the touch before the pointer is recorded. [isDownEvent] is the
- * event that starts a touch: the page's `touchstart` listener has not answered
- * yet, so only the document's own position may keep the layout from recording
+ * event that starts a touch: the page has not answered yet, so only the document's own position may keep the layout from recording
  * the touch. Every event after it follows the page's permission: a pull starts
  * only at the document's top ([scrollY] is 0) and only when the page allowed
  * the touch.
@@ -1724,7 +1723,10 @@ private const val TRANSLATION_BRIDGE_NAME = "zTranslate"
  * Binds the page's scroll offset and its pull permission to the bridge once
  * per document. A pull is allowed only at the document's own top, with no
  * scroller under the finger that scrolls or keeps its overscroll, and no
- * overscroll claimed by the page.
+ * overscroll claimed by the page. A page that takes the finger for itself, a
+ * game or a drawing canvas, never pulls either: Chrome and Safari leave it the
+ * gesture when its `touch-action` rules out vertical panning or it cancels
+ * the touch, so the answer waits until the page has handled the first move.
  */
 private const val SCROLL_BINDING_SCRIPT = """
     (function() {
@@ -1757,6 +1759,18 @@ private const val SCROLL_BINDING_SCRIPT = """
         return value !== 'contain' && value !== 'none';
       }
 
+      // `touch-action` that still lets the finger move down, which scrolls the
+      // page up: `pan-up` names the scroll, not the finger. It doesn't apply to
+      // inline text, whatever its computed value says.
+      var replaced = /^(CANVAS|IMG|VIDEO|IFRAME|OBJECT|EMBED|INPUT|AUDIO)$/;
+      function panAllows(node, style) {
+        if (style.display === 'inline' && node instanceof HTMLElement &&
+          !replaced.test(node.tagName)) return true;
+        var value = style.touchAction || style.getPropertyValue('touch-action') || 'auto';
+        return value === 'auto' || value === 'manipulation' ||
+          /\bpan-(y|up)\b/.test(value);
+      }
+
       function mayPull(target) {
         if (window.scrollY > 0) return false;
         // A map, a chat list or a web app scrolls inside an element of its own;
@@ -1764,6 +1778,8 @@ private const val SCROLL_BINDING_SCRIPT = """
         for (var node = target; node && node !== document.documentElement; node = node.parentNode) {
           if (node.nodeType !== 1) continue;
           var style = getComputedStyle(node);
+          // A game or a canvas that keeps the finger to itself.
+          if (!panAllows(node, style)) return false;
           var scrollable = (style.overflowY === 'auto' || style.overflowY === 'scroll') &&
             node.scrollHeight > node.clientHeight;
           if (!scrollable) continue;
@@ -1772,30 +1788,51 @@ private const val SCROLL_BINDING_SCRIPT = """
           if (!overscrollAllows(style)) return false;
           if (node.scrollTop > 0) return false;
         }
-        if (!overscrollAllows(getComputedStyle(document.documentElement))) return false;
+        var rootStyle = getComputedStyle(document.documentElement);
+        if (!overscrollAllows(rootStyle) || !panAllows(document.documentElement, rootStyle)) return false;
         if (document.body && !overscrollAllows(getComputedStyle(document.body))) return false;
         return true;
+      }
+
+      // The touch under way, until the page has had its first move. Only then
+      // may it pull: a swipe game often cancels nothing but the moves, and the
+      // layout takes a fast swipe over before a later refusal could reach it.
+      var pending = null;
+      function allowPull(allowed) {
+        try { ZenScroll.pull(allowed); } catch (e) {}
       }
 
       document.addEventListener('touchstart', function(event) {
         try {
           keepActive();
           ZenScroll.sync(Math.round(window.scrollY));
-          ZenScroll.pull(mayPull(event.target));
+          allowPull(false);
+          pending = mayPull(event.target) ? event : null;
         } catch (e) {}
       }, { passive: true, capture: true });
 
-      document.addEventListener('touchmove', function() {
+      document.addEventListener('touchmove', function(event) {
         try { keepActive(); } catch (e) {}
+        var start = pending;
+        if (!start) return;
+        // Once every listener of the page is through, even one that stops the
+        // event on its way: a page that cancels the touch keeps it.
+        setTimeout(function() {
+          if (pending !== start) return;
+          pending = null;
+          if (!start.defaultPrevented && !event.defaultPrevented) allowPull(true);
+        }, 0);
       }, { passive: true, capture: true });
 
       document.addEventListener('touchend', function() {
+        pending = null;
         // The lift itself may start a momentum scroll: it stays the reader's
         // until that goes quiet.
         if (active) keepActive();
       }, { passive: true, capture: true });
 
       document.addEventListener('touchcancel', function() {
+        pending = null;
         if (active) keepActive();
       }, { passive: true, capture: true });
     })()
