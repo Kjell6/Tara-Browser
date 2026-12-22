@@ -75,8 +75,11 @@ class LinkMorphTests {
         assertEquals(0.4f, strength, 0.01f)
         val paper = withoutHighlight(0xFFADE1F5.toInt(), strength)
         val ink = withoutHighlight(0xFF14485C.toInt(), strength)
-        assertTrue("$paper", (paper and 0xFF) > 250 && (paper shr 16 and 0xFF) > 250)
-        assertTrue("$ink", (ink and 0xFF) < 5 && (ink shr 16 and 0xFF) < 5)
+        fun channels(color: Int) = listOf(16, 8, 0).map { color shr it and 0xFF }
+        assertEquals(0xFF, paper ushr 24)
+        assertEquals(0xFF, ink ushr 24)
+        assertTrue("${channels(paper)}", channels(paper).all { it > 250 })
+        assertTrue("${channels(ink)}", channels(ink).all { it < 5 })
     }
 
     @Test
