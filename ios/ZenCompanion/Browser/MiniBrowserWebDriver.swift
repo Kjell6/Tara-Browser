@@ -365,18 +365,30 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
             completionHandler(nil)
             return
         }
-        // The empty configuration keeps the system's preview and menu away,
-        // but WebKit then treats the lift as a tap: the link it peeked must
-        // not be followed in the page under the card.
-        peekedLink = (url, Date())
-        completionHandler(
-            UIContextMenuConfiguration(identifier: nil, previewProvider: nil, actionProvider: { _ in nil })
-        )
-        // No haptic of our own: the system's long press already gave one, and
-        // a second right after it reads as a double tap.
+        // The empty configuration keeps the system's preview and menu away.
+        let answer = {
+            completionHandler(
+                UIContextMenuConfiguration(identifier: nil, previewProvider: nil, actionProvider: { _ in nil })
+            )
+        }
+        // WebKit asks early in the touch, when the finger may be about to
+        // scroll: the preview waits for the press to be a long one.
         MainActor.assumeIsolated {
-            let point = (webView as? MiniBrowserWebView)?.lastTouchPoint
-            host.peekLink(url, from: model, at: point)
+            let pageView = webView as? MiniBrowserWebView
+            let point = pageView?.lastTouchPoint
+            let peek: @MainActor (LinkLift?) -> Bool = { [weak self, weak model, weak host] lift in
+                guard let self, let model, let host else { return false }
+                // WebKit may treat the finger's lift as a tap: the link it
+                // peeked must not be followed in the page under the card.
+                self.peekedLink = (url, Date())
+                return host.peekLink(url, from: model, at: point, lift: lift)
+            }
+            if let pageView {
+                pageView.followLinkPress(on: elementInfo.linkURL ?? url, answer: answer, open: peek)
+            } else {
+                answer()
+                _ = peek(nil)
+            }
         }
     }
 

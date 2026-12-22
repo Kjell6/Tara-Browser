@@ -322,7 +322,7 @@ private fun WebAppScreen(app: WebApp, session: PageSession, onClose: () -> Unit)
                     onBlockedPopup = { url -> viewModel.onPopupBlocked(url) { load(url) } },
                     onBlockedRedirect = { url -> viewModel.onRedirectBlocked(url) { load(url) } },
                     onExternalAppRequested = viewModel::onExternalAppRequested,
-                    onHitLongPress = { menu, _ ->
+                    onHitLongPress = { menu, _, _ ->
                         Haptics.perform(context, Haptics.Kind.LONG_PRESS)
                         hitMenu = menu
                     },

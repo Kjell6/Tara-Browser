@@ -12,7 +12,9 @@ protocol MiniBrowserPageHost: AnyObject {
     /// A long press on a link: peek it over the browser, or inside the peek
     /// when the link is in the peek itself. `point` is where the finger is,
     /// in window coordinates, so the preview can grow out of it.
-    func peekLink(_ url: URL, from model: MiniBrowserModel, at point: CGPoint?)
+    /// `lift` is the pressed link, for the preview to grow out of. True when a
+    /// card comes up, false when the link loads without one.
+    func peekLink(_ url: URL, from model: MiniBrowserModel, at point: CGPoint?, lift: LinkLift?) -> Bool
     /// `window.close()`.
     func pageRequestedClose(_ model: MiniBrowserModel)
     func pageDidChange(_ model: MiniBrowserModel)
@@ -230,6 +232,9 @@ final class OpenPagesStore: MiniBrowserPageHost {
     /// Where the finger held the link that raised the preview, in window
     /// coordinates: the card grows out of it and shrinks back into it.
     private(set) var peekAnchor: CGPoint?
+    /// That link lifted off its page, when the page could tell where it is:
+    /// the card starts as exactly this piece of it.
+    private(set) var peekLift: LinkLift?
     /// A link's preview is being taken into its page: the card grows over
     /// the screen while the page loads the link, and the browser's bar is
     /// already back above it.
@@ -374,7 +379,13 @@ final class OpenPagesStore: MiniBrowserPageHost {
 
     /// Shows `url` as a preview. A preview already up goes. It loads right
     /// away, so opening it needs no second request.
-    func startPeek(url: URL, title: String?, origin: PeekOrigin = .space, anchor: CGPoint? = nil) {
+    func startPeek(
+        url: URL,
+        title: String?,
+        origin: PeekOrigin = .space,
+        anchor: CGPoint? = nil,
+        lift: LinkLift? = nil
+    ) {
         endPeek()
         let model = makeModel(url)
         if let title { model.restore(title: title) }
@@ -392,6 +403,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
         peek = model
         peekOrigin = origin
         peekAnchor = anchor
+        peekLift = lift
         peekOpening = false
         model.wake(history: nil)
     }
@@ -404,6 +416,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
         peek = nil
         peekOrigin = nil
         peekAnchor = nil
+        peekLift = nil
         peekOpening = false
         model.didLeaveScreen()
         // A press inside the preview is over with it.
@@ -442,6 +455,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
         peek = nil
         peekOrigin = nil
         peekAnchor = nil
+        peekLift = nil
         peekOpening = false
         let page = insert(
             OpenPage(model: model, openedFromSpace: false, openerID: opener?.id, lastUsedAt: now()),
@@ -473,6 +487,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
         peek = nil
         peekOrigin = nil
         peekAnchor = nil
+        peekLift = nil
         peekOpening = false
         // The order holds still for the slide, with the new tab as the page's
         // right neighbour: where the bar's swipe finds the next page.
@@ -898,15 +913,17 @@ final class OpenPagesStore: MiniBrowserPageHost {
 
     /// A long press on a link. From a page it peeks the link over the browser;
     /// inside the preview it loads there, so the reader can go on browsing it.
-    func peekLink(_ url: URL, from model: MiniBrowserModel, at point: CGPoint?) {
+    @discardableResult
+    func peekLink(_ url: URL, from model: MiniBrowserModel, at point: CGPoint?, lift: LinkLift? = nil) -> Bool {
         if peek === model {
             // Loaded now, on the press: the lift that ends it must not load
             // the same link a second time.
             model.peekingLink = url
             model.load(url: url)
-            return
+            return false
         }
-        startPeek(url: url, title: nil, origin: .link(from: model), anchor: point)
+        startPeek(url: url, title: nil, origin: .link(from: model), anchor: point, lift: lift)
+        return true
     }
 
     func pageRequestedClose(_ model: MiniBrowserModel) {

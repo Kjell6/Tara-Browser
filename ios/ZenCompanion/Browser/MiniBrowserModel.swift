@@ -1173,6 +1173,7 @@ final class MiniBrowserModel {
     /// release guard goes with it, so a later tap is never mistaken for it.
     func peekEnded() {
         driver?.peekEnded()
+        (webView as? MiniBrowserWebView)?.endLinkLift()
     }
 
     /// Brings a page back from the list with what was saved about it. The page

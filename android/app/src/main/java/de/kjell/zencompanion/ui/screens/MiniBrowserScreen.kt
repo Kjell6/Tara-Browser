@@ -2392,6 +2392,20 @@ private fun BrowserPageScreen(
                         // Round corners at the top only.
                         .clip(RoundedCornerShape(topStart = 40.dp * recede, topEnd = 40.dp * recede)),
                 ) {
+                    // Where the bar just was, the web view draws a frame late.
+                    // Until then that strip has the page's own colour, not the
+                    // site's theme colour, which would flash there.
+                    if (linkPeekShowing) {
+                        pages.peekLift?.let { lift ->
+                            Box(
+                                Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .height(collapsedBarHeight(hidesTopBar) + barBottomGap(navigationBarInset))
+                                    .background(Color(lift.fill)),
+                            )
+                        }
+                    }
                     PageStack(
                         pages = pages,
                         active = session,
@@ -2410,15 +2424,17 @@ private fun BrowserPageScreen(
                             scroll.downRun = 0
                             scroll.lastY = 0
                         },
-                        onHitLongPress = { menu, at ->
+                        liftsLinks = linkPreviews && !rememberReducedMotion(),
+                        onHitLongPress = { menu, at, lift ->
                             val link = menu.link
                             // With previews off the press is the plain link
                             // menu, not the peek card.
                             // One buzz for the press: the WebView's own is off.
                             Haptics.perform(context, Haptics.Kind.LONG_PRESS)
                             if (link != null && linkPreviews) {
-                                pages.peekLink(link, session, at)
+                                pages.peekLink(link, session, at, lift)
                             } else {
+                                lift?.release()
                                 hitMenu = menu
                             }
                         },
@@ -3126,7 +3142,8 @@ private fun PageStack(
     forceDarkSchedule: ForceDarkSchedule,
     onActiveScroll: (scrollY: Int, userDriven: Boolean) -> Unit,
     onActivePageStarted: () -> Unit,
-    onHitLongPress: (BrowserHitMenu, Offset?) -> Unit,
+    liftsLinks: Boolean,
+    onHitLongPress: (BrowserHitMenu, Offset?, de.kjell.zencompanion.ui.browser.LinkLift?) -> Unit,
     onPullRefresh: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -3278,6 +3295,7 @@ private fun PageStack(
                             viewModel.onExternalAppRequested(appLabel, open)
                         },
                         onHitLongPress = onHitLongPress,
+                        liftsLinks = liftsLinks,
                         onPageLoaded = { pages.pageLoaded(session) },
                         onPageDrawn = { session.paintCount++ },
                         onPullRefresh = onPullRefresh,
