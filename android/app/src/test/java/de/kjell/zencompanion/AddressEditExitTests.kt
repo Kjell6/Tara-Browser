@@ -24,6 +24,18 @@ class AddressEditExitTests {
     }
 
     @Test
+    fun aNewPageFromTheTabSwitcherLeadsBackThere() {
+        assertEquals(
+            AddressEditExit.SHOW_TAB_SWITCHER,
+            AddressEditExit.of(submitted = false, loaded = false, previousExists = true, fromTabSwitcher = true),
+        )
+        assertEquals(
+            AddressEditExit.KEEP_PAGE,
+            AddressEditExit.of(submitted = true, loaded = false, previousExists = true, fromTabSwitcher = true),
+        )
+    }
+
+    @Test
     fun aLoadedPageKeepsItsPlace() {
         assertEquals(
             AddressEditExit.KEEP_PAGE,

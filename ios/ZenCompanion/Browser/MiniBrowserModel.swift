@@ -639,6 +639,9 @@ final class MiniBrowserModel {
     var pageTitle: String = ""
     var isLoading: Bool = false
     var estimatedProgress: Double = 0.0
+    /// Bumped once a committed document has drawn its first frames: enough
+    /// for a card to stop hiding an empty web view (Android: `paintCount`).
+    @ObservationIgnored var paintCount = 0
     var canGoBack: Bool = false
     var canGoForward: Bool = false
     var themeColor: Color?

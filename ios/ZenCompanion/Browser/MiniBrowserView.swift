@@ -106,8 +106,17 @@ struct MiniBrowserView: View {
     @State private var transitionEpoch = 0
     /// The deck's cards above the page's own; see `OpenPagesOverview`.
     @State private var aheadReveal: CGFloat = 1
-    /// A new page from the deck: its address field waits until it has flown in.
-    @State private var holdsNewPageSearch = false
+    /// The first keyboard since launch loads for most of a second and stops
+    /// everything on screen: a new page's search waits with it until the move
+    /// that brings the page is over.
+    @State private var holdsKeyboard = false
+    /// A new page's search sheet waits below the screen: it comes up with the
+    /// keyboard, as one piece with it.
+    @State private var searchBelowScreen = false
+    /// The search is over, its sheet still on the way down to the tab switcher.
+    @State private var searchLeaves = false
+    /// How much higher that sheet set off than it stands over the dock.
+    @State private var searchLeaveLift: CGFloat = 0
     /// A new deck each time the page leaves for it, with the order fresh.
     @State private var deckGeneration = 0
     /// The card growing back into its page, and how far it has got.
@@ -128,6 +137,10 @@ struct MiniBrowserView: View {
     @State private var hiddenCardID: String?
     /// The overview is on its way out for a new page and shows no changes.
     @State private var overviewHoldsCards = false
+    /// The page that was the current one when the deck began to go.
+    @State private var overviewHeldPageID: String?
+    /// What the overview has on its ground, fading as it goes for a new page.
+    @State private var overviewContentFade: Double = 1
     @State private var pageFrame: CGRect = .zero
     /// The neighbours sit beside the page while the address bar is swiped.
     @State private var peeking = false
@@ -297,6 +310,8 @@ struct MiniBrowserView: View {
 
     /// The receded card's corner on screen.
     private static let recededCorner: CGFloat = 40
+    /// How long the overview's cards take to go for a new page, and to come back.
+    private static let overviewFade = 0.25
 
     /// What the page layer is cut to. A split's halves end in the display's
     /// own corners on black, so its card needs at least those: a smaller
@@ -311,7 +326,7 @@ struct MiniBrowserView: View {
     private var recededBackdrop: some View { NebelwaldBackground(drifts: pageRecedes) }
 
     /// Keyboard focus, the tap that opens the composer, or the search-open first paint.
-    private var addressEditing: Bool { editingAddress || isAddressFocused || startsInSearch }
+    private var addressEditing: Bool { editingAddress || isAddressFocused || startsInSearch || searchLeaves }
 
     /// Minimal mode takes the upper row away once a page is there, leaving
     /// the dock alone. Editing the address brings the row back exactly as it
@@ -374,6 +389,18 @@ struct MiniBrowserView: View {
             guard pages.activeID == page.id else { return }
             await unlockFrontPage()
         }
+    }
+
+    /// The bar's hold on the address focus. Its field asks for the keyboard as
+    /// soon as it is on screen, also while the keyboard still has to wait.
+    private var barAddressFocus: Binding<Bool> {
+        Binding(
+            get: { isAddressFocused },
+            set: { focused in
+                if focused, holdsKeyboard { return }
+                isAddressFocused = focused
+            }
+        )
     }
 
     /// Behind everything: the app's ground, the page stepping back, and
@@ -468,8 +495,8 @@ struct MiniBrowserView: View {
     /// down first.
     private var chromeBottomInset: CGFloat {
         if barMinimized { return MiniBrowserChromeMetrics.minimizedBottomPadding(safeBottom: safeBottom) }
-        if splitBar, !addressEditing { return chromeBottomPadding }
-        guard addressEditing else { return chromeBottomPadding }
+        // The dock is there already while the search goes down over it.
+        guard addressEditing, !searchLeaves else { return chromeBottomPadding }
         let aboveDock = chromeBottomPadding + MiniBrowserChromeMetrics.dockHeight
             + MiniBrowserChromeMetrics.rowSpacing
         return max(aboveDock, keyboardOverlap + 10)
@@ -529,7 +556,7 @@ struct MiniBrowserView: View {
             || (startingSplitPage != nil && !showOverview && !addressEditing)
     }
 
-    private var privateChrome: Bool { model.isPrivate && !overviewControls }
+    private var privateChrome: Bool { model.isPrivate && (!overviewControls || searchLeaves) }
 
     /// Whether the page menu offers "Send to Device": the same signed-in flag
     /// that unlocks saving, a web page, never a private one.
@@ -757,6 +784,9 @@ struct MiniBrowserView: View {
                 canSave: canSave,
                 onClose: { leaveBrowser() },
                 addressEditing: addressEditing,
+                sheetBelowScreen: searchBelowScreen,
+                sheetLeaves: searchLeaves,
+                sheetLift: searchLeaveLift,
                 onPickSuggestion: pickSuggestion,
                 onPickAddress: pickAddress,
                 onPickVisit: pickVisit,
@@ -809,7 +839,7 @@ struct MiniBrowserView: View {
                             ? { splitController.pillDrag = $0 } : nil,
                         expandsFromTap: expandingFromTap || expandingAfterPeek,
                         onToggleMenu: toggleMenu,
-                        isAddressFocused: $isAddressFocused,
+                        isAddressFocused: barAddressFocus,
                         swipeOffset: $pageSwipe,
                         pageSpan: paneWidth + PageHostView.pageGap,
                         onBeginAddressEdit: beginAddressEditing,
@@ -845,12 +875,12 @@ struct MiniBrowserView: View {
             // With nothing left to show, the cover is on its way out.
             .opacity(hidden || (pages.active == nil && !showOverview) ? 0 : Double(chromeFade))
             .animation(.easeOut(duration: reduceMotion ? 0.14 : 0.2), value: isSettingUpSplit)
-            .allowsHitTesting(!committingPull && !hidden)
+            .allowsHitTesting(!committingPull && !hidden && !searchLeaves)
             // An explicit value here overrides one from further out, so the
             // drawer's covering is folded in.
             .accessibilityHidden(hidden || spacesDrawer?.isOpen == true)
-            .environment(\.colorScheme, model.isPrivate && !overviewControls ? .dark : scheme)
-            .environment(\.browserInk, model.isPrivate && !overviewControls ? .white : nil)
+            .environment(\.colorScheme, model.isPrivate && (!overviewControls || searchLeaves) ? .dark : scheme)
+            .environment(\.browserInk, model.isPrivate && (!overviewControls || searchLeaves) ? .white : nil)
             // Trading places with the other half's bar: one opens, one folds.
             .animation(barMotion, value: isFront)
         }
@@ -957,28 +987,6 @@ struct MiniBrowserView: View {
             }
 
             ZStack {
-                // A new page is still blank while it flies in. Its own
-                // surface fills the card, so the deck behind it does
-                // not show through the empty web view.
-                if holdsNewPageSearch {
-                    ZStack {
-                        if model.isPrivate {
-                            RoundedRectangle(cornerRadius: pagePose.corner, style: .continuous)
-                                .fill(defaultBackground)
-                            RoundedRectangle(cornerRadius: pagePose.corner, style: .continuous)
-                                .fill(Palette.lift(scheme))
-                        } else {
-                            // The fog the page shows once it is there,
-                            // so the flight does not start white.
-                            NebelwaldBackground()
-                                .clipShape(RoundedRectangle(
-                                    cornerRadius: pagePose.corner, style: .continuous
-                                ))
-                        }
-                    }
-                    .glassRim(cornerRadius: pagePose.corner)
-                }
-
                 if isSettingUpSplit || activeSplit != nil {
                     AnyView(splitStage)
                         .transition(.identity)
@@ -987,7 +995,7 @@ struct MiniBrowserView: View {
                         .overlay {
                             if let error = model.pageError {
                                 errorPanel(error)
-                            } else if model.isPrivate, model.opensWithSearch, !holdsNewPageSearch {
+                            } else if model.isPrivate, model.opensWithSearch {
                                 incognitoNote
                             }
                         }
@@ -1333,8 +1341,14 @@ struct MiniBrowserView: View {
                 // finger while typing.
                 guard !(isAddressFocused && overlap == 0 && keyboardOverlap > 0) else { return }
                 if overlap > 0 || keyboardOverlap > 0 { model.setScrollHidesBar(false) }
-                withAnimation(Self.keyboardAnimation(from: note)) {
+                // The keys set off before the browser hears of them. A sheet
+                // coming up from below the screen makes up for that, or it
+                // would only show from behind them.
+                let motion = searchBelowScreen && overlap > 0
+                    ? Animation.spring(duration: 0.22, bounce: 0) : Self.keyboardAnimation(from: note)
+                withAnimation(motion) {
                     keyboardOverlap = overlap
+                    if overlap > 0 { searchBelowScreen = false }
                 }
             }
             .animation(
@@ -2030,9 +2044,10 @@ struct MiniBrowserView: View {
             expandingCardID: expandingCardID,
             expansion: cardExpansion,
             gridFrames: gridFrames,
-            excludedCardID: overviewHoldsCards
+            excludedCardID: overviewHoldsCards && pages.activeID != overviewHeldPageID
                 ? pages.activeID.flatMap { pages.tabID(for: $0) }
                 : nil,
+            contentOpacity: overviewHoldsCards ? overviewContentFade : 1,
             reveal: overviewReveal,
             aheadReveal: aheadReveal,
             topInset: overviewTopInset,
@@ -2130,6 +2145,8 @@ struct MiniBrowserView: View {
             topOverflow: pageFrame.minY,
             currentTopOverflow: pageStrip,
             cornerRadius: revealingNewPage ? DisplayCorners.radius : pagePose.corner,
+            // Beside a new page the one before is a sheet of its own on the fog.
+            previousCornerRadius: showsEmptyPage ? DisplayCorners.radius : 0,
             topCornerRadius: pageTopCorner,
             clipsTop: pageFloats
         )
@@ -2228,8 +2245,12 @@ struct MiniBrowserView: View {
             return .easeIn(duration: duration)
         case .easeOut:
             return .easeOut(duration: duration)
-        default:
+        case .easeInOut:
             return .easeInOut(duration: duration)
+        default:
+            // The keyboard's own curve has no public name: it is this spring,
+            // which sets off fast. Eased in, the field lagged behind the keys.
+            return .interpolatingSpring(mass: 3, stiffness: 1000, damping: 500)
         }
     }
 
@@ -2271,10 +2292,11 @@ private extension MiniBrowserView {
             searchesForSplit = false
             editingAddress = false
             startsInSearch = false
+            searchBelowScreen = false
             model.restoreAddressDisplay()
             return
         }
-        guard !holdsNewPageSearch, !privateLocked else { return }
+        guard !privateLocked else { return }
         startNewPageSearch()
     }
 
@@ -2282,7 +2304,38 @@ private extension MiniBrowserView {
         addressEnding = nil
         startsInSearch = true
         editingAddress = true
+        guard !holdsKeyboard else {
+            // The keyboard is late: the sheet does not wait for it.
+            raiseSearchSheet(after: .milliseconds(16))
+            return
+        }
         DispatchQueue.main.async { isAddressFocused = true }
+        // With a hardware keyboard none comes up to bring the sheet along.
+        raiseSearchSheet(after: .milliseconds(450))
+    }
+
+    private func raiseSearchSheet(after delay: Duration) {
+        searchBelowScreen = !reduceMotion
+        Task { @MainActor in
+            try? await Task.sleep(for: delay)
+            // A search already going back down is not raised again.
+            guard searchBelowScreen, !searchLeaves else { return }
+            withAnimation(.spring(duration: 0.35, bounce: 0)) { searchBelowScreen = false }
+        }
+    }
+
+    /// Holds the keyboard back while a new page comes in, if it has yet to
+    /// load. Later ones come up together with the page.
+    private func holdKeyboardUntilLoaded() {
+        guard !NativeAddressField.hasEdited else { return }
+        holdsKeyboard = true
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(350))
+            holdsKeyboard = false
+            // Cancelled or left in the meantime: nothing to type there.
+            guard startsInSearch, !isAddressFocused else { return }
+            isAddressFocused = true
+        }
     }
 
     /// "Force dark mode", its schedule and the device's own appearance: every
@@ -2384,8 +2437,6 @@ private extension MiniBrowserView {
         // list about to come up must not hold one that has. Before the deck's
         // order and size are read below.
         pages.closeExpired()
-        // A flight cut short must not hold back the search of later new pages.
-        holdsNewPageSearch = false
         aheadReveal = activeDeckIndex < pages.tabs.count - 1 ? 0 : 1
         pullPassedPoint = false
         // A card may still be growing into this page, and that deck has its
@@ -2467,7 +2518,8 @@ private extension MiniBrowserView {
 
     /// The page lands on its card at the finger's speed. The card takes over
     /// once it is there, and the dock changes its controls while the page flies.
-    private func landOnCard(velocity: CGFloat) {
+    /// The dock's button has no finger to follow, so it takes a shorter way.
+    private func landOnCard(velocity: CGFloat, duration: Double = 0.42) {
         guard let card = cardPose() else {
             settleFloatingPage()
             fadeOverviewIn()
@@ -2478,7 +2530,7 @@ private extension MiniBrowserView {
         committingPull = true
         let distance = card.y - pagePose.y
         let speed = distance == 0 ? 0 : min(10, max(-10, velocity / distance))
-        withAnimation(.interpolatingSpring(duration: 0.42, bounce: 0, initialVelocity: speed)) {
+        withAnimation(.interpolatingSpring(duration: duration, bounce: 0, initialVelocity: speed)) {
             pagePose = card
             overviewReveal = 1
         } completion: {
@@ -2553,7 +2605,7 @@ private extension MiniBrowserView {
                 try? await Task.sleep(for: .milliseconds(16))
             }
             guard epoch == transitionEpoch, pageFloats else { return }
-            landOnCard(velocity: 0)
+            landOnCard(velocity: 0, duration: 0.32)
         }
     }
 
@@ -2585,7 +2637,6 @@ private extension MiniBrowserView {
         // A fade-out still running must not hide the deck coming back.
         transitionEpoch += 1
         overviewHoldsCards = false
-        holdsNewPageSearch = false
         showOverview = true
         overviewControls = true
         // With no flight, a private page is covered as the deck fades in
@@ -2636,6 +2687,7 @@ private extension MiniBrowserView {
             settleFloatingPage()
         }
         let asleepPages = tab.pages.filter { $0.model.webView == nil }
+            .map { (page: $0, paintsBefore: $0.model.paintCount) }
         // Chosen here, it is the current tab at once. The deck's order still
         // holds for a moment, so going straight back to the deck — or swiping
         // from the page — finds the tab where it was, not already at the front.
@@ -2666,7 +2718,7 @@ private extension MiniBrowserView {
                 guard epoch == transitionEpoch else { return }
                 Task { @MainActor in
                     for member in asleepPages {
-                        await waitForFirstPaint(of: member)
+                        await waitForFirstPaint(of: member.page, paintsBefore: member.paintsBefore)
                     }
                     guard epoch == transitionEpoch else { return }
                     // A cut, not a fade: the card shows this very page, and the
@@ -2780,102 +2832,54 @@ private extension MiniBrowserView {
 
     /// A page that was asleep has an empty web view at first, and fading the
     /// card away would flash it. The card stays over it until the page has
-    /// loaded. It lets touches through meanwhile, so waiting blocks nothing.
-    private func waitForFirstPaint(of page: OpenPage) async {
+    /// drawn its first frames, briefly. It lets touches through meanwhile, so
+    /// waiting blocks nothing.
+    private func waitForFirstPaint(of page: OpenPage, paintsBefore: Int) async {
         var sawLoading = false
         for _ in 0..<80 {
             let model = page.model
             if model.isLoading { sawLoading = true }
+            // The first drawn frame is enough: the card only has to hide an empty view.
+            if model.paintCount > paintsBefore { return }
             if model.estimatedProgress >= 0.9 || (sawLoading && !model.isLoading) { return }
             try? await Task.sleep(for: .milliseconds(50))
         }
     }
 
-    /// Where a new page starts: beside the deck, as the card after the last.
-    private func newPageStartPose() -> PageCardPose? {
-        guard screenSize.width > 0, screenSize.height > 0 else { return nil }
-        let count = pages.tabs.count
-        let deck = PageDeckGeometry(
-            screen: screenSize,
-            count: CGFloat(count),
-            topInset: overviewTopInset
-        )
-        let last = CGFloat(max(0, count - 1))
-        // The grid has no card after the last one beside the focus: the new
-        // page grows out of the middle of the screen instead.
-        let grid = TabLayout.stored(in: AppServices.preferences) == .grid
-        let card = deck.frame(index: last, focus: grid ? last : last - 1)
-        let scale = card.width / screenSize.width
-        return PageCardPose(
-            x: card.midX - screenSize.width / 2,
-            y: card.maxY - screenSize.height,
-            scale: scale,
-            corner: PageDeckGeometry.cornerRadius / scale
-        )
-    }
-
-    /// A blank sheet comes in from the right and grows to the whole screen.
-    /// The deck stays exactly where it is: only the new page moves, and the
-    /// cards are covered instead of sliding or fading away under it.
+    /// The overview's plus. The new page is there at once, behind the overview
+    /// and on the same fog: what the overview has on it fades away, the ground
+    /// stays as it is, and the new page's search comes up.
     private func openNewPage() {
         transitionEpoch += 1
         let epoch = transitionEpoch
         // A cover held for the page the deck faded in over is not the new page's.
         privateCoverHolds = false
         pages.releaseSwitchingOrder()
-        // The deck stays as it was while it goes: no card joins it on the way out.
+        holdKeyboardUntilLoaded()
+        // The deck stays as it was while it goes: no card joins it. Said before
+        // the page opens, since the screen may draw in the middle of that.
+        overviewHeldPageID = pages.activeID
+        overviewContentFade = 1
         overviewHoldsCards = true
-        holdsNewPageSearch = !reduceMotion
-        pages.open(url: nil)
-        guard !reduceMotion, let start = newPageStartPose() else {
-            // No flight follows: the page change starts the search as usual.
-            holdsNewPageSearch = false
-            overviewControls = false
-            withAnimation(.easeOut(duration: 0.2)) { overviewReveal = 0 } completion: {
-                guard epoch == transitionEpoch else { return }
+        pages.open(url: nil).openedFromOverview = true
+        overviewControls = false
+        withAnimation(.easeOut(duration: Self.overviewFade)) {
+            overviewContentFade = 0
+        } completion: {
+            guard epoch == transitionEpoch else { return }
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
                 showOverview = false
                 overviewHoldsCards = false
+                overviewReveal = 0
             }
-            return
-        }
-        var placed = Transaction()
-        placed.disablesAnimations = true
-        withTransaction(placed) {
-            pagePose = start
-            pageFloats = true
-        }
-        Task { @MainActor in
-            // On screen where it starts, before it moves.
-            try? await Task.sleep(for: .milliseconds(30))
-            guard epoch == transitionEpoch else { return }
-            withAnimation(.spring(duration: 0.42, bounce: 0)) {
-                pagePose = PageCardPose(x: 0, y: 0, scale: 1, corner: start.corner)
-            } completion: {
-                guard epoch == transitionEpoch else { return }
-                var transaction = Transaction()
-                transaction.disablesAnimations = true
-                withTransaction(transaction) {
-                    pagePose = .identity
-                    pageFloats = false
-                    // The page covers the deck by now; it goes without a trace.
-                    showOverview = false
-                    overviewHoldsCards = false
-                    overviewReveal = 0
-                    overviewControls = false
-                }
-                // Only now: bringing up the keyboard holds the main thread,
-                // and the flight would stop dead in the middle.
-                holdsNewPageSearch = false
-                startNewPageSearch()
-                withAnimation(.easeOut(duration: 0.22)) { chromeFade = 1 }
-            }
-            withAnimation(.easeOut(duration: 0.1)) { chromeFade = 0 }
         }
     }
 
-    /// The dock's plus on a page: the page slides off to the left and a blank
-    /// one grows in behind it, the same as swiping the bar past the last page.
-    /// An empty page needs no new one: its search opens instead.
+    /// The dock's plus on a page: the new page is there at once and its search
+    /// comes up, while the page before slides off to the left. An empty page
+    /// needs no new one: its search opens instead.
     private func openNewPageFromBar() {
         // The model's own rule, so a page whose first load failed counts as a page.
         guard !model.opensWithSearch else {
@@ -2883,28 +2887,61 @@ private extension MiniBrowserView {
             return
         }
         model.collapseMenu()
+        transitionEpoch += 1
+        // The page on screen is the one before the new one, also right after
+        // a swipe.
+        pages.releaseSwitchingOrder()
         guard !reduceMotion else {
             pages.open(url: nil)
             return
         }
-        transitionEpoch += 1
-        let epoch = transitionEpoch
-        revealingNewPage = true
-        let span = paneWidth + PageHostView.pageGap
-        withAnimation(.spring(duration: 0.38, bounce: 0), completionCriteria: .logicallyComplete) {
-            pageSwipe = -span
-        } completion: {
-            var transaction = Transaction()
-            transaction.disablesAnimations = true
-            withTransaction(transaction) {
-                // Another transition (the overview, say) took over meanwhile:
-                // the page comes back and no blank one opens under it.
-                if epoch == transitionEpoch { pages.open(url: nil) }
-                revealingNewPage = false
-                pageSwipe = 0
-            }
-        }
         AppServices.haptics.selectionChanged()
+        guard activeSplit != nil else {
+            slideInNewPageFromBar()
+            return
+        }
+        // A split slides off as a picture, which has to show it as it is now.
+        let epoch = transitionEpoch
+        Task {
+            await pictureActivePage()
+            guard epoch == transitionEpoch else { return }
+            slideInNewPageFromBar()
+        }
+    }
+
+    private func slideInNewPageFromBar() {
+        holdKeyboardUntilLoaded()
+        // The new page starts one page to the right, which leaves the old one
+        // exactly where it is.
+        slideInNewPage(from: paneWidth + PageHostView.pageGap, speed: 0)
+    }
+
+    /// The new page opens at once where it is seen, [offset] from its place,
+    /// and slides the rest of the way while its search comes up: the sheet
+    /// does not wait for the slide to end.
+    private func slideInNewPage(from offset: CGFloat, speed: CGFloat) {
+        var placed = Transaction()
+        placed.disablesAnimations = true
+        withTransaction(placed) {
+            peeking = true
+            revealingNewPage = false
+            pageSwipe = offset
+            pages.open(url: nil)
+        }
+        let arriving = pages.activeID
+        // On the next turn: placed and moved in one update, nothing would move.
+        DispatchQueue.main.async {
+            guard pages.activeID == arriving else { return }
+            withAnimation(.interpolatingSpring(duration: 0.3, bounce: 0, initialVelocity: speed)) { pageSwipe = 0 }
+        }
+        Task { @MainActor in
+            // By the clock, well after the slide: next to the keyboard an
+            // animation can report its end early, and the page sliding off
+            // would be gone at once.
+            try? await Task.sleep(for: .milliseconds(1200))
+            guard pages.activeID == arriving, pageSwipe == 0 else { return }
+            peeking = false
+        }
     }
 
     /// A link's preview opened in a new tab: the page slides off to the left
@@ -2977,6 +3014,16 @@ private extension MiniBrowserView {
             }
             return
         }
+        // Past the last page the new one opens as the finger lets go, not
+        // once the slide is over: its search comes up while it slides in.
+        if end.target == .newPage, !reduceMotion {
+            transitionEpoch += 1
+            holdKeyboardUntilLoaded()
+            let offset = pageSwipe + span
+            slideInNewPage(from: offset, speed: offset == 0 ? 0 : end.velocity / -offset)
+            AppServices.haptics.selectionChanged()
+            return
+        }
         let destination = end.direction * span
         let distance = destination - pageSwipe
         let speed = distance == 0 ? 0 : end.velocity / distance
@@ -3029,6 +3076,7 @@ private extension MiniBrowserView {
         searchesForSplit = false
         editingAddress = false
         startsInSearch = false
+        if !searchLeaves { searchBelowScreen = false }
         DispatchQueue.main.async {
             guard !isAddressFocused else { return }
             model.restoreAddressDisplay()
@@ -3036,8 +3084,8 @@ private extension MiniBrowserView {
     }
 
     /// The edit ends without an address. A page that never loaded one is a tab
-    /// the user did not want: it goes, and the page before it comes back, or
-    /// the open pages when nothing came before. A loaded page stays as it is.
+    /// the user did not want: it goes, and what was there before comes back, the
+    /// page or the open pages. A loaded page stays as it is.
     private func cancelAddressEditing() {
         // Either way an ending: the unfocus that follows is this one, not the
         // keyboard leaving on its own.
@@ -3052,16 +3100,76 @@ private extension MiniBrowserView {
             endAddressEditing()
             return
         }
-        endAddressEditing()
+        // Already on its way down: the unfocus reports the same ending again.
+        guard !searchLeaves else { return }
         switch ending {
         case .back:
+            endAddressEditing()
             slideBack(from: page)
         case .overview:
-            // The empty page goes and the deck takes its place, the way the
-            // drawer's close fades it in: no cut to an empty screen.
-            fadeOverviewIn()
-            pages.endEmptyAddress(page.id)
+            returnToOverview(from: page)
+            endAddressEditing()
         }
+    }
+
+    /// The way back from a new page to the tab switcher runs the way it came:
+    /// both lie on the same fog, so that stays and the cards fade in on it,
+    /// while the search goes down. The page ends once the search is gone.
+    private func returnToOverview(from page: OpenPage) {
+        // While the field is still there, as in `slideBack`.
+        AddressKeyboard.resignNow()
+        pages.closeExpired()
+        transitionEpoch += 1
+        let epoch = transitionEpoch
+        let dockTop = chromeBottomPadding + MiniBrowserChromeMetrics.overviewDockLift
+            + MiniBrowserChromeMetrics.overviewDockHeight + MiniBrowserChromeMetrics.rowSpacing
+        let sheetBottom = chromeBottomInset
+        withoutAnimation {
+            // The overview's dock takes its place under the sheet at once. The
+            // sheet stays where it is and goes down over it.
+            searchLeaveLift = sheetBottom - dockTop
+            searchLeaves = true
+            overviewControls = true
+            // Cancelled before the cards were gone, they come back from there.
+            if !showOverview { overviewContentFade = 0 }
+            // The page leaving gets no card.
+            overviewHeldPageID = nil
+            overviewHoldsCards = true
+            hiddenCardID = nil
+            aheadReveal = 1
+            overviewReveal = 1
+            showOverview = true
+        }
+        withAnimation(.easeOut(duration: Self.overviewFade)) { overviewContentFade = 1 }
+        // On the next turn: placed and moved in one update, it would not set
+        // off from where it is.
+        DispatchQueue.main.async {
+            withAnimation(.easeOut(duration: Self.overviewFade)) { searchBelowScreen = true }
+        }
+        // By the clock: a completion would come early next to the keyboard, and
+        // the page has to end whatever else has started by then.
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(Self.overviewFade + 0.03))
+            withoutAnimation {
+                pages.endEmptyAddress(page.id)
+                searchLeaves = false
+                searchBelowScreen = false
+                guard epoch == transitionEpoch else { return }
+                overviewHoldsCards = false
+                // The page now under the deck: covered, so the site never shows
+                // as a card grows back into it.
+                if model.isPrivate {
+                    privateCoverHolds = true
+                    privateCoverFade = 1
+                }
+            }
+        }
+    }
+
+    private func withoutAnimation(_ change: () -> Void) {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction, change)
     }
 
     /// The way back from a new page runs the way it came: the keyboard goes

@@ -205,10 +205,13 @@ class PageSession(
     var wakeLoad: String? = null
     /** A new page goes straight into the address field, once. */
     var opensWithSearch = false
+    /** A new tab opened from the tab switcher: given up, it leads back there. */
+    var openedFromTabSwitcher = false
+    /** Given up and on its way back to the tab switcher: nothing loads in it anymore. */
+    var leavingForTabSwitcher = false
     /**
-     * A new page flying in from the deck is in its search already, but the
-     * keyboard and the sheet wait until it has landed: the keyboard would stop
-     * the flight dead.
+     * A new page is in its search already, but the keyboard and the sheet wait
+     * until its WebView stands: building it would stop them halfway.
      */
     var holdsSearch by mutableStateOf(false)
     /** Private: see [OpenPage.privateProfile]. */
@@ -995,7 +998,12 @@ class BrowserPages(
                 session.webView?.onResume()
             }
         }
-        active?.let(::capture)
+        captureActiveTab()
+    }
+
+    /** Both halves of a split: it slides off as a picture of itself. */
+    fun captureActiveTab() {
+        activeTabPageIds().forEach { id -> session(id)?.let(::capture) }
     }
 
     fun close(id: String) {

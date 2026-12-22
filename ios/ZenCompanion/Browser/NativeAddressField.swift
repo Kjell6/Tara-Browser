@@ -23,6 +23,9 @@ struct NativeAddressField: UIViewRepresentable {
     /// lines; past them the field scrolls inside itself.
     static let maxLines = 5
 
+    /// The address has been edited since launch, so the keyboard is loaded.
+    @MainActor private(set) static var hasEdited = false
+
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
     }
@@ -127,6 +130,7 @@ struct NativeAddressField: UIViewRepresentable {
         }
 
         func textViewDidBeginEditing(_ textView: UITextView) {
+            NativeAddressField.hasEdited = true
             parent.onFocusChange(true)
             // Safari hands the whole address over, ready to be replaced. Do it
             // once the field is first responder and laid out: selecting inline
