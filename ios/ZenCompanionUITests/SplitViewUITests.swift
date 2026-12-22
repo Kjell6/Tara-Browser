@@ -301,7 +301,8 @@ final class SplitViewUITests: XCTestCase {
         let bottomStart = bottomTitle.frame.minY
         let bottomFrom = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72))
         let bottomTo = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.58))
-        bottomFrom.press(forDuration: 0.05, thenDragTo: bottomTo)
+        // Held at the end: with a fling the link may roll out of the pane.
+        bottomFrom.press(forDuration: 0.05, thenDragTo: bottomTo, withVelocity: .default, thenHoldForDuration: 0.2)
         XCTAssertLessThan(bottomTitle.frame.minY, bottomStart - 10, "Bottom page scrolls")
         attach("bottom-scrolled")
 
@@ -309,7 +310,7 @@ final class SplitViewUITests: XCTestCase {
         XCTAssertTrue(bottomLink.waitForExistence(timeout: 3), app.debugDescription)
         if !bottomLink.isHittable {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
-                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.58)))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.58)), withVelocity: .default, thenHoldForDuration: 0.2)
         }
         bottomLink.tap()
         XCTAssertTrue(app.staticTexts["Page C"].waitForExistence(timeout: 8), app.debugDescription)
@@ -333,7 +334,7 @@ final class SplitViewUITests: XCTestCase {
             .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.38)))
         Thread.sleep(forTimeInterval: 0.8)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.30))
-            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.22)))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.22)), withVelocity: .default, thenHoldForDuration: 0.2)
         Thread.sleep(forTimeInterval: 0.8)
         let topLink = app.links["Link on B"]
         XCTAssertTrue(topLink.waitForExistence(timeout: 3), app.debugDescription)
