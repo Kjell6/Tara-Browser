@@ -2881,11 +2881,9 @@ private fun BrowserPageScreen(
     // page's own color into the one the swipe is heading for. No nudge: the
     // background is the app's paper, as in Settings, not a beige version of it.
     val previousPageColor = previousPage?.let { pages.session(it.id) }?.let { peekPageColor(it, defaultSurface) }
-    /** What the page before shows behind the status bar: a split's first half lies there. */
-    val previousStripColor = previousPage
-        ?.let { pages.store.splitContaining(it.id)?.firstId ?: it.id }
-        ?.let(pages::session)
-        ?.let { peekPageColor(it, defaultSurface) }
+    // A split beside this page slides in as a picture of the whole screen.
+    val previousIsSplit = previousPage != null && splits.any { it.sideOf(previousPage.id) != null }
+    val besideSplit = previousIsSplit || (nextPage != null && splits.any { it.sideOf(nextPage.id) != null })
     val nextPageColor = nextPage?.let { pages.session(it.id) }?.let { peekPageColor(it, defaultSurface) }
         ?: defaultSurface
     val livePageColor = {
@@ -3067,10 +3065,10 @@ private fun BrowserPageScreen(
         // own color. Below the strip the page itself covers this.
         .drawBehind {
             val way = if (arrivingId[0] == session.id) arrivingWay.value else 0f
-            if (way > 0f && previousStripColor != null) {
+            if (way > 0f && previousPageColor != null && !previousIsSplit) {
                 drawRoundRect(
-                    color = previousStripColor,
-                    topLeft = Offset((way - 1f) * (paneWidth + pageGapPx), 0f),
+                    color = previousPageColor,
+                    topLeft = Offset((way - 1f) * (paneWidth + pageGapPx) + pageSwipe.value, 0f),
                     size = Size(size.width, size.height / 2f),
                     // Square while it still fills the screen.
                     cornerRadius = CornerRadius(28.dp.toPx() * ((1f - way) * 8f).coerceAtMost(1f)),
@@ -3278,8 +3276,9 @@ private fun BrowserPageScreen(
                     .fillMaxSize()
                     .then(if (splitShowing) Modifier else Modifier.padding(bottom = reservedBottom))
                     .onSizeChanged { paneWidth = it.width }
-                    // The receded card runs on below the pane.
-                    .then(if (recede > 0f) Modifier else Modifier.clipToBounds()),
+                    // The receded card runs on below the pane, and so does a
+                    // split beside it, which covers the whole screen.
+                    .then(if (recede > 0f || besideSplit) Modifier else Modifier.clipToBounds()),
             ) {
                 // While the address is edited the page steps back: a dimmed
                 // card with round corners, the app's own background behind it.
@@ -3329,7 +3328,13 @@ private fun BrowserPageScreen(
                             }
                         }
                         // Round corners at the top only.
-                        .clip(RoundedCornerShape(topStart = 40.dp * recede, topEnd = 40.dp * recede)),
+                        .then(
+                            if (recede > 0f || !besideSplit) {
+                                Modifier.clip(RoundedCornerShape(topStart = 40.dp * recede, topEnd = 40.dp * recede))
+                            } else {
+                                Modifier
+                            },
+                        ),
                 ) {
                     PageStack(
                         pages = pages,
@@ -3426,6 +3431,7 @@ private fun BrowserPageScreen(
                             layout = splitStageLayout,
                             corner = splitCornerDp,
                             offsetX = { 0f },
+                            underStatusBar = !splitShowing,
                             modifier = Modifier.zIndex(1f),
                             alpha = arrivedSplitSwipeAlpha.value,
                         )
@@ -4427,6 +4433,7 @@ private fun PageStack(
                 layout = layoutForSwipe,
                 corner = screenRadiusDp,
                 offsetX = { offset() - swipeSpanPx },
+                underStatusBar = !splitShowing,
             )
         }
         if (nextPreview != null) {
@@ -4436,6 +4443,7 @@ private fun PageStack(
                 layout = layoutForSwipe,
                 corner = screenRadiusDp,
                 offsetX = { offset() + swipeSpanPx },
+                underStatusBar = !splitShowing,
             )
         }
         Box(
@@ -5279,7 +5287,7 @@ private fun PageStack(
  * One whole tab as a picture beside the page while the bar is swiped: a split
  * as its composite card (both halves and the handle), a private tab as its
  * cover, otherwise the page's shot on its own colour. [offsetX] slides the
- * whole tab in pixels; the box stands where the page's content does.
+ * whole tab in pixels. Measured by the screen, whatever part of it the box has.
  */
 @Composable
 private fun SplitSwipePreview(
@@ -5288,6 +5296,8 @@ private fun SplitSwipePreview(
     layout: SplitCardLayout,
     corner: Float,
     offsetX: () -> Float,
+    /** The box starts below the status bar, as a single page's does. */
+    underStatusBar: Boolean,
     modifier: Modifier = Modifier,
     alpha: Float = 1f,
 ) {
@@ -5298,6 +5308,7 @@ private fun SplitSwipePreview(
     val session = remember(tab.primary.id) { pages.session(tab.primary.id) }
     val state = session?.viewModel?.state?.collectAsState()?.value
     val split = tab.split
+    val boxTop = if (underStatusBar) page.top else 0f
     Box(modifier.fillMaxSize()) {
         if (tab.isSplit && split != null) {
             Box(
@@ -5305,9 +5316,10 @@ private fun SplitSwipePreview(
                     .offset {
                         IntOffset(
                             (page.left * density + offsetX()).roundToInt(),
-                            (page.top * density).roundToInt(),
+                            ((page.top - boxTop) * density).roundToInt(),
                         )
                     }
+                    .wrapContentSize(Alignment.TopStart, unbounded = true)
                     .size(page.width.coerceAtLeast(1f).dp, page.height.coerceAtLeast(1f).dp)
                     .graphicsLayer { this.alpha = alpha },
             ) {
@@ -5332,9 +5344,10 @@ private fun SplitSwipePreview(
                     .offset {
                         IntOffset(
                             (page.left * density + offsetX()).roundToInt(),
-                            0,
+                            (-boxTop * density).roundToInt(),
                         )
                     }
+                    .wrapContentSize(Alignment.TopStart, unbounded = true)
                     .size(
                         page.width.coerceAtLeast(1f).dp,
                         (page.height + page.top).coerceAtLeast(1f).dp,
@@ -5354,7 +5367,7 @@ private fun SplitSwipePreview(
                             page = tab.primary,
                             session = session,
                             surface = surface,
-                            contentScale = ContentScale.Crop,
+                            contentScale = ContentScale.FillWidth,
                             modifier = Modifier.fillMaxSize(),
                         )
                     }

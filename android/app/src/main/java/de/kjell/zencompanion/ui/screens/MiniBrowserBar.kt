@@ -551,6 +551,9 @@ internal fun MiniBrowserBar(
                 animationSpec = tween(if (reduced) 0 else MenuCoverMs),
             ) { barGlow.menu = value }
         }
+        // In the new page's very first frame already: an effect that launches
+        // comes a frame late, and the ground would flash up.
+        if (searchHeld) SideEffect { barGlow.away = 1f }
         LaunchedEffect(barGlow, state.isAddressFocused, rising, searchHeld) {
             // A rising sheet slides over the bar's ground, which stays until
             // it is covered: only the buttons on it fade. A page still flying
