@@ -2306,7 +2306,7 @@ final class MiniBrowserModel {
     /// they cannot replace the page name.
     func adoptPageTitle(_ raw: String) {
         guard let title = PageTitle.usable(raw, url: currentURL ?? webView?.url) else { return }
-        pageTitle = title
+        if pageTitle != title { pageTitle = title }
         host?.pageDidChange(self)
         // A private page leaves no trace in the history, its titles included.
         if !isPrivate, let lastRecordedVisit, lastRecordedVisit == BrowserHistoryStore.address(of: currentURL) {
