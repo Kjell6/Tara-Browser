@@ -1490,7 +1490,7 @@ fun MiniBrowserScreen(
         if (showOverview && dockAlpha > 0f) {
             OverviewDock(
                 morph = if (dockHandoff && !dockOnlyFades) dockMorph.value else 0f,
-                takesTaps = !dockHandoff || dockMorph.value <= 0f,
+                takesTaps = !dockHandoff,
                 pageCount = tabCount,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
