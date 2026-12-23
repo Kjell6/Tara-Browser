@@ -142,7 +142,7 @@
     <string name="settings_archive_section">Archive</string>
     <string name="settings_search_engine">Search Engine</string>
     <string name="settings_image_search">Image Search</string>
-    <string name="settings_image_search_footer">Adds a button to the search field. The image you pick is sent to %1$s. (Experimental)</string>
+    <string name="settings_image_search_footer">Adds an image search button (Experimental)</string>
     <string name="settings_search_engine_add_action">Add custom search engine</string>
     <string name="settings_search_engine_add_title">Add Search Engine</string>
     <string name="settings_search_engine_add">Add</string>
