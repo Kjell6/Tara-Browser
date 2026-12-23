@@ -1052,7 +1052,8 @@ fun MiniBrowserScreen(
                 barOverDeck.snapTo(0f)
                 if (cause != null) {
                     expandingCardId = null
-                    dockHandoff = false
+                    // Unless a pull cut it short: the dock is that one's now.
+                    if (!pageFloats) dockHandoff = false
                 }
             }
         }

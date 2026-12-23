@@ -476,7 +476,7 @@ final class SplitViewUITests: XCTestCase {
         sleep(1)
         attach("back-on-page-b")
 
-        if more.exists { foldBar() }
+        XCTAssertFalse(more.exists, "The pull was no tap: the bar is still a pill")
         pill.press(forDuration: 0.05, thenDragTo: pill.withOffset(CGVector(dx: 195, dy: 0)))
         XCTAssertTrue(app.staticTexts["Page A"].waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(more.waitForExistence(timeout: 5), "Page A was never scrolled: its bar is open")
