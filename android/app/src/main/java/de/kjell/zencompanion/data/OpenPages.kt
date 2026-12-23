@@ -5,6 +5,9 @@ import de.kjell.zencompanion.util.PageTitle
 import de.kjell.zencompanion.util.moveOver
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -239,7 +242,19 @@ class OpenPagesStore(
      */
     private val recordClosedPage: (url: String?, title: String?, reason: ClosedPageReason, at: Long) -> Unit =
         ClosedPages::record,
+    /**
+     * Where the list is written. In place by default; the app hands it to a
+     * thread of its own, since every tab switch and every page load writes and
+     * the main thread is drawing just then.
+     */
+    private val disk: Executor = Executor { it.run() },
 ) {
+    /** The list as it should be on disk, until it is there. Only the newest counts. */
+    private val unwritten = AtomicReference<StoredPages?>(null)
+
+    /** Held for every write to [FILE_NAME] and while the folder goes. */
+    private val diskLock = Any()
+
     private val loaded = read()
     private val _pages = MutableStateFlow(loaded.pages)
     private val _splits = MutableStateFlow(loaded.splits)
@@ -864,7 +879,11 @@ class OpenPagesStore(
         lastActiveHalf.clear()
         _pendingSplitFirstId.value = null
         setActiveId(null)
-        dir.deleteRecursively()
+        synchronized(diskLock) {
+            // A write still waiting must not bring the list back.
+            unwritten.set(null)
+            dir.deleteRecursively()
+        }
         ids.forEach(onPageRemoved)
     }
 
@@ -984,12 +1003,24 @@ class OpenPagesStore(
             val next = transform(_pages.value)
             _pages.value = next
             if (splits != _splits.value) _splits.value = splits
+            unwritten.set(StoredPages(next, splits))
+        }
+        disk.execute(::writeNow)
+    }
+
+    /**
+     * Writes the list if a change still waits for it. Also called as the app
+     * leaves the screen, where the process may end at any time.
+     */
+    fun writeNow() {
+        synchronized(diskLock) {
+            val stored = unwritten.getAndSet(null) ?: return
             dir.mkdirs()
             val temp = File(dir, "$FILE_NAME.tmp")
             // A full disk must not take the app down: the list in memory still
             // holds and the next write tries again.
             val written = runCatching {
-                temp.writeText(encode(persisted(next), splits))
+                temp.writeText(encode(persisted(stored.pages), stored.splits))
                 temp.moveOver(File(dir, FILE_NAME))
             }.getOrDefault(false)
             if (!written) temp.delete()
@@ -1013,7 +1044,10 @@ class OpenPagesStore(
 
         fun shared(context: Context): OpenPagesStore =
             shared ?: synchronized(this) {
-                shared ?: OpenPagesStore(File(context.applicationContext.noBackupFilesDir, "open_pages"))
+                shared ?: OpenPagesStore(
+                    File(context.applicationContext.noBackupFilesDir, "open_pages"),
+                    disk = Executors.newSingleThreadExecutor { Thread(it, "open-pages") },
+                )
                     .also {
                         it.setSortOrder(BrowserSettings.getTabSortOrder(context))
                         shared = it

@@ -1250,6 +1250,7 @@ class BrowserPages(
             saveHistory(it)
         }
         store.promote(::exit)
+        store.writeNow()
     }
 
     /** A page that stays is saved now: the app can end without saying so. */
@@ -1291,6 +1292,7 @@ class BrowserPages(
         BrowserHistory.saveNow()
         sessions.values.forEach(::saveHistory)
         keptShotsToDisk()
+        store.writeNow()
     }
 
     fun closeExpired() {
