@@ -310,7 +310,7 @@ struct OpenPagesOverview: View {
     @State private var bookmarkTarget: BookmarkTarget?
     /// The card in focus; between two whole numbers while the deck moves.
     @State private var focus: CGFloat
-    /// Page ids, least recently used first, fixed when the deck comes up: like
+    /// Tab ids in the order from Settings, the newest last, fixed when the deck comes up: like
     /// the running apps, the deck reorders only the next time it opens, never
     /// under the finger or under a card that was just tapped.
     @State private var order: [String]
@@ -324,6 +324,10 @@ struct OpenPagesOverview: View {
     /// The tab layout from Settings, live: switching it reorders the very
     /// overview that is on screen.
     @AppStorage(PreferenceKeys.tabLayout) private var storedLayout = ""
+
+    /// The sort order from Settings, live as well: the settings open over
+    /// this very overview.
+    @AppStorage(PreferenceKeys.tabSortOrder) private var storedSortOrder = ""
 
     private var layout: TabLayout {
         TabLayout(rawValue: storedLayout) ?? TabLayout.stored(in: AppServices.preferences)
@@ -441,6 +445,16 @@ struct OpenPagesOverview: View {
         _focus = State(initialValue: CGFloat(start))
     }
 
+    /// Another sort order was chosen: the cards take their new places, and the
+    /// deck rests on the tab on screen, or on the newest.
+    private func resort() {
+        pages.releaseSwitchingOrder()
+        order = pages.deckTabs.map(\.id).filter { $0 != excludedCardID }
+        let cards = visibleTabs
+        let active = cards.firstIndex { $0.contains(pages.activeID) }
+        focus = CGFloat(active ?? max(0, cards.count - 1))
+    }
+
     private var visibleTabs: [OpenTab] {
         let open = pages.tabs.filter { $0.id != excludedCardID }
         let known = order.compactMap { id in open.first { $0.id == id } }
@@ -536,6 +550,16 @@ struct OpenPagesOverview: View {
                     .opacity(contentOpacity)
             }
         }
+        .overlay(alignment: .topLeading) {
+            if let label = Self.testLabel, reveal > 0.99 {
+                testLabelPill(label)
+                    .padding(.top, 8)
+                    .padding(.leading, 20)
+                    // Clear of the gear, however long the label is.
+                    .padding(.trailing, 20 + MiniBrowserChromeMetrics.overviewDockHeight + 12)
+                    .opacity(contentOpacity)
+            }
+        }
         .onChange(of: pages.tabs.map(\.id)) { _, _ in
             // A page can go without passing through `close`: a popup that
             // closes itself, a page that expires. The deck must rest on a
@@ -544,6 +568,7 @@ struct OpenPagesOverview: View {
             let last = CGFloat(max(0, visibleTabs.count - 1))
             if focus > last { focus = last }
         }
+        .onChange(of: storedSortOrder) { _, _ in resort() }
         .alert(
             Text("browser.pin_failed"),
             isPresented: Binding(get: { pinError != nil }, set: { if !$0 { pinError = nil } })
@@ -1468,6 +1493,31 @@ struct OpenPagesOverview: View {
         .buttonStyle(PressedButtonStyle())
         .accessibilityLabel(Text("Settings"))
         .accessibilityHidden(spacesDrawer?.isOpen == true)
+    }
+
+    // MARK: - Test label
+
+    /// The feature this build is for, from `test-label.xcconfig`. Archives
+    /// never carry one, so store builds show nothing.
+    private static let testLabel: String? = {
+        #if DEBUG
+        if StoreScreenshots.scene != nil { return nil }
+        #endif
+        let label = Bundle.main.object(forInfoDictionaryKey: "TestLabel") as? String
+        return label?.isEmpty == false ? label : nil
+    }()
+
+    /// Across from the gear and centred on it; touches go through it.
+    private func testLabelPill(_ label: String) -> some View {
+        Text(verbatim: label)
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(Palette.ink(scheme))
+            .lineLimit(1)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .floatingGlassCapsule()
+            .frame(height: MiniBrowserChromeMetrics.overviewDockHeight)
+            .allowsHitTesting(false)
     }
 
     // MARK: - Empty

@@ -148,9 +148,10 @@ Before each store submission, check that `docs/app-review-notes.txt` (uploaded
 to App Review Information → Notes by `appstore_release.py submit`) and the Play
 Console app-access instructions still match these steps. The file also
 explains sign-in under Guideline 4.8 and the trademark disclaimer; keep those
-parts verbatim. Background audio is not a standing notes section: if App Review
-asks about it, answer in Resolution Center and attach a screen recording; do
-not add it to the file.
+parts verbatim. The background audio section
+(Guideline 2.5.4) stays too: App Review asked twice for the steps and for a
+screen recording in App Review Information. The script does not upload that
+recording; check in App Store Connect that it is attached.
 
 ## Checking what is actually live
 

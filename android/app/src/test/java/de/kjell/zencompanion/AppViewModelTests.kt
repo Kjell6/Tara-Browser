@@ -21,6 +21,7 @@ import de.kjell.zencompanion.data.SaveKind
 import de.kjell.zencompanion.data.SearchEngine
 import de.kjell.zencompanion.data.SnapshotCache
 import de.kjell.zencompanion.data.TabLayout
+import de.kjell.zencompanion.data.TabSortOrder
 import de.kjell.zencompanion.sync.SpacesSyncService
 import de.kjell.zencompanion.sync.ReceivedTab
 import de.kjell.zencompanion.sync.SendTabDevice
@@ -1227,6 +1228,10 @@ private class FakePreferencesRepository : PreferencesRepository {
 
     override fun setTabLayout(layout: TabLayout) {
         state = state.copy(tabLayout = layout)
+    }
+
+    override fun setTabSortOrder(order: TabSortOrder) {
+        state = state.copy(tabSortOrder = order)
     }
 
     override fun setPageZoom(zoom: Int) {

@@ -558,7 +558,9 @@ internal fun OpenPagesOverview(
     val activeTabId = remember(activeId, allTabs) { activeId?.let(pages.store::tabIdFor) }
     // Fixed when the deck comes up: like the running apps, the deck reorders
     // only the next time it opens, never under the finger or a tapped card.
-    val order = remember {
+    // Another sort order from Settings, which opens over it, applies at once.
+    val sortOrder by pages.store.sortOrder.collectAsState()
+    val order = remember(sortOrder) {
         pages.store.deckTabs().filterNot { cardMatchesId(it, excludedCardId) }.map { it.id }
     }
     // The deck's own numbers, written by the finger in the event that moved
@@ -568,6 +570,13 @@ internal fun OpenPagesOverview(
         DragValue(
             (order.indexOf(activeTabId).takeIf { it >= 0 } ?: (order.size - 1).coerceAtLeast(0)).toFloat(),
         )
+    }
+    // Sorted anew, the deck rests on the tab on screen, or on the newest.
+    val sortedBy = remember { arrayOf(sortOrder) }
+    LaunchedEffect(sortOrder) {
+        if (sortedBy[0] == sortOrder) return@LaunchedEffect
+        sortedBy[0] = sortOrder
+        focus.snap((order.indexOf(activeTabId).takeIf { it >= 0 } ?: (order.size - 1).coerceAtLeast(0)).toFloat())
     }
     fun chooseTab(tab: OpenTab) {
         if (onOpenTab != null) onOpenTab(tab) else onOpen(pages.store.representative(tab))

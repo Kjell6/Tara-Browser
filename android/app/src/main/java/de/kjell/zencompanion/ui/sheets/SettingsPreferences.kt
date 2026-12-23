@@ -41,6 +41,7 @@ import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Translate
+import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.ZoomIn
@@ -94,6 +95,7 @@ import de.kjell.zencompanion.data.ImageSearchEngine
 import de.kjell.zencompanion.data.SearchEngine
 import de.kjell.zencompanion.data.SearchEngines
 import de.kjell.zencompanion.data.TabLayout
+import de.kjell.zencompanion.data.TabSortOrder
 import de.kjell.zencompanion.data.TranslationSettings
 import de.kjell.zencompanion.ui.PreferencesState
 import de.kjell.zencompanion.ui.browser.BrowserDefaults
@@ -339,11 +341,12 @@ internal fun SettingsSearchBody(
     }
 }
 
-/** Tabs: how the switcher lays tabs out, how long unused pages stay, and link previews. */
+/** Tabs: how the switcher lays tabs out and sorts them, how long unused pages stay, and link previews. */
 @Composable
 internal fun SettingsTabsBody(
     preferences: PreferencesState,
     onSetTabLayout: (TabLayout) -> Unit,
+    onSetTabSortOrder: (TabSortOrder) -> Unit,
     onSetKeptPageLifetime: (KeptPageLifetime) -> Unit,
     onSetLinkPreviews: (Boolean) -> Unit,
 ) {
@@ -363,6 +366,7 @@ internal fun SettingsTabsBody(
                         onSelect = onSetTabLayout,
                     )
                 }
+                SettingsTabSortRow(order = preferences.tabSortOrder, onSetTabSortOrder = onSetTabSortOrder)
             }
         }
 
@@ -656,6 +660,48 @@ private fun SettingsPageZoomRow(
         }
     }
 }
+
+/** What the open tabs are sorted by, chosen from a menu on the row. */
+@Composable
+private fun SettingsTabSortRow(order: TabSortOrder, onSetTabSortOrder: (TabSortOrder) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box(modifier = Modifier.fillMaxWidth()) {
+        SettingsMenuRow(
+            title = stringResource(R.string.settings_tab_sort),
+            value = order.label(),
+            icon = Icons.Outlined.SwapVert,
+            onClick = { expanded = true },
+        )
+        Box(modifier = Modifier.align(Alignment.BottomEnd)) {
+            ZenMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                val options = TabSortOrder.entries
+                ZenMenuGroup(index = 0, count = 1) {
+                    options.forEachIndexed { index, option ->
+                        ZenSelectableMenuItem(
+                            selected = option == order,
+                            onClick = {
+                                onSetTabSortOrder(option)
+                                expanded = false
+                            },
+                            text = { Text(option.label()) },
+                            index = index,
+                            count = options.size,
+                            selectedLeadingIcon = { ZenMenuCheck() },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabSortOrder.label(): String = stringResource(
+    when (this) {
+        TabSortOrder.LAST_USED -> R.string.settings_tab_sort_last_used
+        TabSortOrder.CREATED -> R.string.settings_tab_sort_created
+    },
+)
 
 /**
  * How long an unused page stays open, chosen from the lifetime options. Also

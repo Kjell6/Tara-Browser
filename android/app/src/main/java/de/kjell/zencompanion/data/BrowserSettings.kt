@@ -118,6 +118,21 @@ enum class TabLayout(val storageValue: String) {
 }
 
 /**
+ * What the open tabs are sorted by, in the tab switcher and for the address
+ * bar's swipe: last use (default) or creation date. The newest is at the front.
+ */
+enum class TabSortOrder(val storageValue: String) {
+    LAST_USED("last_used"),
+    CREATED("created"),
+    ;
+
+    companion object {
+        fun fromStorage(value: String?): TabSortOrder =
+            entries.firstOrNull { it.storageValue == value } ?: LAST_USED
+    }
+}
+
+/**
  * Whether tapping a tab opens the URL in the system default browser
  * instead of the in-app mini-browser, plus the essentials grid columns and
  * the pinned/normal save kind.
@@ -159,6 +174,7 @@ object BrowserSettings {
     const val KEY_HTTPS_ONLY = "https_only"
     const val KEY_BROWSER_CONTROLS_MODE = "browser_controls_mode"
     const val KEY_TAB_LAYOUT = "tab_layout"
+    const val KEY_TAB_SORT_ORDER = "tab_sort_order"
     const val KEY_PAGE_ZOOM = "page_zoom"
     const val KEY_REQUEST_DESKTOP_SITE = "request_desktop_site"
     const val KEY_LINK_PREVIEWS = "link_previews"
@@ -233,6 +249,20 @@ object BrowserSettings {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_TAB_LAYOUT, layout.storageValue)
+            .apply()
+    }
+
+    /** What open tabs are sorted by; last use when never chosen. */
+    fun getTabSortOrder(context: Context): TabSortOrder =
+        TabSortOrder.fromStorage(
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(KEY_TAB_SORT_ORDER, null),
+        )
+
+    fun setTabSortOrder(context: Context, order: TabSortOrder) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_TAB_SORT_ORDER, order.storageValue)
             .apply()
     }
 

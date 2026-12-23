@@ -283,7 +283,7 @@ private val PagePlusHeight = 34.dp
 private val PagePlusWidth = 76.dp
 private val NavIcon = 22.dp
 /** The overview's buttons keep the full 48, as iOS's overview dock does. */
-private val DockSide = 48.dp
+internal val DockSide = 48.dp
 private val CloseWidth = 88.dp
 private val CloseHeight = 48.dp
 /** The overview's plus: the same 100×46 as iOS. */
@@ -2664,6 +2664,28 @@ internal fun OverviewDock(
                 },
         )
     }
+    }
+}
+
+/**
+ * The feature this debug build is for, from `test-label.xcconfig`. Across from
+ * the overview's Settings button and centred on it; touches go through it.
+ */
+@Composable
+internal fun TestLabelPill(label: String, modifier: Modifier = Modifier) {
+    val zen = LocalZenColors.current
+    Box(modifier.height(DockSide), contentAlignment = Alignment.CenterStart) {
+        Text(
+            text = label,
+            color = zen.ink,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .background(zen.chrome, CircleShape)
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+        )
     }
 }
 

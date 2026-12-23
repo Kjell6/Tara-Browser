@@ -92,6 +92,29 @@ enum TabLayout: String, CaseIterable, Identifiable, Equatable {
     }
 }
 
+/// What the open tabs are sorted by, in the tab switcher and for the address
+/// bar's swipe. The newest is always at the front.
+enum TabSortOrder: String, CaseIterable, Identifiable, Equatable {
+    case lastUsed = "last_used"
+    case created
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .lastUsed: return String(localized: "settings.tab_sort.last_used")
+        case .created: return String(localized: "settings.tab_sort.created")
+        }
+    }
+
+    /// Last used by default; a missing or unknown value reads as that.
+    @MainActor
+    static func stored(in preferences: PreferencesStoring) -> TabSortOrder {
+        preferences.string(PreferenceKeys.tabSortOrder, scope: .standard)
+            .flatMap(TabSortOrder.init(rawValue:)) ?? .lastUsed
+    }
+}
+
 /// What a cold start shows: a new search tab, the open pages' overview
 /// (default), the page used last, or the spaces. Read once per process by
 /// `BrowserModel`.
@@ -291,6 +314,14 @@ final class SettingsModel {
         }
     }
 
+    /// What the open tabs are sorted by; read by `OpenPagesStore`.
+    var tabSortOrder: TabSortOrder {
+        didSet {
+            guard tabSortOrder != oldValue else { return }
+            preferences.setString(tabSortOrder.rawValue, PreferenceKeys.tabSortOrder, scope: .standard)
+        }
+    }
+
     /// The zoom every site loads at, as a percentage. 100% by default.
     var pageZoom: Int {
         didSet {
@@ -367,6 +398,7 @@ final class SettingsModel {
         self.spacesFullScreen = preferences.bool(PreferenceKeys.spacesFullScreen, scope: .standard)
         self.browserControlsMode = BrowserControlsMode.stored(in: preferences)
         self.tabLayout = TabLayout.stored(in: preferences)
+        self.tabSortOrder = TabSortOrder.stored(in: preferences)
         self.pageZoom = Self.loadPageZoom(preferences)
         self.requestDesktopSite = DesktopSiteSetting.stored(in: preferences)
         self.linkPreviews = LinkPreviewsSetting.enabled(in: preferences)

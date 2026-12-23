@@ -21,11 +21,19 @@ release APKs are `Tara-Browser-<version>.apk`, signed with the same key.
 - Platform parity: a feature change lands on iOS and Android in the same piece
   of work.
 - English only, no localizations.
+- UI proposals (HTML pages, mockups) must look like the real, current app.
 - Store releases only on the maintainer's explicit go for that release, with
   the scripts in `docs/release.md` (they upload the build, What's New
   and the App Review notes, nothing else). Never keystores, `.p8` files or store credentials in git.
 - `ios/ZenCompanion.xcodeproj` is hand-maintained: `xcodegen` only when files or
   targets change.
+
+## Test label
+
+Every build for the maintainer's iPhone or emulator shows in the tab switcher
+which feature it is for: `TEST_LABEL = Tab Groups` in `test-label.xcconfig` at
+the repo root (gitignored). Always the overall feature in one to three words,
+never the detail being worked on: "Tab Groups", not "Tab Groups Animation".
 
 ## Testing
 

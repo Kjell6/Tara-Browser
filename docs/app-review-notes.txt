@@ -8,6 +8,10 @@ Tara Browser (formerly Z-Sync) is a web browser. The browser works without any a
 4. Tap the bold text "Your Zen spaces appear here" five times quickly, within two seconds. Sample spaces with pinned tabs, folders and essentials appear under the banner "Sample data — not connected to a Mozilla account".
 5. To leave it: gear icon (top right of the tab overview) → Settings → Zen Sync → the red icon to the right of "Sample data" → "Exit sample data".
 
+BACKGROUND AUDIO (Guideline 2.5.4)
+
+Audio or video started on a web page keeps playing when the user leaves the app. To test: open https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3 in Tara Browser, tap play, then go to the Home Screen. The music continues. A screen recording from a physical iPhone is attached.
+
 SIGN-IN (Guideline 4 / 4.8)
 
 Tara Browser contains an unofficial Firefox Sync client. It does not create its own user accounts.
