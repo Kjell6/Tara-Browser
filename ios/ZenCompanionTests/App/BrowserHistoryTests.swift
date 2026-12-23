@@ -158,6 +158,22 @@ final class BrowserHistoryTests: XCTestCase {
         XCTAssertTrue(store.suggestions(for: "sign python").isEmpty)
     }
 
+    func testSuggestionsFollowTheHistoryAsItChanges() {
+        let store = makeStore()
+        store.record(url("https://a.example/one"), title: "Old name")
+        XCTAssertEqual(store.suggestions(for: "old").count, 1)
+        store.updateTitle("Café Berlin", of: "https://a.example/one")
+        XCTAssertTrue(store.suggestions(for: "old").isEmpty)
+        XCTAssertEqual(store.suggestions(for: "cafe\u{301}").map(\.title), ["Café Berlin"])
+        XCTAssertTrue(store.suggestions(for: "cafe").isEmpty)
+        store.record(url("https://b.example/berlin"), title: "")
+        XCTAssertEqual(store.suggestions(for: "berlin").count, 2)
+        store.remove(store.visits[0])
+        XCTAssertEqual(store.suggestions(for: "berlin").map(\.url), ["https://a.example/one"])
+        store.removeAll()
+        XCTAssertTrue(store.suggestions(for: "berlin").isEmpty)
+    }
+
     func testTheListNeverPassesEightRows() {
         let eight = (1...8).map(String.init)
         XCTAssertEqual(SearchSuggestions.fitting(eight, beside: 0).count, 8)

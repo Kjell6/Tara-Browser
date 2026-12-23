@@ -95,6 +95,9 @@ struct SpacePageContainer: View {
                     onMoveTab: onMoveTab,
                     onPinTab: onPinTab
                 )
+                // A swipe measures this page anew on every frame; its list
+                // is the same one until the space or its tone changes.
+                .equatable()
             }
             .frame(width: containerWidth)
             // The background needs the live fraction, not just the page index:
@@ -118,17 +121,25 @@ private struct SpacePageView: View {
     var onPinTab: (String) async -> Void = { _ in }
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @State private var containerHeight: CGFloat = 0
-    @State private var contentHeight: CGFloat = 0
-    @State private var scrollOffsetY: CGFloat = 0
+    /// Where the list stands. Kept out of the view's state: it changes on every
+    /// frame of a scroll, and only the strokes it decides are drawn.
+    @State private var scroll = ScrollMetrics()
+    @State private var showTopStroke = false
+    @State private var showBottomStroke = false
 
-    private var showTopStroke: Bool {
-        scrollOffsetY < -2
+    private final class ScrollMetrics {
+        var containerHeight: CGFloat = 0
+        var contentHeight: CGFloat = 0
+        var offsetY: CGFloat = 0
     }
 
-    private var showBottomStroke: Bool {
-        let maxScroll = max(0, contentHeight - containerHeight)
-        return maxScroll > 4 && (-scrollOffsetY < maxScroll - 4)
+    private func measured(_ change: (ScrollMetrics) -> Void) {
+        change(scroll)
+        let top = scroll.offsetY < -2
+        let maxScroll = max(0, scroll.contentHeight - scroll.containerHeight)
+        let bottom = maxScroll > 4 && (-scroll.offsetY < maxScroll - 4)
+        if showTopStroke != top { showTopStroke = top }
+        if showBottomStroke != bottom { showBottomStroke = bottom }
     }
 
     var body: some View {
@@ -264,9 +275,9 @@ private struct SpacePageView: View {
                 .scrollBounceBehavior(.always, axes: .vertical)
                 .refreshable { await onRefresh() }
                 .onScrollGeometryChangeCompat(
-                    onOffsetChange: { y in scrollOffsetY = -y },
-                    onContentHeightChange: { h in contentHeight = h },
-                    onContainerHeightChange: { ch in containerHeight = ch }
+                    onOffsetChange: { y in measured { $0.offsetY = -y } },
+                    onContentHeightChange: { h in measured { $0.contentHeight = h } },
+                    onContainerHeightChange: { ch in measured { $0.containerHeight = ch } }
                 )
 
                 // Top Stroke (Visible only when content is scrolled past top edge)
@@ -291,16 +302,16 @@ private struct SpacePageView: View {
             .animation(.easeInOut(duration: 0.18), value: showTopStroke)
             .animation(.easeInOut(duration: 0.18), value: showBottomStroke)
             .onPreferenceChange(ScrollAnchorPreferenceKey.self) { minY in
-                scrollOffsetY = minY
+                measured { $0.offsetY = minY }
             }
             .onPreferenceChange(ContentHeightPreferenceKey.self) { h in
-                contentHeight = h
+                measured { $0.contentHeight = h }
             }
             .onAppear {
-                containerHeight = geo.size.height
+                measured { $0.containerHeight = geo.size.height }
             }
             .onChange(of: geo.size.height) { _, newHeight in
-                containerHeight = newHeight
+                measured { $0.containerHeight = newHeight }
             }
         }
         }
@@ -327,6 +338,14 @@ private struct SpacePageView: View {
         .accessibilityElement(children: .combine)
     }
 
+}
+
+extension SpacePageView: Equatable {
+    /// Its actions reach the same model for the same space, so only what is
+    /// drawn counts.
+    static func == (a: SpacePageView, b: SpacePageView) -> Bool {
+        a.scheme == b.scheme && a.space == b.space
+    }
 }
 
 /// The spaces pager's coordinate space, so a page knows where it stands
