@@ -79,6 +79,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.mandatorySystemGestures
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -956,6 +957,7 @@ internal fun MiniBrowserBar(
             // uses it up as it rises, so the bar holds its place until the keys
             // reach it and goes up in one move, never down first. Once it rides
             // them, only a small gap keeps the row off the keys.
+            val pillLift = pillGestureLift(navigationInset)
             Box(
                 Modifier.layout { measurable, constraints ->
                     val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
@@ -963,9 +965,9 @@ internal fun MiniBrowserBar(
                     // bottom gap), and `collapsedBarHeight` reserves exactly this:
                     // any more and the controls would ride up over the page.
                     val full = (PageDockSide + RowGap + barBottomGap(navigationInset)).roundToPx()
-                    // Under the pill only the bottom gap stays, a little
-                    // lower still: the pill sits just above the handle.
-                    val folded = miniBottomGap(navigationInset).roundToPx()
+                    // Under the pill only the bottom gap stays, as low as the
+                    // system's own swipes let it.
+                    val folded = (miniBottomGap(navigationInset) + pillLift).roundToPx()
                     val resting = (full + (folded - full) * mini()).roundToInt()
                     val lifted = if (ridesKeyboard) keyboard.getBottom(this) else 0
                     val height = if (lifted > 0) maxOf(resting - lifted, 8.dp.roundToPx()) else resting
@@ -1383,6 +1385,17 @@ private fun miniBottomGap(navigationInset: Dp): Dp =
     (barBottomGap(navigationInset) - MiniDrop).coerceAtLeast(0.dp)
 
 /**
+ * How much higher the pill has to sit to be clear of the strip where the
+ * system takes every swipe for itself (home, recents, the next app). An app
+ * cannot opt out of it, and the pill's own swipes would end up there.
+ */
+@Composable
+internal fun pillGestureLift(navigationInset: Dp): Dp {
+    val system = WindowInsets.mandatorySystemGestures.asPaddingValues().calculateBottomPadding()
+    return (system - miniBottomGap(navigationInset) - BetweenRows).coerceAtLeast(0.dp)
+}
+
+/**
  * Height of the browser's chrome at rest, without the air below the dock: the
  * upper row and its gap normally, the dock alone in minimal mode.
  */
@@ -1701,6 +1714,9 @@ private suspend fun AwaitPointerEventScope.followSwipe(
                 }
                 change.consume()
                 val here = inWindow(change.position)
+                // A busy frame delivers several moves as one. Without the ones
+                // in between, a quick swipe would look like a resting finger.
+                change.historical.forEach { velocity.addPosition(it.uptimeMillis, inWindow(it.position)) }
                 velocity.addPosition(change.uptimeMillis, here)
                 last = here - origin
                 swipe().onPullChange(last)
@@ -1726,11 +1742,18 @@ private suspend fun AwaitPointerEventScope.followSwipe(
                 }
                 if (!change.pressed) {
                     ended = true
-                    if (change.isConsumed) swipe().onCancel() else swipe().onEnd(velocity.calculateVelocity().x)
+                    if (change.isConsumed) {
+                        swipe().onCancel()
+                    } else {
+                        // The way since the last move counts too.
+                        swipe().onDrag(change.positionChange().x * scale())
+                        swipe().onEnd(velocity.calculateVelocity().x)
+                    }
                     break
                 }
                 val amount = change.positionChange().x
                 change.consume()
+                change.historical.forEach { velocity.addPosition(it.uptimeMillis, it.position) }
                 velocity.addPosition(change.uptimeMillis, change.position)
                 swipe().onDrag(amount * scale())
             }

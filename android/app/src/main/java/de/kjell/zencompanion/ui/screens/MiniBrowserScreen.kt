@@ -2949,7 +2949,7 @@ private fun BrowserPageScreen(
 
     val navigationBarInset = dockNavigationInset()
     val reservedHeight = if (barMinimized) {
-        minimizedBarHeight() + barBottomGap(navigationBarInset)
+        minimizedBarHeight() + barBottomGap(navigationBarInset) + pillGestureLift(navigationBarInset)
     } else {
         collapsedBarHeight(singleHidesTopBar) + barBottomGap(navigationBarInset)
     }
