@@ -107,6 +107,7 @@ import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -1801,6 +1802,7 @@ private fun GridPageCard(
     val session = remember(page.id) { pages.session(page.id) }
     val title = cardTitle(tab)
     val closeLabel = stringResource(R.string.kept_close_page)
+    val keptOpenLabel = stringResource(R.string.kept_kept_open)
     // The same words the deck's card says for the page on screen.
     val currentLabel = stringResource(R.string.kept_current_page)
     val corner = GridCardCorner
@@ -1912,6 +1914,7 @@ private fun GridPageCard(
                     // custom action, as on a deck card.
                     .semantics {
                         contentDescription = if (isCurrent) "$title, $currentLabel" else title
+                        if (tab.staysOpen) stateDescription = keptOpenLabel
                         customActions = listOf(
                             CustomAccessibilityAction(closeLabel) {
                                 closeByHand()
@@ -2036,7 +2039,7 @@ private fun KeptOpenGroup(staysOpen: Boolean, iconSide: Dp, icon: @Composable ()
         icon()
         Icon(
             Icons.Outlined.Anchor,
-            contentDescription = stringResource(R.string.kept_kept_open),
+            contentDescription = null,
             tint = ink,
             modifier = Modifier
                 .align(Alignment.CenterEnd)
@@ -2116,6 +2119,7 @@ private fun OpenPageCard(
     val title = cardTitle(tab)
     val currentLabel = stringResource(R.string.kept_current_page)
     val closeLabel = stringResource(R.string.kept_close_page)
+    val keptOpenLabel = stringResource(R.string.kept_kept_open)
     val session = remember(page.id) { pages.session(page.id) }
     val cornerPx = rememberDeckCardCornerPx()
     val density = LocalDensity.current
@@ -2166,6 +2170,7 @@ private fun OpenPageCard(
                 // The deck's gestures sit on its parent; TalkBack needs them here.
                 .semantics {
                     contentDescription = if (isCurrent) "$title, $currentLabel" else title
+                    if (tab.staysOpen) stateDescription = keptOpenLabel
                     onClick {
                         onOpen()
                         true
