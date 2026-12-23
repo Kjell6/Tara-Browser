@@ -1,3 +1,4 @@
+import Network
 import WebKit
 import XCTest
 
@@ -1232,6 +1233,82 @@ final class MiniBrowserModelTests: XCTestCase {
         XCTAssertEqual(webView.scrollView.contentOffset.y, -24)
     }
 
+    func testALostPageLoadsAgainWithoutAnError() {
+        let (model, _) = makeModel(initialURL: nil)
+        let webView = FakeWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        let page = URL(string: "https://maps.example/route")!
+        webView.stubbedURL = page
+        model.webView = webView
+        model.appIsInBackground = { false }
+
+        model.webContentProcessDidTerminate()
+
+        XCTAssertNil(model.pageError)
+        XCTAssertEqual(webView.loaded, [page])
+    }
+
+    func testAPageLostInTheBackgroundWaitsForTheForeground() {
+        let (model, _) = makeModel(initialURL: nil)
+        let webView = FakeWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        let page = URL(string: "https://maps.example/route")!
+        webView.stubbedURL = page
+        model.webView = webView
+        model.appIsInBackground = { true }
+
+        // Away and back several times in a minute: never the page's fault.
+        for round in 1...3 {
+            model.appDidEnterBackground()
+            model.webContentProcessDidTerminate()
+            XCTAssertEqual(webView.loaded.count, round - 1, "Nothing loads while the app is away")
+            model.appWillEnterForeground()
+            XCTAssertEqual(webView.loaded.count, round)
+            XCTAssertNil(model.pageError)
+        }
+        model.appWillEnterForeground()
+        XCTAssertEqual(webView.loaded.count, 3, "A page that is there is left alone")
+    }
+
+    func testRecoveryGivesUpOnlyWithinItsWindow() {
+        var recovery = PageProcessRecovery()
+        let start = Date()
+        XCTAssertTrue(recovery.shouldRecover(now: start))
+        XCTAssertFalse(recovery.shouldRecover(now: start + 30))
+        XCTAssertTrue(recovery.shouldRecover(now: start + 61))
+    }
+
+    /// The real thing: WebKit's own process ends under a loaded page.
+    func testARealPageComesBackAfterItsProcessEnds() async throws {
+        let server = try LocalPageServer()
+        defer { server.stop() }
+        let url = try await server.start()
+        let (model, _) = makeModel(initialURL: url)
+        model.appIsInBackground = { false }
+        model.wake()
+        let webView = try XCTUnwrap(model.webView)
+        webView.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
+        try await waitUntil("first load") { model.currentURL == url && !webView.isLoading && server.requests == 1 }
+        try await Task.sleep(for: .milliseconds(400))
+        webView.scrollView.contentOffset.y = 900
+        model.readerDidScroll(to: 900)
+
+        webView.perform(NSSelectorFromString("_killWebContentProcess"))
+
+        try await waitUntil("second load") { server.requests == 2 && !webView.isLoading }
+        try await waitUntil("scroll position") { abs(webView.scrollView.contentOffset.y - 900) < 2 }
+        XCTAssertNil(model.pageError)
+        XCTAssertEqual(webView.url, url)
+        model.sleep()
+    }
+
+    private func waitUntil(_ what: String, _ condition: () -> Bool) async throws {
+        for _ in 0..<200 {
+            if condition() { return }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTFail("Timed out: \(what)")
+        throw CancellationError()
+    }
+
     func testCrashKeepsThePageAddressAndReloadsIt() {
         let (model, _) = makeModel(initialURL: nil)
         let webView = FakeWebView(frame: .zero, configuration: WKWebViewConfiguration())
@@ -1239,11 +1316,16 @@ final class MiniBrowserModelTests: XCTestCase {
         webView.stubbedURL = page
         model.webView = webView
 
-        model.webContentProcessDidTerminate()
-        model.retryFailedLoad()
+        model.appIsInBackground = { false }
 
-        XCTAssertEqual(model.pageError, .crashed)
+        model.webContentProcessDidTerminate()
+        model.webContentProcessDidTerminate()
+
+        XCTAssertEqual(model.pageError, .crashed, "It died again right after it came back")
         XCTAssertEqual(webView.loaded, [page])
+
+        model.retryFailedLoad()
+        XCTAssertEqual(webView.loaded, [page, page])
     }
 
 
@@ -1752,6 +1834,44 @@ private final class FakeHaptics: HapticsPlaying {
     func pinSucceeded() { pinSuccesses += 1 }
     func selectionChanged() { selectionChanges += 1 }
     func mediumImpact() { mediumImpacts += 1 }
+}
+
+/// One tall page over HTTP on this machine, counting how often it is asked for.
+private final class LocalPageServer: @unchecked Sendable {
+    private let listener: NWListener
+    private let lock = NSLock()
+    private var count = 0
+    var requests: Int { lock.withLock { count } }
+
+    init() throws {
+        listener = try NWListener(using: .tcp, on: .any)
+    }
+
+    func start() async throws -> URL {
+        listener.newConnectionHandler = { [weak self] connection in
+            connection.start(queue: .global())
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { data, _, _, _ in
+                let isPage = data.map { String(decoding: $0, as: UTF8.self).hasPrefix("GET /page ") } ?? false
+                if isPage, let self { self.lock.withLock { self.count += 1 } }
+                let body = isPage
+                    ? "<meta name=viewport content='width=device-width'><title>Tall</title><div style='height:5000px'>Tall</div>"
+                    : ""
+                let head = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: \(body.utf8.count)\r\n\r\n"
+                connection.send(content: Data((head + body).utf8), completion: .contentProcessed { _ in connection.cancel() })
+            }
+        }
+        let port: UInt16 = await withCheckedContinuation { continuation in
+            listener.stateUpdateHandler = { [listener] state in
+                guard case .ready = state, let port = listener.port else { return }
+                listener.stateUpdateHandler = nil
+                continuation.resume(returning: port.rawValue)
+            }
+            listener.start(queue: .global())
+        }
+        return URL(string: "http://localhost:\(port)/page")!
+    }
+
+    func stop() { listener.cancel() }
 }
 
 private final class FakeWebView: WKWebView {

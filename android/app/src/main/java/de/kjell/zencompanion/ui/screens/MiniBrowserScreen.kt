@@ -4977,7 +4977,7 @@ private fun PageStack(
                                     privateProfile = session.privateProfile,
                                     privateLockId = session.privateLockId,
                                     certificateExceptions = session.permissions,
-                                    // After a crash it waits for Reload instead.
+                                    // A page that keeps crashing waits for Reload instead.
                                     initialUrl = if (state.pageError == BrowserPageError.CRASHED) {
                                         null
                                     } else {
@@ -5086,13 +5086,17 @@ private fun PageStack(
                                     },
                                     onLoadFailed = viewModel::onPageLoadFailed,
                                     onRendererGone = { url ->
-                                        viewModel.onPageLoadFailed(BrowserPageError.CRASHED, url ?: state.currentUrl)
                                         viewModel.onLoadingChange(false)
                                         // The page's own files went with its renderer.
                                         requests.pageLeft(session.id)
                                         // Still this session's view, so its document is the
                                         // one that died: the translator ends with it.
-                                        pages.rendererGone(session)
+                                        if (!pages.rendererGone(session)) {
+                                            viewModel.onPageLoadFailed(
+                                                BrowserPageError.CRASHED,
+                                                url ?: state.currentUrl,
+                                            )
+                                        }
                                     },
                                     onLinkUnavailable = viewModel::onLinkUnavailable,
                                     requests = remember(session.id) { requests.forSession(session) },
