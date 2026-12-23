@@ -531,6 +531,11 @@ fun MiniBrowserScreen(
      */
     var dockHandoff by remember { mutableStateOf(false) }
     val dockMorph = remember { DragValue(0f) }
+    /**
+     * The page pulled up by its pill: it has no dock for the overview's to stand
+     * in for, so that one only fades, in its own shape, also on the way back.
+     */
+    var pillPageId by remember { mutableStateOf<String?>(null) }
     var overviewControls by remember { mutableStateOf(showOverview) }
     /** The page is above the deck, moving with the finger or landing on its card. */
     var pageFloats by remember { mutableStateOf(false) }
@@ -690,7 +695,7 @@ fun MiniBrowserScreen(
     }
 
     /** The finger took hold of the page: the deck goes in behind it right away. */
-    fun beginPagePull() {
+    fun beginPagePull(fromPill: Boolean = false) {
         val page = pages.active ?: return
         if (committingPull) return
         move[0]?.cancel()
@@ -726,6 +731,7 @@ fun MiniBrowserScreen(
         // Covered from this moment, before the next frame says so: a page
         // still preparing may not claim the download question behind the deck.
         page.onScreen = false
+        pillPageId = page.id.takeIf { fromPill }
         dockHandoff = true
         dockMorph.snap(1f)
         showOverview = true
@@ -1004,6 +1010,7 @@ fun MiniBrowserScreen(
             privateCoverHolds = true
             scope.launch { privateCoverFade.snapTo(1f) }
         }
+        if (pillPageId != page.id) pillPageId = null
         dockHandoff = true
         dockMorph.snap(0f)
         transition {
@@ -1458,17 +1465,18 @@ fun MiniBrowserScreen(
         // Standing in for the page's dock it is whole: the morph is what changes.
         // Under a search going down it is there from the start.
         val underSearch = excludedCardId != null && overviewControls
-        // A split's bar sits in its pane, not here: beside it the dock only
-        // fades, in its own shape.
+        // A split's bar sits in its pane, not here, and a pill has no dock:
+        // beside those the dock only fades, in its own shape.
+        val dockOnlyFades = activeSplitNow != null || pillPageId != null
         val dockAlpha = when {
             underSearch -> 1f
             !dockHandoff -> dockFade.value
-            activeSplitNow != null -> 1f - dockMorph.value
+            dockOnlyFades -> 1f - dockMorph.value
             else -> 1f
         }
         if (showOverview && dockAlpha > 0f) {
             OverviewDock(
-                morph = if (dockHandoff && activeSplitNow == null) dockMorph.value else 0f,
+                morph = if (dockHandoff && !dockOnlyFades) dockMorph.value else 0f,
                 pageCount = tabCount,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -1816,7 +1824,8 @@ private fun BrowserPageScreen(
     /** The split's safe-area strips and proportions for its flight and previews. */
     splitCardLayout: SplitCardLayout? = null,
     onSwipeStart: () -> Unit,
-    onPullStart: () -> Unit,
+    /** Whether the pull took hold of the pill the bar shrinks into. */
+    onPullStart: (Boolean) -> Unit,
     onPullChange: (Offset) -> Unit,
     onPullEnd: (PagePullEnd) -> Unit,
     onOpenOverview: () -> Unit,
@@ -1992,7 +2001,11 @@ private fun BrowserPageScreen(
     }
 
     // Scroll-driven bar: tucks away on the way down, returns on the way up.
-    var barHidden by remember { mutableStateOf(false) }
+    // Kept with the page it belongs to: another page has its full bar from its
+    // first frame on, not only once an effect has caught up with the switch.
+    var barHiddenOn by remember { mutableStateOf<String?>(null) }
+    val barHidden = barHiddenOn == session.id
+    val shownPageId by rememberUpdatedState(session.id)
     // Written on every scroll packet; a state write would recompose the screen.
     val scroll = remember { ScrollTracker() }
 
@@ -2024,14 +2037,14 @@ private fun BrowserPageScreen(
         scroll.downRun = step.downRun
         when (step.decision) {
             BarScrollDecision.KEEP -> Unit
-            BarScrollDecision.SHOW -> barHidden = false
-            BarScrollDecision.HIDE -> barHidden = true
+            BarScrollDecision.SHOW -> barHiddenOn = null
+            BarScrollDecision.HIDE -> barHiddenOn = shownPageId
         }
     }
 
     // Another page came on screen: the chrome starts over for it.
     LaunchedEffect(session.id) {
-        barHidden = false
+        barHiddenOn = null
         scroll.downRun = 0
         scroll.lastY = 0
     }
@@ -2044,7 +2057,7 @@ private fun BrowserPageScreen(
     // back: the scroll-driven hide only ever belongs to a page that scrolls.
     LaunchedEffect(state.notice) {
         if (state.notice != null) {
-            barHidden = false
+            barHiddenOn = null
             scroll.downRun = 0
         }
     }
@@ -2080,7 +2093,7 @@ private fun BrowserPageScreen(
         // A video in full screen sits above the whole browser: it goes.
         requests.exitFullscreen()
         // The dock stays over the cover, however far the page was scrolled.
-        barHidden = false
+        barHiddenOn = null
     }
 
     // A translation that could not happen says why once, then the menu goes
@@ -3000,7 +3013,7 @@ private fun BrowserPageScreen(
         },
         onPullStart = {
             barGesture = true
-            onPullStart()
+            onPullStart(barMinimized)
         },
         onPullChange = onPullChange,
         onPullEnd = { end ->
@@ -3455,7 +3468,7 @@ private fun BrowserPageScreen(
                         forceDarkSchedule = forceDarkSchedule,
                         onActiveScroll = onPageScroll,
                         onActivePageStarted = {
-                            barHidden = false
+                            barHiddenOn = null
                             scroll.downRun = 0
                             scroll.lastY = 0
                         },
@@ -3911,7 +3924,7 @@ private fun BrowserPageScreen(
                         searchHeld = session.holdsSearch,
                         minimized = barMinimized,
                         onExpand = {
-                            barHidden = false
+                            barHiddenOn = null
                             scroll.downRun = 0
                         },
                         splitBar = wantsSplitBar,

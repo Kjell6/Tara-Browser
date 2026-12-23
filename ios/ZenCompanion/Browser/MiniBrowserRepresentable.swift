@@ -614,13 +614,22 @@ struct PageDismissScrim: UIViewRepresentable {
 /// it, reports the press so the pill can give under the finger, and counts
 /// only a short press as a tap. Held longer, the press lets go and does
 /// nothing, so a long press is never a tap and never the page's either.
+///
+/// A finger that travels instead is the full bar's swipe (`onSwipe`): sideways
+/// to the next tab, upwards to the tab switcher.
 struct PillPressTarget: UIViewRepresentable {
+    enum Swipe: Equatable {
+        /// How far the finger is from where it came down.
+        case moved(CGSize)
+        /// Lifted there, at this speed in points per second.
+        case ended(CGSize, velocity: CGSize)
+        case cancelled
+    }
+
     /// Longer than this, a press is no tap.
     static let tapLimit: CFTimeInterval = 0.55
-    /// How far the finger may wander past the edge before the press lets go.
-    static let slop: CGFloat = 24
-
-    /// How far the finger moves before a press turns into a drag.
+    /// How far the finger moves before a press is no tap any more: it is a
+    /// drag, or a swipe for the home indicator right below the pill.
     static let dragThreshold: CGFloat = 10
 
     var onPressChange: (Bool) -> Void
@@ -628,6 +637,11 @@ struct PillPressTarget: UIViewRepresentable {
     /// Set on a pill beside a split's gap: the pill covers part of the
     /// handle's strip there, so a drag that starts on it moves the handle.
     var onDrag: ((SplitPillDrag) -> Void)?
+    /// The bar's swipes, where the pill has no handle to move.
+    var onSwipe: ((Swipe) -> Void)?
+    /// How much of the target's bottom lies under the pill's glass. A pull up
+    /// from there is meant for the home indicator, not for the tab switcher.
+    var homeStrip: CGFloat = 0
 
     func makeCoordinator() -> Coordinator {
         Coordinator(onPressChange: onPressChange, onTap: onTap, onDrag: onDrag)
@@ -651,6 +665,8 @@ struct PillPressTarget: UIViewRepresentable {
         context.coordinator.onPressChange = onPressChange
         context.coordinator.onTap = onTap
         context.coordinator.onDrag = onDrag
+        context.coordinator.onSwipe = onSwipe
+        context.coordinator.homeStrip = homeStrip
     }
 
     static func dismantleUIView(_ uiView: UIView, coordinator: Coordinator) {
@@ -660,6 +676,13 @@ struct PillPressTarget: UIViewRepresentable {
     final class Coordinator: NSObject {
         var onPressChange: (Bool) -> Void
         var onTap: () -> Void
+        var onSwipe: ((Swipe) -> Void)?
+        var homeStrip: CGFloat = 0
+        private var swiping = false
+        /// The finger came down under the glass, on the home indicator's side.
+        private var startedOnHomeStrip = false
+        /// The swipe's last stretch, for the speed it is let go at.
+        private var trail: [(time: CFTimeInterval, point: CGPoint)] = []
         var onDrag: ((SplitPillDrag) -> Void)?
         /// On the screen, not on the pill: the pill moves along with the handle.
         private var startPoint: CGPoint = .zero
@@ -679,11 +702,14 @@ struct PillPressTarget: UIViewRepresentable {
         }
 
         @objc func pressed(_ recognizer: UILongPressGestureRecognizer) {
-            guard let view = recognizer.view else { return }
             switch recognizer.state {
             case .began:
                 startedAt = CACurrentMediaTime()
                 startPoint = recognizer.location(in: nil)
+                trail = [(startedAt, startPoint)]
+                startedOnHomeStrip = recognizer.view.map {
+                    recognizer.location(in: $0).y > $0.bounds.maxY - homeStrip
+                } ?? false
                 setLive(true)
                 let work = DispatchWorkItem { [weak self] in self?.setLive(false) }
                 timeout = work
@@ -692,7 +718,7 @@ struct PillPressTarget: UIViewRepresentable {
                 if let onDrag {
                     let point = recognizer.location(in: nil)
                     let move = CGSize(width: point.x - startPoint.x, height: point.y - startPoint.y)
-                    if !dragging, hypot(move.width, move.height) >= PillPressTarget.dragThreshold {
+                    if !dragging, hasMoved(to: point) {
                         dragging = true
                         setLive(false)
                     }
@@ -701,22 +727,28 @@ struct PillPressTarget: UIViewRepresentable {
                         return
                     }
                 }
-                let inside = view.bounds
-                    .insetBy(dx: -PillPressTarget.slop, dy: -PillPressTarget.slop)
-                    .contains(recognizer.location(in: view))
-                if !inside { setLive(false) }
+                let point = recognizer.location(in: nil)
+                follow(point)
+                if hasMoved(to: point) { setLive(false) }
+                swipe(to: point)
             case .ended:
                 let point = recognizer.location(in: nil)
                 let move = CGSize(width: point.x - startPoint.x, height: point.y - startPoint.y)
                 // A quick drag can come in one piece with the lift: no tap.
-                if onDrag != nil, hypot(move.width, move.height) >= PillPressTarget.dragThreshold {
-                    dragging = true
+                if hasMoved(to: point) {
+                    dragging = onDrag != nil
                     setLive(false)
                 }
+                follow(point)
+                swipe(to: point)
                 let tapped = live && CACurrentMediaTime() - startedAt <= PillPressTarget.tapLimit
                 if dragging {
                     dragging = false
                     onDrag?(.ended(move))
+                }
+                if swiping {
+                    swiping = false
+                    onSwipe?(.ended(move, velocity: velocity))
                 }
                 cancel()
                 if tapped { onTap() }
@@ -733,6 +765,40 @@ struct PillPressTarget: UIViewRepresentable {
                 dragging = false
                 onDrag?(.cancelled)
             }
+            if swiping {
+                swiping = false
+                onSwipe?(.cancelled)
+            }
+        }
+
+        private func swipe(to point: CGPoint) {
+            guard onDrag == nil, let onSwipe else { return }
+            let move = CGSize(width: point.x - startPoint.x, height: point.y - startPoint.y)
+            if !swiping {
+                guard hasMoved(to: point) else { return }
+                switch BrowserChromeGestures.classify(move, allowsUp: true) {
+                case .none: return
+                case .up where startedOnHomeStrip: return
+                case .up, .sideways: swiping = true
+                }
+            }
+            onSwipe(.moved(move))
+        }
+
+        private func follow(_ point: CGPoint) {
+            let now = CACurrentMediaTime()
+            trail.append((now, point))
+            trail.removeAll { now - $0.time > 0.1 }
+        }
+
+        private var velocity: CGSize {
+            guard let first = trail.first, let last = trail.last, last.time - first.time > 0.005 else { return .zero }
+            let time = last.time - first.time
+            return CGSize(width: (last.point.x - first.point.x) / time, height: (last.point.y - first.point.y) / time)
+        }
+
+        private func hasMoved(to point: CGPoint) -> Bool {
+            hypot(point.x - startPoint.x, point.y - startPoint.y) >= PillPressTarget.dragThreshold
         }
 
         private func setLive(_ value: Bool) {

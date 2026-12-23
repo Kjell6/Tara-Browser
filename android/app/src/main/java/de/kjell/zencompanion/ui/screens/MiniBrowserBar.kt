@@ -58,6 +58,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -489,10 +493,18 @@ internal fun MiniBrowserBar(
     // they move as one piece and a tap halfway turns it around smoothly.
     val miniProgress = remember { Animatable(if (minimized) 1f else 0f) }
     val miniSpec = if (rememberReducedMotion()) snap() else motion.defaultSpatialSpec<Float>()
-    LaunchedEffect(minimized) { miniProgress.animateTo(if (minimized) 1f else 0f, miniSpec) }
-    val mini = { miniProgress.value }
-    val dockGone by remember { derivedStateOf { miniProgress.value >= 0.999f } }
-    val barFull by remember { derivedStateOf { miniProgress.value <= 0.001f } }
+    // A page chosen in the overview comes with its full bar while the overview's
+    // dock stands in for this one: a pill still growing would lie under it.
+    val dockStandIn = LocalDockStandIn.current
+    LaunchedEffect(minimized) {
+        val target = if (minimized) 1f else 0f
+        if (dockStandIn) miniProgress.snapTo(target) else miniProgress.animateTo(target, miniSpec)
+    }
+    // Read ahead of the effect above, which only runs after the first frame.
+    val fullAtOnce = dockStandIn && !minimized
+    val mini = { if (fullAtOnce) 0f else miniProgress.value }
+    val dockGone by remember(fullAtOnce) { derivedStateOf { mini() >= 0.999f } }
+    val barFull by remember(fullAtOnce) { derivedStateOf { mini() <= 0.001f } }
     // The suggestions and the bar sit on one sheet that is up for as long as
     // the address is edited: it runs from edge to edge and on under the
     // keyboard, so the keys sit in it like in a system sheet instead of the
@@ -877,6 +889,7 @@ internal fun MiniBrowserBar(
                         if (!splitBar) {
                             SwipeableNavBar(swipe = swipe, peeks = barFull, swipes = !minimized) {
                                 NavBar(
+                                    pillSwipes = Modifier.pillSwipes(swipe, active = minimized),
                                     canGoBack = state.canGoBack || canReturnToOpener,
                                     canGoForward = state.canGoForward,
                                     effectiveUrl = effectiveUrl,
@@ -1164,6 +1177,7 @@ private fun SplitActiveBarRow(
                     .clip(RoundedCornerShape(50))
                     .background(fill)
                     .loadingFill(state.isLoading, state.progress)
+                    .pillSwipes(swipe, active = minimized && onPillDrag == null)
                     .then(touch),
             ) {
                 Text(
@@ -1511,7 +1525,8 @@ private fun SwipeableNavBar(
      *  carry no neighbours, which would hold the row at the full height. */
     peeks: Boolean = true,
     /** False for the pill: the row is as wide as the screen, and the page
-     *  beside the pill must keep its touches (a banner's buttons). */
+     *  beside the pill must keep its touches (a banner's buttons). The pill
+     *  swipes on its own ([pillSwipes]) and stays in its place. */
     swipes: Boolean = true,
     bar: @Composable () -> Unit,
 ) {
@@ -1519,6 +1534,7 @@ private fun SwipeableNavBar(
     var barWidth by remember { mutableIntStateOf(0) }
     val gap = with(LocalDensity.current) { BarPeekGap.toPx() }
     fun barOffset(): Float {
+        if (!swipes) return 0f
         val span = current.span()
         return if (span > 0f) current.offset() * (barWidth + gap) / span else current.offset()
     }
@@ -1571,7 +1587,7 @@ private fun SwipeableNavBar(
         Box(
             Modifier.graphicsLayer {
                 translationX = barOffset()
-                alpha = if (floats()) 1f - progress() else 1f
+                alpha = if (swipes && floats()) 1f - progress() else 1f
             },
         ) { bar() }
     }
@@ -1628,73 +1644,140 @@ private fun SwipeTouchArea(
                     } ?: return@awaitEachGesture
                     val kind = ChromeSwipe.classify(moved.x, moved.y, allowsUp)
                     if (kind == ChromeSwipe.Drag.None) return@awaitEachGesture
-                    val velocity = VelocityTracker()
-                    if (kind == ChromeSwipe.Drag.Up) {
-                        val origin = inWindow(first.position)
-                        velocity.addPosition(first.uptimeMillis, origin)
-                        current.onPullStart()
-                        var last = Offset.Zero
-                        var ended = false
-                        try {
-                            while (true) {
-                                val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
-                                if (change == null) {
-                                    ended = true
-                                    current.onPullEnd(PagePullEnd(last, 0f, cancelled = true))
-                                    break
-                                }
-                                if (!change.pressed) {
-                                    ended = true
-                                    current.onPullEnd(PagePullEnd(last, velocity.calculateVelocity().y, cancelled = false))
-                                    break
-                                }
-                                change.consume()
-                                val here = inWindow(change.position)
-                                velocity.addPosition(change.uptimeMillis, here)
-                                last = here - origin
-                                current.onPullChange(last)
-                            }
-                        } finally {
-                            // The bar left the screen under the finger (the
-                            // menu sheet's row, say): the page must not stay
-                            // where the pull left it.
-                            if (!ended) current.onPullEnd(PagePullEnd(last, 0f, cancelled = true))
-                        }
-                    } else {
-                        velocity.addPosition(first.uptimeMillis, first.position)
-                        current.onStart()
-                        current.onDrag(moved.x * current.span() / (width + gap).coerceAtLeast(1f))
-                        var ended = false
-                        try {
-                            while (true) {
-                                val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
-                                if (change == null) {
-                                    ended = true
-                                    current.onEnd(0f)
-                                    break
-                                }
-                                if (!change.pressed) {
-                                    ended = true
-                                    current.onEnd(velocity.calculateVelocity().x)
-                                    break
-                                }
-                                val amount = change.positionChange().x
-                                change.consume()
-                                velocity.addPosition(change.uptimeMillis, change.position)
-                                current.onDrag(amount * current.span() / (width + gap).coerceAtLeast(1f))
-                            }
-                        } finally {
-                            // The bar left the screen under the finger (the
-                            // menu sheet's row closing, say): the page settles
-                            // as on a release instead of staying half turned.
-                            if (!ended) current.onEnd(0f)
-                        }
-                    }
+                    followSwipe(
+                        kind, down.id, first, moved,
+                        swipe = { current },
+                        scale = { current.span() / (width + gap).coerceAtLeast(1f) },
+                        inWindow = ::inWindow,
+                    )
                 }
             }),
     ) {
         content()
     }
+}
+
+/**
+ * Follows a drag on the chrome to its end, once it is clear which way it goes:
+ * up pulls the page to the pages, sideways turns it. [scale] is how far the
+ * page moves for each pixel of the finger.
+ */
+private suspend fun AwaitPointerEventScope.followSwipe(
+    kind: ChromeSwipe.Drag,
+    id: PointerId,
+    first: PointerInputChange,
+    moved: Offset,
+    swipe: () -> PageSwipe,
+    scale: () -> Float,
+    inWindow: (Offset) -> Offset,
+    pass: PointerEventPass = PointerEventPass.Main,
+) {
+    val velocity = VelocityTracker()
+    if (kind == ChromeSwipe.Drag.Up) {
+        val origin = inWindow(first.position)
+        velocity.addPosition(first.uptimeMillis, origin)
+        swipe().onPullStart()
+        var last = Offset.Zero
+        var ended = false
+        try {
+            while (true) {
+                val change = awaitPointerEvent(pass).changes.firstOrNull { it.id == id }
+                if (change == null) {
+                    ended = true
+                    swipe().onPullEnd(PagePullEnd(last, 0f, cancelled = true))
+                    break
+                }
+                if (!change.pressed) {
+                    ended = true
+                    swipe().onPullEnd(PagePullEnd(last, velocity.calculateVelocity().y, cancelled = false))
+                    break
+                }
+                change.consume()
+                val here = inWindow(change.position)
+                velocity.addPosition(change.uptimeMillis, here)
+                last = here - origin
+                swipe().onPullChange(last)
+            }
+        } finally {
+            // The bar left the screen under the finger (the
+            // menu sheet's row, say): the page must not stay
+            // where the pull left it.
+            if (!ended) swipe().onPullEnd(PagePullEnd(last, 0f, cancelled = true))
+        }
+    } else {
+        velocity.addPosition(first.uptimeMillis, first.position)
+        swipe().onStart()
+        swipe().onDrag(moved.x * scale())
+        var ended = false
+        try {
+            while (true) {
+                val change = awaitPointerEvent(pass).changes.firstOrNull { it.id == id }
+                if (change == null) {
+                    ended = true
+                    swipe().onEnd(0f)
+                    break
+                }
+                if (!change.pressed) {
+                    ended = true
+                    swipe().onEnd(velocity.calculateVelocity().x)
+                    break
+                }
+                val amount = change.positionChange().x
+                change.consume()
+                velocity.addPosition(change.uptimeMillis, change.position)
+                swipe().onDrag(amount * scale())
+            }
+        } finally {
+            // The bar left the screen under the finger (the
+            // menu sheet's row closing, say): the page settles
+            // as on a release instead of staying half turned.
+            if (!ended) swipe().onEnd(0f)
+        }
+    }
+}
+
+/**
+ * The bar's swipes on the pill it shrinks into. The pill stays where it is, as
+ * the dock does in minimal mode; only the page follows the finger.
+ *
+ * Keep it on the bar at all times and switch it with [active], read as the
+ * finger comes down: a pull up ends the pill, and must not end the gesture.
+ * It reads ahead of the pill's own tap, and a drag it takes is no tap.
+ */
+@Composable
+private fun Modifier.pillSwipes(swipe: PageSwipe, active: Boolean): Modifier {
+    val current by rememberUpdatedState(swipe)
+    val enabled by rememberUpdatedState(active)
+    val coordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    return this
+        .onGloballyPositioned { coordinates[0] = it }
+        .pointerInput(Unit) {
+            fun inWindow(position: Offset): Offset =
+                coordinates[0]?.takeIf { it.isAttached }?.localToRoot(position) ?: position
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                if (!enabled) return@awaitEachGesture
+                val origin = inWindow(down.position)
+                while (true) {
+                    val change = awaitPointerEvent(PointerEventPass.Initial).changes
+                        .firstOrNull { it.id == down.id } ?: return@awaitEachGesture
+                    if (!change.pressed) return@awaitEachGesture
+                    val moved = inWindow(change.position) - origin
+                    if (moved.getDistance() < viewConfiguration.touchSlop) continue
+                    change.consume()
+                    val kind = ChromeSwipe.classify(moved.x, moved.y, allowsUp = true)
+                    if (kind == ChromeSwipe.Drag.None) return@awaitEachGesture
+                    followSwipe(
+                        kind, down.id, change, moved,
+                        swipe = { current },
+                        scale = { 1f },
+                        inWindow = ::inWindow,
+                        pass = PointerEventPass.Initial,
+                    )
+                    return@awaitEachGesture
+                }
+            }
+        }
 }
 
 /**
@@ -1808,6 +1891,8 @@ private fun NavBar(
     mini: () -> Float = { 0f },
     minimized: Boolean = false,
     onExpand: () -> Unit = {},
+    /** The swipes on the pill, kept to its own width. */
+    pillSwipes: Modifier = Modifier,
     /** Standing in the open menu, on the sheet's own colour. */
     inMenu: Boolean = false,
 ) {
@@ -1846,7 +1931,8 @@ private fun NavBar(
                     Modifier.pane(DockShape, barColor)
                 },
             )
-            .loadingFill(isLoading, progress),
+            .loadingFill(isLoading, progress)
+            .then(pillSwipes),
     ) {
         Box(
             // Folded into the pill, the full row's actions are out of reach:
