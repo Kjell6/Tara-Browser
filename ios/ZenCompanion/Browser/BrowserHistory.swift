@@ -38,8 +38,24 @@ final class BrowserHistoryStore {
     nonisolated static let maxEntries = 5_000
 
     /// Newest first.
-    private(set) var visits: [BrowserVisit]
+    var visits: [BrowserVisit] {
+        loadIfNeeded()
+        return list
+    }
 
+    private var list: [BrowserVisit] = [] {
+        didSet { searchIndex = nil }
+    }
+
+    /// The file is read, cleaned and written on this queue, in order, so the
+    /// main thread never waits for up to 5,000 pages of JSON.
+    @ObservationIgnored private let io = DispatchQueue(label: "browser-history", qos: .userInitiated)
+    /// The stored list while it has not been taken over yet.
+    @ObservationIgnored private var loading: LoadedHistory?
+    /// The pages with their words worked out, newest first; nil after a change.
+    @ObservationIgnored private var searchIndex: [HistorySearchEntry]?
+    /// The words of every page seen so far, so a change works out only its own.
+    @ObservationIgnored private var searchEntries: [String: HistorySearchEntry] = [:]
     @ObservationIgnored private let fileURL: URL
     @ObservationIgnored private let saveDelay: Duration
     @ObservationIgnored private var saveTask: Task<Void, Never>?
@@ -48,13 +64,18 @@ final class BrowserHistoryStore {
     init(fileURL: URL = BrowserHistoryStore.defaultFileURL, saveDelay: Duration = .seconds(1)) {
         self.fileURL = fileURL
         self.saveDelay = saveDelay
-        let decoder = JSONDecoder()
-        let stored = (try? Data(contentsOf: fileURL)).flatMap { try? decoder.decode([BrowserVisit].self, from: $0) } ?? []
-        // Older builds saved the login a page was opened with: the list is
-        // cleaned before it is shown, and the file is written again below so it
-        // no longer holds the logins either.
-        let cleaned = Self.cleanedHistory(stored)
-        visits = cleaned ?? stored
+        let loaded = LoadedHistory()
+        loading = loaded
+        io.async {
+            let stored = (try? Data(contentsOf: fileURL))
+                .flatMap { try? JSONDecoder().decode([BrowserVisit].self, from: $0) } ?? []
+            // Older builds saved the login a page was opened with: the list is
+            // cleaned before it is shown, and the file is written again so it
+            // no longer holds the logins either.
+            let cleaned = Self.cleanedHistory(stored)
+            loaded.visits = cleaned ?? stored
+            if let cleaned { Self.write(cleaned, to: fileURL) }
+        }
         // The app may be ended while in the background, before the save is due.
         backgroundObserver = NotificationCenter.default.addObserver(
             forName: UIApplication.didEnterBackgroundNotification,
@@ -63,10 +84,14 @@ final class BrowserHistoryStore {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.saveNow() }
         }
-        if let cleaned {
-            // Nothing waits to be saved here: the loaded list is what goes.
-            write(cleaned)
-        }
+    }
+
+    /// Takes the stored list over. Whoever asks before it is read waits for it.
+    private func loadIfNeeded() {
+        guard let loading else { return }
+        io.sync {}
+        self.loading = nil
+        list = loading.visits
     }
 
     /// The address history keeps, or nil for what is not a web page. A jump
@@ -89,9 +114,13 @@ final class BrowserHistoryStore {
     /// file loses the logins too.
     nonisolated static func cleanedHistory(_ visits: [BrowserVisit]) -> [BrowserVisit]? {
         var cleaned: [BrowserVisit] = []
+        cleaned.reserveCapacity(visits.count)
+        var places: [String: Int] = [:]
+        places.reserveCapacity(visits.count)
         for visit in visits {
-            guard let address = address(of: URL(string: visit.url)) else { continue }
-            guard let at = cleaned.firstIndex(where: { $0.url == address }) else {
+            guard let address = isPlainAddress(visit.url) ? visit.url : address(of: URL(string: visit.url)) else { continue }
+            guard let at = places[address] else {
+                places[address] = cleaned.count
                 cleaned.append(
                     BrowserVisit(url: address, title: visit.title, lastVisited: visit.lastVisited, visits: visit.visits)
                 )
@@ -112,9 +141,54 @@ final class BrowserHistoryStore {
         return cleaned == visits ? nil : cleaned
     }
 
+    /// An address `address(of:)` would hand back unchanged, told without taking
+    /// it apart: a web page's, with no login, port or fragment, and only
+    /// characters a URL holds as they are. False only means "look closer".
+    private nonisolated static func isPlainAddress(_ text: String) -> Bool {
+        var text = text
+        return text.withUTF8 { bytes in
+            let start: Int
+            if bytes.starts(with: "https://".utf8) {
+                start = 8
+            } else if bytes.starts(with: "http://".utf8) {
+                start = 7
+            } else {
+                return false
+            }
+            var index = start
+            var inHost = true
+            while index < bytes.count {
+                let byte = bytes[index]
+                switch byte {
+                case UInt8(ascii: "a")...UInt8(ascii: "z"), UInt8(ascii: "A")...UInt8(ascii: "Z"),
+                     UInt8(ascii: "0")...UInt8(ascii: "9"), UInt8(ascii: "-"), UInt8(ascii: "."):
+                    break
+                case UInt8(ascii: "/"), UInt8(ascii: "?"):
+                    if inHost, index == start { return false }
+                    inHost = false
+                case UInt8(ascii: "_"), UInt8(ascii: "~"), UInt8(ascii: "&"), UInt8(ascii: "="), UInt8(ascii: "+"),
+                     UInt8(ascii: ","), UInt8(ascii: ";"), UInt8(ascii: ":"):
+                    if inHost { return false }
+                case UInt8(ascii: "%"):
+                    guard !inHost, index + 2 < bytes.count,
+                          isHexDigit(bytes[index + 1]), isHexDigit(bytes[index + 2]) else { return false }
+                default:
+                    return false
+                }
+                index += 1
+            }
+            return bytes.count > start
+        }
+    }
+
+    private nonisolated static func isHexDigit(_ byte: UInt8) -> Bool {
+        (byte >= 48 && byte <= 57) || (byte >= 65 && byte <= 70) || (byte >= 97 && byte <= 102)
+    }
+
     func record(_ url: URL?, title: String, at date: Date = Date()) {
         guard let address = Self.address(of: url) else { return }
         var visit = BrowserVisit(url: address, title: title, lastVisited: date, visits: 1)
+        var visits = self.visits
         if let index = visits.firstIndex(where: { $0.url == address }) {
             let earlier = visits.remove(at: index)
             visit.visits = earlier.visits + 1
@@ -124,6 +198,7 @@ final class BrowserHistoryStore {
         if visits.count > Self.maxEntries {
             visits.removeLast(visits.count - Self.maxEntries)
         }
+        list = visits
         scheduleSave()
     }
 
@@ -133,8 +208,8 @@ final class BrowserHistoryStore {
     func add(_ imported: [String: BrowserVisit]) throws {
         guard !imported.isEmpty else { return }
         let merged = Self.merged(visits, with: imported)
-        guard write(merged) else { throw CocoaError(.fileWriteUnknown) }
-        visits = merged
+        guard io.sync(execute: { [fileURL] in Self.write(merged, to: fileURL) }) else { throw CocoaError(.fileWriteUnknown) }
+        list = merged
         // The file holds everything, also what was still waiting.
         saveTask?.cancel()
         saveTask = nil
@@ -168,20 +243,23 @@ final class BrowserHistoryStore {
     func updateTitle(_ title: String, of address: String) {
         guard !title.isEmpty, let index = visits.firstIndex(where: { $0.url == address }),
               visits[index].title != title else { return }
-        visits[index].title = title
+        list[index].title = title
         scheduleSave()
     }
 
     func remove(_ visit: BrowserVisit) {
-        visits.removeAll { $0.url == visit.url }
+        list = visits.filter { $0.url != visit.url }
         scheduleSave()
     }
 
     func removeAll() {
-        visits = []
+        loading = nil
+        list = []
+        searchEntries = [:]
         saveTask?.cancel()
         saveTask = nil
-        try? FileManager.default.removeItem(at: fileURL)
+        // After everything already on its way to the file.
+        io.sync { [fileURL] in try? FileManager.default.removeItem(at: fileURL) }
     }
 
     /// Every word must appear in the title or the address.
@@ -199,11 +277,14 @@ final class BrowserHistoryStore {
         let typed = Self.typedWords(text)
         guard typed.joined().count >= Self.minimumTypedLetters else { return [] }
         let open = Self.address(of: current)
-        // Worked out once per page: this runs on every keystroke.
-        let found = visits
-            .filter { $0.url != open && Self.isCloseMatch($0, typed: typed) }
+        let needles = typed.map { [HistorySearchEntry.wordStart] + HistorySearchEntry.normalized($0).utf8 }
+        let siteStart = HistorySearchEntry.normalized(typed[0])
+        // The words of a page are worked out once and kept: this runs on every
+        // keystroke.
+        let found = indexedVisits()
             .enumerated()
-            .map { (visit: $0.element, order: $0.offset, namesSite: $0.element.host.lowercased().hasPrefix(typed[0])) }
+            .filter { $0.element.url != open && $0.element.matches(needles) }
+            .map { (order: $0.offset, visit: visits[$0.offset], namesSite: $0.element.host.hasPrefix(siteStart)) }
         let ranked = found.sorted { a, b in
             if a.namesSite != b.namesSite { return a.namesSite }
             if a.visit.visits != b.visit.visits { return a.visit.visits > b.visit.visits }
@@ -212,13 +293,50 @@ final class BrowserHistoryStore {
         return ranked.prefix(limit).map(\.visit)
     }
 
+    /// Works out the words of all pages ahead of the first typed letter, off
+    /// the main thread.
+    func prepareSuggestions() {
+        guard searchIndex == nil else { return }
+        let missing = visits.filter { searchEntries[$0.url]?.title != $0.title }
+        guard missing.count > 50 else { return }
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let entries = missing.map(HistorySearchEntry.init)
+            await self?.keep(entries)
+        }
+    }
+
+    private func keep(_ entries: [HistorySearchEntry]) {
+        for entry in entries { searchEntries[entry.url] = entry }
+    }
+
+    private func indexedVisits() -> [HistorySearchEntry] {
+        let visits = self.visits
+        if let searchIndex { return searchIndex }
+        var known: [String: HistorySearchEntry] = [:]
+        known.reserveCapacity(visits.count)
+        let index = visits.map { visit in
+            let kept = searchEntries[visit.url].flatMap { $0.title == visit.title ? $0 : nil }
+            let entry = kept ?? HistorySearchEntry(visit)
+            known[visit.url] = entry
+            return entry
+        }
+        searchEntries = known
+        searchIndex = index
+        return index
+    }
+
     /// Writes a waiting save right away. Nothing is waiting after `removeAll`,
     /// so this cannot bring a removed list back.
     func saveNow() {
-        guard saveTask != nil else { return }
+        guard saveTask != nil else {
+            // One may be on its way: the app can be ended right after this.
+            io.sync {}
+            return
+        }
         saveTask?.cancel()
         saveTask = nil
-        write(visits)
+        let visits = self.visits
+        io.sync { [fileURL] in _ = Self.write(visits, to: fileURL) }
     }
 
     private func scheduleSave() {
@@ -228,12 +346,13 @@ final class BrowserHistoryStore {
             try? await Task.sleep(for: delay)
             guard !Task.isCancelled, let self else { return }
             self.saveTask = nil
-            self.write(self.visits)
+            let visits = self.visits
+            self.io.async { [fileURL = self.fileURL] in Self.write(visits, to: fileURL) }
         }
     }
 
     @discardableResult
-    private func write(_ visits: [BrowserVisit]) -> Bool {
+    private nonisolated static func write(_ visits: [BrowserVisit], to fileURL: URL) -> Bool {
         guard let data = try? JSONEncoder().encode(visits) else { return false }
         try? FileManager.default.createDirectory(
             at: fileURL.deletingLastPathComponent(),
@@ -258,14 +377,8 @@ final class BrowserHistoryStore {
         return tokens(in: value)
     }
 
-    private nonisolated static func tokens(in text: String) -> [String] {
+    fileprivate nonisolated static func tokens(in text: String) -> [String] {
         text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
-    }
-
-    private nonisolated static func isCloseMatch(_ visit: BrowserVisit, typed: [String]) -> Bool {
-        let address = visit.displayAddress.split(separator: "?", maxSplits: 1).first.map(String.init) ?? ""
-        let pageWords = tokens(in: visit.title) + tokens(in: address)
-        return typed.allSatisfy { word in pageWords.contains { $0.hasPrefix(word) } }
     }
 
     private nonisolated static func words(in text: String) -> [String] {
@@ -281,5 +394,50 @@ final class BrowserHistoryStore {
     nonisolated static var defaultFileURL: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("browser-history.json")
+    }
+}
+
+/// Carries the stored list from the queue that reads it. Written there once,
+/// and only read after that work is known to be over.
+private final class LoadedHistory: @unchecked Sendable {
+    var visits: [BrowserVisit] = []
+}
+
+/// What the address field compares one page by: the words of its title and
+/// address in one run of bytes, each behind a separator, so "starts a word" is
+/// a plain search for the separator and the typed letters.
+private struct HistorySearchEntry: Sendable {
+    static let wordStart: UInt8 = 0
+
+    let url: String
+    let title: String
+    let host: String
+    private let words: [UInt8]
+
+    init(_ visit: BrowserVisit) {
+        url = visit.url
+        title = visit.title
+        host = Self.normalized(visit.host.lowercased())
+        let address = visit.displayAddress.split(separator: "?", maxSplits: 1).first.map(String.init) ?? ""
+        var bytes: [UInt8] = []
+        for word in BrowserHistoryStore.tokens(in: visit.title) + BrowserHistoryStore.tokens(in: address) {
+            bytes.append(Self.wordStart)
+            bytes.append(contentsOf: Self.normalized(word).utf8)
+        }
+        words = bytes
+    }
+
+    /// One spelling per letter: "é" may come as one character or as two.
+    static func normalized(_ text: String) -> String {
+        text.utf8.allSatisfy { $0 < 0x80 } ? text : text.precomposedStringWithCanonicalMapping
+    }
+
+    func matches(_ needles: [[UInt8]]) -> Bool {
+        words.withUnsafeBytes { words in
+            guard let start = words.baseAddress else { return false }
+            return needles.allSatisfy { needle in
+                needle.withUnsafeBytes { memmem(start, words.count, $0.baseAddress!, $0.count) != nil }
+            }
+        }
     }
 }

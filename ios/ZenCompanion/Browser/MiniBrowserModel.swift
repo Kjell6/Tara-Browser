@@ -829,8 +829,12 @@ final class MiniBrowserModel {
     var menuSiteSettings = false
     @ObservationIgnored private var originalPage: URL?
     @ObservationIgnored private var countedResources = Set<String>()
-    /// Reported addresses looked at for this document, counted or not.
-    @ObservationIgnored private var checkedResources = 0
+    /// Reported addresses of this document, counted or not.
+    @ObservationIgnored private var reportedResources = 0
+    /// Reported addresses not looked at yet: only the open menu shows the
+    /// count, so only then are they held against the lists.
+    @ObservationIgnored private var uncheckedResources: [String] = []
+    @ObservationIgnored private var resourceCount: Task<Void, Never>?
     @ObservationIgnored private var appliedBlocking: BlockingConfiguration?
     /// Whether the scripts on the web view include the desktop viewport.
     @ObservationIgnored private var appliedDesktopViewport = false
@@ -1725,6 +1729,7 @@ final class MiniBrowserModel {
         // or the Zen tree may have changed since the page loaded.
         refreshBookmarkState()
         menuExpanded = true
+        countBlockedResources()
         haptics.selectionChanged()
     }
 
@@ -2211,14 +2216,15 @@ final class MiniBrowserModel {
             cancelSuggestionRequest()
             return
         }
+        history.prepareSuggestions()
         // Keep the current list until the new answer arrives, so it does not
         // flicker on every keystroke.
         cancelSuggestionRequest(keepingList: true)
         // Local, so it answers right away and also for a typed address.
         let visits = history.suggestions(for: addressText, excluding: currentURL)
-        animateSuggestions { historySuggestions = visits }
+        if historySuggestions != visits { animateSuggestions { historySuggestions = visits } }
         guard let url = SearchSuggestions.requestURL(for: addressText, engine: searchEngine.current) else {
-            animateSuggestions { suggestions = [] }
+            if !suggestions.isEmpty { animateSuggestions { suggestions = [] } }
             return
         }
         let generation = suggestionGeneration
@@ -2376,7 +2382,10 @@ final class MiniBrowserModel {
         imageSearch = nil
         clearPageError()
         countedResources.removeAll()
-        checkedResources = 0
+        reportedResources = 0
+        uncheckedResources = []
+        resourceCount?.cancel()
+        resourceCount = nil
         blockedCount = 0
         // Whatever was translated belongs to the document this one replaced.
         // Its site, when it is another one, ends the tab's memory of the last.
@@ -2434,18 +2443,40 @@ final class MiniBrowserModel {
     /// count is the reported resources an active list matches.
     func resourcesLoaded(_ urls: [String], page: URL?) {
         guard originalPage == nil, let host = currentURL?.host, page?.host == host else { return }
-        for raw in urls where checkedResources < Self.maxCheckedResources {
-            checkedResources += 1
-            guard !countedResources.contains(raw), let url = URL(string: raw), blocker.blocks(url, pageHost: host) else { continue }
-            countedResources.insert(raw)
+        let room = Self.maxCheckedResources - reportedResources
+        guard room > 0 else { return }
+        reportedResources += min(room, urls.count)
+        uncheckedResources += urls.prefix(room)
+        if menuExpanded { countBlockedResources() }
+    }
+
+    /// Holds the reported addresses against the lists, off the main thread.
+    private func countBlockedResources() {
+        blocker.prepareBlockedCount()
+        guard resourceCount == nil, !uncheckedResources.isEmpty, let host = currentURL?.host else { return }
+        resourceCount = Task { [weak self, blocker] in
+            while let urls = self?.takeUncheckedResources() {
+                let blocked = await blocker.blocked(among: urls, pageHost: host)
+                // Another document took the page's place: its count is its own.
+                guard !Task.isCancelled, let self else { return }
+                countedResources.formUnion(blocked)
+                if blockedCount != countedResources.count { blockedCount = countedResources.count }
+            }
+            self?.resourceCount = nil
         }
-        if blockedCount != countedResources.count { blockedCount = countedResources.count }
+    }
+
+    private func takeUncheckedResources() -> [String]? {
+        guard !uncheckedResources.isEmpty else { return nil }
+        defer { uncheckedResources = [] }
+        return uncheckedResources
     }
 
     /// Opens the site's switches as a page inside the menu. The panel stays one
     /// surface instead of stacking a second sheet on top of it.
     func openSiteSettings() {
         menuExpanded = true
+        countBlockedResources()
         menuSiteSettings = true
     }
 
