@@ -28,6 +28,7 @@ import de.kjell.zencompanion.data.KeptPageLifetime
 import de.kjell.zencompanion.data.OpenPage
 import de.kjell.zencompanion.data.OpenPagesStore
 import de.kjell.zencompanion.data.OpenSplit
+import de.kjell.zencompanion.data.OpenTab
 import de.kjell.zencompanion.data.SitePermissionStore
 import de.kjell.zencompanion.data.SitePermissions
 import de.kjell.zencompanion.data.SiteTranslationRule
@@ -1172,7 +1173,20 @@ class BrowserPages(
         if (!isPrivate) PrivateBrowsing.releaseAllExcept(profilesInUse())
     }
 
+    /**
+     * Whether "Keep tab open" has something to say: with tabs that never expire it
+     * is only there to be turned off again.
+     */
+    fun offersKeepOpen(tab: OpenTab): Boolean =
+        tab.primary.url.isNotEmpty() && (tab.staysOpen || lifetime() != KeptPageLifetime.NEVER)
+
     fun closeAll() {
+        if (store.tabs().any { it.staysOpen }) {
+            store.closeAll()
+            bringActiveTabLive()
+            syncActive()
+            return
+        }
         // Every page's translation ends before its session goes: closing all
         // pages is not a reset, so nothing of the old tab stays on the scope.
         sessions.values.forEach { it.translation.reset() }

@@ -595,6 +595,97 @@ class OpenPagesTests {
     }
 
     @Test
+    fun aTabKeptOpenOutlivesTheLifetimeAcrossARestart() {
+        val pages = store()
+        val page = pages.open(a)
+        pages.setStaysOpen(pages.tabs().single(), true)
+        pages.endSession { exit }
+
+        clock += 100 * KeptPageLifetime.DAY.millis!!
+        val reopened = store()
+        reopened.closeExpired(KeptPageLifetime.DAY)
+        assertEquals(listOf(page.id), reopened.pages.value.map { it.id })
+        assertTrue(reopened.tabs().single().staysOpen)
+
+        reopened.setStaysOpen(reopened.tabs().single(), false)
+        reopened.closeExpired(KeptPageLifetime.DAY)
+        assertTrue(reopened.pages.value.isEmpty())
+    }
+
+    @Test
+    fun closeAllSparesTabsKeptOpen() {
+        val pages = store()
+        val kept = pages.open(a)
+        pages.setStaysOpen(pages.tabs().single(), true)
+        pages.open(b)
+        pages.open(c)
+
+        pages.closeAll()
+
+        assertEquals(listOf(kept.id), pages.pages.value.map { it.id })
+        assertEquals(kept.id, pages.activeId.value)
+        assertEquals(listOf(kept.id), store().pages.value.map { it.id })
+    }
+
+    @Test
+    fun aTabKeptOpenStillClosesByHand() {
+        val pages = store()
+        val page = pages.open(a)
+        pages.setStaysOpen(pages.tabs().single(), true)
+
+        pages.close(page.id)
+
+        assertTrue(pages.pages.value.isEmpty())
+    }
+
+    @Test
+    fun pinningATabKeptOpenLeavesItOpen() {
+        val pages = store()
+        val page = pages.open(a)
+        pages.setStaysOpen(pages.tabs().single(), true)
+
+        pages.pinned(page.id, a, ::sameDocument)
+        pages.endSession { exit }
+
+        assertTrue(pages.page(page.id)!!.isKept)
+    }
+
+    @Test
+    fun aSplitIsKeptOpenAsOneTab() {
+        val pages = store()
+        val first = pages.open(a)
+        val second = pages.open(b)
+        pages.makeSplit(first.id, second.id)
+        pages.setStaysOpen(pages.tabs().single(), true)
+        pages.endSession { exit }
+
+        clock += 10 * KeptPageLifetime.DAY.millis!!
+        pages.closeExpired(KeptPageLifetime.DAY)
+        pages.closeAll()
+
+        assertEquals(setOf(first.id, second.id), pages.pages.value.map { it.id }.toSet())
+        assertEquals(1, pages.splits.value.size)
+    }
+
+    @Test
+    fun aPageJoiningATabKeptOpenIsKeptWithIt() {
+        val pages = store()
+        val kept = pages.open(a)
+        pages.setStaysOpen(pages.tabs().single(), true)
+        val joining = pages.open(b)
+
+        pages.makeSplit(kept.id, joining.id)
+
+        val reopened = store()
+        assertEquals(setOf(kept.id, joining.id), reopened.pages.value.map { it.id }.toSet())
+        assertEquals(1, reopened.splits.value.size)
+
+        // Its own mark, not only its other half's.
+        reopened.close(kept.id)
+        assertTrue(reopened.page(joining.id)!!.staysOpen)
+    }
+
+    @Test
     fun closeAllLeavesNothingOnDisk() {
         val dir = java.io.File(folder.root, "pages")
         val pages = store(dir)
