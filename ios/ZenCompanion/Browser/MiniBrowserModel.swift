@@ -845,6 +845,17 @@ final class MiniBrowserModel {
 
     /// Scroll offset captured when the reader asked for a reload.
     @ObservationIgnored private var reloadScrollY: CGFloat?
+    /// Where the reader last was in this document. WebKit puts a page whose
+    /// process ended back to its top before it says so.
+    @ObservationIgnored private var readerScrollY: CGFloat?
+    @ObservationIgnored private var processRecovery = PageProcessRecovery()
+    /// The process ended while the app was away: the page loads again once the
+    /// app is back, not where the system would only end it once more.
+    @ObservationIgnored private var recoversOnForeground = false
+    /// Injected in tests, which cannot send the app away.
+    @ObservationIgnored var appIsInBackground: () -> Bool = {
+        UIApplication.shared.applicationState == .background
+    }
     @ObservationIgnored private var pinBannerDismissTask: Task<Void, Never>?
     @ObservationIgnored private var pinNoticeDismissTask: Task<Void, Never>?
     @ObservationIgnored private var actionNoticeDismissTask: Task<Void, Never>?
@@ -1153,6 +1164,8 @@ final class MiniBrowserModel {
         appliedPageZoom = nil
         appliedZoomWidth = nil
         reloadScrollY = nil
+        readerScrollY = nil
+        recoversOnForeground = false
         isLoading = false
         estimatedProgress = 0
         // The questions went with the page; dropping them answers WebKit.
@@ -2368,9 +2381,53 @@ final class MiniBrowserModel {
         failedURL = failing ?? webView?.url ?? currentURL
     }
 
+    /// The page's web process is gone, and the page with it. It loads again by
+    /// itself; the error panel is for a page that keeps failing.
     func webContentProcessDidTerminate() {
-        pageError = .crashed
-        failedURL = webView?.url ?? currentURL
+        // Its questions went with it; dropping them answers WebKit.
+        dialogs = []
+        if appIsInBackground() {
+            recoversOnForeground = true
+            return
+        }
+        recoverPage()
+    }
+
+    /// The app is going away and its web processes may end meanwhile.
+    func appDidEnterBackground() {
+        processRecovery.appDidEnterBackground()
+        if let webView, !recoversOnForeground { readerScrollY = webView.scrollView.contentOffset.y }
+    }
+
+    func appWillEnterForeground() {
+        guard recoversOnForeground else { return }
+        recoversOnForeground = false
+        recoverPage()
+    }
+
+    /// The reader moved the page.
+    func readerDidScroll(to y: CGFloat) {
+        readerScrollY = y
+    }
+
+    private func recoverPage() {
+        let address = webView?.url ?? pageURL
+        guard processRecovery.shouldRecover() else {
+            pageError = .crashed
+            failedURL = address
+            return
+        }
+        guard let webView else { return }
+        reloadScrollY = readerScrollY
+        appLoadAt = CACurrentMediaTime()
+        // A reload keeps the back and forward list. A page that was still on
+        // its way to another address is not in that list yet.
+        if let item = webView.backForwardList.currentItem,
+           address == nil || PageTitle.sameDocument(item.url, address),
+           webView.reload() != nil {
+            return
+        }
+        if let address { load(url: address) }
     }
 
     /// A new page replaced whatever failed. A document the reader's certificate
@@ -2380,6 +2437,7 @@ final class MiniBrowserModel {
         self.loadedUnderCertificateException = loadedUnderCertificateException
         upgradedLoad = nil
         imageSearch = nil
+        readerScrollY = nil
         clearPageError()
         countedResources.removeAll()
         reportedResources = 0
