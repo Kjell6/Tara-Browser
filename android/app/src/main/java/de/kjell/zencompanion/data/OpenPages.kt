@@ -272,6 +272,8 @@ class OpenPagesStore(
     val sortOrder: StateFlow<TabSortOrder> = _sortOrder
 
     fun setSortOrder(order: TabSortOrder) {
+        // An order still held after a swipe is the old one: the new one counts now.
+        if (order != _sortOrder.value) releaseSwitchingOrder()
         _sortOrder.value = order
     }
 

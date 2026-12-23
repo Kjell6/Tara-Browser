@@ -196,6 +196,22 @@ class OpenPagesTests {
         assertEquals(third.id, next?.id)
     }
 
+    /** Changed right after a swipe, the order the swipe held gives way at once. */
+    @Test
+    fun anotherSortOrderReplacesTheOneHeldByASwipe() {
+        val pages = store()
+        val first = pages.open(a)
+        clock += 1
+        val second = pages.open(b)
+        clock += 1
+        pages.activate(first.id)
+        pages.beginSwitching()
+
+        pages.setSortOrder(TabSortOrder.CREATED)
+
+        assertEquals(listOf(first.id, second.id), pages.deckOrder().map { it.id })
+    }
+
     @Test
     fun creationDateSurvivesARestart() {
         val pages = store()
