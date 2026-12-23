@@ -1,2 +1,6 @@
-// Optional local override (gitignored): copy Team.local.xcconfig.example
+// The maintainer's Apple team. Not a secret: every signed build carries it.
+DEVELOPMENT_TEAM = MZ89AMTG8Z
+
+// Building for a device with your own team: copy Team.local.xcconfig.example
+// (gitignored). Included last, so it wins over the line above.
 #include? "Team.local.xcconfig"

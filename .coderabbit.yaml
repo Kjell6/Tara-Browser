@@ -63,7 +63,7 @@ reviews:
         - Feature changes must land on Android in the same PR. If this PR only touches iOS for a user-facing feature, say so.
         - `ios/ZenCompanion.xcodeproj` is generated from `ios/project.yml` with XcodeGen. Flag manual .pbxproj edits; the source of truth is project.yml.
         - Never bump MARKETING_VERSION / CURRENT_PROJECT_VERSION or App Store metadata; that is maintainer-only.
-        - Never commit signing material, Team IDs, or .p8 keys. `ios/Config/Team.local.xcconfig` is gitignored by design.
+        - Never commit signing material or .p8 keys. The team id in `ios/Config/Signing.xcconfig` is public by design; `ios/Config/Team.local.xcconfig` is a contributor's own override and stays gitignored.
         - Keep the sync contract in `shared/contract/SPEC.md` intact; flag any wire or crypto change that does not touch the spec.
     - path: "android/**"
       instructions: |

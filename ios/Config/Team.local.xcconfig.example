@@ -1,3 +1,4 @@
-// Copy to Team.local.xcconfig (gitignored) and put your Apple Team ID.
+// Copy to Team.local.xcconfig (gitignored) and put your Apple Team ID to
+// override the one in Signing.xcconfig.
 // Simulator builds work without this file.
 DEVELOPMENT_TEAM = YOUR_TEAM_ID

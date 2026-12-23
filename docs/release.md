@@ -57,8 +57,7 @@ with news, replace the items and set its version there first; the maintainer
 approves the texts. Without news, leave it: readers who have seen it see
 nothing.
 
-Steps, from the main checkout (it has `ios/Config/Team.local.xcconfig` and
-`android/keystore.properties`), on a clean, tagged `main`:
+Steps, from the main checkout (it has `android/keystore.properties`), on a clean, tagged `main`:
 
 1. Write the notes: App Store What's New (at most 4000 characters) and Play
    release notes (at most 500), English only.
@@ -196,8 +195,8 @@ remaining steps: [pending-approvals.md](pending-approvals.md).
 
 ## Related
 
-- Signing: the team id lives in the gitignored `ios/Config/Team.local.xcconfig`
-  (see the `.example` next to it). A fresh worktree does not have it — copy it
-  from the main checkout before building for a device.
+- Signing: the team id is in `ios/Config/Signing.xcconfig`, so a fresh worktree can
+  build for a device. A gitignored `ios/Config/Team.local.xcconfig` overrides
+  it (see the `.example` next to it).
 - Waiting is not a step: the upload script blocks until the build is assigned,
   so there is no need to poll App Store Connect afterwards.
