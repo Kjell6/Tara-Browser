@@ -21,6 +21,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
@@ -385,7 +386,13 @@ internal fun MorphingPageCard(
             // The names change places: the deck's above the card goes in the
             // first half of the way, the grid's below it comes in the second.
             if (inDeck) {
-                Box(Modifier.graphicsLayer { alpha = (1f - progress() * 2.5f).coerceIn(0f, 1f) }) {
+                Box(
+                    Modifier.graphicsLayer {
+                        alpha = (1f - progress() * 2.5f).coerceIn(0f, 1f)
+                        // The name stands above this box: no buffer to cut it off.
+                        compositingStrategy = CompositingStrategy.ModulateAlpha
+                    },
+                ) {
                     DeckCardHeader(
                         tab = tab,
                         isFrontCard = isFrontCard,
@@ -405,6 +412,8 @@ internal fun MorphingPageCard(
                     translationX = r.left
                     translationY = r.bottom + PageGridGeometry.LabelGap.dp.toPx()
                     alpha = reveal() * (progress() * 2f - 1f).coerceIn(0f, 1f)
+                    // The shape around a kept tab's icon reaches past this box.
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
                 },
         ) {
             GridCardLabel(tab)

@@ -841,7 +841,8 @@ struct MiniBrowserChrome<NavBar: View>: View {
                 accessibilityLabel: String(localized: "archive.title"),
                 menuTitle: String(localized: "kept.close_all"),
                 menuImage: "xmark",
-                menuEnabled: !pages.pages.isEmpty,
+                // Tabs kept open are closed one by one.
+                menuEnabled: pages.tabs.contains { !$0.staysOpen },
                 onTap: dockTap(onOpenHistory),
                 onMenuAction: onCloseAll
             )

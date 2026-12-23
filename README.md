@@ -31,7 +31,7 @@
 
 **Fewer ads, no trackers.** Tara blocks ads and trackers and answers cookie banners for you. Change it any time, for every site or just one.
 
-**Tabs tidy up on their own.** Tabs you haven't looked at in a while move to the Archive. You choose when, from 12 hours to a month, or never.
+**Tabs tidy up on their own.** Tabs you haven't looked at in a while move to the Archive. You choose when, from 12 hours to a month, or never, and "Keep tab open" spares single tabs.
 
 **Everything in sync with Zen.** Your spaces, pinned tabs, essentials and bookmarks from Zen. Tabs you pin on your phone show up in Zen too. Sign in with the Mozilla account you already use, with no server of ours in between.
 

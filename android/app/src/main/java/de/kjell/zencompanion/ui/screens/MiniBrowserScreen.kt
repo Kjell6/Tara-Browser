@@ -1404,7 +1404,8 @@ fun MiniBrowserScreen(
                                     }
                                     Haptics.perform(context, Haptics.Kind.CONFIRM)
                                     // Of a split only the saved half goes; the other stays as a tab.
-                                    pages.close(page.id)
+                                    // A tab that is kept open stays beside its pin.
+                                    if (pages.store.tabContaining(page.id)?.staysOpen != true) pages.close(page.id)
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (e: Exception) {
@@ -1498,7 +1499,8 @@ fun MiniBrowserScreen(
                     .graphicsLayer { alpha = dockAlpha },
                 onOpenHistory = { historyVisible = true },
                 onNewPage = ::openNewPage,
-                onArchiveLongPress = { if (openPages.isNotEmpty()) archiveMenuOpen = true },
+                // Tabs kept open are closed one by one.
+                onArchiveLongPress = { if (pages.store.tabs().any { !it.staysOpen }) archiveMenuOpen = true },
                 onLeave = {
                     when {
                         // The spaces lie behind the browser: the way out goes to them.
@@ -1540,7 +1542,17 @@ fun MiniBrowserScreen(
             AlertDialog(
                 onDismissRequest = { confirmCloseAll = false },
                 title = { Text(stringResource(R.string.kept_close_all_title)) },
-                text = { Text(stringResource(R.string.kept_close_all_message)) },
+                text = {
+                    Text(
+                        stringResource(
+                            if (openPages.any { it.staysOpen }) {
+                                R.string.kept_close_all_message_kept_open
+                            } else {
+                                R.string.kept_close_all_message
+                            },
+                        ),
+                    )
+                },
                 confirmButton = {
                     TextButton(
                         onClick = {

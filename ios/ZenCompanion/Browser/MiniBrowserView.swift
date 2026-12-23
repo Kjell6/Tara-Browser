@@ -1343,7 +1343,7 @@ struct MiniBrowserView: View {
                     Text("kept.close_all")
                 }
             } message: {
-                Text("kept.close_all_message")
+                Text(pages.tabs.contains(where: \.staysOpen) ? "kept.close_all_message_kept_open" : "kept.close_all_message")
             }
             .sheet(item: $sendTabTarget) { target in
                 SendToDeviceSheet(

@@ -41,7 +41,9 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Anchor
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Devices
@@ -74,11 +76,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
@@ -103,6 +107,7 @@ import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -1797,6 +1802,7 @@ private fun GridPageCard(
     val session = remember(page.id) { pages.session(page.id) }
     val title = cardTitle(tab)
     val closeLabel = stringResource(R.string.kept_close_page)
+    val keptOpenLabel = stringResource(R.string.kept_kept_open)
     // The same words the deck's card says for the page on screen.
     val currentLabel = stringResource(R.string.kept_current_page)
     val corner = GridCardCorner
@@ -1908,6 +1914,7 @@ private fun GridPageCard(
                     // custom action, as on a deck card.
                     .semantics {
                         contentDescription = if (isCurrent) "$title, $currentLabel" else title
+                        if (tab.staysOpen) stateDescription = keptOpenLabel
                         customActions = listOf(
                             CustomAccessibilityAction(closeLabel) {
                                 closeByHand()
@@ -1976,6 +1983,12 @@ private fun GridPageCard(
                         send()
                     }
                 },
+                keepOpen = tab.staysOpen.takeIf { pages.offersKeepOpen(tab) },
+                onToggleKeepOpen = {
+                    onMenuDismiss()
+                    Haptics.perform(context, Haptics.Kind.SELECTION)
+                    pages.store.setStaysOpen(tab, !tab.staysOpen)
+                },
                 onClose = closeByHand,
             )
         }
@@ -1989,6 +2002,53 @@ private fun GridPageCard(
 private fun cardTitle(tab: OpenTab): String =
     tabCardTitle(tab, stringResource(R.string.kept_private_tab), stringResource(R.string.kept_new_page))
 
+/** Between a kept tab's icon and the edge of the shape around it. */
+private fun keptOpenInset(iconSide: Dp): Dp = if (iconSide > 16.dp) 3.dp else 2.dp
+
+/** What the anchor adds to the icon's width. */
+private fun keptOpenExtraWidth(iconSide: Dp): Dp = iconSide * 1.05f + keptOpenInset(iconSide)
+
+/**
+ * A tab's icon, and for a tab that is kept open an anchor beside it, the two
+ * held together by a tinted shape. The shape reaches out past the icon, which
+ * stays exactly where it is on every other tab.
+ */
+@Composable
+private fun KeptOpenGroup(staysOpen: Boolean, iconSide: Dp, icon: @Composable () -> Unit) {
+    if (!staysOpen) {
+        icon()
+        return
+    }
+    val ink = LocalZenColors.current.ink
+    val inset = keptOpenInset(iconSide)
+    Box(
+        Modifier
+            .size(width = iconSide + keptOpenExtraWidth(iconSide), height = iconSide)
+            .drawBehind {
+                val out = inset.toPx()
+                // The icon's own corner, carried outwards by the inset: the
+                // two curves run parallel.
+                drawRoundRect(
+                    color = ink.copy(alpha = 0.13f),
+                    topLeft = Offset(-out, -out),
+                    size = Size(size.width + out, size.height + 2 * out),
+                    cornerRadius = CornerRadius(iconSide.toPx() * 0.22f + out),
+                )
+            },
+    ) {
+        icon()
+        Icon(
+            Icons.Outlined.Anchor,
+            contentDescription = null,
+            tint = ink,
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(end = inset + iconSide * 0.12f)
+                .size(iconSide * 0.7f),
+        )
+    }
+}
+
 /** A grid card's icon and name, under its picture. */
 @Composable
 internal fun GridCardLabel(tab: OpenTab) {
@@ -1996,14 +2056,16 @@ internal fun GridCardLabel(tab: OpenTab) {
     val zen = LocalZenColors.current
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (page.isPrivate) {
-            Icon(
-                painter = painterResource(R.drawable.ic_incognito),
-                contentDescription = null,
-                tint = zen.ink,
-                modifier = Modifier.size(14.dp),
-            )
+            KeptOpenGroup(tab.staysOpen, 14.dp) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_incognito),
+                    contentDescription = null,
+                    tint = zen.ink,
+                    modifier = Modifier.size(14.dp),
+                )
+            }
         } else if (page.url.isNotEmpty()) {
-            Favicon(urlString = page.url, size = 14.dp)
+            KeptOpenGroup(tab.staysOpen, 14.dp) { Favicon(urlString = page.url, size = 14.dp) }
         }
         Spacer(Modifier.size(6.dp))
         Text(
@@ -2050,12 +2112,14 @@ private fun OpenPageCard(
     onSendToDevice: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     val zen = LocalZenColors.current
     val page = tab.primary
     val split = tab.split
     val title = cardTitle(tab)
     val currentLabel = stringResource(R.string.kept_current_page)
     val closeLabel = stringResource(R.string.kept_close_page)
+    val keptOpenLabel = stringResource(R.string.kept_kept_open)
     val session = remember(page.id) { pages.session(page.id) }
     val cornerPx = rememberDeckCardCornerPx()
     val density = LocalDensity.current
@@ -2106,6 +2170,7 @@ private fun OpenPageCard(
                 // The deck's gestures sit on its parent; TalkBack needs them here.
                 .semantics {
                     contentDescription = if (isCurrent) "$title, $currentLabel" else title
+                    if (tab.staysOpen) stateDescription = keptOpenLabel
                     onClick {
                         onOpen()
                         true
@@ -2189,6 +2254,12 @@ private fun OpenPageCard(
                     send()
                 }
             },
+            keepOpen = tab.staysOpen.takeIf { pages.offersKeepOpen(tab) },
+            onToggleKeepOpen = {
+                onMenuDismiss()
+                Haptics.perform(context, Haptics.Kind.SELECTION)
+                pages.store.setStaysOpen(tab, !tab.staysOpen)
+            },
             onClose = onClose,
         )
     }
@@ -2215,23 +2286,29 @@ internal fun DeckCardHeader(
             .offset(x = headerInset, y = -(iconSide + iconGap))
             .graphicsLayer {
                 alpha = reveal() * (1f - (max(0f, -offset() - 1.5f) * 2f).coerceAtMost(1f))
+                // Not through a buffer of the row's size: it would cut off the
+                // shape around a kept tab's icon, which reaches past the row.
+                compositingStrategy = CompositingStrategy.ModulateAlpha
             },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(iconGap),
     ) {
         if (page.isPrivate) {
-            Icon(
-                painter = painterResource(R.drawable.ic_incognito),
-                contentDescription = null,
-                tint = zen.ink,
-                modifier = Modifier.size(iconSide),
-            )
+            KeptOpenGroup(tab.staysOpen, iconSide) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_incognito),
+                    contentDescription = null,
+                    tint = zen.ink,
+                    modifier = Modifier.size(iconSide),
+                )
+            }
         } else if (page.url.isNotEmpty()) {
-            Favicon(urlString = page.url, size = iconSide)
+            KeptOpenGroup(tab.staysOpen, iconSide) { Favicon(urlString = page.url, size = iconSide) }
         } else {
             Spacer(Modifier.size(iconSide))
         }
         val room = if (isFrontCard) cardWidth - headerInset * 2 else cardWidth * 0.727f - 12.dp
+        val anchor = if (tab.staysOpen) keptOpenExtraWidth(iconSide) else 0.dp
         Text(
             text = cardTitle(tab),
             style = MaterialTheme.typography.titleSmall,
@@ -2239,7 +2316,7 @@ internal fun DeckCardHeader(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
-                .widthIn(max = (room - iconSide - iconGap).coerceAtLeast(0.dp))
+                .widthIn(max = (room - iconSide - anchor - iconGap).coerceAtLeast(0.dp))
                 .graphicsLayer {
                     alpha = 1f - (abs(offset()) * 2.5f).coerceAtMost(1f)
                 },
@@ -2363,7 +2440,7 @@ internal fun OpenPageShot(
     }
 }
 
-private enum class CardMenuRow { PIN, BOOKMARK, SHARE, SEND }
+private enum class CardMenuRow { SHARE, PIN, BOOKMARK, SEND, KEEP_OPEN }
 
 /** The card's "Send to Device", where the page menu would offer it too. */
 private fun sendToDevice(page: OpenPage, signedIn: Boolean, send: () -> Unit): (() -> Unit)? =
@@ -2384,6 +2461,9 @@ private fun PageCardMenu(
     onShare: () -> Unit,
     onBookmark: () -> Unit,
     onSendToDevice: (() -> Unit)?,
+    /** Whether the tab is kept open; null hides the row. */
+    keepOpen: Boolean?,
+    onToggleKeepOpen: () -> Unit,
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -2443,15 +2523,18 @@ private fun PageCardMenu(
         }
         val hasUrl = page.url.isNotEmpty()
         val showsPin = hasUrl && canPin
-        // Pin, Bookmark, Share, Send to Device: each only where it can act.
-        val rows = buildList {
-            if (showsPin) add(CardMenuRow.PIN)
-            if (hasUrl && showsBookmark) add(CardMenuRow.BOOKMARK)
-            if (hasUrl) add(CardMenuRow.SHARE)
-            if (hasUrl && onSendToDevice != null) add(CardMenuRow.SEND)
-        }
-        if (rows.isNotEmpty()) {
-            ZenMenuGroup(index = 0, count = 2) {
+        // Each row only where it can act, and no group without a row.
+        val groups = listOf(
+            listOfNotNull(CardMenuRow.SHARE.takeIf { hasUrl && !locked }),
+            listOfNotNull(
+                CardMenuRow.PIN.takeIf { showsPin },
+                CardMenuRow.BOOKMARK.takeIf { hasUrl && showsBookmark },
+                CardMenuRow.SEND.takeIf { hasUrl && onSendToDevice != null },
+            ),
+            listOfNotNull(CardMenuRow.KEEP_OPEN.takeIf { keepOpen != null }),
+        ).filter { it.isNotEmpty() }
+        groups.forEachIndexed { groupIndex, rows ->
+            ZenMenuGroup(index = groupIndex, count = groups.size + 1) {
                 rows.forEachIndexed { index, row ->
                     when (row) {
                         CardMenuRow.PIN -> ZenMenuItem(
@@ -2496,12 +2579,24 @@ private fun PageCardMenu(
                             count = rows.size,
                             leadingIcon = { Icon(Icons.Outlined.Devices, contentDescription = null) },
                         )
+                        CardMenuRow.KEEP_OPEN -> ZenMenuItem(
+                            text = { Text(stringResource(R.string.kept_keep_open)) },
+                            onClick = onToggleKeepOpen,
+                            index = index,
+                            count = rows.size,
+                            leadingIcon = { Icon(Icons.Outlined.Anchor, contentDescription = null) },
+                            trailingContent = if (keepOpen == true) {
+                                { Icon(Icons.Outlined.Check, contentDescription = null) }
+                            } else {
+                                null
+                            },
+                        )
                     }
                 }
             }
             ZenMenuGroupGap()
         }
-        ZenMenuGroup(index = 1, count = 2) {
+        ZenMenuGroup(index = groups.size, count = groups.size + 1) {
             ZenMenuItem(
                 text = {
                     Text(
