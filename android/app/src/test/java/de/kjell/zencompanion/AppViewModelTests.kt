@@ -1241,6 +1241,10 @@ private class FakePreferencesRepository : PreferencesRepository {
         state = state.copy(linkPreviews = enabled)
     }
 
+    override fun setImageSearch(enabled: Boolean) {
+        state = state.copy(imageSearch = enabled)
+    }
+
     override fun syncSetupHintDismissed(): Boolean = syncSetupDismissedFlag
 
     override fun setSyncSetupHintDismissed(dismissed: Boolean) {

@@ -150,6 +150,7 @@ fun SettingsSheet(
     onSetPageZoom: (Int) -> Unit,
     onSetRequestDesktopSite: (Boolean) -> Unit,
     onSetLinkPreviews: (Boolean) -> Unit,
+    onSetImageSearch: (Boolean) -> Unit,
     onSignOut: () -> Unit,
     onOpenOnboarding: () -> Unit,
     onDone: () -> Unit,
@@ -238,6 +239,7 @@ fun SettingsSheet(
                         onSetSearchEngine = onSetSearchEngine,
                         onDeleteSearchEngine = onDeleteSearchEngine,
                         onOpenAddSearchEngine = { page = SettingsPage.ADD_ENGINE },
+                        onSetImageSearch = onSetImageSearch,
                     )
                 }
                 return@ZenSheet

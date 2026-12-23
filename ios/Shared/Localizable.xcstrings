@@ -1152,6 +1152,61 @@
         }
       }
     },
+    "browser.image_search": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search with an image"
+          }
+        }
+      }
+    },
+    "browser.image_search.library": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Photo Library"
+          }
+        }
+      }
+    },
+    "browser.image_search.camera": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Take Photo"
+          }
+        }
+      }
+    },
+    "browser.image_search.paste": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paste Image"
+          }
+        }
+      }
+    },
+    "browser.image_search.failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This image can’t be used for a search."
+          }
+        }
+      }
+    },
     "browser.incognito": {
       "localizations": {
         "en": {
@@ -3531,6 +3586,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pinned tab"
+          }
+        }
+      }
+    },
+    "settings.image_search": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Image Search"
+          }
+        }
+      }
+    },
+    "settings.image_search.footer %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adds a button to the search field. The image you pick is sent to %@. (Experimental)"
           }
         }
       }

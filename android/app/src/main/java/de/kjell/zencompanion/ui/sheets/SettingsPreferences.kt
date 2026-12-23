@@ -29,6 +29,7 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Contrast
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.ImageSearch
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DesktopWindows
 import androidx.compose.material.icons.outlined.GridView
@@ -89,6 +90,7 @@ import de.kjell.zencompanion.data.BrowserControlsMode
 import de.kjell.zencompanion.data.EssentialsColumns
 import de.kjell.zencompanion.data.ForceDarkSchedule
 import de.kjell.zencompanion.data.KeptPageLifetime
+import de.kjell.zencompanion.data.ImageSearchEngine
 import de.kjell.zencompanion.data.SearchEngine
 import de.kjell.zencompanion.data.SearchEngines
 import de.kjell.zencompanion.data.TabLayout
@@ -264,6 +266,7 @@ internal fun SettingsSearchBody(
     onSetSearchEngine: (SearchEngine) -> Unit,
     onDeleteSearchEngine: (String) -> Unit,
     onOpenAddSearchEngine: () -> Unit,
+    onSetImageSearch: (Boolean) -> Unit,
 ) {
     val customIds = preferences.customSearchEngines.map { it.id }.toSet()
     val engines = SearchEngines.builtIn + preferences.customSearchEngines
@@ -320,6 +323,22 @@ internal fun SettingsSearchBody(
                 )
             },
         )
+    }
+
+    // Only for an engine that takes pictures.
+    if (ImageSearchEngine.of(preferences.searchEngine) != null) {
+        ZenListGroup {
+            ZenSwitchListItem(
+                headline = stringResource(R.string.settings_image_search),
+                supportingText = stringResource(
+                    R.string.settings_image_search_footer,
+                    preferences.searchEngine.displayName,
+                ),
+                icon = Icons.Outlined.ImageSearch,
+                checked = preferences.imageSearch,
+                onCheckedChange = onSetImageSearch,
+            )
+        }
     }
 }
 

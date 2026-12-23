@@ -695,6 +695,19 @@ class MiniBrowserViewModel(
         return formatBrowserInput(input)
     }
 
+    /** A search with a picture is on its way: no suggestions for it. */
+    fun submitImage() {
+        submitAddress("")
+    }
+
+    fun onImageUnusable() {
+        showNotice(Notice(R.string.browser_image_search_failed))
+    }
+
+    fun onImageCameraOff() {
+        showNotice(Notice(R.string.browser_permission_camera_off))
+    }
+
     /**
      * A tapped suggestion searches; only an explicit http(s) address loads
      * directly (see [SearchSuggestions.target]).

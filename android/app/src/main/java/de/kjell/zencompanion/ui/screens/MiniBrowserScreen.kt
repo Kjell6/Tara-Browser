@@ -1,6 +1,12 @@
 package de.kjell.zencompanion.ui.screens
 
 import androidx.compose.material3.FilledTonalIconButton
+import de.kjell.zencompanion.ui.browser.rememberImageSearchPicker
+import de.kjell.zencompanion.ui.browser.PlaybackWebView
+import de.kjell.zencompanion.ui.browser.ImageSearchOutcome
+import de.kjell.zencompanion.ui.browser.ImageSearchSource
+import de.kjell.zencompanion.data.ImageSearchEngine
+import de.kjell.zencompanion.data.ImageSearch
 import de.kjell.zencompanion.data.KeptPageLifetime
 import de.kjell.zencompanion.data.SearchEngines
 import de.kjell.zencompanion.data.SearchEssential
@@ -2209,6 +2215,39 @@ private fun BrowserPageScreen(
         }
     }
 
+    // A picture is being picked for the search: the keyboard is away for the
+    // picker, and the edit goes on behind it.
+    var pickingImage by remember(session.id) { mutableStateOf(false) }
+    val pickImage = rememberImageSearchPicker { outcome ->
+        if (!pickingImage) return@rememberImageSearchPicker
+        pickingImage = false
+        val engine = ImageSearchEngine.offered(context)
+        val view = webView as? PlaybackWebView
+        if (outcome is ImageSearchOutcome.Picked && engine != null && view != null) {
+            viewModel.submitImage()
+            addressSubmitted = true
+            if (!view.settings.blockNetworkLoads) view.settings.cacheMode = WebSettings.LOAD_DEFAULT
+            AppLoadClock.mark(view)
+            view.searchImage(ImageSearch(engine, outcome.jpeg))
+            finishAddressEdit()
+            return@rememberImageSearchPicker
+        }
+        // Given up: the field and its keyboard are back as they were.
+        focusRequester.requestFocus()
+        keyboardController?.show()
+        when (outcome) {
+            ImageSearchOutcome.Failed -> viewModel.onImageUnusable()
+            ImageSearchOutcome.CameraOff -> viewModel.onImageCameraOff()
+            else -> Unit
+        }
+    }
+    // The edit ended while a picture was still being read: it comes too late.
+    LaunchedEffect(state.isAddressFocused) {
+        if (!state.isAddressFocused) pickingImage = false
+    }
+    // Read as the field opens: the settings are never changed under it.
+    val offersImageSearch = remember(state.isAddressFocused) { ImageSearchEngine.offered(context) != null }
+
     // The keys go down before the field lets go, as on Back: the edit ends with
     // them, so an empty new page does not stay behind a dismissed keyboard.
     // Only a keyboard that was up counts, or the field would end the moment it
@@ -2219,6 +2258,10 @@ private fun BrowserPageScreen(
     var imeWasUp by remember { mutableStateOf(false) }
     LaunchedEffect(state.isAddressFocused, imeVisible) {
         if (!state.isAddressFocused) {
+            imeWasUp = false
+            return@LaunchedEffect
+        }
+        if (pickingImage) {
             imeWasUp = false
             return@LaunchedEffect
         }
@@ -3915,7 +3958,9 @@ private fun BrowserPageScreen(
                         onAddressTextChange = viewModel::onAddressTextChange,
                         focusRequester = focusRequester,
                         ridesKeyboard = ridesKeyboard,
-                        onAddressFocusedChange = viewModel::onAddressFocusChange,
+                        onAddressFocusedChange = { focused ->
+                            if (focused || !pickingImage) viewModel.onAddressFocusChange(focused)
+                        },
                         onBeginAddressEdit = {
                             val activity = context.fragmentActivity()
                             if (barGesture) {
@@ -3952,7 +3997,23 @@ private fun BrowserPageScreen(
                         isPrivate = session.isPrivate.takeIf {
                             PrivateBrowsing.isSupported && session.isBlank(state)
                         },
-                        onTogglePrivate = { pages.setPrivate(session, !session.isPrivate) },
+                        onTogglePrivate = {
+                            // A picture picked for a private page is never sent
+                            // from a normal one, nor the other way round.
+                            pickingImage = false
+                            pages.setPrivate(session, !session.isPrivate)
+                        },
+                        onImageSearch = if (offersImageSearch && !splitUi.searchingForSplit) {
+                            { source ->
+                                pickingImage = true
+                                // Left up, Android would raise it again over
+                                // the results once the picker is gone.
+                                if (source != ImageSearchSource.CLIPBOARD) keyboardController?.hide()
+                                pickImage(source)
+                            }
+                        } else {
+                            null
+                        },
                         permissions = session.permissions,
                         translationRules = session.translationRules,
                         onPickSuggestion = { suggestion ->

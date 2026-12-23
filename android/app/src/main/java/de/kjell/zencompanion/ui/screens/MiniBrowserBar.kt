@@ -6,6 +6,11 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.detectTapGestures
 import android.content.ClipData
 import androidx.compose.runtime.rememberCoroutineScope
+import de.kjell.zencompanion.ui.theme.ZenMenuItem
+import de.kjell.zencompanion.ui.theme.ZenMenuGroup
+import de.kjell.zencompanion.ui.theme.ZenMenu
+import de.kjell.zencompanion.ui.browser.ImageSearchSource
+import de.kjell.zencompanion.ui.browser.ImageSearchPictures
 import de.kjell.zencompanion.util.Haptics
 import java.text.BreakIterator
 import android.content.ClipboardManager
@@ -91,6 +96,10 @@ import androidx.compose.material.icons.outlined.ArrowOutward
 import androidx.compose.material.icons.outlined.Cancel
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.material.icons.outlined.ImageSearch
+import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Laptop
 import androidx.compose.material.icons.outlined.LockOpen
@@ -373,6 +382,8 @@ internal fun MiniBrowserBar(
      */
     isPrivate: Boolean? = null,
     onTogglePrivate: () -> Unit = {},
+    /** Searches with a picture; null while image search is not offered. */
+    onImageSearch: ((ImageSearchSource) -> Unit)? = null,
     /**
      * Scrolled away in standard mode: the dock folds down and the address bar
      * shrinks into a small pill with the domain, low on the screen. A tap on
@@ -860,6 +871,7 @@ internal fun MiniBrowserBar(
                             barColor = barColor,
                             isPrivate = isPrivate,
                             onTogglePrivate = onTogglePrivate,
+                            onImageSearch = onImageSearch,
                         )
                     } else {
                         if (!splitBar) {
@@ -2813,6 +2825,7 @@ private fun ComposerBar(
     barColor: Color,
     isPrivate: Boolean?,
     onTogglePrivate: () -> Unit,
+    onImageSearch: ((ImageSearchSource) -> Unit)? = null,
 ) {
     val zen = LocalZenColors.current
     // The composer is composed by the address state, so its field reports
@@ -3010,10 +3023,13 @@ private fun ComposerBar(
                     modifier = Modifier.size(18.dp),
                 )
             }
-        } else if (isPrivate != null) {
-            // Nothing typed into a new page yet: the clear button's slot
-            // chooses whether the page opens private.
-            PrivateToggle(isPrivate = isPrivate, onToggle = onTogglePrivate)
+        } else {
+            if (onImageSearch != null) ImageSearchButton(onImageSearch)
+            if (isPrivate != null) {
+                // Nothing typed into a new page yet: the clear button's slot
+                // chooses whether the page opens private.
+                PrivateToggle(isPrivate = isPrivate, onToggle = onTogglePrivate)
+            }
         }
     }
 }
@@ -3094,6 +3110,63 @@ internal class RecentFieldText {
 /** Drops the wrap points from what the field copies or cuts. */
 internal fun withoutWrapPoints(text: CharSequence): String = text.toString().replace(WrapPoint.toString(), "")
 
+
+/**
+ * A picture in place of words. Only in the empty field: the first letter
+ * gives the room back to the text.
+ */
+@Composable
+private fun ImageSearchButton(onPick: (ImageSearchSource) -> Unit) {
+    val zen = LocalZenColors.current
+    val context = LocalContext.current
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(
+            onClick = { open = true },
+            shapes = IconButtonDefaults.shapes(shape = CircleShape),
+            modifier = Modifier.size(40.dp),
+            colors = IconButtonDefaults.iconButtonColors(
+                containerColor = Color.Transparent,
+                contentColor = zen.ink.copy(alpha = 0.45f),
+            ),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.ImageSearch,
+                contentDescription = stringResource(R.string.browser_image_search),
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        // Asked as the menu opens: what the clipboard holds changes.
+        val sources = remember(open) {
+            buildList {
+                add(Triple(ImageSearchSource.LIBRARY, R.string.browser_image_search_library, Icons.Outlined.PhotoLibrary))
+                if (ImageSearchPictures.hasCamera(context)) {
+                    add(Triple(ImageSearchSource.CAMERA, R.string.browser_image_search_camera, Icons.Outlined.PhotoCamera))
+                }
+                if (ImageSearchPictures.clipboardHasImage(context)) {
+                    add(Triple(ImageSearchSource.CLIPBOARD, R.string.browser_image_search_paste, Icons.Outlined.ContentPaste))
+                }
+            }
+        }
+        // The keyboard stays: its leaving would end the edit.
+        ZenMenu(expanded = open, onDismissRequest = { open = false }, takesFocus = false) {
+            ZenMenuGroup(index = 0, count = 1) {
+                sources.forEachIndexed { index, (source, label, icon) ->
+                    ZenMenuItem(
+                        text = { Text(stringResource(label)) },
+                        onClick = {
+                            open = false
+                            onPick(source)
+                        },
+                        index = index,
+                        count = sources.size,
+                        leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp)) },
+                    )
+                }
+            }
+        }
+    }
+}
 
 /**
  * Open eyes for a normal page; lowered lids once it is private. The field is

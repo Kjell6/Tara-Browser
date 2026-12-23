@@ -141,6 +141,8 @@
     <string name="settings_tabs">Tabs</string>
     <string name="settings_archive_section">Archive</string>
     <string name="settings_search_engine">Search Engine</string>
+    <string name="settings_image_search">Image Search</string>
+    <string name="settings_image_search_footer">Adds a button to the search field. The image you pick is sent to %1$s. (Experimental)</string>
     <string name="settings_search_engine_add_action">Add custom search engine</string>
     <string name="settings_search_engine_add_title">Add Search Engine</string>
     <string name="settings_search_engine_add">Add</string>
@@ -327,6 +329,11 @@
     <string name="private_lock_unlock">Unlock</string>
     <string name="settings_unlock_private_tabs_manually">Unlock manually</string>
     <string name="settings_unlock_private_tabs_manually_subtitle">Ask for biometrics only when you tap Unlock, not as soon as a private tab opens.</string>
+    <string name="browser_image_search">Search with an image</string>
+    <string name="browser_image_search_library">Photo Library</string>
+    <string name="browser_image_search_camera">Take Photo</string>
+    <string name="browser_image_search_paste">Paste Image</string>
+    <string name="browser_image_search_failed">This image can’t be used for a search.</string>
     <string name="browser_incognito">Private</string>
     <string name="browser_incognito_hint">Opens this page privately: no history, nothing kept once the tab closes</string>
     <string name="browser_incognito_note">You’re browsing privately</string>

@@ -162,6 +162,7 @@ object BrowserSettings {
     const val KEY_PAGE_ZOOM = "page_zoom"
     const val KEY_REQUEST_DESKTOP_SITE = "request_desktop_site"
     const val KEY_LINK_PREVIEWS = "link_previews"
+    const val KEY_IMAGE_SEARCH = "image_search"
     const val KEY_BROWSER_PASSKEYS = "browser_passkeys"
 
     /** Where the earlier minimal-mode switch left its answer; read, never written. */
@@ -274,6 +275,18 @@ object BrowserSettings {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putBoolean(KEY_REQUEST_DESKTOP_SITE, enabled)
+            .apply()
+    }
+
+    /** Whether the address field offers a search with an image; off until turned on. */
+    fun getImageSearch(context: Context): Boolean =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_IMAGE_SEARCH, false)
+
+    fun setImageSearch(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_IMAGE_SEARCH, enabled)
             .apply()
     }
 
