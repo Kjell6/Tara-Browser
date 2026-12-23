@@ -138,6 +138,8 @@ import de.kjell.zencompanion.ui.theme.liftBorder
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 /** How a preview card is leaving: back to the spaces, or on into the browser. */
 private enum class PeekExit { CLOSE, OPEN }
@@ -306,7 +308,10 @@ fun SpacePeekOverlay(
     val state by peek.viewModel.state.collectAsState()
     val blockingSettings by ContentBlocking.settings.collectAsState()
     val consentBundle = remember { ContentBlocking.consentScript(context) }
-    val painted = peek.paintCount > 0 || state.progress > 0.5f || state.pageError != null
+    val halfLoaded by remember(peek) {
+        peek.viewModel.progress.map { it > 0.5f }.distinctUntilChanged()
+    }.collectAsState(peek.viewModel.progress.value > 0.5f)
+    val painted = peek.paintCount > 0 || halfLoaded || state.pageError != null
     val pageAlpha by androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (painted) 1f else 0f,
         animationSpec = tween(350),
@@ -335,7 +340,7 @@ fun SpacePeekOverlay(
         // of the finger and the page dissolves in over the fog once painted.
         while (!fromLink) {
             val current = peek.viewModel.state.value
-            if (peek.paintCount > 0 || current.progress > 0.5f || current.pageError != null) break
+            if (peek.paintCount > 0 || peek.viewModel.progress.value > 0.5f || current.pageError != null) break
             if (SystemClock.elapsedRealtime() - start >= RevealWaitMs) break
             delay(16)
         }

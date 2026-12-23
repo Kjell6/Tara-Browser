@@ -16,6 +16,7 @@ import java.text.BreakIterator
 import android.content.ClipboardManager
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -584,7 +585,7 @@ internal fun MiniBrowserBar(
     // same fill runs as a thin line along the top edge of the dock instead.
     val dockFillWidth = remember { Animatable(0f) }
     val dockFillAlpha = remember { Animatable(0f) }
-    val currentProgress by rememberUpdatedState(state.progress)
+    val currentProgress by viewModel.progress.collectAsState()
     LaunchedEffect(hidesTopBar, state.isLoading) {
         if (!hidesTopBar) return@LaunchedEffect
         if (state.isLoading) {
@@ -714,7 +715,7 @@ internal fun MiniBrowserBar(
                             certificateException = state.loadedUnderCertificateException,
                             title = state.currentTitle,
                             isLoading = state.isLoading,
-                            progress = state.progress,
+                            progress = { currentProgress },
                             onBack = { closing(if (state.canGoBack) onBack else onReturnToOpener) },
                             onForward = { closing(onForward) },
                             onReload = { closing(onReload) },
@@ -884,7 +885,7 @@ internal fun MiniBrowserBar(
                                     certificateException = state.loadedUnderCertificateException,
                                     title = state.currentTitle,
                                     isLoading = state.isLoading,
-                                    progress = state.progress,
+                                    progress = { currentProgress },
                                     onBack = if (state.canGoBack) onBack else onReturnToOpener,
                                     onForward = onForward,
                                     onReload = onReload,
@@ -913,6 +914,7 @@ internal fun MiniBrowserBar(
                         minimized = minimized,
                         mini = mini,
                         state = state,
+                        progress = { currentProgress },
                         effectiveUrl = effectiveUrl,
                         locked = splitLocked,
                         pageCount = pageCount,
@@ -1021,6 +1023,7 @@ private fun SplitActiveBarRow(
     /** 0 for the full row, 1 for the pill: the bar's own spring. Read while laying out. */
     mini: () -> Float,
     state: MiniBrowserViewModel.State,
+    progress: () -> Float,
     effectiveUrl: String,
     /** A locked private half: its address stays to itself. */
     locked: Boolean,
@@ -1163,7 +1166,7 @@ private fun SplitActiveBarRow(
                     }
                     .clip(RoundedCornerShape(50))
                     .background(fill)
-                    .loadingFill(state.isLoading, state.progress)
+                    .loadingFill(state.isLoading, progress)
                     .then(touch),
             ) {
                 Text(
@@ -1230,7 +1233,7 @@ internal fun MiniBrowserBarPicture(
             effectiveUrl = url,
             title = title,
             isLoading = false,
-            progress = 0f,
+            progress = { 0f },
             onBack = {},
             onForward = {},
             onReload = {},
@@ -1744,7 +1747,7 @@ private fun PeekNavBar(peek: PeekBar, modifier: Modifier) {
             effectiveUrl = peek.url.orEmpty(),
             title = peek.title,
             isLoading = false,
-            progress = 0f,
+            progress = { 0f },
             onBack = {},
             onForward = {},
             onReload = {},
@@ -1792,7 +1795,8 @@ private fun NavBar(
     certificateException: Boolean = false,
     title: String,
     isLoading: Boolean,
-    progress: Float,
+    /** Read by the fill alone, so a loading page does not compose the bar again. */
+    progress: () -> Float,
     onBack: () -> Unit,
     onForward: () -> Unit,
     onReload: () -> Unit,
@@ -1904,7 +1908,7 @@ private fun NavBar(
  * the fill first reaches the end of the bar and only then fades away.
  */
 @Composable
-private fun Modifier.loadingFill(isLoading: Boolean, progress: Float): Modifier {
+private fun Modifier.loadingFill(isLoading: Boolean, progress: () -> Float): Modifier {
     val fillWidth = remember { Animatable(0f) }
     val fillAlpha = remember { Animatable(0f) }
     val fillTint = MaterialTheme.colorScheme.onSurface.copy(alpha = LoadingFillAlpha)
@@ -1913,7 +1917,7 @@ private fun Modifier.loadingFill(isLoading: Boolean, progress: Float): Modifier 
         if (isLoading) {
             fillWidth.snapTo(0f)
             fillAlpha.snapTo(1f)
-            snapshotFlow { currentProgress }.collectLatest { next ->
+            snapshotFlow { currentProgress() }.collectLatest { next ->
                 if (next > fillWidth.value) fillWidth.animateTo(next, tween(250))
             }
         } else if (fillAlpha.value > 0f) {
