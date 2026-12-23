@@ -304,11 +304,14 @@
     <string name="kept_close_all_label">Close all pages</string>
     <string name="kept_close_all_title">Close all pages?</string>
     <string name="kept_close_all_message">They are removed from this phone. Tabs in your spaces stay.</string>
+    <string name="kept_close_all_message_kept_open">They are removed from this phone. Tabs kept open and tabs in your spaces stay.</string>
+    <string name="kept_keep_open">Keep tab open</string>
+    <string name="kept_kept_open">Kept open</string>
     <string name="kept_empty_title">No open pages</string>
     <string name="kept_empty_message">Tap + to open a page.</string>
     <string name="kept_pin_to_space">Pin to space</string>
     <string name="kept_save_to_space">Save to space</string>
-    <string name="kept_close_page">Close page</string>
+    <string name="kept_close_page">Close tab</string>
     <string name="kept_current_page">Current page</string>
     <string name="browser_copy_link">Copy Link</string>
     <string name="browser_copied">Copied</string>

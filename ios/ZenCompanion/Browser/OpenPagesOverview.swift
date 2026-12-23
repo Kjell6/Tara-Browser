@@ -1036,6 +1036,7 @@ struct OpenPagesOverview: View {
         .contextMenu { menu(for: tab) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text(verbatim: tab.cardTitle))
+        .accessibilityValue(tab.staysOpen ? Text("kept.kept_open") : Text(verbatim: ""))
         .accessibilityAddTraits(.isButton)
         .accessibilityAction(.default) { onOpen(tab) }
         .accessibilityAction(named: Text("kept.close_page")) { closeByHand(tab) }
@@ -1543,6 +1544,16 @@ struct OpenPagesOverview: View {
     private func menu(for tab: OpenTab) -> some View {
         let page = tab.page(pages.activeID) ?? tab.primary
         if let url = page.url {
+            SwiftUI.ShareLink(item: url) {
+                Label {
+                    Text("browser.share")
+                } icon: {
+                    Image(systemName: "square.and.arrow.up")
+                }
+            }
+
+            Divider()
+
             if !spaces.isEmpty {
                 Menu {
                     ForEach(spaces) { space in
@@ -1584,14 +1595,6 @@ struct OpenPagesOverview: View {
                 }
             }
 
-            SwiftUI.ShareLink(item: url) {
-                Label {
-                    Text("browser.share")
-                } icon: {
-                    Image(systemName: "square.and.arrow.up")
-                }
-            }
-
             if let onSendToDevice,
                SendToDeviceMenu.isVisible(signedIn: canSendToDevice, isPrivate: page.model.isPrivate, url: url) {
                 Button {
@@ -1602,6 +1605,24 @@ struct OpenPagesOverview: View {
                     } icon: {
                         Image(systemName: "laptopcomputer.and.iphone")
                     }
+                }
+            }
+        }
+
+        Divider()
+
+        if pages.offersKeepOpen(for: tab) {
+            Toggle(isOn: Binding(
+                get: { tab.staysOpen },
+                set: { staysOpen in
+                    AppServices.haptics.selectionChanged()
+                    withAnimation(.easeOut(duration: 0.2)) { pages.setStaysOpen(staysOpen, tab: tab) }
+                }
+            )) {
+                Label {
+                    Text("kept.keep_open")
+                } icon: {
+                    Image("anchor")
                 }
             }
         }
@@ -1795,6 +1816,7 @@ private struct OpenPageCard<Menu: View>: View {
             .contextMenu { menu() }
             .accessibilityElement(children: .contain)
             .accessibilityLabel(isCurrent ? Text(verbatim: "\(tab.cardTitle), \(String(localized: "kept.current_page"))") : Text(verbatim: tab.cardTitle))
+            .accessibilityValue(tab.staysOpen ? Text("kept.kept_open") : Text(verbatim: ""))
             .accessibilityAddTraits(.isButton)
             .accessibilityAction(.default, onOpen)
             .accessibilityAction(named: Text("kept.close_page")) { onClose() }
@@ -1849,12 +1871,13 @@ struct OpenPageHeader: View {
     /// Up to the icon of the card lying on top.
     private var nameWidth: CGFloat {
         let room = isFrontCard ? cardWidth - headerInset * 2 : cardWidth * 0.727 - 12
-        return max(0, room - iconSide - iconGap)
+        let anchor = tab.staysOpen ? KeptOpenGroup<EmptyView>.extraWidth(iconSide: iconSide) : 0
+        return max(0, room - iconSide - anchor - iconGap)
     }
 
     var body: some View {
         HStack(spacing: iconGap) {
-            icon
+            KeptOpenGroup(staysOpen: tab.staysOpen, iconSide: iconSide) { icon }
                 .modifier(DeckHeaderFade(offset: offset, reveal: reveal, isName: false))
             Text(tab.cardTitle)
                 .font(.system(size: 14, weight: .semibold))
@@ -1891,6 +1914,49 @@ struct OpenPageHeader: View {
     }
 }
 
+/// A tab's icon, and for a tab that is kept open an anchor beside it, the two
+/// held together by a tinted shape. The shape reaches out past the icon, which
+/// stays exactly where it is on every other tab.
+struct KeptOpenGroup<Icon: View>: View {
+    let staysOpen: Bool
+    let iconSide: CGFloat
+    @ViewBuilder let icon: Icon
+
+    /// Between the icon's edge and the shape's.
+    private static func inset(_ iconSide: CGFloat) -> CGFloat { iconSide > 16 ? 3 : 2 }
+
+    /// What the anchor adds to the icon's width.
+    static func extraWidth(iconSide: CGFloat) -> CGFloat {
+        (iconSide * 1.05).rounded() + inset(iconSide)
+    }
+
+    var body: some View {
+        if staysOpen {
+            let inset = Self.inset(iconSide)
+            icon
+                .padding(.trailing, Self.extraWidth(iconSide: iconSide) - inset)
+                .overlay(alignment: .trailing) {
+                    Image("anchor")
+                        .resizable()
+                        .scaledToFit()
+                        .foregroundStyle(Color.primary)
+                        .frame(width: iconSide * 0.7, height: iconSide * 0.7)
+                        .padding(.trailing, iconSide * 0.12)
+                }
+                .background {
+                    // The icon's own corner, carried outwards by the inset:
+                    // the two curves run parallel.
+                    RoundedRectangle(cornerRadius: iconSide * 0.22 + inset, style: .continuous)
+                        .fill(Color.primary.opacity(0.13))
+                        .padding(-inset)
+                }
+                .padding(.trailing, inset)
+        } else {
+            icon
+        }
+    }
+}
+
 /// A grid card's icon and name, under its picture.
 struct GridPageLabel: View {
     let tab: OpenTab
@@ -1900,13 +1966,18 @@ struct GridPageLabel: View {
     var body: some View {
         HStack(spacing: 6) {
             if page.model.isPrivate {
-                Image("incognito")
-                    .resizable()
-                    .scaledToFit()
-                    .foregroundStyle(Color.secondary)
-                    .frame(width: 14, height: 11)
+                KeptOpenGroup(staysOpen: tab.staysOpen, iconSide: 13) {
+                    Image("incognito")
+                        .resizable()
+                        .scaledToFit()
+                        .foregroundStyle(Color.secondary)
+                        .frame(width: 14, height: 11)
+                        .frame(height: 13)
+                }
             } else if let url = page.url {
-                Favicon(urlString: url.absoluteString, size: 13)
+                KeptOpenGroup(staysOpen: tab.staysOpen, iconSide: 13) {
+                    Favicon(urlString: url.absoluteString, size: 13)
+                }
             }
             Text(tab.cardTitle)
                 .font(.system(size: 12, weight: .medium))

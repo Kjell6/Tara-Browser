@@ -42,6 +42,9 @@ final class OpenPage: Identifiable {
     @ObservationIgnored var openedFromOverview = false
     /// When the page was saved to stay; nil until then.
     var keptAt: Date?
+    /// "Keep tab open": the tab stays past the chosen lifetime and through Close
+    /// All, until it is closed itself.
+    var staysOpen = false
     var lastUsedAt: Date
     /// When the tab was opened. It never changes, unlike `lastUsedAt`.
     let createdAt: Date
@@ -127,6 +130,8 @@ struct OpenTab: Identifiable {
     var primary: OpenPage { pages[0] }
     var secondary: OpenPage? { pages.count > 1 ? pages[1] : nil }
     var isSplit: Bool { pages.count == 2 }
+    /// A split goes as one tab, so one half is enough to keep it.
+    var staysOpen: Bool { pages.contains(where: \.staysOpen) }
 
     func contains(_ pageID: String?) -> Bool {
         guard let pageID else { return false }
@@ -401,6 +406,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
                 // Written before pages kept it: the first save came right after.
                 createdAt: saved.createdAt ?? saved.keptAt
             )
+            page.staysOpen = saved.staysOpen ?? false
             model.host = self
             return page
         }
@@ -1209,8 +1215,14 @@ final class OpenPagesStore: MiniBrowserPageHost {
         return activeID != nil
     }
 
-    /// Ends every page. The browser, if it was open, closes with them.
+    /// Ends every page but the tabs kept open. With none of those the browser,
+    /// if it was open, closes with them.
     func closeAll() {
+        let staying = Set(tabs.filter(\.staysOpen).flatMap(\.pages).map(\.id))
+        guard staying.isEmpty else {
+            removePages(pages.filter { !staying.contains($0.id) }, closedAs: .manual)
+            return
+        }
         for page in pages {
             recordClosed(page, reason: .manual)
             page.model.commitPendingPinSave()
@@ -1274,11 +1286,12 @@ final class OpenPagesStore: MiniBrowserPageHost {
     }
 
     /// Tabs past the chosen lifetime close by themselves. The tab on screen
-    /// is in use, so it is never one of them; a split goes as one tab.
+    /// is in use, so it is never one of them, nor is a tab kept open; a split
+    /// goes as one tab.
     func closeExpired() {
         guard let interval = KeptPageLifetime.stored(in: preferences).interval else { return }
         let deadline = now().addingTimeInterval(-interval)
-        for tab in tabs where !tab.contains(activeID) {
+        for tab in tabs where !tab.contains(activeID) && !tab.staysOpen {
             guard tab.pages.allSatisfy({ $0.isKept && $0.lastUsedAt <= deadline }) else { continue }
             if tab.isSplit {
                 removePages(tab.pages, closedAs: .automatic)
@@ -1289,6 +1302,21 @@ final class OpenPagesStore: MiniBrowserPageHost {
     }
 
     // MARK: - Keeping
+
+    /// Whether "Keep tab open" has something to say: with tabs that never expire
+    /// it is only there to be turned off again.
+    func offersKeepOpen(for tab: OpenTab) -> Bool {
+        tab.primary.url != nil
+            && (tab.staysOpen || KeptPageLifetime.stored(in: preferences).interval != nil)
+    }
+
+    func setStaysOpen(_ staysOpen: Bool, tab: OpenTab) {
+        for page in tab.pages {
+            page.staysOpen = staysOpen
+            if staysOpen { keep(page) }
+        }
+        persist()
+    }
 
     private func keep(_ page: OpenPage) {
         guard !page.isKept else { return }
@@ -1413,7 +1441,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
     }
 
     func pageWasPinned(_ model: MiniBrowserModel, url: URL) {
-        guard let page = pages.first(where: { $0.model === model }), page.isKept else { return }
+        guard let page = pages.first(where: { $0.model === model }), page.isKept, !page.staysOpen else { return }
         // Still pinned? A page that moved on stays what it was.
         guard PageTitle.sameDocument(url, page.url) else { return }
         if isOnScreen(page) {
@@ -1630,7 +1658,8 @@ final class OpenPagesStore: MiniBrowserPageHost {
                 lastUsedAt: page.lastUsedAt, createdAt: page.createdAt, zoom: page.model.pageZoom,
                 desktop: page.model.requestsDesktopSite,
                 privateDataID: page.model.privateDataID, isPrivate: nil,
-                splitID: split?.id, splitPart: part, splitRatio: split.map { Double($0.ratio) }
+                splitID: split?.id, splitPart: part, splitRatio: split.map { Double($0.ratio) },
+                staysOpen: page.staysOpen ? true : nil
             )
         }
         ensureDirectory()
@@ -1671,11 +1700,14 @@ final class OpenPagesStore: MiniBrowserPageHost {
         let splitID: String?
         let splitPart: Int?
         let splitRatio: Double?
+        /// Absent for a tab that is not kept open.
+        let staysOpen: Bool?
 
         init(
             id: String, url: URL?, title: String, keptAt: Date, lastUsedAt: Date, createdAt: Date?,
             zoom: Double?, desktop: Bool?, privateDataID: UUID?, isPrivate: Bool?,
-            splitID: String? = nil, splitPart: Int? = nil, splitRatio: Double? = nil
+            splitID: String? = nil, splitPart: Int? = nil, splitRatio: Double? = nil,
+            staysOpen: Bool? = nil
         ) {
             self.id = id
             self.url = url
@@ -1690,6 +1722,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
             self.splitID = splitID
             self.splitPart = splitPart
             self.splitRatio = splitRatio
+            self.staysOpen = staysOpen
         }
     }
 

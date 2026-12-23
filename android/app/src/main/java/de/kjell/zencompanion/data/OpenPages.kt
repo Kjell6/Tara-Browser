@@ -55,6 +55,11 @@ data class OpenPage(
      * page is first used the moment it is made.
      */
     val createdAt: Long = lastUsedAt,
+    /**
+     * "Keep tab open": the tab stays past the chosen lifetime and through Close
+     * All, until it is closed itself.
+     */
+    val staysOpen: Boolean = false,
 ) {
     val isKept: Boolean get() = keptAt != null
     val isPrivate: Boolean get() = privateProfile != null
@@ -146,6 +151,8 @@ data class OpenTab(
     val primary: OpenPage get() = pages.first()
     val secondary: OpenPage? get() = pages.getOrNull(1)
     val isSplit: Boolean get() = pages.size == 2
+    /** A split goes as one tab, so one half is enough to keep it. */
+    val staysOpen: Boolean get() = pages.any { it.staysOpen }
 
     fun contains(pageId: String?): Boolean {
         if (pageId == null) return false
@@ -710,6 +717,21 @@ class OpenPagesStore(
         change { pages -> pages.map { if (it.id == id) it.copy(keptAt = at) else it } }
     }
 
+    /** "Keep tab open" for a whole tab, both halves of a split. */
+    fun setStaysOpen(tab: OpenTab, staysOpen: Boolean) {
+        val ids = tab.pages.map { it.id }.toSet()
+        val at = now()
+        change { pages ->
+            pages.map {
+                when {
+                    it.id !in ids -> it
+                    staysOpen -> it.copy(staysOpen = true, keptAt = it.keptAt ?: at)
+                    else -> it.copy(staysOpen = false)
+                }
+            }
+        }
+    }
+
     /** A page pinned into a space stops staying on its own, here. */
     private fun release(id: String) {
         change { pages -> pages.map { if (it.id == id) it.copy(keptAt = null) else it } }
@@ -736,7 +758,7 @@ class OpenPagesStore(
     /** Pinned, the page belongs to the space. A page that moved on stays what it was. */
     fun pinned(id: String, url: String, sameDocument: (String, String) -> Boolean) {
         val page = page(id) ?: return
-        if (!page.isKept || !sameDocument(url, page.url)) return
+        if (!page.isKept || page.staysOpen || !sameDocument(url, page.url)) return
         // Still on screen, it stays if the user browses on from here.
         if (isOnScreen(id)) release(id) else discard(id)
     }
@@ -817,8 +839,13 @@ class OpenPagesStore(
         return _activeId.value
     }
 
-    /** Ends every page. */
+    /** Ends every page but the tabs kept open. */
     fun closeAll() {
+        val staying = tabs().filter { it.staysOpen }.flatMap { it.pages }.map { it.id }.toSet()
+        if (staying.isNotEmpty()) {
+            removePages(_pages.value.filterNot { it.id in staying }, ClosedPageReason.MANUAL)
+            return
+        }
         // Every page the reader closed, written down before any of them goes.
         for (page in _pages.value) recordClosed(page, ClosedPageReason.MANUAL)
         val ids = _pages.value.map { it.id }
@@ -891,13 +918,14 @@ class OpenPagesStore(
 
     /**
      * Pages past the chosen lifetime close by themselves. The page on
-     * screen is in use, so it is never one of them; a split goes as one tab.
+     * screen is in use, so it is never one of them, nor is a tab kept open; a
+     * split goes as one tab.
      */
     fun closeExpired(lifetime: KeptPageLifetime) {
         val span = lifetime.millis ?: return
         val deadline = now() - span
         for (tab in tabs()) {
-            if (tab.contains(_activeId.value)) continue
+            if (tab.contains(_activeId.value) || tab.staysOpen) continue
             if (!tab.pages.all { it.isKept && it.lastUsedAt <= deadline }) continue
             if (tab.isSplit) {
                 removePages(tab.pages, ClosedPageReason.AUTOMATIC)
@@ -1004,6 +1032,7 @@ class OpenPagesStore(
                 // Same for the page's own desktop choice: absent means the
                 // reader's Settings default starts it.
                 page.desktop?.let { item.put("desktop", it) }
+                if (page.staysOpen) item.put("staysOpen", true)
                 // The split both pages belong to, and which side this one is.
                 // Absent for a normal page or one whose split is gone.
                 val split = splits.firstOrNull { it.firstId == page.id || it.secondId == page.id }
@@ -1057,6 +1086,7 @@ class OpenPagesStore(
                     } else {
                         null
                     },
+                    staysOpen = item.optBoolean("staysOpen"),
                 )
                 DecodedPage(
                     page = page,
