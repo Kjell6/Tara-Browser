@@ -2939,7 +2939,8 @@ private fun BrowserPageScreen(
     val singleClearanceDp = reservedBottom.value
     // The same neighbours the deck shows this page between.
     val switchingOrder by pages.store.switchingOrder.collectAsState()
-    val (previousPage, nextPage) = remember(openPages, switchingOrder, splits, session.id) { pages.store.neighbours() }
+    val sortOrder by pages.store.sortOrder.collectAsState()
+    val (previousPage, nextPage) = remember(openPages, switchingOrder, sortOrder, splits, session.id) { pages.store.neighbours() }
     // Past the last page there is a new one, as in Safari. Not from a page
     // that is itself still empty.
     val offersNewPage = nextPage == null && effectiveUrl.isNotEmpty()
@@ -4441,9 +4442,10 @@ private fun PageStack(
     val context = LocalContext.current
     val openPages by pages.store.pages.collectAsState()
     val switchingOrder by pages.store.switchingOrder.collectAsState()
+    val sortOrder by pages.store.sortOrder.collectAsState()
     val splitsNow by pages.store.splits.collectAsState()
     val lock by PrivateTabLock.state.collectAsState()
-    val (previous, next) = remember(openPages, switchingOrder, splitsNow, active.id) { pages.store.neighbours() }
+    val (previous, next) = remember(openPages, switchingOrder, sortOrder, splitsNow, active.id) { pages.store.neighbours() }
     val previousId = previous?.id
     val nextId = next?.id
     val currentActive by rememberUpdatedState(active)
@@ -4510,7 +4512,7 @@ private fun PageStack(
         } else {
             null
         }
-        val aroundTabs = remember(openPages, switchingOrder, splitsNow, active.id) {
+        val aroundTabs = remember(openPages, switchingOrder, sortOrder, splitsNow, active.id) {
             pages.store.neighbourTabs()
         }
         val fromSplit = activeSplit != null

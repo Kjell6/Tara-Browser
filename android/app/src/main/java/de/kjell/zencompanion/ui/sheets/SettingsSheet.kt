@@ -69,6 +69,7 @@ import de.kjell.zencompanion.data.KeptPageLifetime
 import de.kjell.zencompanion.data.EssentialsColumns
 import de.kjell.zencompanion.data.BrowserControlsMode
 import de.kjell.zencompanion.data.TabLayout
+import de.kjell.zencompanion.data.TabSortOrder
 import de.kjell.zencompanion.data.ForceDarkSchedule
 import de.kjell.zencompanion.data.LaunchDestination
 import de.kjell.zencompanion.data.SaveKind
@@ -147,6 +148,7 @@ fun SettingsSheet(
     onSetForceDarkSchedule: (ForceDarkSchedule) -> Unit,
     onSetControlsMode: (BrowserControlsMode) -> Unit,
     onSetTabLayout: (TabLayout) -> Unit,
+    onSetTabSortOrder: (TabSortOrder) -> Unit,
     onSetPageZoom: (Int) -> Unit,
     onSetRequestDesktopSite: (Boolean) -> Unit,
     onSetLinkPreviews: (Boolean) -> Unit,
@@ -281,6 +283,7 @@ fun SettingsSheet(
                     SettingsTabsBody(
                         preferences = preferences,
                         onSetTabLayout = onSetTabLayout,
+                        onSetTabSortOrder = onSetTabSortOrder,
                         onSetKeptPageLifetime = onSetKeptPageLifetime,
                         onSetLinkPreviews = onSetLinkPreviews,
                     )

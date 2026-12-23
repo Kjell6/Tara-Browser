@@ -7,6 +7,7 @@ import de.kjell.zencompanion.data.BookmarksSource
 import de.kjell.zencompanion.data.BrowserControlsMode
 import de.kjell.zencompanion.data.BrowserSettings
 import de.kjell.zencompanion.data.TabLayout
+import de.kjell.zencompanion.data.TabSortOrder
 import de.kjell.zencompanion.ui.AndroidPreferencesRepository
 import de.kjell.zencompanion.ui.PreferencesState
 import org.junit.Assert.assertEquals
@@ -28,6 +29,7 @@ class SettingsStorageTests {
 
         assertEquals(BrowserControlsMode.STANDARD, state.controlsMode)
         assertEquals(TabLayout.APP_SWITCHER, state.tabLayout)
+        assertEquals(TabSortOrder.LAST_USED, state.tabSortOrder)
         assertEquals(100, state.pageZoom)
         assertFalse(state.requestDesktopSite)
         assertTrue(state.linkPreviews)
@@ -47,6 +49,7 @@ class SettingsStorageTests {
         assertFalse(repository.load().imageSearch)
         repository.setImageSearch(true)
         repository.setTabLayout(TabLayout.GRID)
+        repository.setTabSortOrder(TabSortOrder.CREATED)
         repository.setPageZoom(150)
         repository.setRequestDesktopSite(true)
         repository.setLinkPreviews(false)
@@ -54,6 +57,7 @@ class SettingsStorageTests {
 
         val state = repository().load()
         assertEquals(TabLayout.GRID, state.tabLayout)
+        assertEquals(TabSortOrder.CREATED, state.tabSortOrder)
         assertEquals(150, state.pageZoom)
         assertTrue(state.requestDesktopSite)
         assertFalse(state.linkPreviews)

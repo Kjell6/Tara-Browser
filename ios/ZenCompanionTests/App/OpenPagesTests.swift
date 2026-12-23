@@ -250,6 +250,77 @@ final class OpenPagesTests: XCTestCase {
         XCTAssertNil(pages.neighbours.next)
     }
 
+    /// By creation date a tab keeps its place, however often it is used.
+    func testCreationOrderKeepsTheTabOnScreenInItsPlace() {
+        var clock = Date(timeIntervalSince1970: 1_000)
+        let preferences = FakePreferences()
+        let pages = store(preferences: preferences, now: { clock })
+        let first = pages.open(url: a)
+        clock += 1
+        let second = pages.open(url: b)
+        clock += 1
+        let third = pages.open(url: c)
+        clock += 1
+        pages.activate(second.id)
+        XCTAssertEqual(pages.deckOrder.map(\.id), [first.id, third.id, second.id])
+
+        preferences.setString(TabSortOrder.created.rawValue, PreferenceKeys.tabSortOrder, scope: .standard)
+
+        XCTAssertEqual(pages.deckOrder.map(\.id), [first.id, second.id, third.id])
+        XCTAssertEqual(pages.neighbours.previous?.id, first.id)
+        XCTAssertEqual(pages.neighbours.next?.id, third.id)
+    }
+
+    func testCreationDateSurvivesARestart() {
+        var clock = Date(timeIntervalSince1970: 1_000)
+        let directory = tempDirectory()
+        let preferences = FakePreferences()
+        preferences.setString(TabSortOrder.created.rawValue, PreferenceKeys.tabSortOrder, scope: .standard)
+        preferences.setString(KeptPageLifetime.never.rawValue, PreferenceKeys.keptPageLifetime, scope: .standard)
+        let pages = store(directory: directory, preferences: preferences, now: { clock })
+        let first = pages.open(url: a)
+        clock += 1
+        let second = pages.open(url: b)
+        clock += 1
+        // The older tab loads, and so stays, after the newer one.
+        pages.pageDidFinishLoading(second.model)
+        clock += 1
+        pages.pageDidFinishLoading(first.model)
+        pages.activate(first.id)
+
+        let reopened = store(directory: directory, preferences: preferences, now: { clock })
+
+        XCTAssertEqual(reopened.deckOrder.map(\.id), [first.id, second.id])
+    }
+
+    /// A new page comes in right of the page on screen, even when that one is
+    /// not the newest, and cancelled it leads back there.
+    func testNewPageStandsBesideThePageItWasOpenedFrom() {
+        var clock = Date(timeIntervalSince1970: 1_000)
+        let preferences = FakePreferences()
+        preferences.setString(TabSortOrder.created.rawValue, PreferenceKeys.tabSortOrder, scope: .standard)
+        let pages = store(preferences: preferences, now: { clock })
+        let first = pages.open(url: a)
+        clock += 1
+        let second = pages.open(url: b)
+        clock += 1
+        pages.activate(first.id)
+        clock += 1
+
+        let new = pages.open(url: nil)
+        XCTAssertEqual(pages.neighbours.previous?.id, first.id)
+        XCTAssertNil(pages.neighbours.next)
+        XCTAssertEqual(pages.deckOrder.map(\.id), [first.id, second.id, new.id])
+
+        pages.endEmptyAddress(new.id)
+        XCTAssertEqual(pages.activeID, first.id)
+
+        // Loaded, a new tab stands beside the newest one before it.
+        clock += 1
+        _ = pages.open(url: c)
+        XCTAssertEqual(pages.neighbours.previous?.id, second.id)
+    }
+
     func testClosingTheActivePageBringsBackTheOneUsedLast() {
         var clock = Date(timeIntervalSince1970: 1_000)
         func tick() { clock = clock.addingTimeInterval(1) }
