@@ -137,11 +137,14 @@ object FaviconLoader {
 
     /** Prefetch a bounded 6-wide window over every synced tab that needs an icon. */
     fun prefetch(snapshot: ZenSpaces.ZenSnapshot) {
-        val requests = FaviconResolver.requests(snapshot)
-        if (requests.isEmpty()) return
-        failures.clear()
-        pruneIndex(requests)
+        // All of it off the caller's thread, which is the main one at launch:
+        // collecting the tabs and reading and writing the site index is disk
+        // work, behind a lock the loaders hold while they do the same.
         prefetchScope.launch {
+            val requests = FaviconResolver.requests(snapshot)
+            if (requests.isEmpty()) return@launch
+            failures.clear()
+            pruneIndex(requests)
             val next = java.util.concurrent.atomic.AtomicInteger(0)
             coroutineScope {
                 repeat(minOf(MAX_CONCURRENT, requests.size)) {
