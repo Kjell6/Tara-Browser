@@ -598,7 +598,12 @@ final class ContentBlocker {
             let date = (found[.modificationDate] as? Date)?.timeIntervalSinceReferenceDate ?? 0
             return "\(size)@\(date)"
         }
-        return [file(Bundle.main.executableURL), ProcessInfo.processInfo.operatingSystemVersionString]
+        var app = file(Bundle.main.executableURL)
+        #if DEBUG
+        // A debug build keeps its code next to an executable that stays the same.
+        app += " " + file(Bundle.main.executableURL?.appendingPathExtension("debug.dylib"))
+        #endif
+        return [app, ProcessInfo.processInfo.operatingSystemVersionString]
             + lists.map { list in
                 let bundled = list.assetName.flatMap { Bundle.main.url(forResource: $0, withExtension: "txt") }
                 return "\(list.id) \(file(bundled)) \(file(downloadedFile(list)))"
