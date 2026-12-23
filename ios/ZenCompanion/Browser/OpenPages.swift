@@ -363,6 +363,9 @@ final class OpenPagesStore: MiniBrowserPageHost {
     @ObservationIgnored private let closedPages: ClosedPagesStore
     /// Page ids in the order the address bar swipes through, while switching.
     private var switchingOrder: [String]?
+    /// What it was before a swipe back to an opener moved that one.
+    private var orderBeforeReturning: [String]?
+    @ObservationIgnored private var isReturning = false
     @ObservationIgnored private var switchingRelease: Task<Void, Never>?
     @ObservationIgnored private let makeModel: @MainActor (URL?) -> MiniBrowserModel
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
@@ -547,6 +550,27 @@ final class OpenPagesStore: MiniBrowserPageHost {
         if switchingOrder == nil { switchingOrder = recencyTabs.map(\.id) }
     }
 
+    /// A swipe back from a page to the one that opened it: that one stands
+    /// right before it for as long as the swipe goes, wherever it was used last.
+    func beginReturning(from id: String, to openerID: String) {
+        switchingRelease?.cancel()
+        guard let leaving = tabID(for: id), let opener = tabID(for: openerID), leaving != opener else { return }
+        var order = deckTabs.map(\.id).filter { $0 != opener }
+        order.insert(opener, at: order.firstIndex(of: leaving) ?? order.endIndex)
+        orderBeforeReturning = switchingOrder
+        isReturning = true
+        switchingOrder = order
+    }
+
+    /// The swipe back let go too early: the tabs stand as they did before it,
+    /// unless something else has settled their order since.
+    func cancelReturning() {
+        guard isReturning else { return }
+        isReturning = false
+        switchingOrder = orderBeforeReturning
+        orderBeforeReturning = nil
+    }
+
     /// A swipe ended. A page stayed on for a moment becomes the most recent
     /// one, the way a running app moves to the front once it has been used.
     func finishSwitching(after delay: Duration = .seconds(3)) {
@@ -565,6 +589,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
     func releaseSwitchingOrder() {
         switchingRelease?.cancel()
         switchingOrder = nil
+        isReturning = false
     }
 
     // MARK: - Opening and switching

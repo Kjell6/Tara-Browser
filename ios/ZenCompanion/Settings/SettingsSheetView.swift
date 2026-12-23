@@ -1067,8 +1067,8 @@ private struct EssentialsSettingsPage: View {
     }
 }
 
-/// Tabs: how open tabs are arranged in the switcher, and how long they stay
-/// before they are closed.
+/// Tabs: how open tabs are arranged in the switcher, how long they stay before
+/// they are closed, and whether a long press on a link previews it.
 private struct TabsSettingsPage: View {
     @Bindable var model: SettingsModel
     let scheme: ColorScheme
@@ -1090,9 +1090,17 @@ private struct TabsSettingsPage: View {
                 KeptPageLifetimeCard(lifetime: $model.keptPageLifetime, scheme: scheme)
             }
 
-            SettingsSection(title: "settings.private_tabs", scheme: scheme) {
-                PrivateTabLockRows(scheme: scheme)
-                    .groupedCard(scheme)
+            SettingsSection(title: "settings.links", scheme: scheme) {
+                VStack(spacing: 0) {
+                    SettingsToggleRow(
+                        title: "settings.link_previews",
+                        systemImage: "eye",
+                        scheme: scheme,
+                        subtitle: "settings.link_previews.subtitle",
+                        isOn: $model.linkPreviews
+                    )
+                }
+                .groupedCard(scheme)
             }
         }
     }
@@ -1192,7 +1200,7 @@ private struct PrivateTabLockRow: View {
     }
 }
 
-/// Global Site Settings: how every site is displayed, translated and opened,
+/// Global Site Settings: how every site is displayed and translated,
 /// and clearing what websites stored.
 private struct GlobalSiteSettingsPage: View {
     @Bindable var model: SettingsModel
@@ -1273,19 +1281,6 @@ private struct GlobalSiteSettingsPage: View {
                 SettingsSection(title: "settings.translation", scheme: scheme) {
                     TranslationSettingsBlock(model: model, scheme: scheme)
                 }
-            }
-
-            SettingsSection(title: "settings.links", scheme: scheme) {
-                VStack(spacing: 0) {
-                    SettingsToggleRow(
-                        title: "settings.link_previews",
-                        systemImage: "eye",
-                        scheme: scheme,
-                        subtitle: "settings.link_previews.subtitle",
-                        isOn: $model.linkPreviews
-                    )
-                }
-                .groupedCard(scheme)
             }
 
             SettingsSection(title: "settings.website_data", scheme: scheme) {
@@ -1459,14 +1454,19 @@ private struct TranslationLanguageOption: Identifiable, Equatable {
     var id: String { code }
 }
 
-/// Privacy & Blocking: HTTPS-only mode and the blocking switches for every site. Clearing what
-/// websites stored lives on Global Site Settings.
+/// Privacy & Blocking: the lock on private tabs, the blocking switches for every
+/// site and HTTPS-only mode. Clearing what websites stored lives on Global Site Settings.
 private struct PrivacySettingsPage: View {
     @Bindable var model: SettingsModel
     let scheme: ColorScheme
 
     var body: some View {
         SettingsSubpage(title: "settings.privacy_blocking", scheme: scheme) {
+            SettingsSection(title: "settings.privacy", scheme: scheme) {
+                PrivateTabLockRows(scheme: scheme)
+                    .groupedCard(scheme)
+            }
+
             SettingsSection(title: "settings.blocking", scheme: scheme) {
                 ContentBlockingSettingsView(scheme: scheme) {
                     SettingsSubpage(title: "blocking.regional", scheme: scheme) {

@@ -286,6 +286,59 @@ final class OpenPagesTests: XCTestCase {
         XCTAssertEqual(pages.deckOrder.last?.id, second.id)
     }
 
+    func testSwipingBackToAnOpenerFindsItRightBefore() {
+        let pages = store()
+        let opener = pages.open(url: a)
+        let other = pages.open(url: b)
+        let linked = pages.open(url: c)
+        linked.openerID = opener.id
+        XCTAssertEqual(pages.neighbours.previous?.id, other.id)
+
+        pages.beginReturning(from: linked.id, to: opener.id)
+        XCTAssertEqual(pages.neighbours.previous?.id, opener.id)
+
+        // Let go too early: the tab before is the one it was.
+        pages.cancelReturning()
+        XCTAssertEqual(pages.neighbours.previous?.id, other.id)
+
+        pages.beginReturning(from: linked.id, to: opener.id)
+        pages.activate(opener.id)
+        pages.close(linked.id)
+        pages.releaseSwitchingOrder()
+        XCTAssertEqual(pages.active?.id, opener.id)
+        XCTAssertEqual(pages.deckOrder.map(\.id), [other.id, opener.id])
+    }
+
+    func testACancelledReturnKeepsTheOrderOfASwitchInProgress() {
+        let pages = store()
+        let opener = pages.open(url: a)
+        let other = pages.open(url: b)
+        let linked = pages.open(url: c)
+        pages.beginSwitching()
+        pages.activate(other.id)
+        pages.activate(linked.id)
+        let frozen = pages.deckOrder.map(\.id)
+
+        pages.beginReturning(from: linked.id, to: opener.id)
+        XCTAssertNotEqual(pages.deckOrder.map(\.id), frozen)
+        pages.cancelReturning()
+        XCTAssertEqual(pages.deckOrder.map(\.id), frozen)
+
+        // Settled meanwhile, the old order does not come back.
+        pages.beginReturning(from: linked.id, to: opener.id)
+        pages.releaseSwitchingOrder()
+        pages.activate(opener.id)
+        pages.cancelReturning()
+        XCTAssertEqual(pages.deckOrder.last?.id, opener.id)
+    }
+
+    func testAReturnSwipeCompletesPastHalfOrWhenThrown() {
+        XCTAssertTrue(ReturnSwipe.completes(translation: 210, velocity: 0, width: 400))
+        XCTAssertTrue(ReturnSwipe.completes(translation: 60, velocity: 900, width: 400))
+        XCTAssertFalse(ReturnSwipe.completes(translation: 60, velocity: 0, width: 400))
+        XCTAssertFalse(ReturnSwipe.completes(translation: 300, velocity: -500, width: 400))
+    }
+
     func testAMovedPageKeepsItsPlaceAcrossARestart() {
         let directory = tempDirectory()
         let pages = store(directory: directory)
