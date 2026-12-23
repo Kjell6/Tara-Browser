@@ -330,10 +330,7 @@ internal fun SettingsSearchBody(
         ZenListGroup {
             ZenSwitchListItem(
                 headline = stringResource(R.string.settings_image_search),
-                supportingText = stringResource(
-                    R.string.settings_image_search_footer,
-                    preferences.searchEngine.displayName,
-                ),
+                supportingText = stringResource(R.string.settings_image_search_footer),
                 icon = Icons.Outlined.ImageSearch,
                 checked = preferences.imageSearch,
                 onCheckedChange = onSetImageSearch,

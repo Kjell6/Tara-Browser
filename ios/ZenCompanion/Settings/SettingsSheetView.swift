@@ -808,7 +808,7 @@ private struct SearchSettingsPage: View {
                     title: "settings.image_search",
                     systemImage: "photo.badge.magnifyingglass",
                     scheme: scheme,
-                    subtitle: "settings.image_search.footer \(model.selectedSearchEngine.displayName)",
+                    subtitle: "settings.image_search.footer",
                     isOn: $imageSearch
                 )
                 .groupedCard(scheme)

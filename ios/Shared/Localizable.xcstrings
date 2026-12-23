@@ -3601,13 +3601,13 @@
         }
       }
     },
-    "settings.image_search.footer %@": {
+    "settings.image_search.footer": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Adds a button to the search field. The image you pick is sent to %@. (Experimental)"
+            "value": "Adds an image search button (Experimental)"
           }
         }
       }
