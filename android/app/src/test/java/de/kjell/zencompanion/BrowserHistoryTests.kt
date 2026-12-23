@@ -3,6 +3,7 @@ package de.kjell.zencompanion
 import de.kjell.zencompanion.data.BrowserVisit
 import de.kjell.zencompanion.data.SearchSuggestions
 import de.kjell.zencompanion.data.cleanedHistory
+import de.kjell.zencompanion.data.hasWordStartingWith
 import de.kjell.zencompanion.data.historyAddress
 import de.kjell.zencompanion.data.searchVisits
 import de.kjell.zencompanion.data.visitSuggestions
@@ -12,6 +13,7 @@ import de.kjell.zencompanion.ui.screens.dayOf
 import java.util.Calendar
 import java.util.TimeZone
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -142,6 +144,18 @@ class BrowserHistoryTests {
         val visits = emptyList<BrowserVisit>().with("https://example.com/", "Example")
         assertTrue(visitSuggestions(visits, "example", current = "https://example.com/").isEmpty())
         assertTrue(visitSuggestions(visits, "   ").isEmpty())
+    }
+
+    @Test
+    fun aTypedWordOnlyMatchesTheStartOfAWord() {
+        assertTrue(hasWordStartingWith("rezension: zen", "zen"))
+        assertTrue(hasWordStartingWith("foo_bar", "bar"))
+        assertTrue(hasWordStartingWith("über-news", "über"))
+        assertFalse(hasWordStartingWith("rezension", "zen"))
+        assertFalse(hasWordStartingWith("2zen", "zen"))
+        // A letter outside the basic plane is one letter, not two halves.
+        assertFalse(hasWordStartingWith("\uD835\uDC9Czen", "zen"))
+        assertFalse(hasWordStartingWith("", "zen"))
     }
 
     @Test

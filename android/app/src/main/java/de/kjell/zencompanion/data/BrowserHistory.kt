@@ -88,10 +88,14 @@ internal fun withVisit(
  */
 internal fun cleanedHistory(visits: List<BrowserVisit>): List<BrowserVisit>? {
     val cleaned = mutableListOf<BrowserVisit>()
+    // Where each address went: the list holds thousands, and searching it anew
+    // for every entry made reading the history quadratic.
+    val places = HashMap<String, Int>(visits.size * 2)
     visits.forEach { visit ->
         val address = historyAddress(visit.url) ?: return@forEach
-        val at = cleaned.indexOfFirst { it.url == address }
-        if (at < 0) {
+        val at = places[address]
+        if (at == null) {
+            places[address] = cleaned.size
             cleaned += visit.copy(url = address)
             return@forEach
         }
@@ -142,9 +146,34 @@ private fun typedWords(text: String): List<String> {
     return tokens(value)
 }
 
+/** A letter or number, exactly what [NON_WORD_CHARACTERS] leaves standing. */
+private fun isWordCharacter(codePoint: Int): Boolean = when (Character.getType(codePoint).toByte()) {
+    Character.UPPERCASE_LETTER, Character.LOWERCASE_LETTER, Character.TITLECASE_LETTER,
+    Character.MODIFIER_LETTER, Character.OTHER_LETTER,
+    Character.DECIMAL_DIGIT_NUMBER, Character.LETTER_NUMBER, Character.OTHER_NUMBER,
+    -> true
+    else -> false
+}
+
+/**
+ * Whether a word of [text] starts with [word]; both lowercase, [word] one of
+ * [tokens]. Looks for the word first and at what stands before it after that:
+ * cutting every title and address into words, thousands of pages per typed
+ * letter, held up the keyboard.
+ */
+internal fun hasWordStartingWith(text: String, word: String): Boolean {
+    var at = text.indexOf(word)
+    while (at >= 0) {
+        if (at == 0 || !isWordCharacter(text.codePointBefore(at))) return true
+        at = text.indexOf(word, at + 1)
+    }
+    return false
+}
+
 private fun BrowserVisit.isCloseMatch(typed: List<String>): Boolean {
-    val pageWords = tokens(title) + tokens(displayAddress.substringBefore('?'))
-    return typed.all { word -> pageWords.any { it.startsWith(word) } }
+    val name = title.lowercase()
+    val address = displayAddress.substringBefore('?').lowercase()
+    return typed.all { word -> hasWordStartingWith(name, word) || hasWordStartingWith(address, word) }
 }
 
 /**
