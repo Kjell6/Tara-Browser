@@ -58,6 +58,8 @@ targets:
         UILaunchScreen: {}
         CFBundleDevelopmentRegion: en
         ITSAppUsesNonExemptEncryption: false
+        # Empty in every archive, see Config/Signing.xcconfig.
+        TestLabel: "$(SHOWN_TEST_LABEL)"
         # Tips are consumables; this keeps them in the purchase history (iOS 18+),
         # so the supporter icons can be found again on a new phone.
         SKIncludeConsumableInAppPurchaseHistory: true

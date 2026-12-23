@@ -27,6 +27,13 @@ release APKs are `Tara-Browser-<version>.apk`, signed with the same key.
 - `ios/ZenCompanion.xcodeproj` is hand-maintained: `xcodegen` only when files or
   targets change.
 
+## Test label
+
+Every build for the maintainer's iPhone or emulator shows in the tab switcher
+which feature it is for: `TEST_LABEL = Tab Groups` in `test-label.xcconfig` at
+the repo root (gitignored). Always the overall feature in one to three words,
+never the detail being worked on: "Tab Groups", not "Tab Groups Animation".
+
 ## Testing
 
 Run the full test suite only once a piece of work is complete:

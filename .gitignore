@@ -19,6 +19,7 @@ Package.resolved
 # Secrets / local state
 *.entitlements.bak
 ios/Config/Team.local.xcconfig
+test-label.xcconfig
 *.p8
 *.mobileprovision
 credentials.env

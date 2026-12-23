@@ -1,6 +1,7 @@
 package de.kjell.zencompanion.ui.screens
 
 import androidx.compose.material3.FilledTonalIconButton
+import de.kjell.zencompanion.BuildConfig
 import de.kjell.zencompanion.ui.browser.rememberImageSearchPicker
 import de.kjell.zencompanion.ui.browser.PlaybackWebView
 import de.kjell.zencompanion.ui.browser.ImageSearchOutcome
@@ -1433,6 +1434,18 @@ fun MiniBrowserScreen(
                         .align(Alignment.TopEnd)
                         .statusBarsPadding()
                         .padding(top = 8.dp, end = 16.dp)
+                        .zIndex(4f)
+                        .graphicsLayer { alpha = if (excludedCardId != null) 1f - newPageFade.value else 1f },
+                )
+            }
+            if (BuildConfig.TEST_LABEL.isNotEmpty() && deckSettled) {
+                TestLabelPill(
+                    label = BuildConfig.TEST_LABEL,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .statusBarsPadding()
+                        // Clear of the gear, however long the label is.
+                        .padding(top = 8.dp, start = 16.dp, end = 16.dp + DockSide + 12.dp)
                         .zIndex(4f)
                         .graphicsLayer { alpha = if (excludedCardId != null) 1f - newPageFade.value else 1f },
                 )

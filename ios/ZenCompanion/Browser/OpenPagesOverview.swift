@@ -550,6 +550,16 @@ struct OpenPagesOverview: View {
                     .opacity(contentOpacity)
             }
         }
+        .overlay(alignment: .topLeading) {
+            if let label = Self.testLabel, reveal > 0.99 {
+                testLabelPill(label)
+                    .padding(.top, 8)
+                    .padding(.leading, 20)
+                    // Clear of the gear, however long the label is.
+                    .padding(.trailing, 20 + MiniBrowserChromeMetrics.overviewDockHeight + 12)
+                    .opacity(contentOpacity)
+            }
+        }
         .onChange(of: pages.tabs.map(\.id)) { _, _ in
             // A page can go without passing through `close`: a popup that
             // closes itself, a page that expires. The deck must rest on a
@@ -1483,6 +1493,31 @@ struct OpenPagesOverview: View {
         .buttonStyle(PressedButtonStyle())
         .accessibilityLabel(Text("Settings"))
         .accessibilityHidden(spacesDrawer?.isOpen == true)
+    }
+
+    // MARK: - Test label
+
+    /// The feature this build is for, from `test-label.xcconfig`. Archives
+    /// never carry one, so store builds show nothing.
+    private static let testLabel: String? = {
+        #if DEBUG
+        if StoreScreenshots.scene != nil { return nil }
+        #endif
+        let label = Bundle.main.object(forInfoDictionaryKey: "TestLabel") as? String
+        return label?.isEmpty == false ? label : nil
+    }()
+
+    /// Across from the gear and centred on it; touches go through it.
+    private func testLabelPill(_ label: String) -> some View {
+        Text(verbatim: label)
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(Palette.ink(scheme))
+            .lineLimit(1)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .floatingGlassCapsule()
+            .frame(height: MiniBrowserChromeMetrics.overviewDockHeight)
+            .allowsHitTesting(false)
     }
 
     // MARK: - Empty

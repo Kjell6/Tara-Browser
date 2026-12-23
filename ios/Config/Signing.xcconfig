@@ -4,3 +4,10 @@ DEVELOPMENT_TEAM = MZ89AMTG8Z
 // Building for a device with your own team: copy Team.local.xcconfig.example
 // (gitignored). Included last, so it wins over the line above.
 #include? "Team.local.xcconfig"
+
+// The feature under test, shown in the tab switcher (AGENTS.md, "Test label").
+// An archive's action is "install", not "build", so nothing that can reach
+// TestFlight or the App Store ever carries it.
+#include? "../../test-label.xcconfig"
+TEST_LABEL_FOR_build = $(TEST_LABEL)
+SHOWN_TEST_LABEL = $(TEST_LABEL_FOR_$(ACTION))
