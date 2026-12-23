@@ -699,6 +699,120 @@ final class OpenPagesTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
     }
 
+    // MARK: - Keep tab open
+
+    private func dayPreferences() -> FakePreferences {
+        let preferences = FakePreferences()
+        preferences.setString(KeptPageLifetime.day.rawValue, PreferenceKeys.keptPageLifetime, scope: .standard)
+        return preferences
+    }
+
+    func testATabKeptOpenOutlivesTheLifetimeAcrossARestart() throws {
+        let directory = tempDirectory()
+        let preferences = dayPreferences()
+        var clock = Date(timeIntervalSince1970: 1_000_000)
+        let pages = store(directory: directory, preferences: preferences, now: { clock })
+        let page = pages.open(url: a)
+        pages.setStaysOpen(true, tab: try XCTUnwrap(pages.tabs.first))
+        pages.endBrowserSession()
+
+        clock += 100 * 86_400
+        let reopened = store(directory: directory, preferences: preferences, now: { clock })
+        reopened.closeExpired()
+        XCTAssertEqual(reopened.pages.map(\.id), [page.id])
+        XCTAssertTrue(try XCTUnwrap(reopened.tabs.first).staysOpen)
+
+        reopened.setStaysOpen(false, tab: try XCTUnwrap(reopened.tabs.first))
+        reopened.closeExpired()
+        XCTAssertTrue(reopened.pages.isEmpty)
+    }
+
+    func testCloseAllSparesTabsKeptOpen() throws {
+        let directory = tempDirectory()
+        let pages = store(directory: directory)
+        let kept = pages.open(url: a)
+        pages.setStaysOpen(true, tab: try XCTUnwrap(pages.tabs.first))
+        _ = pages.open(url: b)
+        _ = pages.open(url: c)
+
+        pages.closeAll()
+
+        XCTAssertEqual(pages.pages.map(\.id), [kept.id])
+        XCTAssertEqual(pages.activeID, kept.id)
+        XCTAssertEqual(store(directory: directory).pages.map(\.id), [kept.id])
+    }
+
+    func testATabKeptOpenStillClosesByHand() throws {
+        let pages = store()
+        let page = pages.open(url: a)
+        pages.setStaysOpen(true, tab: try XCTUnwrap(pages.tabs.first))
+
+        pages.close(page.id)
+
+        XCTAssertTrue(pages.pages.isEmpty)
+    }
+
+    func testPinningATabKeptOpenLeavesItOpen() throws {
+        let pages = store()
+        let page = pages.open(url: a)
+        pages.setStaysOpen(true, tab: try XCTUnwrap(pages.tabs.first))
+
+        pages.pageWasPinned(page.model, url: a)
+        pages.endBrowserSession()
+
+        XCTAssertTrue(page.isKept)
+        XCTAssertEqual(pages.pages.map(\.id), [page.id])
+    }
+
+    func testASplitIsKeptOpenAsOneTab() throws {
+        var clock = Date(timeIntervalSince1970: 1_000_000)
+        let pages = store(preferences: dayPreferences(), now: { clock })
+        let first = pages.open(url: a)
+        let second = pages.open(url: b)
+        _ = pages.makeSplit(firstID: first.id, secondID: second.id)
+        pages.setStaysOpen(true, tab: try XCTUnwrap(pages.tabs.first))
+        pages.endBrowserSession()
+
+        clock += 10 * 86_400
+        pages.closeExpired()
+        pages.closeAll()
+
+        XCTAssertEqual(Set(pages.pages.map(\.id)), [first.id, second.id])
+        XCTAssertEqual(pages.splits.count, 1)
+    }
+
+    func testAPageJoiningATabKeptOpenIsKeptWithIt() throws {
+        let directory = tempDirectory()
+        let pages = store(directory: directory)
+        let kept = pages.open(url: a)
+        pages.setStaysOpen(true, tab: try XCTUnwrap(pages.tabs.first))
+        let joining = pages.open(url: b)
+
+        _ = pages.makeSplit(firstID: kept.id, secondID: joining.id)
+
+        let reopened = store(directory: directory)
+        XCTAssertEqual(Set(reopened.pages.map(\.id)), [kept.id, joining.id])
+        XCTAssertEqual(reopened.splits.count, 1)
+
+        // Its own mark, not only its other half's.
+        _ = reopened.close(kept.id)
+        XCTAssertEqual(reopened.page(joining.id)?.staysOpen, true)
+    }
+
+    func testKeepTabOpenIsOfferedOnlyWhereItActs() throws {
+        let preferences = dayPreferences()
+        let pages = store(preferences: preferences)
+        _ = pages.open(url: a)
+        XCTAssertTrue(pages.offersKeepOpen(for: try XCTUnwrap(pages.tabs.first)))
+
+        preferences.setString(KeptPageLifetime.never.rawValue, PreferenceKeys.keptPageLifetime, scope: .standard)
+        XCTAssertFalse(pages.offersKeepOpen(for: try XCTUnwrap(pages.tabs.first)))
+
+        // Still there to be turned off again.
+        pages.setStaysOpen(true, tab: try XCTUnwrap(pages.tabs.first))
+        XCTAssertTrue(pages.offersKeepOpen(for: try XCTUnwrap(pages.tabs.first)))
+    }
+
     // MARK: - Last tab
 
     func testReopenLastUsedBringsBackThePageOnScreenLast() {

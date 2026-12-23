@@ -4754,6 +4754,16 @@
         }
       }
     },
+    "kept.close_all_message_kept_open": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "They are removed from this phone. Tabs kept open and tabs in your spaces stay."
+          }
+        }
+      }
+    },
     "kept.close_all_title": {
       "localizations": {
         "en": {
@@ -4769,7 +4779,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Close page"
+            "value": "Close tab"
           }
         }
       }
@@ -4820,6 +4830,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "New Page"
+          }
+        }
+      }
+    },
+    "kept.keep_open": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep tab open"
+          }
+        }
+      }
+    },
+    "kept.kept_open": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kept open"
           }
         }
       }
