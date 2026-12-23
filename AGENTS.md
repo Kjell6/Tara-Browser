@@ -21,6 +21,7 @@ release APKs are `Tara-Browser-<version>.apk`, signed with the same key.
 - Platform parity: a feature change lands on iOS and Android in the same piece
   of work.
 - English only, no localizations.
+- UI proposals (HTML pages, mockups) must look like the real, current app.
 - Store releases only on the maintainer's explicit go for that release, with
   the scripts in `docs/release.md` (they upload the build, What's New
   and the App Review notes, nothing else). Never keystores, `.p8` files or store credentials in git.
