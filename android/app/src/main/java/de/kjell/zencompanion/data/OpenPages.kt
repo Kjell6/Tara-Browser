@@ -550,8 +550,18 @@ class OpenPagesStore(
             old.firstId == firstId || old.secondId == firstId ||
                 old.firstId == secondId || old.secondId == secondId
         } + split
+        // A tab kept open that takes a page in keeps that one too: the split is
+        // one tab, and it has to come back whole.
+        val staysOpen = page(firstId)?.staysOpen == true || page(secondId)?.staysOpen == true
         change(splits = nextSplits) { pages ->
-            pages.map { if (it.id in onScreen) it.copy(lastUsedAt = at) else it }
+            pages.map { page ->
+                val used = if (page.id in onScreen) page.copy(lastUsedAt = at) else page
+                if (staysOpen && (page.id == firstId || page.id == secondId)) {
+                    used.copy(staysOpen = true, keptAt = page.keptAt ?: at)
+                } else {
+                    used
+                }
+            }
         }
         activate(secondId)
         return split

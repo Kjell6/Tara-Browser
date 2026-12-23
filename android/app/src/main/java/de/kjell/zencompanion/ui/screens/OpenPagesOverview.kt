@@ -2520,7 +2520,7 @@ private fun PageCardMenu(
         val showsPin = hasUrl && canPin
         // Each row only where it can act, and no group without a row.
         val groups = listOf(
-            listOfNotNull(CardMenuRow.SHARE.takeIf { hasUrl }),
+            listOfNotNull(CardMenuRow.SHARE.takeIf { hasUrl && !locked }),
             listOfNotNull(
                 CardMenuRow.PIN.takeIf { showsPin },
                 CardMenuRow.BOOKMARK.takeIf { hasUrl && showsBookmark },

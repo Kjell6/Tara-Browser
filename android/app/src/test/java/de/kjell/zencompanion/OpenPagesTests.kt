@@ -668,6 +668,20 @@ class OpenPagesTests {
     }
 
     @Test
+    fun aPageJoiningATabKeptOpenIsKeptWithIt() {
+        val pages = store()
+        val kept = pages.open(a)
+        pages.setStaysOpen(pages.tabs().single(), true)
+        val joining = pages.open(b)
+
+        pages.makeSplit(kept.id, joining.id)
+
+        val reopened = store()
+        assertEquals(setOf(kept.id, joining.id), reopened.pages.value.map { it.id }.toSet())
+        assertEquals(1, reopened.splits.value.size)
+    }
+
+    @Test
     fun closeAllLeavesNothingOnDisk() {
         val dir = java.io.File(folder.root, "pages")
         val pages = store(dir)

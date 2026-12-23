@@ -1544,11 +1544,14 @@ struct OpenPagesOverview: View {
     private func menu(for tab: OpenTab) -> some View {
         let page = tab.page(pages.activeID) ?? tab.primary
         if let url = page.url {
-            SwiftUI.ShareLink(item: url) {
-                Label {
-                    Text("browser.share")
-                } icon: {
-                    Image(systemName: "square.and.arrow.up")
+            // A locked private card gives nothing away, its address included.
+            if !PrivateTabLock.shared.isLocked(page: page.model.privateLockID) {
+                SwiftUI.ShareLink(item: url) {
+                    Label {
+                        Text("browser.share")
+                    } icon: {
+                        Image(systemName: "square.and.arrow.up")
+                    }
                 }
             }
 
@@ -1696,7 +1699,8 @@ struct OpenPagesOverview: View {
                 )
                 AppServices.haptics.pinSucceeded()
                 // The tab as it is now: a split may have come apart meanwhile.
-                guard let current = pages.tab(containing: page.id) else { return }
+                // One that is kept open stays beside its pin.
+                guard let current = pages.tab(containing: page.id), !current.staysOpen else { return }
                 if current.isSplit {
                     // Only the saved half goes; the other stays as a tab.
                     withAnimation(.spring(duration: 0.34, bounce: 0)) { _ = pages.close(page.id) }

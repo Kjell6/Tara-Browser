@@ -781,6 +781,20 @@ final class OpenPagesTests: XCTestCase {
         XCTAssertEqual(pages.splits.count, 1)
     }
 
+    func testAPageJoiningATabKeptOpenIsKeptWithIt() throws {
+        let directory = tempDirectory()
+        let pages = store(directory: directory)
+        let kept = pages.open(url: a)
+        pages.setStaysOpen(true, tab: try XCTUnwrap(pages.tabs.first))
+        let joining = pages.open(url: b)
+
+        _ = pages.makeSplit(firstID: kept.id, secondID: joining.id)
+
+        let reopened = store(directory: directory)
+        XCTAssertEqual(Set(reopened.pages.map(\.id)), [kept.id, joining.id])
+        XCTAssertEqual(reopened.splits.count, 1)
+    }
+
     func testKeepTabOpenIsOfferedOnlyWhereItActs() throws {
         let preferences = dayPreferences()
         let pages = store(preferences: preferences)

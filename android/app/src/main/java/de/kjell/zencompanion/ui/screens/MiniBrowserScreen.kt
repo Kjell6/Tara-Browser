@@ -1397,7 +1397,8 @@ fun MiniBrowserScreen(
                                     }
                                     Haptics.perform(context, Haptics.Kind.CONFIRM)
                                     // Of a split only the saved half goes; the other stays as a tab.
-                                    pages.close(page.id)
+                                    // A tab that is kept open stays beside its pin.
+                                    if (pages.store.tabContaining(page.id)?.staysOpen != true) pages.close(page.id)
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (e: Exception) {

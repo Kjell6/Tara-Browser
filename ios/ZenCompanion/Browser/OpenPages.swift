@@ -798,6 +798,15 @@ final class OpenPagesStore: MiniBrowserPageHost {
         }
         let split = OpenSplit(id: UUID().uuidString, firstID: firstID, secondID: secondID)
         splits.append(split)
+        // A tab kept open that takes a page in keeps that one too: the split
+        // is one tab, and it has to come back whole.
+        let halves = [firstID, secondID].compactMap { page($0) }
+        if halves.contains(where: \.staysOpen) {
+            for half in halves {
+                half.staysOpen = true
+                keep(half)
+            }
+        }
         activate(secondID)
         // A page on screen that lost its half to the new split went to the
         // background without `activate` seeing it: its tab was split up first.
