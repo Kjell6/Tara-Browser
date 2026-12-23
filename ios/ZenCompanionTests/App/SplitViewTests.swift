@@ -434,7 +434,7 @@ final class SplitViewTests: XCTestCase {
         let hidden = pages.open(url: c)
         _ = pages.makeSplit(firstID: first.id, secondID: second.id)
 
-        XCTAssertFalse(pages.pageProcessDidTerminate(first.model), "It is on screen: its error panel has to show")
+        XCTAssertFalse(pages.pageProcessDidTerminate(first.model), "It is on screen: it has to come back there")
         XCTAssertFalse(pages.pageProcessDidTerminate(second.model))
         XCTAssertTrue(pages.pageProcessDidTerminate(hidden.model))
     }

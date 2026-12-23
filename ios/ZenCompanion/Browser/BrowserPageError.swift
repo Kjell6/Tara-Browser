@@ -71,3 +71,28 @@ enum BrowserPageError: Equatable {
         return canGoBack ? .goBack : .dismiss
     }
 }
+
+/// Whether a page whose web process ended comes back by itself.
+///
+/// The system ends web processes routinely while the app is away, whenever the
+/// app in front needs their memory. That says nothing about the page, so it
+/// loads again. Only a page that dies again soon after, with the reader in
+/// front of it, is broken: it stays down and says so.
+struct PageProcessRecovery {
+    static let window: TimeInterval = 60
+
+    private var lastRecoveredAt: Date?
+
+    /// True when the page should load again; counts as that attempt.
+    mutating func shouldRecover(now: Date = Date()) -> Bool {
+        if let last = lastRecoveredAt, now.timeIntervalSince(last) < Self.window { return false }
+        lastRecoveredAt = now
+        return true
+    }
+
+    /// The app left the screen: what ends the process from here on is the
+    /// system making room, not the page.
+    mutating func appDidEnterBackground() {
+        lastRecoveredAt = nil
+    }
+}

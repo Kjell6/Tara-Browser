@@ -797,12 +797,14 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
             let y = Self.pageScrollY(scrollView)
             let viewport = scrollView.bounds.height
             let content = scrollView.contentSize.height
+            let offset = scrollView.contentOffset.y
             // Read here: the drag has ended by the time the hop below runs.
             let byReader = MiniBrowserBarScroll.isReaderScroll(
                 isDragging: scrollView.isDragging,
                 isDecelerating: scrollView.isDecelerating
             )
             DispatchQueue.main.async {
+                if byReader { self?.model?.readerDidScroll(to: offset) }
                 self?.updateBarVisibility(
                     scrollY: y,
                     viewport: viewport,
@@ -1208,6 +1210,7 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        navigationInFlight = false
         DispatchQueue.main.async {
             self.model?.isLoading = false
             self.finishRefresh()

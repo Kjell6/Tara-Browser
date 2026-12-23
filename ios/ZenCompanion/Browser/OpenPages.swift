@@ -1603,6 +1603,13 @@ final class OpenPagesStore: MiniBrowserPageHost {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.didEnterBackground() }
         })
+        // Active too: the app still counts as in the background while it is on
+        // its way back, and a process can be reported gone in just that moment.
+        for name in [UIApplication.willEnterForegroundNotification, UIApplication.didBecomeActiveNotification] {
+            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.recoverLostPages() }
+            })
+        }
         observers.append(center.addObserver(
             forName: PrivateTabLock.didLock,
             object: nil,
@@ -1632,8 +1639,16 @@ final class OpenPagesStore: MiniBrowserPageHost {
             saveIfItStays(page)
             if isOnScreen(page) { page.lastUsedAt = now() }
             saveHistory(of: page)
+            page.model.appDidEnterBackground()
         }
+        peek?.appDidEnterBackground()
         persist()
+    }
+
+    /// Pages whose web process the system ended meanwhile load again.
+    private func recoverLostPages() {
+        for page in pages { page.model.appWillEnterForeground() }
+        peek?.appWillEnterForeground()
     }
 
     // MARK: - Files

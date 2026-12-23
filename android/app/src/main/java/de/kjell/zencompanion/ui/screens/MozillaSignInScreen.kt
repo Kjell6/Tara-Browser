@@ -8,6 +8,7 @@ import android.os.Looper
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebStorage
@@ -35,6 +36,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -452,6 +455,9 @@ fun MozillaSignInScreen(
     var errorRes by remember { mutableStateOf<Int?>(null) }
     var errorText by remember { mutableStateOf<String?>(null) }
     var unverifiedHint by remember { mutableStateOf(false) }
+    // A renderer that ends takes its view with it; a new key builds a fresh one.
+    var viewGeneration by remember { mutableIntStateOf(0) }
+    var lostView by remember { mutableStateOf<WebView?>(null) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val cancelText = stringResource(R.string.common_cancel)
@@ -518,106 +524,122 @@ fun MozillaSignInScreen(
         }
 
         Box(Modifier.weight(1f)) {
-            AndroidView(
-                factory = { context ->
-                    // Per-WebView handshake secret: the JavascriptInterface is
-                    // reachable from every frame, so bridge messages must carry
-                    // this nonce to be accepted by the native side.
-                    val bridgeNonce = UUID.randomUUID().toString()
-                    WebView(context).apply {
-                        layoutParams = ViewGroup.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                        )
-                        setBackgroundColor(Color.TRANSPARENT)
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        settings.userAgentString = FxAWeb.firefoxDesktopUA
-                        addJavascriptInterface(
-                            object {
-                                @JavascriptInterface
-                                fun fxa(json: String) {
-                                    Handler(Looper.getMainLooper()).post {
-                                        val body = runCatching { JSONObject(json) }.getOrNull() ?: return@post
-                                        // Silent drop: anything that did not come
-                                        // from the injected bridge JS is hostile.
-                                        if (body.optString("znonce") != bridgeNonce) return@post
-                                        if (body.optString("command") == "zencompanion:unverified") {
-                                            unverifiedHint = true
-                                            return@post
-                                        }
-                                        parseBridgeMessage(json)?.let { login ->
-                                            unverifiedHint = false
-                                            pending = login
-                                            // Port of iOS behavior: the sheet closes
-                                            // itself as soon as the WebChannel delivers
-                                            // the login — no manual checkmark tap. The
-                                            // checkmark stays as a fallback if the
-                                            // auto-finish fails.
-                                            scope.launch { finish(login) }
+            key(viewGeneration) {
+                AndroidView(
+                    factory = { context ->
+                        // Per-WebView handshake secret: the JavascriptInterface is
+                        // reachable from every frame, so bridge messages must carry
+                        // this nonce to be accepted by the native side.
+                        val bridgeNonce = UUID.randomUUID().toString()
+                        WebView(context).apply {
+                            layoutParams = ViewGroup.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                            )
+                            setBackgroundColor(Color.TRANSPARENT)
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            settings.userAgentString = FxAWeb.firefoxDesktopUA
+                            addJavascriptInterface(
+                                object {
+                                    @JavascriptInterface
+                                    fun fxa(json: String) {
+                                        Handler(Looper.getMainLooper()).post {
+                                            val body = runCatching { JSONObject(json) }.getOrNull() ?: return@post
+                                            // Silent drop: anything that did not come
+                                            // from the injected bridge JS is hostile.
+                                            if (body.optString("znonce") != bridgeNonce) return@post
+                                            if (body.optString("command") == "zencompanion:unverified") {
+                                                unverifiedHint = true
+                                                return@post
+                                            }
+                                            parseBridgeMessage(json)?.let { login ->
+                                                unverifiedHint = false
+                                                pending = login
+                                                // Port of iOS behavior: the sheet closes
+                                                // itself as soon as the WebChannel delivers
+                                                // the login — no manual checkmark tap. The
+                                                // checkmark stays as a fallback if the
+                                                // auto-finish fails.
+                                                scope.launch { finish(login) }
+                                            }
                                         }
                                     }
+                                },
+                                "AndroidBridge",
+                            )
+                            webViewClient = object : WebViewClient() {
+                                override fun shouldOverrideUrlLoading(
+                                    view: WebView,
+                                    request: WebResourceRequest,
+                                ): Boolean {
+                                    if (FxAWeb.isSocialAuth(request.url)) return true
+                                    if (!request.isForMainFrame) return false
+                                    if (FxAWeb.isAuthOrigin(request.url)) return false
+                                    // Off-host navigations must never load inside the
+                                    // auth WebView; user-initiated ones go external.
+                                    if (request.hasGesture()) openURLExternally(view.context, request.url)
+                                    return true
                                 }
-                            },
-                            "AndroidBridge",
-                        )
-                        webViewClient = object : WebViewClient() {
-                            override fun shouldOverrideUrlLoading(
-                                view: WebView,
-                                request: WebResourceRequest,
-                            ): Boolean {
-                                if (FxAWeb.isSocialAuth(request.url)) return true
-                                if (!request.isForMainFrame) return false
-                                if (FxAWeb.isAuthOrigin(request.url)) return false
-                                // Off-host navigations must never load inside the
-                                // auth WebView; user-initiated ones go external.
-                                if (request.hasGesture()) openURLExternally(view.context, request.url)
-                                return true
-                            }
 
-                            override fun onPageStarted(
-                                view: WebView,
-                                url: String?,
-                                favicon: android.graphics.Bitmap?,
-                            ) {
-                                // Document-start bridge (port of the WKUserScript
-                                // atDocumentStart injection): answers the page's
-                                // `fxaccounts:fxa_status` WebChannel request. The
-                                // `__zencompanionBridge` guard makes re-injection a
-                                // no-op, so this is safe on every navigation.
-                                if (FxAWeb.isAuthOrigin(url)) {
-                                    view.evaluateJavascript(
-                                        FxAWeb.bridgeJS(FxAWeb.firefoxDesktopUA, bridgeNonce),
-                                        null,
-                                    )
+                                override fun onPageStarted(
+                                    view: WebView,
+                                    url: String?,
+                                    favicon: android.graphics.Bitmap?,
+                                ) {
+                                    // Document-start bridge (port of the WKUserScript
+                                    // atDocumentStart injection): answers the page's
+                                    // `fxaccounts:fxa_status` WebChannel request. The
+                                    // `__zencompanionBridge` guard makes re-injection a
+                                    // no-op, so this is safe on every navigation.
+                                    if (FxAWeb.isAuthOrigin(url)) {
+                                        view.evaluateJavascript(
+                                            FxAWeb.bridgeJS(FxAWeb.firefoxDesktopUA, bridgeNonce),
+                                            null,
+                                        )
+                                    }
+                                }
+
+                                override fun onPageFinished(view: WebView, url: String?) {
+                                    // Replay and page-constant hiding only run on the
+                                    // auth host; other pages get no bridge interaction.
+                                    if (FxAWeb.isAuthOrigin(url)) {
+                                        view.evaluateJavascript(FxAWeb.replayJS(), null)
+                                    }
+                                }
+
+                                // Reading the code in the mail app is enough for the
+                                // system to end the renderer, and unanswered that ends
+                                // the whole app. The sign-in page starts over instead.
+                                override fun onRenderProcessGone(
+                                    view: WebView,
+                                    detail: RenderProcessGoneDetail,
+                                ): Boolean {
+                                    if (FxAWeb.lastWebView === view) FxAWeb.lastWebView = null
+                                    lostView = view
+                                    viewGeneration++
+                                    return true
+                                }
+
+                                override fun onReceivedError(
+                                    view: WebView,
+                                    errorCode: Int,
+                                    description: String?,
+                                    failingUrl: String?,
+                                ) {
+                                    if (failingUrl == view.url) errorText = description
                                 }
                             }
-
-                            override fun onPageFinished(view: WebView, url: String?) {
-                                // Replay and page-constant hiding only run on the
-                                // auth host; other pages get no bridge interaction.
-                                if (FxAWeb.isAuthOrigin(url)) {
-                                    view.evaluateJavascript(FxAWeb.replayJS(), null)
-                                }
-                            }
-
-                            override fun onReceivedError(
-                                view: WebView,
-                                errorCode: Int,
-                                description: String?,
-                                failingUrl: String?,
-                            ) {
-                                if (failingUrl == view.url) errorText = description
-                            }
+                            webChromeClient = WebChromeClient()
+                            loadUrl(FxAWeb.loginURL)
+                            FxAWeb.lastWebView = this
                         }
-                        webChromeClient = WebChromeClient()
-                        loadUrl(FxAWeb.loginURL)
-                        FxAWeb.lastWebView = this
-                    }
-                },
-                update = {},
-                modifier = Modifier.fillMaxSize(),
-            )
+                    },
+                    // Only a view whose renderer ended is done with here.
+                    onRelease = { if (it === lostView) it.destroy() },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
 
             if (finishing) {
                 // Non-blocking top pill (port of the iOS "finishing" capsule):
