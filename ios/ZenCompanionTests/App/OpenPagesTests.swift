@@ -793,6 +793,10 @@ final class OpenPagesTests: XCTestCase {
         let reopened = store(directory: directory)
         XCTAssertEqual(Set(reopened.pages.map(\.id)), [kept.id, joining.id])
         XCTAssertEqual(reopened.splits.count, 1)
+
+        // Its own mark, not only its other half's.
+        _ = reopened.close(kept.id)
+        XCTAssertEqual(reopened.page(joining.id)?.staysOpen, true)
     }
 
     func testKeepTabOpenIsOfferedOnlyWhereItActs() throws {

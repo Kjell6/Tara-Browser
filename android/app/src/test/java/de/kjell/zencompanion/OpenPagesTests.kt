@@ -679,6 +679,10 @@ class OpenPagesTests {
         val reopened = store()
         assertEquals(setOf(kept.id, joining.id), reopened.pages.value.map { it.id }.toSet())
         assertEquals(1, reopened.splits.value.size)
+
+        // Its own mark, not only its other half's.
+        reopened.close(kept.id)
+        assertTrue(reopened.page(joining.id)!!.staysOpen)
     }
 
     @Test
