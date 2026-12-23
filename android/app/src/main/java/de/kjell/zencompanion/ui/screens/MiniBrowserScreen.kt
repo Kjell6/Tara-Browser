@@ -1490,6 +1490,7 @@ fun MiniBrowserScreen(
         if (showOverview && dockAlpha > 0f) {
             OverviewDock(
                 morph = if (dockHandoff && !dockOnlyFades) dockMorph.value else 0f,
+                takesTaps = !dockHandoff || dockMorph.value <= 0f,
                 pageCount = tabCount,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -3012,6 +3013,17 @@ private fun BrowserPageScreen(
     }
 
     val swipe = PageSwipe(
+        onCancel = {
+            pages.finishSwitching()
+            barGestureEnded()
+            scope.launch {
+                try {
+                    pageSwipe.animateTo(0f, PageSpring)
+                } finally {
+                    pageSwiping = false
+                }
+            }
+        },
         offset = { pageSwipe.value },
         span = { paneWidth + pageGapPx },
         previous = previousPage?.let { peekBar(pages, it, lock, privateTitle) },
@@ -3897,7 +3909,8 @@ private fun BrowserPageScreen(
                         .padding(bottom = splitBarBottomInset.dp)
                         .offset {
                             val span = (paneWidth + pageGapPx).coerceAtLeast(1f)
-                            val barTravel = splitBarWidth * density.density * 0.62f
+                            // The pill stays put, as below a single page.
+                            val barTravel = if (barMinimized) 0f else splitBarWidth * density.density * 0.62f
                             IntOffset(
                                 (splitBarXOffsetDp * density.density).roundToInt() +
                                     (pageSwipe.value * barTravel / span).roundToInt(),

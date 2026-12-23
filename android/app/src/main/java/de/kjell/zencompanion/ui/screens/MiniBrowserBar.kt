@@ -1403,6 +1403,8 @@ internal class PageSwipe(
     val onDrag: (Float) -> Unit,
     /** The finger let go, at this speed in pixels per second. */
     val onEnd: (Float) -> Unit,
+    /** The system took the finger away: the page goes back to its place. */
+    val onCancel: () -> Unit,
     /** A pull upwards on the bar: the page follows the finger from the first point on. */
     val onPullStart: () -> Unit = {},
     /** How far the finger has moved since the pull took over, in window pixels. */
@@ -1503,6 +1505,7 @@ private fun sheetNavSwipe(
             if (target != null && PageSwipeMotion.leaves(moved, velocity, swipe.span())) onCloseMenu()
             swipe.onEnd(velocity)
         },
+        onCancel = swipe.onCancel,
         onPullStart = {},
         onPullChange = { moved -> if (-moved.y > pullDistance) openPages() },
         onPullEnd = { end -> if (!end.cancelled && end.velocity < -pullVelocity) openPages() },
@@ -1689,7 +1692,11 @@ private suspend fun AwaitPointerEventScope.followSwipe(
                 }
                 if (!change.pressed) {
                     ended = true
-                    swipe().onPullEnd(PagePullEnd(last, velocity.calculateVelocity().y, cancelled = false))
+                    // Compose reports a touch the system took as a lift that is
+                    // consumed before anyone has seen it.
+                    swipe().onPullEnd(
+                        PagePullEnd(last, velocity.calculateVelocity().y, cancelled = change.isConsumed),
+                    )
                     break
                 }
                 change.consume()
@@ -1714,12 +1721,12 @@ private suspend fun AwaitPointerEventScope.followSwipe(
                 val change = awaitPointerEvent(pass).changes.firstOrNull { it.id == id }
                 if (change == null) {
                     ended = true
-                    swipe().onEnd(0f)
+                    swipe().onCancel()
                     break
                 }
                 if (!change.pressed) {
                     ended = true
-                    swipe().onEnd(velocity.calculateVelocity().x)
+                    if (change.isConsumed) swipe().onCancel() else swipe().onEnd(velocity.calculateVelocity().x)
                     break
                 }
                 val amount = change.positionChange().x
@@ -1729,9 +1736,9 @@ private suspend fun AwaitPointerEventScope.followSwipe(
             }
         } finally {
             // The bar left the screen under the finger (the
-            // menu sheet's row closing, say): the page settles
-            // as on a release instead of staying half turned.
-            if (!ended) swipe().onEnd(0f)
+            // menu sheet's row closing, say): the page goes back
+            // instead of staying half turned.
+            if (!ended) swipe().onCancel()
         }
     }
 }
@@ -1761,10 +1768,12 @@ private fun Modifier.pillSwipes(swipe: PageSwipe, active: Boolean): Modifier {
                 while (true) {
                     val change = awaitPointerEvent(PointerEventPass.Initial).changes
                         .firstOrNull { it.id == down.id } ?: return@awaitEachGesture
-                    if (!change.pressed) return@awaitEachGesture
                     val moved = inWindow(change.position) - origin
-                    if (moved.getDistance() < viewConfiguration.touchSlop) continue
-                    change.consume()
+                    val far = moved.getDistance() >= viewConfiguration.touchSlop
+                    // Also when the way comes in one piece with the lift: no tap.
+                    if (far) change.consume()
+                    if (!change.pressed) return@awaitEachGesture
+                    if (!far) continue
                     val kind = ChromeSwipe.classify(moved.x, moved.y, allowsUp = true)
                     if (kind == ChromeSwipe.Drag.None) return@awaitEachGesture
                     followSwipe(
@@ -2508,6 +2517,8 @@ internal fun OverviewDock(
      * the two, so a card growing into its page carries one dock into the other.
      */
     morph: Float = 0f,
+    /** False while the dock stands in for the page's, also where it only fades. */
+    takesTaps: Boolean = morph <= 0f,
     pageCount: Int = 0,
 ) {
     val zen = LocalZenColors.current
@@ -2649,7 +2660,7 @@ internal fun OverviewDock(
             LeaveBrowserButton(ink = zen.ink, onClick = onLeave)
         }
     }
-    if (p > 0f) {
+    if (!takesTaps) {
         Box(
             Modifier
                 .matchParentSize()

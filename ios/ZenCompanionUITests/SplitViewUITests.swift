@@ -443,6 +443,8 @@ final class SplitViewUITests: XCTestCase {
     /// Scrolled away, the bar is a small pill at the bottom edge. It keeps the
     /// bar's swipes, a tap opens it, and a swipe on it is never a tap.
     func testThePillKeepsTheBarsSwipes() throws {
+        // Minimal mode has no pill.
+        app.launchArguments += ["-browser_controls_mode", "standard"]
         app.launch()
         XCTAssertTrue(app.staticTexts["Page B"].waitForExistence(timeout: 20))
         let more = app.buttons["More"]
