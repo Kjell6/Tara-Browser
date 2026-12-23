@@ -50,6 +50,11 @@ data class OpenPage(
      * Settings default: it starts at the reader's setting, as a new page does.
      */
     val desktop: Boolean? = null,
+    /**
+     * When the tab was opened. It never changes, unlike [lastUsedAt]; a new
+     * page is first used the moment it is made.
+     */
+    val createdAt: Long = lastUsedAt,
 ) {
     val isKept: Boolean get() = keptAt != null
     val isPrivate: Boolean get() = privateProfile != null
@@ -261,6 +266,15 @@ class OpenPagesStore(
      */
     fun lastUsedPage(): OpenPage? = _pages.value.maxByOrNull { it.lastUsedAt }
 
+    private val _sortOrder = MutableStateFlow(TabSortOrder.LAST_USED)
+
+    /** What the tabs are sorted by, as chosen in Settings. */
+    val sortOrder: StateFlow<TabSortOrder> = _sortOrder
+
+    fun setSortOrder(order: TabSortOrder) {
+        _sortOrder.value = order
+    }
+
     private val _switchingOrder = MutableStateFlow<List<String>?>(null)
 
     /** Tab ids in the order the address bar swipes through, while switching. */
@@ -355,6 +369,17 @@ class OpenPagesStore(
         return all.filter { !it.contains(active) }.sortedBy(::lastUsed) + all.filter { it.contains(active) }
     }
 
+    private fun created(of: OpenTab): Long = of.pages.maxOfOrNull { it.createdAt } ?: Long.MIN_VALUE
+
+    /**
+     * The tabs in the order chosen in Settings, the newest last. By creation
+     * date the tab on screen keeps its place among the others.
+     */
+    fun sortedTabs(): List<OpenTab> = when (_sortOrder.value) {
+        TabSortOrder.LAST_USED -> recencyTabs()
+        TabSortOrder.CREATED -> tabs().sortedBy(::created)
+    }
+
     /**
      * Least recently used first, the page on screen last: the order of the
      * deck, where further right is more recent, as with the running apps.
@@ -367,19 +392,24 @@ class OpenPagesStore(
      * page swiped to does not jump to the front of the deck yet.
      */
     fun deckTabs(): List<OpenTab> {
-        val frozen = _switchingOrder.value ?: return recencyTabs()
+        val frozen = _switchingOrder.value ?: return sortedTabs()
         val known = frozen.mapNotNull(::tab)
         val seen = known.map { it.id }.toSet()
         return known + tabs().filter { it.id !in seen }
     }
 
-    /** Least recently used first, the page on screen last, under the held swipe order. */
+    /** The pages the deck's tabs stand for, in the same order. */
     fun deckOrder(): List<OpenPage> = deckTabs().map(::representative)
 
     /** The tabs either side of the active one, for the address bar swipe. */
     fun neighbourTabs(): Pair<OpenTab?, OpenTab?> {
-        val ordered = deckTabs()
         val active = _activeId.value ?: return null to null
+        // A new page without an address stands right of the page it was opened
+        // from, wherever that one is, until it loads and takes its own place.
+        if (_sortOrder.value == TabSortOrder.CREATED && page(active)?.url?.isEmpty() == true) {
+            return recencyTabs().dropLast(1).lastOrNull() to null
+        }
+        val ordered = deckTabs()
         val current = tabContaining(active) ?: return null to null
         val index = ordered.indexOfFirst { it.id == current.id }
         if (index < 0) return null to null
@@ -394,7 +424,7 @@ class OpenPagesStore(
 
     /** A swipe started: the order stays as it is until the user settles. */
     fun beginSwitching() {
-        if (_switchingOrder.value == null) _switchingOrder.value = recencyTabs().map { it.id }
+        if (_switchingOrder.value == null) _switchingOrder.value = sortedTabs().map { it.id }
     }
 
     /** The user settled on a page, or chose one in the deck: it is the current one. */
@@ -777,7 +807,7 @@ class OpenPagesStore(
             }
             if (next == null) next = activePage.openerId?.let(::page)
             if (next == null) {
-                // The deck runs by recency: the tab used last comes back.
+                // However the deck is sorted, the tab used last comes back.
                 next = _pages.value.maxByOrNull { it.lastUsedAt }
             }
             if (next != null) activate(next.id)
@@ -944,8 +974,16 @@ class OpenPagesStore(
         fun shared(context: Context): OpenPagesStore =
             shared ?: synchronized(this) {
                 shared ?: OpenPagesStore(File(context.applicationContext.noBackupFilesDir, "open_pages"))
-                    .also { shared = it }
+                    .also {
+                        it.setSortOrder(BrowserSettings.getTabSortOrder(context))
+                        shared = it
+                    }
             }
+
+        /** Another order was chosen in Settings: the open tabs follow at once. */
+        fun sortOrderChanged(order: TabSortOrder) {
+            shared?.setSortOrder(order)
+        }
 
         internal fun encode(pages: List<OpenPage>, splits: List<OpenSplit> = emptyList()): String {
             val array = JSONArray()
@@ -956,6 +994,7 @@ class OpenPagesStore(
                     .put("title", page.title)
                     .put("keptAt", page.keptAt)
                     .put("lastUsedAt", page.lastUsedAt)
+                    .put("createdAt", page.createdAt)
                     .put("privateProfile", page.privateProfile)
                 // Absent for a page that never had one of its own: it starts
                 // at the reader's Settings level when it comes back.
@@ -996,6 +1035,8 @@ class OpenPagesStore(
                     title = item.optString("title"),
                     keptAt = item.getLong("keptAt"),
                     lastUsedAt = item.getLong("lastUsedAt"),
+                    // Written before pages kept it: the first save came right after.
+                    createdAt = item.optLong("createdAt", item.getLong("keptAt")),
                     privateProfile = item.optString("privateProfile").ifEmpty {
                         // Written before each private page had a profile of its own.
                         if (item.optBoolean("isPrivate")) "private-" + item.getString("id") else null

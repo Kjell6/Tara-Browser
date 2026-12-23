@@ -57,6 +57,8 @@ enum PreferenceKeys {
     static let browserControlsMode = "browser_controls_mode"
     /// How open tabs are arranged in the switcher: app switcher or grid.
     static let tabLayout = "tab_layout"
+    /// What the open tabs are sorted by: last use or creation date.
+    static let tabSortOrder = "tab_sort_order"
     /// The page zoom every site loads at, as a percentage.
     static let pageZoom = "page_zoom"
     /// Every site loads its desktop version.

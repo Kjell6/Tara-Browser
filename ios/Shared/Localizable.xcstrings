@@ -5176,6 +5176,36 @@
         }
       }
     },
+    "settings.tab_sort": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sort tabs by"
+          }
+        }
+      }
+    },
+    "settings.tab_sort.created": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Date created"
+          }
+        }
+      }
+    },
+    "settings.tab_sort.last_used": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last used"
+          }
+        }
+      }
+    },
     "settings.archive_after": {
       "localizations": {
         "en": {

@@ -1,6 +1,7 @@
 package de.kjell.zencompanion
 
 import de.kjell.zencompanion.data.KeptPageLifetime
+import de.kjell.zencompanion.data.TabSortOrder
 import de.kjell.zencompanion.data.KeptPagesPolicy
 import de.kjell.zencompanion.data.LeaveAction
 import de.kjell.zencompanion.data.OpenPage
@@ -172,6 +173,77 @@ class OpenPagesTests {
         assertEquals(second.id, pages.recencyOrder().last().id)
         assertEquals(third.id, previous?.id)
         assertEquals(null, next?.id)
+    }
+
+    /** By creation date a tab keeps its place, however often it is used. */
+    @Test
+    fun creationOrderKeepsTheTabOnScreenInItsPlace() {
+        val pages = store()
+        val first = pages.open(a)
+        clock += 1
+        val second = pages.open(b)
+        clock += 1
+        val third = pages.open(c)
+        clock += 1
+        pages.activate(second.id)
+        assertEquals(listOf(first.id, third.id, second.id), pages.deckOrder().map { it.id })
+
+        pages.setSortOrder(TabSortOrder.CREATED)
+
+        assertEquals(listOf(first.id, second.id, third.id), pages.deckOrder().map { it.id })
+        val (previous, next) = pages.neighbours()
+        assertEquals(first.id, previous?.id)
+        assertEquals(third.id, next?.id)
+    }
+
+    @Test
+    fun creationDateSurvivesARestart() {
+        val pages = store()
+        val first = pages.open(a)
+        clock += 1
+        val second = pages.open(b)
+        clock += 1
+        // The older tab loads, and so stays, after the newer one.
+        pages.promote(second.id) { exit }
+        clock += 1
+        pages.promote(first.id) { exit }
+        pages.activate(first.id)
+
+        val reopened = store()
+        reopened.setSortOrder(TabSortOrder.CREATED)
+
+        assertEquals(listOf(first.id, second.id), reopened.deckOrder().map { it.id })
+    }
+
+    /** A file from a build without the date: a page was first saved right after it opened. */
+    @Test
+    fun aPageWithoutACreationDateTakesTheOneItWasKeptAt() {
+        val raw = """[{"id":"a","url":"https://a.example/","title":"A","keptAt":1,"lastUsedAt":9}]"""
+        assertEquals(1L, OpenPagesStore.decode(raw).single().createdAt)
+    }
+
+    /**
+     * A new page comes in right of the page on screen, even when that one is
+     * not the newest; once it has loaded it takes its place by date.
+     */
+    @Test
+    fun aNewPageStandsBesideThePageItWasOpenedFrom() {
+        val pages = store()
+        pages.setSortOrder(TabSortOrder.CREATED)
+        val first = pages.open(a)
+        clock += 1
+        val second = pages.open(b)
+        clock += 1
+        pages.activate(first.id)
+        clock += 1
+
+        val new = pages.open("")
+        assertEquals(first.id, pages.neighbours().first?.id)
+        assertNull(pages.neighbours().second)
+        assertEquals(listOf(first.id, second.id, new.id), pages.deckOrder().map { it.id })
+
+        pages.update(new.id, c, "C")
+        assertEquals(second.id, pages.neighbours().first?.id)
     }
 
     @Test

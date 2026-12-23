@@ -1038,6 +1038,7 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
             onSetForceDarkSchedule = { viewModel.setForceDarkSchedule(it) },
             onSetControlsMode = { viewModel.setControlsMode(it) },
             onSetTabLayout = { viewModel.setTabLayout(it) },
+            onSetTabSortOrder = { viewModel.setTabSortOrder(it) },
             onSetPageZoom = { viewModel.setPageZoom(it) },
             onSetRequestDesktopSite = { viewModel.setRequestDesktopSite(it) },
             onSetLinkPreviews = { viewModel.setLinkPreviews(it) },

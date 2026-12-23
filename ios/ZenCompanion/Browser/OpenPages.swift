@@ -43,6 +43,8 @@ final class OpenPage: Identifiable {
     /// When the page was saved to stay; nil until then.
     var keptAt: Date?
     var lastUsedAt: Date
+    /// When the tab was opened. It never changes, unlike `lastUsedAt`.
+    let createdAt: Date
     /// The page as it last looked, for the list and the address bar swipe.
     var shot: UIImage?
     /// Bumped when `shot` is let go, so a load still under way does not bring it back.
@@ -65,7 +67,8 @@ final class OpenPage: Identifiable {
         openedFromSpace: Bool = false,
         openerID: String? = nil,
         keptAt: Date? = nil,
-        lastUsedAt: Date
+        lastUsedAt: Date,
+        createdAt: Date? = nil
     ) {
         self.id = id
         self.model = model
@@ -73,6 +76,8 @@ final class OpenPage: Identifiable {
         self.openerID = openerID
         self.keptAt = keptAt
         self.lastUsedAt = lastUsedAt
+        // A new page is first used the moment it is made.
+        self.createdAt = createdAt ?? lastUsedAt
     }
 }
 
@@ -391,7 +396,11 @@ final class OpenPagesStore: MiniBrowserPageHost {
                 model.makePrivate(id)
             }
             model.markAddressAsVisited()
-            let page = OpenPage(id: saved.id, model: model, keptAt: saved.keptAt, lastUsedAt: saved.lastUsedAt)
+            let page = OpenPage(
+                id: saved.id, model: model, keptAt: saved.keptAt, lastUsedAt: saved.lastUsedAt,
+                // Written before pages kept it: the first save came right after.
+                createdAt: saved.createdAt ?? saved.keptAt
+            )
             model.host = self
             return page
         }
@@ -505,6 +514,19 @@ final class OpenPagesStore: MiniBrowserPageHost {
             + tabs.filter { $0.contains(active) }
     }
 
+    private func created(_ tab: OpenTab) -> Date {
+        tab.pages.map(\.createdAt).max() ?? .distantPast
+    }
+
+    /// The tabs in the order chosen in Settings, the newest last. By creation
+    /// date the tab on screen keeps its place among the others.
+    var sortedTabs: [OpenTab] {
+        switch TabSortOrder.stored(in: preferences) {
+        case .lastUsed: return recencyTabs
+        case .created: return tabs.sorted { created($0) < created($1) }
+        }
+    }
+
     /// Least recently used first, the page on screen last: the order of the
     /// deck, where further right is more recent, as with the running apps.
     var recencyOrder: [OpenPage] {
@@ -515,7 +537,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
     /// user is switching, so swiping back lands on the page just left and a
     /// page swiped to does not jump to the front of the deck yet.
     var deckTabs: [OpenTab] {
-        guard let switchingOrder else { return recencyTabs }
+        guard let switchingOrder else { return sortedTabs }
         let known = switchingOrder.compactMap { tabID in tab(id: tabID) }
         let seen = Set(known.map(\.id))
         return known + tabs.filter { !seen.contains($0.id) }
@@ -528,6 +550,11 @@ final class OpenPagesStore: MiniBrowserPageHost {
     /// The tabs either side of the active one, for the address bar swipe:
     /// the same neighbours the deck shows it between.
     var neighbourTabs: (previous: OpenTab?, next: OpenTab?) {
+        // A new page without an address stands right of the page it was opened
+        // from, wherever that one is, until it loads and takes its own place.
+        if TabSortOrder.stored(in: preferences) == .created, let active, active.url == nil {
+            return (recencyTabs.dropLast().last, nil)
+        }
         let ordered = deckTabs
         guard let activeID, let current = tab(containing: activeID),
               let index = ordered.firstIndex(where: { $0.id == current.id }) else { return (nil, nil) }
@@ -547,7 +574,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
     /// A swipe started: the order stays as it is until the user settles.
     func beginSwitching() {
         switchingRelease?.cancel()
-        if switchingOrder == nil { switchingOrder = recencyTabs.map(\.id) }
+        if switchingOrder == nil { switchingOrder = sortedTabs.map(\.id) }
     }
 
     /// A swipe back from a page to the one that opened it: that one stands
@@ -1173,7 +1200,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
                 next = page(openerID)
             }
             if next == nil {
-                // The deck runs by recency: the tab used last comes back.
+                // However the deck is sorted, the tab used last comes back.
                 next = pages.max { $0.lastUsedAt < $1.lastUsedAt }
             }
             if let next { activate(next.id) }
@@ -1600,7 +1627,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
             let part = split.map { $0.firstID == page.id ? 0 : 1 }
             return SavedPage(
                 id: page.id, url: url, title: page.model.pageTitle, keptAt: keptAt,
-                lastUsedAt: page.lastUsedAt, zoom: page.model.pageZoom,
+                lastUsedAt: page.lastUsedAt, createdAt: page.createdAt, zoom: page.model.pageZoom,
                 desktop: page.model.requestsDesktopSite,
                 privateDataID: page.model.privateDataID, isPrivate: nil,
                 splitID: split?.id, splitPart: part, splitRatio: split.map { Double($0.ratio) }
@@ -1626,6 +1653,8 @@ final class OpenPagesStore: MiniBrowserPageHost {
         let title: String
         let keptAt: Date
         let lastUsedAt: Date
+        /// Absent in files from builds before tabs could be sorted by it.
+        let createdAt: Date?
         /// The page's own zoom. Absent in files from builds that kept only the
         /// global setting, so such a page starts at it as before.
         let zoom: Double?
@@ -1644,7 +1673,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
         let splitRatio: Double?
 
         init(
-            id: String, url: URL?, title: String, keptAt: Date, lastUsedAt: Date,
+            id: String, url: URL?, title: String, keptAt: Date, lastUsedAt: Date, createdAt: Date?,
             zoom: Double?, desktop: Bool?, privateDataID: UUID?, isPrivate: Bool?,
             splitID: String? = nil, splitPart: Int? = nil, splitRatio: Double? = nil
         ) {
@@ -1653,6 +1682,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
             self.title = title
             self.keptAt = keptAt
             self.lastUsedAt = lastUsedAt
+            self.createdAt = createdAt
             self.zoom = zoom
             self.desktop = desktop
             self.privateDataID = privateDataID

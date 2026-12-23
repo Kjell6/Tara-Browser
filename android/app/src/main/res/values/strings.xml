@@ -195,6 +195,9 @@
     <string name="settings_tab_layout_subtitle">How open tabs are arranged</string>
     <string name="settings_tab_layout_app_switcher">App Switcher</string>
     <string name="settings_tab_layout_grid">Grid</string>
+    <string name="settings_tab_sort">Sort tabs by</string>
+    <string name="settings_tab_sort_last_used">Last used</string>
+    <string name="settings_tab_sort_created">Date created</string>
     <string name="settings_essentials_columns">Essentials per row</string>
     <string name="settings_essentials_columns_automatic">Automatic</string>
     <string name="settings_save_kind">Save shared link as</string>

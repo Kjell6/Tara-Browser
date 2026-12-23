@@ -1067,7 +1067,7 @@ private struct EssentialsSettingsPage: View {
     }
 }
 
-/// Tabs: how open tabs are arranged in the switcher, how long they stay before
+/// Tabs: how open tabs are arranged and sorted, how long they stay before
 /// they are closed, and whether a long press on a link previews it.
 private struct TabsSettingsPage: View {
     @Bindable var model: SettingsModel
@@ -1082,6 +1082,10 @@ private struct TabsSettingsPage: View {
                     TabLayoutPicker(layout: $model.tabLayout, scheme: scheme)
                         .padding(.horizontal, 16)
                         .padding(.bottom, 12)
+
+                    SettingsHairline(scheme: scheme)
+
+                    sortRow
                 }
                 .groupedCard(scheme)
             }
@@ -1103,6 +1107,29 @@ private struct TabsSettingsPage: View {
                 .groupedCard(scheme)
             }
         }
+    }
+
+    /// What the tabs are sorted by. The whole row opens the menu.
+    private var sortRow: some View {
+        Menu {
+            ForEach(TabSortOrder.allCases) { option in
+                Button {
+                    model.tabSortOrder = option
+                } label: {
+                    if model.tabSortOrder == option {
+                        Label(option.title, systemImage: "checkmark")
+                    } else {
+                        Text(option.title)
+                    }
+                }
+            }
+        } label: {
+            SettingsRow(title: "settings.tab_sort", systemImage: "arrow.up.arrow.down", scheme: scheme) {
+                SettingsMenuValue(text: model.tabSortOrder.title, scheme: scheme)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 
