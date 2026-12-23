@@ -1,0 +1,25 @@
+HOW TO REVIEW (sample-data mode — no Mozilla account, no email code)
+
+Tara Browser (formerly Z-Sync) is a web browser. The browser works without any account. Its Zen features show the Zen Browser spaces of a Mozilla account; to review them without an account, the app has a sample-data mode:
+
+1. Launch the app and go through the welcome screens. Any answers work; on "Do you use Zen on your computer?" tap "I don't use Zen".
+2. Open the tab overview.
+3. Tap the laptop icon at the bottom right of the tab overview. The spaces panel opens.
+4. Tap the bold text "Your Zen spaces appear here" five times quickly, within two seconds. Sample spaces with pinned tabs, folders and essentials appear under the banner "Sample data — not connected to a Mozilla account".
+5. To leave it: gear icon (top right of the tab overview) → Settings → Zen Sync → the red icon to the right of "Sample data" → "Exit sample data".
+
+SIGN-IN (Guideline 4 / 4.8)
+
+Tara Browser contains an unofficial Firefox Sync client. It does not create its own user accounts.
+
+Sign-in opens Mozilla's website (accounts.firefox.com) in an in-app browser. Users authenticate with their existing Mozilla account (email and Mozilla password, or passkey). This falls under the 4.8 exception: the feature is a client for a specific third-party service (Mozilla account / Firefox Sync) and users must sign in to that account directly to access their synced content.
+
+The in-app help sheet ("Need help signing in?") is support copy for people who created a Mozilla account on the web through another service. It is not a login option of this app.
+
+Sign out (or Exit sample data) wipes local credentials and cache. Mozilla account deletion is done at Mozilla.
+
+TRADEMARK
+
+Tara Browser is an independent browser that is compatible with Zen Browser. It is not affiliated with, endorsed by, or published by Zen Browser or Mozilla. The product name does not include "Zen". Store and in-app copy refer to Zen Browser only to describe compatibility. The disclaimer is shown in the welcome screens, under "Sign in with Mozilla" in the spaces panel, and on the Zen Sync page in Settings.
+
+Privacy policy: https://github.com/Kjell6/Tara-Browser/blob/main/docs/privacy.md

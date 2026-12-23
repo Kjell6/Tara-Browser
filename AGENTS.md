@@ -22,8 +22,8 @@ release APKs are `Tara-Browser-<version>.apk`, signed with the same key.
   of work.
 - English only, no localizations.
 - Store releases only on the maintainer's explicit go for that release, with
-  the scripts in `docs/release.md` (they upload the build and What's New,
-  nothing else). Never keystores, `.p8` files or store credentials in git.
+  the scripts in `docs/release.md` (they upload the build, What's New
+  and the App Review notes, nothing else). Never keystores, `.p8` files or store credentials in git.
 - `ios/ZenCompanion.xcodeproj` is hand-maintained: `xcodegen` only when files or
   targets change.
 

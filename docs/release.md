@@ -31,11 +31,13 @@ above, fix the repo instead of passing an override.
 
 ## Shipping a store release
 
-The rules, set by the maintainer: a release uploads **only the build and the
-What's New text**, nothing else (no name, description, keywords, URLs,
-screenshots or review details). It is submitted for review at once and goes to
-**100 % of users right after approval**: no phased release, no staged rollout,
-no testing-track detour. Store-listing changes stay manual, in the consoles.
+The rules, set by the maintainer: a release uploads **only the build, the
+What's New text and the App Review Information notes** from
+`docs/app-review-notes.txt`, nothing else (no name, description, keywords,
+URLs, screenshots or other review details). It is submitted for review at once
+and goes to **100 % of users right after approval**: no phased release, no
+staged rollout, no testing-track detour. Store-listing changes stay manual, in
+the consoles.
 
 The scripts live outside the repo, next to the credentials, like
 `testflight.sh`:
@@ -46,9 +48,15 @@ The scripts live outside the repo, next to the credentials, like
 | `~/.play-publisher/play_release.py` | `~/.play-publisher/service-account.json` (Play release rights only, no store presence) |
 
 Both take a snapshot of the store metadata before and after their writes and
-stop before submitting if anything besides the build, What's New and the
-release settings changed. Every write is appended to `release-log.txt` next to
-each script. Run every step with `--dry-run` first.
+stop before submitting if anything besides the build, What's New, the App
+Review notes and the release settings changed. Every write is appended to
+`release-log.txt` next to each script. Run every step with `--dry-run` first.
+
+`appstore_release.py submit` reads `docs/app-review-notes.txt` (or
+`--review-notes FILE`) and writes it to the version's App Review Information;
+its attachment is left untouched. Edit the notes in that file, not only in App
+Store Connect; `appstore_release.py status` checks whether the live notes
+match it.
 
 The app has notes of its own: the What's New sheet, once after an update
 (`WhatsNewRelease` in `ios/ZenCompanion/App/WhatsNew.swift`; in
@@ -136,10 +144,13 @@ before 2.0:
 4. To leave: gear icon → Settings → Zen Sync → the red icon right of "Sample
    data" (no text label) → "Exit sample data".
 
-Before each store submission, check that the review notes in App Store Connect
-(App Review Information → Notes) and the Play Console app-access instructions
-still match these steps. The App Store notes also explain sign-in under
-Guideline 4.8 and the trademark disclaimer; keep those parts.
+Before each store submission, check that `docs/app-review-notes.txt` (uploaded
+to App Review Information → Notes by `appstore_release.py submit`) and the Play
+Console app-access instructions still match these steps. The file also
+explains sign-in under Guideline 4.8 and the trademark disclaimer; keep those
+parts verbatim. Background audio is not a standing notes section: if App Review
+asks about it, answer in Resolution Center and attach a screen recording; do
+not add it to the file.
 
 ## Checking what is actually live
 
