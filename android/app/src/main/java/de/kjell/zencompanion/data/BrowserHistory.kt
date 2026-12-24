@@ -156,15 +156,16 @@ private fun isWordCharacter(codePoint: Int): Boolean = when (Character.getType(c
 
 /**
  * Whether a word of [text] starts with [word]; both lowercase, [word] one of
- * [tokens]. Looks for the word first and at what stands before it after that:
+ * [tokens]. Only compare the full prefix at word boundaries:
  * cutting every title and address into words, thousands of pages per typed
  * letter, held up the keyboard.
  */
 internal fun hasWordStartingWith(text: String, word: String): Boolean {
-    var at = text.indexOf(word)
+    if (word.isEmpty()) return false
+    var at = text.indexOf(word.first())
     while (at >= 0) {
-        if (at == 0 || !isWordCharacter(text.codePointBefore(at))) return true
-        at = text.indexOf(word, at + 1)
+        if ((at == 0 || !isWordCharacter(text.codePointBefore(at))) && text.startsWith(word, at)) return true
+        at = text.indexOf(word.first(), at + 1)
     }
     return false
 }

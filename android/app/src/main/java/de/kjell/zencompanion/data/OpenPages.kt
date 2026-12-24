@@ -568,7 +568,7 @@ class OpenPagesStore(
         // A tab kept open that takes a page in keeps that one too: the split is
         // one tab, and it has to come back whole.
         val staysOpen = page(firstId)?.staysOpen == true || page(secondId)?.staysOpen == true
-        change(splits = nextSplits) { pages ->
+        change(splits = nextSplits, immediate = staysOpen) { pages ->
             pages.map { page ->
                 val used = if (page.id in onScreen) page.copy(lastUsedAt = at) else page
                 if (staysOpen && (page.id == firstId || page.id == secondId)) {
@@ -739,14 +739,14 @@ class OpenPagesStore(
 
     private fun keep(id: String) {
         val at = now()
-        change { pages -> pages.map { if (it.id == id) it.copy(keptAt = at) else it } }
+        change(immediate = true) { pages -> pages.map { if (it.id == id) it.copy(keptAt = at) else it } }
     }
 
     /** "Keep tab open" for a whole tab, both halves of a split. */
     fun setStaysOpen(tab: OpenTab, staysOpen: Boolean) {
         val ids = tab.pages.map { it.id }.toSet()
         val at = now()
-        change { pages ->
+        change(immediate = true) { pages ->
             pages.map {
                 when {
                     it.id !in ids -> it
@@ -997,6 +997,7 @@ class OpenPagesStore(
 
     private fun change(
         splits: List<OpenSplit> = _splits.value,
+        immediate: Boolean = false,
         transform: (List<OpenPage>) -> List<OpenPage>,
     ) {
         synchronized(this) {
@@ -1005,7 +1006,8 @@ class OpenPagesStore(
             if (splits != _splits.value) _splits.value = splits
             unwritten.set(StoredPages(next, splits))
         }
-        disk.execute(::writeNow)
+        // A newly kept tab must survive process death as soon as promotion returns.
+        if (immediate) writeNow() else disk.execute(::writeNow)
     }
 
     /**

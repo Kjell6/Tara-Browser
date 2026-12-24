@@ -156,6 +156,9 @@ class BrowserHistoryTests {
         // A letter outside the basic plane is one letter, not two halves.
         assertFalse(hasWordStartingWith("\uD835\uDC9Czen", "zen"))
         assertFalse(hasWordStartingWith("", "zen"))
+        val repeated = "a".repeat(32768)
+        assertFalse(hasWordStartingWith("b$repeated$repeated", repeated))
+        assertTrue(hasWordStartingWith("b$repeated $repeated", repeated))
     }
 
     @Test

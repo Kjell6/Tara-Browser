@@ -45,7 +45,7 @@ class OpenPagesTests {
     }
 
     @Test
-    fun theListIsWrittenOnceForSeveralChangesAndNeverAfterItWasCleared() {
+    fun firstSaveIsImmediateAndQueuedUpdatesCannotRestoreClearedTabs() {
         val waiting = mutableListOf<Runnable>()
         val pages = OpenPagesStore(
             folder.root,
@@ -58,7 +58,7 @@ class OpenPagesTests {
         pages.update(page.id, b, "B")
         // The list in memory is current at once, the file follows.
         assertEquals(b, pages.pages.value.single().url)
-        assertTrue(store().pages.value.isEmpty())
+        assertEquals(a, store().pages.value.single().url)
 
         // Leaving the app does not wait for the writer.
         pages.writeNow()
