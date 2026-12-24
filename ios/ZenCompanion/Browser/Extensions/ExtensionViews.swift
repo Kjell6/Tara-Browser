@@ -137,6 +137,10 @@ struct ExtensionOffer: View {
             .frame(minHeight: 48)
             .liquidGlassCapsule(interactive: true)
             .floatingGlassShadow(scheme: scheme)
+            .onAppear {
+                // Start WebKit's grace period while the reader views the listing.
+                if ExtensionCenter.shared.installed.isEmpty { _ = ExtensionCenter.shared.controller }
+            }
             .transition(.move(edge: .bottom).combined(with: .opacity))
         }
     }
@@ -459,6 +463,9 @@ struct ExtensionsSettingsPage: View {
             .buttonStyle(PressedButtonStyle())
             .groupedCard(scheme)
 
+            if center.registryUnreadable {
+                Text("Tara couldn’t read the installed extensions. They are inactive and the saved list won’t be overwritten.")
+            }
             if !center.installed.isEmpty {
                 VStack(spacing: 0) {
                     ForEach(center.installed) { entry in
@@ -620,7 +627,7 @@ private struct ExtensionSettingsPage: View {
                     .foregroundStyle(Palette.ink(scheme).opacity(0.6))
             }
         }
-        .alert("Couldn’t save website access", isPresented: $accessError) { Button("OK") {} }
+        .alert("Couldn’t save extension changes", isPresented: $accessError) { Button("OK") {} }
         .sheet(item: $center.settingsPage) { page in
             ExtensionPageSheet(page: page) { center.close(page) }
         }
@@ -629,8 +636,8 @@ private struct ExtensionSettingsPage: View {
             isPresented: $confirmsRemoval, titleVisibility: .visible
         ) {
             Button(role: .destructive) {
-                dismiss()
-                center.remove(id)
+                do { try center.remove(id); dismiss() }
+                catch { accessError = true }
             } label: { Text(verbatim: "Remove") }
         }
     }
@@ -639,7 +646,10 @@ private struct ExtensionSettingsPage: View {
         VStack(spacing: 0) {
             SettingsToggleRow(
                 title: "Use this extension", systemImage: "puzzlepiece.extension", scheme: scheme,
-                isOn: Binding(get: { entry.isOn }, set: { center.setOn($0, id) })
+                isOn: Binding(get: { entry.isOn }, set: { value in
+                    do { try center.setOn(value, id) }
+                    catch { accessError = true }
+                })
             )
             if entry.isOn, center.hasOptions(id) {
                 SettingsHairline(scheme: scheme)

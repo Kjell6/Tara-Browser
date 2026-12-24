@@ -103,8 +103,16 @@ final class ExtensionPage: NSObject, WKWebExtensionTab, WKUIDelegate, WKNavigati
     let webView: WKWebView
     private weak var center: ExtensionCenter?
 
+    private let origin: URL
+
+    static func belongs(_ url: URL, to origin: URL) -> Bool {
+        ExtensionCenter.isExtensionPage(url) && url.host != nil && url.host == origin.host
+            && url.port == origin.port && url.user == nil && url.password == nil
+    }
+
     init?(url: URL, context: WKWebExtensionContext, center: ExtensionCenter) {
-        guard let configuration = context.webViewConfiguration else { return nil }
+        origin = context.baseURL
+        guard Self.belongs(url, to: context.baseURL), let configuration = context.webViewConfiguration else { return nil }
         title = context.webExtension.displayName ?? ""
         webView = WKWebView(frame: .zero, configuration: configuration)
         self.center = center
@@ -135,13 +143,13 @@ final class ExtensionPage: NSObject, WKWebExtensionTab, WKUIDelegate, WKNavigati
         decidePolicyFor navigationAction: WKNavigationAction,
         decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void
     ) {
-        guard navigationAction.targetFrame?.isMainFrame == true,
-              let url = BrowserNavigationPolicy.sameTabURL(navigationAction.request.url) else {
-            decisionHandler(.allow)
-            return
+        guard navigationAction.targetFrame?.isMainFrame == true else { return decisionHandler(.allow) }
+        guard let url = navigationAction.request.url else { return decisionHandler(.cancel) }
+        if Self.belongs(url, to: origin) || url.absoluteString == "about:blank" {
+            return decisionHandler(.allow)
         }
         decisionHandler(.cancel)
-        center?.leave(self, for: url)
+        if let page = BrowserNavigationPolicy.sameTabURL(url) { center?.leave(self, for: page) }
     }
 
     func webView(
@@ -152,7 +160,7 @@ final class ExtensionPage: NSObject, WKWebExtensionTab, WKUIDelegate, WKNavigati
     ) -> WKWebView? {
         if let url = BrowserNavigationPolicy.sameTabURL(navigationAction.request.url) {
             center?.leave(self, for: url)
-        } else if let url = navigationAction.request.url, ExtensionCenter.isExtensionPage(url) {
+        } else if let url = navigationAction.request.url, Self.belongs(url, to: origin) {
             webView.load(navigationAction.request)
         }
         return nil

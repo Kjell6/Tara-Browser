@@ -86,6 +86,11 @@ struct UserScript: Identifiable, Codable, Equatable {
                 throw Invalid("Unsupported website rule: \(pattern). Use a pattern like https://*.example.com/*.")
             }
         }
+        // Preserve the author's order while giving SwiftUI unique row IDs.
+        var seen = Set<String>()
+        result.matches = result.matches.filter { seen.insert($0).inserted }
+        seen.removeAll()
+        result.exclusions = result.exclusions.filter { seen.insert($0).inserted }
         if !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { result.title = name }
         if result.title.isEmpty { result.title = result.matches[0] }
         return result
@@ -109,7 +114,7 @@ struct UserScript: Identifiable, Codable, Equatable {
         // Match the final document URL, including after server redirects.
         // Match '*' literally as a glob, without evaluating user regexes.
         let code = """
-        (() => {
+        ((script) => {
           const [allow, deny] = \(String(decoding: data, as: UTF8.self));
           const matches = pattern => {
             const [scheme, rest] = pattern.split(/:\\/\\/(.*)/s);
@@ -134,12 +139,11 @@ struct UserScript: Identifiable, Codable, Equatable {
           const permitted = () => ['http:', 'https:'].includes(location.protocol) &&
             allow.some(matches) && !deny.some(matches);
           if (!permitted()) return;
-          const run = () => {
-            if (!permitted()) return;
-            \(source)
-          };
+          const run = () => { if (permitted()) script(); };
           \(rules.idle ? "if (document.readyState === 'complete') run(); else window.addEventListener('load', run, {once:true});" : "run();")
-        })();
+        })(() => {
+          \(source)
+        });
         """
         return WKUserScript(source: code, injectionTime: rules.start ? .atDocumentStart : .atDocumentEnd,
                             forMainFrameOnly: true, in: .world(name: "tara.user.\(id.uuidString)"))

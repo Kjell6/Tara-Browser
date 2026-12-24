@@ -116,11 +116,8 @@ private struct UserScriptEditor: View {
                         Text("Without @match or @include, enter one exact domain. Website rules in the script take priority.")
                     }
                     Section("JavaScript") {
-                        TextEditor(text: $script.source)
-                            .font(.system(.body, design: .monospaced))
-                            .textInputAutocapitalization(.never).autocorrectionDisabled()
-                            .frame(minHeight: 240)
-                            .accessibilityLabel("JavaScript")
+                        ScriptSourceEditor(source: $script.source)
+                            .frame(height: 280)
                     }
                     if existing {
                         Button("Remove Script", role: .destructive) { removing = true }
@@ -160,5 +157,39 @@ private struct UserScriptEditor: View {
                 Button("OK") {}
             } message: { Text(verbatim: failure ?? "") }
         }
+    }
+}
+
+/// System smart punctuation changes valid JavaScript while typing.
+private struct ScriptSourceEditor: UIViewRepresentable {
+    @Binding var source: String
+
+    func makeCoordinator() -> Coordinator { Coordinator(source: $source) }
+
+    func makeUIView(context: Context) -> UITextView {
+        let view = UITextView()
+        view.backgroundColor = .clear
+        view.font = UIFontMetrics.default.scaledFont(for: .monospacedSystemFont(ofSize: 16, weight: .regular))
+        view.adjustsFontForContentSizeCategory = true
+        view.autocorrectionType = .no
+        view.autocapitalizationType = .none
+        view.smartQuotesType = .no
+        view.smartDashesType = .no
+        view.smartInsertDeleteType = .no
+        view.spellCheckingType = .no
+        view.keyboardDismissMode = .interactive
+        view.accessibilityLabel = "JavaScript"
+        view.delegate = context.coordinator
+        return view
+    }
+
+    func updateUIView(_ view: UITextView, context: Context) {
+        if view.text != source { view.text = source }
+    }
+
+    final class Coordinator: NSObject, UITextViewDelegate {
+        let source: Binding<String>
+        init(source: Binding<String>) { self.source = source }
+        func textViewDidChange(_ textView: UITextView) { source.wrappedValue = textView.text }
     }
 }

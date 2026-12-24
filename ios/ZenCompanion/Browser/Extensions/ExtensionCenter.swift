@@ -118,6 +118,7 @@ final class ExtensionCenter: NSObject {
     private static let packageLimit = 200_000_000
 
     private(set) var installed: [InstalledExtension]
+    private(set) var registryUnreadable = false
     /// Extensions WebKit refused to start, with nothing the reader can do.
     private(set) var failed: Set<String> = []
     private(set) var isCheckingForUpdates = false
@@ -152,7 +153,6 @@ final class ExtensionCenter: NSObject {
     @ObservationIgnored private var starting: Task<Void, Never>?
     @ObservationIgnored private(set) var hasStarted = false
     /// Extensions whose background script is still being loaded.
-    @ObservationIgnored private var newArchives: Set<UUID> = []
     @ObservationIgnored private var startingBackgrounds: Set<String> = []
     @ObservationIgnored private let directory: URL
     @ObservationIgnored private let session: URLSession
@@ -164,8 +164,18 @@ final class ExtensionCenter: NSObject {
         self.newAfter = newAfter
         self.directory = directory
         self.session = session
-        let data = try? Data(contentsOf: directory.appendingPathComponent("installed.json"))
-        installed = data.flatMap { try? JSONDecoder().decode([InstalledExtension].self, from: $0) } ?? []
+        let registry = directory.appendingPathComponent("installed.json")
+        installed = []
+        do {
+            let entries = try JSONDecoder().decode([InstalledExtension].self, from: Data(contentsOf: registry))
+            guard entries.allSatisfy({ ExtensionStore.isExtensionID($0.id) }),
+                  Set(entries.map(\.id)).count == entries.count else { throw ExtensionInstallError.storage }
+            installed = entries
+        } catch CocoaError.fileReadNoSuchFile {
+            // No extension has been installed yet.
+        } catch {
+            registryUnreadable = true
+        }
         let web = WKWebViewConfiguration()
         web.applicationNameForUserAgent = BrowserNavigationPolicy.safariApplicationName(
             systemVersion: UIDevice.current.systemVersion
@@ -253,10 +263,6 @@ final class ExtensionCenter: NSObject {
 
     @discardableResult
     private func load(_ entry: InstalledExtension) async -> Bool {
-        if let archiveID = entry.archiveID, newArchives.contains(archiveID) {
-            await waitUntilNewCounts()
-            newArchives.remove(archiveID)
-        }
         guard currentIndex(entry) != nil else { return false }
         do {
             let webExtension = try await WKWebExtension(resourceBaseURL: archive(of: entry))
@@ -371,6 +377,13 @@ final class ExtensionCenter: NSObject {
             guard webExtension.manifest["theme"] == nil, webExtension.manifest["app"] == nil else {
                 throw ExtensionInstallError.notAnExtension
             }
+            // The browser waits at most three seconds for a page. Finish
+            // WebKit's installation grace period before publishing the entry
+            // or recreating web views, so it never consumes that budget.
+            if !installed.contains(where: { $0.id == id }) {
+                try await waitUntilNewCounts()
+            }
+            try Task.checkCancellation()
             return ExtensionCandidate(
                 id: id, archive: archive, webExtension: webExtension,
                 access: ExtensionAccess.summary(of: webExtension)
@@ -417,7 +430,6 @@ final class ExtensionCenter: NSObject {
             throw error
         }
         installed = next
-        if entry.recovery == nil, let archiveID = entry.archiveID { newArchives.insert(archiveID) }
         // Web views only take the controller when they are made.
         if hadNone { pages?.remakeWebViews() }
         guard entry.isOn else { return }
@@ -432,10 +444,10 @@ final class ExtensionCenter: NSObject {
     }
 
     /// An extension sets itself up when it is told it was installed.
-    private func waitUntilNewCounts() async {
+    private func waitUntilNewCounts() async throws {
         _ = controller
         guard let controllerMadeAt else { return }
-        try? await Task.sleep(until: controllerMadeAt + newAfter, clock: .continuous)
+        try await Task.sleep(until: controllerMadeAt + newAfter, clock: .continuous)
     }
 
     /// Throws away a package the reader decided against.
@@ -456,10 +468,12 @@ final class ExtensionCenter: NSObject {
         contexts[id]?.setPermissionStatus(allowed ? .grantedExplicitly : .deniedExplicitly, for: pattern)
     }
 
-    func setOn(_ isOn: Bool, _ id: String) {
+    func setOn(_ isOn: Bool, _ id: String) throws {
         guard let index = installed.firstIndex(where: { $0.id == id }), installed[index].isOn != isOn else { return }
-        installed[index].isOn = isOn
-        save()
+        var next = installed
+        next[index].isOn = isOn
+        try persist(next)
+        installed = next
         if isOn {
             failed.remove(id)
             let entry = installed[index]
@@ -470,13 +484,13 @@ final class ExtensionCenter: NSObject {
     }
 
     /// Takes an extension off the phone with everything it stored.
-    func remove(_ id: String) {
+    func remove(_ id: String) throws {
         guard let removed = installed.first(where: { $0.id == id }) else { return }
-        installed.removeAll { $0.id == id }
-        if let archiveID = removed.archiveID { newArchives.remove(archiveID) }
+        let next = installed.filter { $0.id != id }
+        try persist(next)
+        installed = next
         failed.remove(id)
         unload(id)
-        save()
         try? FileManager.default.removeItem(at: archive(of: removed))
         if case .previous(let previous) = removed.recovery {
             try? FileManager.default.removeItem(at: archive(of: previous))
@@ -490,6 +504,7 @@ final class ExtensionCenter: NSObject {
     }
 
     private func persist(_ entries: [InstalledExtension]) throws {
+        guard !registryUnreadable else { throw ExtensionInstallError.storage }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try JSONEncoder().encode(entries)
             .write(to: directory.appendingPathComponent("installed.json"), options: .atomic)
@@ -786,8 +801,11 @@ extension ExtensionCenter: WKWebExtensionControllerDelegate {
         ExtensionQuestion.ask(
             title: "“\(context.webExtension.displayName ?? "Extension")” asks for more access",
             message: wanted.joined(separator: "\n"),
-            yes: "Allow", no: "Don't Allow", answer
-        )
+            yes: "Allow", no: "Don't Allow"
+        ) { [weak self, weak context] allowed in
+            guard let context, self?.contexts[context.uniqueIdentifier] === context else { return answer(false) }
+            answer(allowed)
+        }
     }
 
     private func remember(_ context: WKWebExtensionContext, _ change: (inout InstalledExtension) -> Void) {

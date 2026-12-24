@@ -149,12 +149,12 @@ final class ExtensionTests: XCTestCase {
         let center = makeCenter()
         try center.install(await center.candidate(for: darkReader, archive: try chromeExtension(version: "1.0")))
         try await waitUntil { center.context(of: self.darkReader) != nil }
-        center.setOn(false, darkReader)
+        try center.setOn(false, darkReader)
         XCTAssertNil(center.context(of: darkReader))
         XCTAssertTrue(center.enabled.isEmpty)
 
         let filename = try XCTUnwrap(center.installed.first?.archiveID).uuidString + ".zip"
-        center.remove(darkReader)
+        try center.remove(darkReader)
         XCTAssertTrue(center.installed.isEmpty)
         XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appendingPathComponent(filename).path))
     }
@@ -176,6 +176,46 @@ final class ExtensionTests: XCTestCase {
     }
 
     @available(iOS 18.4, *)
+    func testOptionsPageOnlyAcceptsItsOwnExtensionOrigin() throws {
+        let base = try XCTUnwrap(URL(string: "webkit-extension://first/"))
+        for (address, allowed) in [
+            ("webkit-extension://first/options.html", true),
+            ("webkit-extension://second/options.html", false),
+            ("webkit-extension://first:80/options.html", false),
+            ("https://first/options.html", false),
+        ] {
+            XCTAssertEqual(ExtensionPage.belongs(try XCTUnwrap(URL(string: address)), to: base), allowed)
+        }
+    }
+
+    @available(iOS 18.4, *)
+    func testInvalidRegistrySurvivesAnInstallAttempt() async throws {
+        let registry = directory.appendingPathComponent("installed.json")
+        let bytes = Data("invalid".utf8)
+        try bytes.write(to: registry)
+        let center = makeCenter()
+        XCTAssertTrue(center.registryUnreadable)
+        let candidate = try await center.candidate(for: darkReader, archive: try chromeExtension(version: "1.0"))
+        XCTAssertThrowsError(try center.install(candidate))
+        XCTAssertTrue(center.installed.isEmpty)
+        XCTAssertEqual(try Data(contentsOf: registry), bytes)
+    }
+
+    @available(iOS 18.4, *)
+    func testFailedSaveDoesNotChangeTheRunningExtension() async throws {
+        let center = makeCenter()
+        try center.install(await center.candidate(for: darkReader, archive: try chromeExtension(version: "1.0")))
+        try await waitUntil { center.isReady(self.darkReader) }
+        let registry = directory.appendingPathComponent("installed.json")
+        try FileManager.default.moveItem(at: registry, to: directory.appendingPathComponent("backup.json"))
+        try FileManager.default.createDirectory(at: registry, withIntermediateDirectories: false)
+        XCTAssertThrowsError(try center.setOn(false, darkReader))
+        XCTAssertThrowsError(try center.remove(darkReader))
+        XCTAssertTrue(center.isReady(darkReader))
+        XCTAssertEqual(center.installed.first?.isOn, true)
+    }
+
+    @available(iOS 18.4, *)
     func testWebsiteAccessCanBeRevokedAndRestored() async throws {
         let center = makeCenter()
         try center.install(await center.candidate(for: darkReader, archive: try chromeExtension(version: "1.0")))
@@ -185,14 +225,14 @@ final class ExtensionTests: XCTestCase {
         try center.setAccess(false, to: site, for: darkReader)
         XCTAssertEqual(center.context(of: darkReader)?.permissionStatus(for: pattern), .deniedExplicitly)
         XCTAssertEqual(makeCenter().installed.first?.allowedSites, [])
-        center.setOn(false, darkReader)
-        center.setOn(true, darkReader)
+        try center.setOn(false, darkReader)
+        try center.setOn(true, darkReader)
         try await waitUntil { center.isReady(self.darkReader) }
         XCTAssertEqual(center.context(of: darkReader)?.permissionStatus(for: pattern), .deniedExplicitly)
         try center.setAccess(true, to: site, for: darkReader)
         XCTAssertEqual(center.context(of: darkReader)?.permissionStatus(for: pattern), .grantedExplicitly)
         XCTAssertEqual(makeCenter().installed.first?.allowedSites, [site])
-        center.remove(darkReader)
+        try center.remove(darkReader)
     }
 
     @available(iOS 18.4, *)
@@ -292,7 +332,9 @@ final class ExtensionTests: XCTestCase {
         // @exclude https://*.example.com/docs/private*
         // @grant none
         // ==/UserScript==
-        document.title = 'changed'
+        "use strict";
+        const permitted = true;
+        document.title = permitted && typeof matches === 'undefined' ? 'changed' : 'collision';
         """)
         try UserScriptStore(file: file).save(item)
         let store = UserScriptStore(file: file)
