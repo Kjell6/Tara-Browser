@@ -101,6 +101,7 @@ final class DrawerMotionTests: XCTestCase {
     }
 
     func testProgressWithoutTravelStaysWhereItRested() {
+        XCTAssertEqual(DrawerMotion.progress(from: 0.3, translation: -40, travel: 400), 0.2, accuracy: 0.001)
         XCTAssertEqual(DrawerMotion.progress(restingOpen: false, translation: 200, travel: 0), 0)
         XCTAssertEqual(DrawerMotion.progress(restingOpen: true, translation: -200, travel: 0), 1)
     }

@@ -24,13 +24,21 @@ enum CookieBannerMode: String, CaseIterable, Identifiable, Sendable {
 
 /// Answers the `confirm()` a page raises for the choice the app just clicked.
 /// A click the app made is followed by the page's own confirmation within a
-/// few seconds; anything later, or with handling off, is the reader's dialog.
+/// few seconds; anything later, from another site's frame, or with handling
+/// off, is the reader's dialog.
 enum CookieBannerConfirm {
     static let window: TimeInterval = 5
 
-    static func shouldAnswer(mode: CookieBannerMode, clickedAt: Date?, now: Date) -> Bool {
-        guard mode != .off, let clickedAt else { return false }
-        let elapsed = now.timeIntervalSince(clickedAt)
+    /// A click by the app, and the origin of the frame it happened in. A frame
+    /// can only ever answer for its own origin.
+    struct Click: Equatable {
+        let at: Date
+        let origin: String
+    }
+
+    static func shouldAnswer(mode: CookieBannerMode, click: Click?, origin: String?, now: Date) -> Bool {
+        guard mode != .off, let click, click.origin == origin else { return false }
+        let elapsed = now.timeIntervalSince(click.at)
         return elapsed >= 0 && elapsed <= window
     }
 }
@@ -331,8 +339,8 @@ enum FilterListUpdates {
     }
 }
 
-/// The page reports a control clicked by a script, which is how the app's own
-/// banner handling answers a banner. A reader's tap never reaches this report,
+/// The page reports a control the app's own banner handling clicked, and the
+/// reader's first touch after it. Clicks by the page's scripts are not reported,
 /// so a `confirm()` that follows the app's choice can be answered without a
 /// dialog while every other dialog stays the reader's.
 enum CookieBannerClicks {
@@ -359,22 +367,24 @@ func consentScriptSource(bundle: String, skip: Set<String>, mode: CookieBannerMo
       if (skip.indexOf(host) !== -1) return;
       var taraCookieMode = "\(mode == .accept ? "accept" : "decline")";
       try {
-        // A script click right after the reader's own tap or key belongs to
-        // the reader (a page's button that clicks something else), so its
-        // confirm stays theirs. Only clicks without any recent input count.
-        var lastInput = 0;
+        // The bundle passes this to every click it makes. The page's own scripts
+        // cannot, so only the app's banner answer is reported.
+        var taraClick = {};
+        var reported = false;
+        // The reader took over: a confirm that follows is theirs.
         ['pointerdown', 'touchstart', 'mousedown', 'keydown'].forEach(function (t) {
           window.addEventListener(t, function (ev) {
-            if (ev.isTrusted) lastInput = Date.now();
+            if (!ev.isTrusted || !reported) return;
+            reported = false;
+            try { window.webkit.messageHandlers.\(CookieBannerClicks.handlerName).postMessage({ type: 'input' }); } catch (e) {}
           }, true);
         });
         var nativeClick = HTMLElement.prototype.click;
         HTMLElement.prototype.click = function () {
-          try {
-            if (Date.now() - lastInput > 1500) {
-              window.webkit.messageHandlers.\(CookieBannerClicks.handlerName).postMessage({ type: 'click' });
-            }
-          } catch (e) {}
+          if (arguments[0] === taraClick) {
+            reported = true;
+            try { window.webkit.messageHandlers.\(CookieBannerClicks.handlerName).postMessage({ type: 'click' }); } catch (e) {}
+          }
           return nativeClick.apply(this, arguments);
         };
       } catch (e) {}
@@ -475,9 +485,18 @@ final class ContentBlocker {
     /// that finishes late cannot replace newer rules or clean them up.
     @ObservationIgnored private var loadGeneration = 0
     @ObservationIgnored private var foregroundObserver: NSObjectProtocol?
+    @ObservationIgnored private let openPages = NSHashTable<MiniBrowserModel>.weakObjects()
 
     init(preferences: PreferencesStoring = AppServices.preferences) {
         self.preferences = preferences
+    }
+
+    /// A page that has its web view, told when the lists change.
+    func follow(_ page: MiniBrowserModel) { openPages.add(page) }
+
+    /// A page opened while the lists were still loading got none of them.
+    private func tellOpenPages() {
+        for page in openPages.allObjects { page.blockingListsDidLoad() }
     }
 
     func start() {
@@ -638,6 +657,7 @@ final class ContentBlocker {
         }
         // `loadLists` may have finished first; its lists are newer.
         if ruleLists.isEmpty { ruleLists = restored }
+        tellOpenPages()
         // Checked after the look-up: a load may publish while it runs.
         // Rules from a list that is no longer selected stay unused.
         // The sources' first line names the stylesheet they describe. Without
@@ -661,6 +681,7 @@ final class ContentBlocker {
            stillSelected() {
             cosmeticRuleList = ruleList
             cosmeticSources = sources
+            tellOpenPages()
         }
     }
 
@@ -893,6 +914,7 @@ final class ContentBlocker {
             preferences.remove(Keys.compiledCosmeticSources, scope: .standard)
         }
         needsCompile = compileFailed
+        tellOpenPages()
         // Old versions go only once the new ones are in use, so a failed
         // compile leaves the previous rules active and on disk.
         var keeping = Set(ruleLists.values.flatMap { $0.compactMap(\.identifier) })

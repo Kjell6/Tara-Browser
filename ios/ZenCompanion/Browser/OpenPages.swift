@@ -1093,6 +1093,9 @@ final class OpenPagesStore: MiniBrowserPageHost {
     /// The lock was turned off: the media it suspended may play again.
     private func releasePrivatePages() {
         for page in pages where page.model.isPrivate {
+            // One that played went to sleep, even in front, where nothing else
+            // would wake it.
+            if isOnScreen(page) { wake(page, onScreen: page.id == activeID) }
             page.model.webView?.setAllMediaPlaybackSuspended(false, completionHandler: nil)
         }
     }
@@ -1680,6 +1683,10 @@ final class OpenPagesStore: MiniBrowserPageHost {
         }
         peek?.appDidEnterBackground()
         writeKeptPages()
+        persist()
+        // A pin still waiting for its banner goes through now (Android does
+        // the same): the page above is saved until the space has it.
+        for page in pages { page.model.commitPinBeforeSuspension() }
     }
 
     /// Pages whose web process the system ended meanwhile load again.

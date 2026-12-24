@@ -293,6 +293,12 @@ enum FlexibleValue: Decodable {
     }
 }
 
+/// Decodes a list of ids: an entry that isn't a string is dropped on its own,
+/// never the whole list (SPEC §3.1).
+private func decodeStringList<K: CodingKey>(_ c: KeyedDecodingContainer<K>, forKey key: K) -> [String]? {
+    (try? c.decodeIfPresent([FlexibleValue].self, forKey: key))?.compactMap(\.stringValue)
+}
+
 struct ZenSpaceRecord: Codable {
     var uuid: String
     var name: String?
@@ -324,11 +330,14 @@ struct ZenSpaceRecord: Codable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: SpaceKeys.self)
         uuid = try c.decode(String.self, forKey: .uuid)
+        guard !uuid.isEmpty else {
+            throw DecodingError.dataCorruptedError(forKey: .uuid, in: c, debugDescription: "empty uuid")
+        }
         name = try? c.decodeIfPresent(String.self, forKey: .name)
         icon = try? c.decodeIfPresent(String.self, forKey: .icon)
         theme = try? c.decodeIfPresent(ZenSpaceTheme.self, forKey: .theme)
         containerGuid = try? c.decodeIfPresent(String.self, forKey: .containerGuid)
-        children = try? c.decodeIfPresent([String].self, forKey: .children)
+        children = decodeStringList(c, forKey: .children)
     }
 }
 
@@ -451,7 +460,7 @@ struct ZenFolderRecord: Codable {
         workspaceUuid = try? c.decodeIfPresent(String.self, forKey: .workspaceUuid)
         parentFolderId = try? c.decodeIfPresent(String.self, forKey: .parentFolderId)
         live = try? c.decodeIfPresent(ZenLiveFolder.self, forKey: .live)
-        children = try? c.decodeIfPresent([String].self, forKey: .children)
+        children = decodeStringList(c, forKey: .children)
     }
 }
 
@@ -548,7 +557,7 @@ struct ZenSplitRecord: Codable {
         splitId = try c.decode(String.self, forKey: .splitId)
         gridType = try? c.decodeIfPresent(String.self, forKey: .gridType)
         pinned = decodeBoolFlag(c, forKey: .pinned)
-        tabs = try? c.decodeIfPresent([String].self, forKey: .tabs)
+        tabs = decodeStringList(c, forKey: .tabs)
         workspaceUuid = try? c.decodeIfPresent(String.self, forKey: .workspaceUuid)
         folderId = try? c.decodeIfPresent(String.self, forKey: .folderId)
     }
@@ -571,7 +580,7 @@ struct ZenLayoutRecord: Codable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: LayoutKeys.self)
-        spaces = try? c.decodeIfPresent([String].self, forKey: .spaces)
+        spaces = decodeStringList(c, forKey: .spaces)
         if let strict = try? c.decodeIfPresent([String: [String]].self, forKey: .essentials) {
             essentials = strict
         } else if let flexible = try? c.decodeIfPresent([String: [FlexibleValue]].self, forKey: .essentials) {
@@ -961,7 +970,9 @@ enum ZenSpacesDecoder {
         if (cleartext["deleted"] as? Bool) == true { return nil }
         guard let kindRaw = cleartext["kind"] as? String,
               let kind = ZenRecordKind(rawValue: kindRaw),
-              let data = cleartext["data"] else { return nil }
+              // Only an object: writing any other value back out as JSON raises
+              // an exception Swift can't catch.
+              let data = cleartext["data"] as? [String: Any] else { return nil }
         do {
             let jsonData = try JSONSerialization.data(withJSONObject: data)
             switch kind {

@@ -53,8 +53,13 @@ enum DrawerMotion {
 
     /// Where the drawer stands with the finger this far from where it rested.
     static func progress(restingOpen: Bool, translation: CGFloat, travel: CGFloat) -> CGFloat {
-        guard travel > 0 else { return restingOpen ? 1 : 0 }
-        let start: CGFloat = restingOpen ? 1 : 0
+        progress(from: restingOpen ? 1 : 0, translation: translation, travel: travel)
+    }
+
+    /// The same for a finger that took over with the drawer at `start`, which
+    /// is half way when it caught a glide.
+    static func progress(from start: CGFloat, translation: CGFloat, travel: CGFloat) -> CGFloat {
+        guard travel > 0 else { return start }
         return min(1, max(0, start + translation / travel))
     }
 
@@ -156,6 +161,8 @@ final class SpacesDrawer {
     /// Where a release would take the drawer right now, while a finger
     /// moves it: a tick marks each time that changes.
     @ObservationIgnored private var releaseOpens: Bool?
+    /// Where the drawer stood when the finger took over.
+    @ObservationIgnored private var trackingStart: CGFloat = 0
     @ObservationIgnored private let selection = UISelectionFeedbackGenerator()
 
     init(isOpen: Bool = false) {
@@ -163,17 +170,18 @@ final class SpacesDrawer {
         progress = isOpen ? 1 : 0
     }
 
-    /// The finger is `translation` points from where the drawer rested,
+    /// The finger is `translation` points from where it took the drawer,
     /// positive toward open.
     func track(_ translation: CGFloat) {
         // The finger takes over from a glide still under way, where it is.
         ticker.stop()
         if !isTracking {
             releaseOpens = isOpen
+            trackingStart = progress
             selection.prepare()
         }
         isTracking = true
-        progress = DrawerMotion.progress(restingOpen: isOpen, translation: translation, travel: travel)
+        progress = DrawerMotion.progress(from: trackingStart, translation: translation, travel: travel)
         // A tick as the drag passes the point where letting go changes sides.
         let opens = DrawerMotion.settlesOpen(restingOpen: isOpen, progress: progress, velocity: 0)
         if opens != releaseOpens {
@@ -452,6 +460,7 @@ struct DrawerGrip: View {
 /// comes back.
 struct DrawerBackHandle: View {
     let drawer: SpacesDrawer
+    @GestureState private var dragging = false
 
     var body: some View {
         // The progress is read here, in this small view, so the slide
@@ -469,6 +478,7 @@ struct DrawerBackHandle: View {
             .onTapGesture { drawer.close() }
             .gesture(
                 DragGesture(minimumDistance: 4, coordinateSpace: .global)
+                    .updating($dragging) { _, dragging, _ in dragging = true }
                     .onChanged { value in
                         guard value.translation.width > 0 else { return }
                         drawer.track(-value.translation.width)
@@ -483,6 +493,7 @@ struct DrawerBackHandle: View {
                         drawer.endTracking(velocity: -value.velocity.width)
                     }
             )
+            .modifier(DrawerDragCancellation(drawer: drawer, dragging: dragging))
             .opacity(shown ? 1 : 0)
             .allowsHitTesting(shown)
             .accessibilityElement()

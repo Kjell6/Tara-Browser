@@ -39,15 +39,9 @@ internal object SvgRasterizer {
     }.getOrNull()
 
     private fun Bitmap.isBlank(): Boolean {
-        var x = 0
-        while (x < width) {
-            var y = 0
-            while (y < height) {
-                if (getPixel(x, y) != 0) return false
-                y += 4
-            }
-            x += 4
-        }
-        return true
+        // Every pixel: a thin line can lie between the ones a coarser look takes.
+        val pixels = IntArray(width * height)
+        getPixels(pixels, 0, width, 0, 0, width, height)
+        return pixels.all { it == 0 }
     }
 }

@@ -419,14 +419,21 @@ final class ContentBlockingTests: XCTestCase {
 
     func testConfirmIsAnsweredOnlyJustAfterAnAppsClick() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
-        XCTAssertTrue(CookieBannerConfirm.shouldAnswer(mode: .decline, clickedAt: now.addingTimeInterval(-1), now: now))
-        XCTAssertTrue(CookieBannerConfirm.shouldAnswer(mode: .accept, clickedAt: now, now: now))
-        XCTAssertTrue(CookieBannerConfirm.shouldAnswer(mode: .decline, clickedAt: now.addingTimeInterval(-5), now: now))
-        XCTAssertFalse(CookieBannerConfirm.shouldAnswer(mode: .decline, clickedAt: now.addingTimeInterval(-5.1), now: now))
+        func answers(_ mode: CookieBannerMode, after seconds: TimeInterval, from origin: String? = "https://a.example:0") -> Bool {
+            let click = CookieBannerConfirm.Click(at: now.addingTimeInterval(-seconds), origin: "https://a.example:0")
+            return CookieBannerConfirm.shouldAnswer(mode: mode, click: click, origin: origin, now: now)
+        }
+        XCTAssertTrue(answers(.decline, after: 1))
+        XCTAssertTrue(answers(.accept, after: 0))
+        XCTAssertTrue(answers(.decline, after: 5))
+        XCTAssertFalse(answers(.decline, after: 5.1))
         // Off never answers, and a dialog without a click (or from the future) stays the reader's.
-        XCTAssertFalse(CookieBannerConfirm.shouldAnswer(mode: .off, clickedAt: now.addingTimeInterval(-1), now: now))
-        XCTAssertFalse(CookieBannerConfirm.shouldAnswer(mode: .accept, clickedAt: nil, now: now))
-        XCTAssertFalse(CookieBannerConfirm.shouldAnswer(mode: .decline, clickedAt: now.addingTimeInterval(1), now: now))
+        XCTAssertFalse(answers(.off, after: 1))
+        XCTAssertFalse(answers(.decline, after: -1))
+        XCTAssertFalse(CookieBannerConfirm.shouldAnswer(mode: .accept, click: nil, origin: "https://a.example:0", now: now))
+        // A click in one site's frame never answers for another site.
+        XCTAssertFalse(answers(.decline, after: 1, from: "https://b.example:0"))
+        XCTAssertFalse(answers(.decline, after: 1, from: nil))
     }
 
     func testSiteSwitchesTurnOffOneCategoryForOneSite() {
@@ -504,9 +511,9 @@ final class ContentBlockingTests: XCTestCase {
         XCTAssertTrue(script.contains(#"var skip = ["a.example","b.example","xy"];"#))
         XCTAssertTrue(script.contains("BUNDLE();"))
         XCTAssertTrue(script.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("})();"))
-        // Controls clicked by a script (the bundle's banner answer) are reported back.
+        // Controls the bundle itself clicks are reported back.
         XCTAssertTrue(script.contains(CookieBannerClicks.handlerName))
-        XCTAssertTrue(script.contains("HTMLElement.prototype.click"))
+        XCTAssertTrue(script.contains("arguments[0] === taraClick"))
     }
 
     /// The bundle reads the chosen answer from the wrapper's `taraCookieMode`.

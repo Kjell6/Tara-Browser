@@ -14,6 +14,8 @@ import de.kjell.zencompanion.data.blockingCategory
 import de.kjell.zencompanion.data.blockingSiteKey
 import de.kjell.zencompanion.data.cosmeticCSS
 import de.kjell.zencompanion.ui.browser.COSMETIC_SCRIPT
+import de.kjell.zencompanion.ui.browser.COOKIE_BANNER_CLICK_LISTENER
+import de.kjell.zencompanion.ui.browser.CookieBannerClicks
 import de.kjell.zencompanion.ui.browser.consentScriptSource
 import org.json.JSONArray
 import java.io.File
@@ -176,6 +178,42 @@ class ContentBlockingTests {
         assertTrue(script.contains("""var skip = ["a.example","b.example","xy"];"""))
         assertTrue(script.contains("BUNDLE();"))
         assertTrue(script.trim().endsWith("})();"))
+    }
+
+    @Test
+    fun aConfirmIsAnsweredOnlyJustAfterTheAppsClick() {
+        var now = 100_000L
+        val clicks = CookieBannerClicks { now }
+        val site = "https://a.example"
+        fun answers(mode: CookieBannerMode = CookieBannerMode.DECLINE, url: String? = "https://a.example:443/page?x") =
+            clicks.answersConfirm(mode, url)
+        assertFalse(answers())
+
+        clicks.reported("click", site)
+        assertFalse(answers(CookieBannerMode.OFF))
+        // A click in one site's frame never answers for another site.
+        assertFalse(answers(url = "https://b.example/"))
+        assertFalse(answers(url = "https://a.example@b.example/"))
+        assertFalse(answers(url = null))
+        now += 5_000
+        assertTrue(answers())
+        // One click answers one confirm.
+        assertFalse(answers())
+
+        clicks.reported("click", site)
+        now += 5_001
+        assertFalse(answers(CookieBannerMode.ACCEPT))
+
+        // The reader touched the page, or it is another document.
+        clicks.reported("click", site)
+        clicks.reported("input", site)
+        assertFalse(answers())
+        clicks.reported("click", site)
+        clicks.forget()
+        assertFalse(answers())
+        clicks.reported("click", "null")
+        assertFalse(answers(url = "null"))
+        assertTrue(consentScriptSource("", emptySet()).contains("$COOKIE_BANNER_CLICK_LISTENER.postMessage('click')"))
     }
 
     @Test

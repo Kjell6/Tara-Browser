@@ -1010,6 +1010,45 @@ final class ConflictSafeSyncTests: XCTestCase {
         XCTAssertEqual((space["data"] as? [String: Any])?["children"] as? [String], [])
     }
 
+    /// The split's tombstone was stored, its parent rejected: the retry still
+    /// knows which tabs take the split's place.
+    func testPartialPostFailureOnDeleteStillFillsTheSplitsPlace() async throws {
+        for (target, expected) in [("t1", ["t0", "t2", "t3"]), ("split-1", ["t0", "t1", "t2", "t3"])] {
+            let server = MutableSyncServer()
+            try seed(server, id: "space-1", kind: "space", data: ["uuid": "space-1", "children": ["t0", "split-1", "t3"]])
+            try seed(server, id: "t1", kind: "tab", data: ["tabId": "t1", "url": "https://tab.example/t1", "workspaceUuid": "space-1"])
+            try seed(server, id: "t2", kind: "tab", data: ["tabId": "t2", "url": "https://tab.example/t2", "workspaceUuid": "space-1"])
+            try seed(server, id: "split-1", kind: "split", data: ["splitId": "split-1", "tabs": ["t1", "t2"]])
+            server.forcedFailed = ["space-1": "server rejected"]
+            var posts = 0
+            server.beforeWrite = { request in
+                guard request.method == "POST" else { return }
+                posts += 1
+                if posts == 2 { server.forcedFailed = [:] }
+            }
+
+            try await SpacesSyncService.deleteTab(client: makeClient(transport: server), id: target)
+
+            XCTAssertEqual(posts, 2)
+            let space = try XCTUnwrap(server.cleartext(collection: "spaces", id: "space-1", keys: defaultKeys))
+            XCTAssertEqual((space["data"] as? [String: Any])?["children"] as? [String], expected)
+        }
+    }
+
+    /// Data this app can't use is ignored on its own: it neither ends the app
+    /// nor takes the rest of a list with it (SPEC §2, §3.1).
+    func testMalformedRecordDataIsIgnored() throws {
+        for data: Any in ["broken", 7, true, NSNull(), ["a"]] {
+            XCTAssertNil(ZenSpacesDecoder.decode(id: "r1", cleartext: ["id": "r1", "kind": "tab", "data": data]))
+        }
+        XCTAssertNil(ZenSpacesDecoder.decode(id: "s", cleartext: ["kind": "space", "data": ["uuid": ""]]))
+        let mixed: [String: Any] = ["uuid": "s", "children": ["t1", NSNull(), 4, "t2"] as [Any]]
+        guard case .space(let space)? = ZenSpacesDecoder.decode(id: "s", cleartext: ["kind": "space", "data": mixed]) else {
+            return XCTFail("the space must decode")
+        }
+        XCTAssertEqual(space.children, ["t1", "t2"])
+    }
+
     /// A partial POST outcome on a pin is retried once like a 412; the
     /// re-read sees the already-pinned tab and completes the children rewrite.
     func testPartialPostFailureOnPinRetriesOnceAndCompletes() async throws {

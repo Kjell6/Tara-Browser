@@ -1046,6 +1046,7 @@ struct OpenPagesOverview: View {
         // The whole card opens its page: picture, title row and the gap
         // between them. Closing is a swipe, or the long-press menu.
         .contentShape(Rectangle())
+        .modifier(StillCardMenu(menu: { menu(for: tab) }))
         .onTapGesture {
             guard !touch.hadTwoFingers else { return }
             onOpen(tab)
@@ -1054,7 +1055,6 @@ struct OpenPagesOverview: View {
         .offset(x: swipe)
         .opacity(1 - Double(min(0.7, abs(swipe) / max(screenWidth, 1))))
         .dragBeforeIOS18(gridSwipeGesture(tab, screenWidth: screenWidth))
-        .contextMenu { menu(for: tab) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text(verbatim: tab.cardTitle))
         .accessibilityValue(tab.staysOpen ? Text("kept.kept_open") : Text(verbatim: ""))
@@ -1561,107 +1561,86 @@ struct OpenPagesOverview: View {
 
     /// Long press. Pin to space offers each space and, for a pin, its folders:
     /// the choice the browser's Pin offers.
-    @ViewBuilder
-    private func menu(for tab: OpenTab) -> some View {
-        let page = tab.page(pages.activeID) ?? tab.primary
-        if let url = page.url {
-            // A locked private card gives nothing away, its address included.
-            if !PrivateTabLock.shared.isLocked(page: page.model.privateLockID) {
-                SwiftUI.ShareLink(item: url) {
-                    Label {
-                        Text("browser.share")
-                    } icon: {
-                        Image(systemName: "square.and.arrow.up")
-                    }
-                }
+    private func menu(for tab: OpenTab) -> UIMenu {
+        let page = tab.primary
+        // A locked private card gives nothing away, its address included, and
+        // keeps its page under the cover: no share and no sheet for it.
+        let isLocked = PrivateTabLock.shared.isLocked(page: page.model.privateLockID)
+        var share: [UIMenuElement] = []
+        var save: [UIMenuElement] = []
+        var keep: [UIMenuElement] = []
+
+        // These act on one page, and a split is two: its menu goes without them.
+        if !tab.isSplit, let url = page.url {
+            if !isLocked {
+                share.append(UIAction(
+                    title: String(localized: "browser.share"),
+                    image: UIImage(systemName: "square.and.arrow.up")
+                ) { _ in page.model.presentShare(link: url) })
             }
-
-            Divider()
-
             if !spaces.isEmpty {
-                Menu {
-                    ForEach(spaces) { space in
-                        let folders = saveKind == .pinned ? PinDestinationModel.folderEntries(in: space) : []
-                        if folders.isEmpty {
-                            Button(space.name) { pin(tab, page: page, url: url, to: PinDestination(spaceId: space.id)) }
-                        } else {
-                            Menu(space.name) {
-                                Button(space.name) { pin(tab, page: page, url: url, to: PinDestination(spaceId: space.id)) }
-                                ForEach(folders, id: \.folderId) { folder in
-                                    Button(String(repeating: "   ", count: folder.depth) + folder.name) {
-                                        pin(tab, page: page, url: url, to: PinDestination(spaceId: space.id, folderId: folder.folderId))
-                                    }
-                                }
-                            }
-                        }
-                    }
-                } label: {
-                    Label {
-                        // A save as a normal tab reads as one, as the browser's own Save does.
-                        Text(saveKind == .normal ? "kept.save_to_space" : "kept.pin_to_space")
-                    } icon: {
-                        Image(systemName: "pin")
-                    }
-                }
+                save.append(pinMenu(for: tab, page: page, url: url))
             }
-
-            // A locked private card keeps its page under the cover: no sheet for it.
-            if page.model.canBookmarkPage, !BookmarksSaving.effectiveSources().isEmpty,
-               !PrivateTabLock.shared.isLocked(page: page.model.privateLockID) {
-                Button {
-                    beginBookmark(page)
-                } label: {
-                    Label {
-                        Text("bookmark.add")
-                    } icon: {
-                        Image(systemName: "bookmark")
-                    }
-                }
+            if page.model.canBookmarkPage, !BookmarksSaving.effectiveSources().isEmpty, !isLocked {
+                save.append(UIAction(
+                    title: String(localized: "bookmark.add"),
+                    image: UIImage(systemName: "bookmark")
+                ) { _ in beginBookmark(page) })
             }
-
             if let onSendToDevice,
                SendToDeviceMenu.isVisible(signedIn: canSendToDevice, isPrivate: page.model.isPrivate, url: url) {
-                Button {
-                    onSendToDevice(url, page.model.pageTitle)
-                } label: {
-                    Label {
-                        Text("send_tab.title")
-                    } icon: {
-                        Image(systemName: "laptopcomputer.and.iphone")
-                    }
-                }
+                save.append(UIAction(
+                    title: String(localized: "send_tab.title"),
+                    image: UIImage(systemName: "laptopcomputer.and.iphone")
+                ) { _ in onSendToDevice(url, page.model.pageTitle) })
             }
         }
-
-        Divider()
 
         if pages.offersKeepOpen(for: tab) {
-            Toggle(isOn: Binding(
-                get: { tab.staysOpen },
-                set: { staysOpen in
-                    AppServices.haptics.selectionChanged()
-                    withAnimation(.easeOut(duration: 0.2)) { pages.setStaysOpen(staysOpen, tab: tab) }
-                }
-            )) {
-                Label {
-                    Text("kept.keep_open")
-                } icon: {
-                    Image("anchor")
-                }
-            }
+            let staysOpen = tab.staysOpen
+            keep.append(UIAction(
+                title: String(localized: "kept.keep_open"),
+                image: UIImage(named: "anchor"),
+                state: staysOpen ? .on : .off
+            ) { _ in
+                AppServices.haptics.selectionChanged()
+                withAnimation(.easeOut(duration: 0.2)) { pages.setStaysOpen(!staysOpen, tab: tab) }
+            })
         }
 
-        Divider()
+        let close = UIAction(
+            title: String(localized: "kept.close_page"),
+            image: UIImage(systemName: "xmark"),
+            attributes: .destructive
+        ) { _ in closeByHand(tab) }
 
-        Button(role: .destructive) {
-            closeByHand(tab)
-        } label: {
-            Label {
-                Text("kept.close_page")
-            } icon: {
-                Image(systemName: "xmark")
-            }
+        return UIMenu(children: [share, save, keep, [close]].filter { !$0.isEmpty }.map {
+            UIMenu(options: .displayInline, children: $0)
+        })
+    }
+
+    private func pinMenu(for tab: OpenTab, page: OpenPage, url: URL) -> UIMenu {
+        func row(_ title: String, _ destination: PinDestination) -> UIAction {
+            UIAction(title: title) { _ in pin(tab, page: page, url: url, to: destination) }
         }
+        return UIMenu(
+            // A save as a normal tab reads as one, as the browser's own Save does.
+            title: saveKind == .normal
+                ? String(localized: "kept.save_to_space")
+                : String(localized: "kept.pin_to_space"),
+            image: UIImage(systemName: "pin"),
+            children: spaces.map { space in
+                let whole = row(space.name, PinDestination(spaceId: space.id))
+                let folders = saveKind == .pinned ? PinDestinationModel.folderEntries(in: space) : []
+                guard !folders.isEmpty else { return whole }
+                return UIMenu(title: space.name, children: [whole] + folders.map { folder in
+                    row(
+                        String(repeating: "   ", count: folder.depth) + folder.name,
+                        PinDestination(spaceId: space.id, folderId: folder.folderId)
+                    )
+                })
+            }
+        )
     }
 
     // MARK: - Actions
@@ -1805,9 +1784,111 @@ private struct FarPageCard: View {
     }
 }
 
+/// A card's long-press menu. The system lifts the view a menu belongs to and
+/// moves it until the menu fits beside it, which pushed a deck card down the
+/// screen. Here the menu belongs to a clear layer over the card, so the card
+/// stays in its place and only steps back a little while the menu is up.
+private struct StillCardMenu: ViewModifier {
+    let menu: () -> UIMenu
+
+    @State private var isOpen = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(isOpen && !reduceMotion ? 0.94 : 1)
+            .animation(.spring(duration: 0.35, bounce: 0.2), value: isOpen)
+            .overlay { CardMenuLayer(menu: menu, isOpen: $isOpen) }
+    }
+}
+
+/// The clear layer: UIKit's own menu interaction, because SwiftUI's says too
+/// late that its menu closes and always shows a preview. Taps and swipes go on
+/// to the card's own gestures.
+private struct CardMenuLayer: UIViewRepresentable {
+    let menu: () -> UIMenu
+    @Binding var isOpen: Bool
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.backgroundColor = .clear
+        view.addInteraction(UIContextMenuInteraction(delegate: context.coordinator))
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {
+        context.coordinator.layer = self
+    }
+
+    final class Coordinator: NSObject, UIContextMenuInteractionDelegate {
+        var layer: CardMenuLayer
+
+        init(_ layer: CardMenuLayer) { self.layer = layer }
+
+        func contextMenuInteraction(
+            _ interaction: UIContextMenuInteraction,
+            configurationForMenuAtLocation location: CGPoint
+        ) -> UIContextMenuConfiguration? {
+            let configuration = UIContextMenuConfiguration(actionProvider: { [weak self] _ in self?.layer.menu() })
+            // Close stays at the bottom when the menu opens upward.
+            configuration.preferredMenuElementOrder = .fixed
+            return configuration
+        }
+
+        func contextMenuInteraction(
+            _ interaction: UIContextMenuInteraction,
+            configuration: UIContextMenuConfiguration,
+            highlightPreviewForItemWithIdentifier identifier: any NSCopying
+        ) -> UITargetedPreview? {
+            clearPoint(in: interaction.view)
+        }
+
+        func contextMenuInteraction(
+            _ interaction: UIContextMenuInteraction,
+            configuration: UIContextMenuConfiguration,
+            dismissalPreviewForItemWithIdentifier identifier: any NSCopying
+        ) -> UITargetedPreview? {
+            clearPoint(in: interaction.view)
+        }
+
+        func contextMenuInteraction(
+            _ interaction: UIContextMenuInteraction,
+            willDisplayMenuFor configuration: UIContextMenuConfiguration,
+            animator: (any UIContextMenuInteractionAnimating)?
+        ) {
+            layer.isOpen = true
+        }
+
+        func contextMenuInteraction(
+            _ interaction: UIContextMenuInteraction,
+            willEndFor configuration: UIContextMenuConfiguration,
+            animator: (any UIContextMenuInteractionAnimating)?
+        ) {
+            layer.isOpen = false
+        }
+
+        /// Nothing to see in the card's middle, for the menu to open from.
+        private func clearPoint(in view: UIView?) -> UITargetedPreview? {
+            guard let view, view.window != nil else { return nil }
+            let point = UIView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
+            point.backgroundColor = .clear
+            let parameters = UIPreviewParameters()
+            parameters.backgroundColor = .clear
+            parameters.shadowPath = UIBezierPath()
+            let center = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
+            return UITargetedPreview(
+                view: point, parameters: parameters,
+                target: UIPreviewTarget(container: view, center: center)
+            )
+        }
+    }
+}
+
 /// One page, or one split: the whole screen in small, its icon and name above
 /// it.
-private struct OpenPageCard<Menu: View>: View {
+private struct OpenPageCard: View {
     let tab: OpenTab
     let store: OpenPagesStore
     let isCurrent: Bool
@@ -1825,7 +1906,7 @@ private struct OpenPageCard<Menu: View>: View {
     let splitLayout: SplitCardLayout
     var onOpen: () -> Void
     var onClose: () -> Void
-    @ViewBuilder var menu: () -> Menu
+    var menu: () -> UIMenu
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.spacesDrawer) private var spacesDrawer
@@ -1895,9 +1976,8 @@ private struct OpenPageCard<Menu: View>: View {
                 )
             }
             .contentShape(shape)
-            .contentShape(.contextMenuPreview, shape)
+            .modifier(StillCardMenu(menu: menu))
             .onTapGesture(perform: onOpen)
-            .contextMenu { menu() }
             .modifier(PageCardAccessibility(
                 tab: tab, isCurrent: isCurrent, isHidden: hidesPicture || spacesDrawer?.isOpen == true,
                 onOpen: onOpen, onClose: onClose

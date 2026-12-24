@@ -92,6 +92,8 @@ struct BrowserDownloadTask: Identifiable, Equatable {
     var bytesReceived: Int64
     /// -1 when the server sent no length, as `NSProgress.totalUnitCount` does.
     var totalBytes: Int64
+    /// From a private page: the capsule shows it, the download list never does.
+    var isPrivate = false
 
     /// How far this one file has come, or nil while its size is unknown.
     var fraction: Double? {
@@ -189,10 +191,13 @@ enum BrowserDownloadCapsule {
 struct BrowserDownloadLedger: Equatable {
     private(set) var tasks: [BrowserDownloadTask] = []
 
+    /// The files on their way that the download list shows above its records.
+    var listed: [BrowserDownloadTask] { tasks.filter { $0.isActive && !$0.isPrivate } }
+
     /// A file begins arriving. A name another active file already carries is
     /// numbered, as Files would number the second copy.
     @discardableResult
-    mutating func start(id: UUID = UUID(), fileName: String) -> BrowserDownloadTask {
+    mutating func start(id: UUID = UUID(), fileName: String, isPrivate: Bool = false) -> BrowserDownloadTask {
         let name = BrowserDownloadPolicy.uniqueFileName(fileName) { candidate in
             tasks.contains { $0.isActive && $0.fileName == candidate }
         }
@@ -201,7 +206,8 @@ struct BrowserDownloadLedger: Equatable {
             fileName: name,
             stage: .fetching,
             bytesReceived: 0,
-            totalBytes: -1
+            totalBytes: -1,
+            isPrivate: isPrivate
         )
         tasks.append(task)
         return task
@@ -271,6 +277,8 @@ final class BrowserDownloads: NSObject, WKDownloadDelegate, UIDocumentPickerDele
         /// The page that started it, so the finished list can say where the
         /// file came from even after the page has moved on.
         let pageAddress: URL?
+        /// The page was private: the file never joins the download list.
+        let isPrivate: Bool
         /// A window opened only for its file has nothing to show once the
         /// file's question is answered; it closes then.
         let closesPage: Bool
@@ -296,17 +304,37 @@ final class BrowserDownloads: NSObject, WKDownloadDelegate, UIDocumentPickerDele
         let taskID: UUID
         let folder: URL
         let picker: UIDocumentPickerViewController
+        let file: URL
+        let askedAt = ContinuousClock.now
+    }
+
+    /// A file that arrived and still needs its save screen.
+    private struct WaitingFile {
+        let file: URL
+        let folder: URL
+        let download: ObjectIdentifier
+        let taskID: UUID
     }
 
     private var running: [ObjectIdentifier: Running] = [:]
     private var ledger = BrowserDownloadLedger()
     /// Keyed by the save screen on display, so its answer finds its file.
     private var folderChoices: [ObjectIdentifier: FolderChoice] = [:]
+    /// How long the system may take to put the save screen up.
+    private static let pickerGrace: Duration = .seconds(10)
+    /// Files whose save screen is not up yet, oldest first: another one is in
+    /// front, or the app is not. One that arrives while the reader is in
+    /// another app asks for its folder when they are back.
+    private var waitingFiles: [WaitingFile] = []
+    @ObservationIgnored private var sceneObserver: NSObjectProtocol?
     /// Results still on screen, which go after a few seconds.
     private var resultTasks: [UUID: Task<Void, Never>] = [:]
 
     /// What the capsule above the bar shows, whichever page is in front.
     var tasks: [BrowserDownloadTask] { ledger.tasks }
+
+    /// What the download list shows as still arriving.
+    var listedTasks: [BrowserDownloadTask] { ledger.listed }
 
     func adopt(_ download: WKDownload, from model: MiniBrowserModel?, closingPageWhenAnswered closesPage: Bool = false) {
         running[ObjectIdentifier(download)] = Running(
@@ -315,6 +343,7 @@ final class BrowserDownloads: NSObject, WKDownloadDelegate, UIDocumentPickerDele
             host: model?.pageURL?.host ?? model?.webView?.url?.host ?? "",
             address: download.originalRequest?.url,
             pageAddress: model?.pageURL ?? model?.webView?.url,
+            isPrivate: model?.isPrivate ?? false,
             closesPage: closesPage
         )
         download.delegate = self
@@ -386,7 +415,7 @@ final class BrowserDownloads: NSObject, WKDownloadDelegate, UIDocumentPickerDele
                     )
                     return
                 }
-                let task = self.ledger.start(fileName: suggestedName)
+                let task = self.ledger.start(fileName: suggestedName, isPrivate: entry.isPrivate)
                 self.running[id]?.fileName = task.fileName
                 self.running[id]?.temporaryFolder = folder
                 self.running[id]?.taskID = task.id
@@ -436,7 +465,8 @@ final class BrowserDownloads: NSObject, WKDownloadDelegate, UIDocumentPickerDele
         _ completionHandler: @escaping @MainActor @Sendable (URL?) -> Void
     ) {
         let id = ObjectIdentifier(download)
-        let task = running[id]?.taskID ?? ledger.start(fileName: name).id
+        let task = running[id]?.taskID
+            ?? ledger.start(fileName: name, isPrivate: running[id]?.isPrivate ?? false).id
         running[id]?.taskID = task
         ledger.fail(id: task, reason: reason)
         record(task, outcome: .failed, from: running[id], reason: reason)
@@ -447,7 +477,8 @@ final class BrowserDownloads: NSObject, WKDownloadDelegate, UIDocumentPickerDele
 
     /// A finished download as the browser's list keeps it, with the name the
     /// capsule used for the file. Only a file that reached the reader is saved;
-    /// a question they declined leaves nothing behind to remember.
+    /// a question they declined leaves nothing behind to remember, and neither
+    /// does a file from a private page.
     private func record(
         _ task: UUID,
         outcome: BrowserDownloadRecord.Outcome,
@@ -457,6 +488,7 @@ final class BrowserDownloads: NSObject, WKDownloadDelegate, UIDocumentPickerDele
         bookmark: Data? = nil
     ) {
         let finished = ledger.tasks.first { $0.id == task }
+        guard finished?.isPrivate != true, entry?.isPrivate != true else { return }
         BrowserDownloadHistoryStore.shared.record(
             BrowserDownloadRecord(
                 id: task,
@@ -572,7 +604,8 @@ final class BrowserDownloads: NSObject, WKDownloadDelegate, UIDocumentPickerDele
             return
         }
         ledger.chooseFolder(id: task)
-        presentPicker(file: file, folder: folder, download: id, task: task)
+        waitingFiles.append(WaitingFile(file: file, folder: folder, download: id, taskID: task))
+        presentNextPicker()
         if done.closesPage { closeIfStillEmpty(done.model) }
     }
 
@@ -580,27 +613,75 @@ final class BrowserDownloads: NSObject, WKDownloadDelegate, UIDocumentPickerDele
     /// may rename the file. The picker moves the file out of the temporary
     /// folder, so a save leaves nothing behind and a cancel only needs the
     /// temporary copy gone.
-    private func presentPicker(file: URL, folder: URL, download: ObjectIdentifier, task: UUID) {
+    ///
+    /// One at a time: a second screen presented while the first still slides in
+    /// is dropped by the system, and its file would wait for good.
+    ///
+    /// The system builds this screen in another process and shows it a moment
+    /// after it was presented, so "not up yet" says nothing for a while. Only a
+    /// screen that never came is asked for again, by the next file or when the
+    /// reader returns to the app.
+    private func presentNextPicker() {
+        for (id, choice) in folderChoices {
+            guard choice.picker.presentingViewController == nil else { return }
+            guard ContinuousClock.now - choice.askedAt > Self.pickerGrace else {
+                // Too early to tell: the return to the app after this one looks again.
+                presentWhenActive()
+                return
+            }
+            folderChoices[id] = nil
+            guard FileManager.default.fileExists(atPath: choice.file.path) else { continue }
+            waitingFiles.insert(
+                WaitingFile(file: choice.file, folder: choice.folder, download: choice.download, taskID: choice.taskID),
+                at: 0
+            )
+        }
+        guard let next = waitingFiles.first else { return }
         guard let presenter = Self.topViewController() else {
-            let entry = running.removeValue(forKey: download)
-            removeTemporaryFolder(folder)
-            let reason = String(localized: "browser.download.reason.save")
-            ledger.fail(id: task, reason: reason)
-            record(task, outcome: .failed, from: entry, reason: reason)
-            scheduleForget(task)
+            presentWhenActive()
             return
         }
-        let picker = UIDocumentPickerViewController(forExporting: [file], asCopy: false)
+        waitingFiles.removeFirst()
+        let picker = UIDocumentPickerViewController(forExporting: [next.file], asCopy: false)
         picker.delegate = self
         picker.allowsMultipleSelection = false
         picker.shouldShowFileExtensions = true
         folderChoices[ObjectIdentifier(picker)] = FolderChoice(
-            download: download,
-            taskID: task,
-            folder: folder,
-            picker: picker
+            download: next.download,
+            taskID: next.taskID,
+            folder: next.folder,
+            picker: picker,
+            file: next.file
         )
         presenter.present(picker, animated: true)
+        presentWhenActive()
+    }
+
+    /// Nothing is in front to show the save screen on, or the screen may not
+    /// come: the app's next return to the front looks after it.
+    private func presentWhenActive() {
+        guard sceneObserver == nil else { return }
+        sceneObserver = NotificationCenter.default.addObserver(
+            forName: UIScene.didActivateNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if let observer = self.sceneObserver { NotificationCenter.default.removeObserver(observer) }
+                self.sceneObserver = nil
+                self.presentNextPicker()
+            }
+        }
+    }
+
+    /// The next file asks once the answered screen has slid away.
+    private func presentNextPickerAfterDismissal() {
+        guard !waitingFiles.isEmpty else { return }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(600))
+            self?.presentNextPicker()
+        }
     }
 
     /// The controller a system screen is presented from: the front of what is
@@ -621,6 +702,7 @@ final class BrowserDownloads: NSObject, WKDownloadDelegate, UIDocumentPickerDele
 
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         guard let choice = folderChoices.removeValue(forKey: ObjectIdentifier(controller)) else { return }
+        defer { presentNextPickerAfterDismissal() }
         removeTemporaryFolder(choice.folder)
         let entry = running.removeValue(forKey: choice.download)
         // The picker moves the file, so its name at the destination is what
@@ -641,6 +723,7 @@ final class BrowserDownloads: NSObject, WKDownloadDelegate, UIDocumentPickerDele
     /// Cancel in the save screen saves nothing, and nothing more is said.
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
         guard let choice = folderChoices.removeValue(forKey: ObjectIdentifier(controller)) else { return }
+        defer { presentNextPickerAfterDismissal() }
         removeTemporaryFolder(choice.folder)
         running.removeValue(forKey: choice.download)
         ledger.remove(id: choice.taskID)
@@ -670,6 +753,13 @@ final class BrowserDownloads: NSObject, WKDownloadDelegate, UIDocumentPickerDele
                   let entry = running[id] else { continue }
             running[id]?.cancelled = true
             running[id]?.progressObservations = []
+            // It has arrived and only waited for its save screen: nothing is
+            // left for WebKit to cancel.
+            if waitingFiles.contains(where: { $0.taskID == task }) {
+                waitingFiles.removeAll { $0.taskID == task }
+                release(id)
+                continue
+            }
             entry.download.cancel { [weak self] _ in
                 Task { @MainActor in
                     self?.release(id)

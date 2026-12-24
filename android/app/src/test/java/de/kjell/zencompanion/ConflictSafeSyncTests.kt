@@ -1049,6 +1049,28 @@ class ConflictSafeSyncTests {
     }
 
     @Test
+    fun partialPostFailureOnDeleteStillPutsTheSplitsLastTabInItsPlace() {
+        val server = ConflictServer(keys, syncKeys)
+        server.seedSpace("space-1", children = listOf("t0", "split-1", "t3"))
+        server.seedTab("t1", "space-1")
+        server.seedTab("t2", "space-1")
+        server.seedSplit("split-1", members = listOf("t1", "t2"))
+        server.forcedFailed = mapOf("space-1" to "server rejected")
+        var posts = 0
+        server.onBeforeRequest = { request ->
+            if (request.method == "POST") {
+                posts++
+                if (posts == 2) server.forcedFailed = emptyMap()
+            }
+        }
+
+        runBlocking { SpacesSyncService.deleteTab(client(server), id = "t1") }
+
+        assertEquals(2, posts)
+        assertEquals(listOf("t0", "t2", "t3"), server.children("space-1"))
+    }
+
+    @Test
     fun partialPostFailureOnPinRetriesOnceAndCompletes() {
         val server = ConflictServer(keys, syncKeys)
         server.seedSpace("space-1", children = emptyList())
