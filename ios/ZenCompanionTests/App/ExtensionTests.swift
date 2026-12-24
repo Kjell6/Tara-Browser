@@ -336,6 +336,33 @@ final class ExtensionTests: XCTestCase {
     }
 
     @available(iOS 18.4, *)
+    func testRetiredArchiveBlocksRemovalUntilRetryOnRelaunch() async throws {
+        let center = ExtensionCenter(directory: directory, configuration: .nonPersistent(), newAfter: .zero) { _ in
+            throw CocoaError(.fileWriteNoPermission)
+        }
+        try center.install(await center.candidate(for: darkReader, archive: try chromeExtension(version: "1.0")))
+        try await waitUntil { center.isReady(self.darkReader) }
+        let old = try XCTUnwrap(center.installed.first?.archiveID)
+        let file = directory.appendingPathComponent(old.uuidString + ".zip")
+        try center.install(await center.candidate(for: darkReader, archive: try chromeExtension(version: "2.0")))
+        try await waitUntil { center.installed.first?.recovery == nil }
+        XCTAssertEqual(center.installed.first?.retiredArchiveIDs, [old])
+        try center.setOn(false, darkReader)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+        let retry = ExtensionCenter(directory: directory, configuration: .nonPersistent()) { url in
+            if url == file { throw CocoaError(.fileWriteNoPermission) }
+            try FileManager.default.removeItem(at: url)
+        }
+        try retry.remove(darkReader)
+        try await waitUntil { retry.removing.isEmpty }
+        XCTAssertEqual(retry.installed.first?.pendingRemoval, true)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+        let restored = makeCenter()
+        try await waitUntil { restored.installed.isEmpty }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+    }
+
+    @available(iOS 18.4, *)
     func testRollbackRunsEvenIfRegistryCannotBeWritten() async throws {
         let center = makeCenter()
         try center.install(await center.candidate(for: darkReader, archive: try chromeExtension(version: "1.0")))
@@ -346,15 +373,22 @@ final class ExtensionTests: XCTestCase {
         let staged = try Data(contentsOf: registry)
         try manager.removeItem(at: registry)
         try manager.createDirectory(at: registry, withIntermediateDirectories: false)
-        let filename = try XCTUnwrap(center.installed.first?.archiveID).uuidString + ".zip"
+        let stagedID = try XCTUnwrap(center.installed.first?.archiveID)
+        let filename = stagedID.uuidString + ".zip"
         try manager.removeItem(at: directory.appendingPathComponent(filename))
         try await waitUntil { center.installed.first?.version == "1.0" && center.isReady(self.darkReader) }
         XCTAssertTrue(center.unsavedChanges)
         try manager.removeItem(at: registry)
         try staged.write(to: registry)
-        XCTAssertEqual(makeCenter().installed, center.installed)
+        // The unsaved runtime must keep its cleanup intent until a durable
+        // write. Recovery on relaunch can already confirm the file is gone.
+        var expected = try XCTUnwrap(center.installed.first)
+        XCTAssertEqual(expected.retiredArchiveIDs, [stagedID])
+        expected.retiredArchiveIDs = nil
+        XCTAssertEqual(makeCenter().installed, [expected])
         try center.setOn(false, darkReader)
         XCTAssertFalse(center.unsavedChanges)
+        XCTAssertNil(center.installed.first?.retiredArchiveIDs)
     }
 
     @available(iOS 18.4, *)
@@ -377,6 +411,11 @@ final class ExtensionTests: XCTestCase {
         let stale = try await center.candidate(for: darkReader, archive: try chromeExtension(version: "0.9"))
         XCTAssertThrowsError(try center.install(stale))
         center.discard(stale)
+        try center.install(await center.candidate(for: darkReader, archive: try chromeExtension(version: "3.0")))
+        try center.setOn(false, darkReader)
+        XCTAssertEqual(makeCenter().installed.first?.failedUpdateVersion, "2.0")
+        try center.setOn(true, darkReader)
+        try await waitUntil { center.isReady(self.darkReader) }
         try center.install(await center.candidate(for: darkReader, archive: try chromeExtension(version: "3.0")))
         try await waitUntil { center.installed.first?.recovery == nil && center.isReady(self.darkReader) }
         XCTAssertEqual(center.installed.first?.version, "3.0")

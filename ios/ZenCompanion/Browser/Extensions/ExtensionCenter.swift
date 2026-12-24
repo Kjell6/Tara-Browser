@@ -41,19 +41,28 @@ struct InstalledExtension: Codable, Identifiable, Equatable {
     // Older installs use the extension ID as their file name. Updates get
     // a separate file until WebKit confirms the new version has started.
     var archiveID: UUID?
+    // A nil member identifies the original ID-named archive. Retirements
+    // are committed with the replacement, before attempting disk cleanup.
+    var retiredArchiveIDs: Set<UUID?>?
+
+    mutating func retire(_ archive: UUID?) {
+        retiredArchiveIDs = (retiredArchiveIDs ?? []).union([archive])
+    }
+
     indirect enum Recovery: Codable, Equatable { case previous(InstalledExtension) }
     var recovery: Recovery?
 
     /// Restoring code must neither undo a revocation nor give the old package
     /// any new access the user granted to its replacement.
-    func rollbackVersion() -> InstalledExtension? {
+    func rollbackVersion(failed: Bool = true) -> InstalledExtension? {
         guard case .previous(var previous) = recovery else { return nil }
         previous.isOn = isOn
         previous.deniedSites = deniedSites
         previous.laterPermissions.formIntersection(laterPermissions)
         previous.laterSites.formIntersection(laterSites)
         previous.heldVersion = version
-        previous.failedUpdateVersion = version
+        previous.retiredArchiveIDs = retiredArchiveIDs
+        if failed { previous.failedUpdateVersion = version }
         return previous
     }
 }
@@ -153,7 +162,7 @@ final class ExtensionCenter: NSObject {
 
     private(set) var installed: [InstalledExtension]
     private(set) var removing: Set<String> = []
-    @ObservationIgnored private var retiredArchives: Set<URL> = []
+    @ObservationIgnored private let deleteArchive: (URL) throws -> Void
     private(set) var registryUnreadable = false
     private(set) var unsavedChanges = false
     /// Extensions WebKit refused to start, with nothing the reader can do.
@@ -196,8 +205,10 @@ final class ExtensionCenter: NSObject {
 
     init(
         directory: URL, configuration: WKWebExtensionController.Configuration, session: URLSession = .shared,
-        newAfter: Duration = .seconds(5.5)
+        newAfter: Duration = .seconds(5.5),
+        deleteArchive: @escaping (URL) throws -> Void = { try FileManager.default.removeItem(at: $0) }
     ) {
+        self.deleteArchive = deleteArchive
         self.newAfter = newAfter
         self.directory = directory
         self.session = session
@@ -212,6 +223,18 @@ final class ExtensionCenter: NSObject {
                     previous.recovery == nil && previous.pendingRemoval != true
             }),
                   Set(entries.map(\.id)).count == entries.count else { throw ExtensionInstallError.storage }
+            // Never let a malformed cleanup record delete a live package.
+            var live = Set<String>()
+            for entry in entries {
+                live.insert(entry.archiveID?.uuidString ?? entry.id)
+                if case .previous(let previous) = entry.recovery {
+                    live.insert(previous.archiveID?.uuidString ?? previous.id)
+                }
+            }
+            for entry in entries {
+                let retired = (entry.retiredArchiveIDs ?? []).map { $0?.uuidString ?? entry.id }
+                guard live.isDisjoint(with: retired) else { throw ExtensionInstallError.storage }
+            }
             installed = entries
         } catch CocoaError.fileReadNoSuchFile {
             // No extension has been installed yet.
@@ -225,6 +248,7 @@ final class ExtensionCenter: NSObject {
         configuration.webViewConfiguration = web
         self.configuration = configuration
         super.init()
+        installed = cleaningRetiredArchives(in: installed)
         // A terminated process cannot confirm that a staged version worked.
         for entry in installed {
             if entry.pendingRemoval == true {
@@ -281,7 +305,7 @@ final class ExtensionCenter: NSObject {
     }
 
     private func archive(of entry: InstalledExtension) -> URL {
-        directory.appendingPathComponent((entry.archiveID?.uuidString ?? entry.id) + ".zip")
+        archive(entry.archiveID, of: entry)
     }
 
     private func currentIndex(_ entry: InstalledExtension) -> Int? {
@@ -299,7 +323,7 @@ final class ExtensionCenter: NSObject {
         next[index] = success ? active : previous
         // A full disk must not prevent restoring the working runtime. Keep
         // both files until the next successful registry write, even on failure.
-        retiredArchives.insert(archive(of: success ? previous : active))
+        next[index].retire(success ? previous.archiveID : active.archiveID)
         installed = next
         save()
         if !success {
@@ -497,7 +521,6 @@ final class ExtensionCenter: NSObject {
             try? manager.removeItem(at: target)
             throw error
         }
-        installed = next
         // Web views only take the controller when they are made.
         if hadNone { pages?.remakeWebViews() }
         guard entry.isOn else { return }
@@ -541,7 +564,6 @@ final class ExtensionCenter: NSObject {
         if allowed { denied.subtract(sites) } else { denied.formUnion(sites) }
         next[index].deniedSites = denied
         try persist(next)
-        installed = next
         // WebKit can leave registered content scripts active after live
         // permission changes. Build a fresh context with the saved grants
         // before any further navigation can use this extension.
@@ -560,14 +582,12 @@ final class ExtensionCenter: NSObject {
               installed[index].pendingRemoval != true, installed[index].isOn != isOn else { return }
         var next = installed
         let staged = installed[index]
-        if !isOn, let previous = staged.rollbackVersion() {
+        if !isOn, let previous = staged.rollbackVersion(failed: false) {
             next[index] = previous
-            next[index].failedUpdateVersion = nil
+            next[index].retire(staged.archiveID)
         }
         next[index].isOn = isOn
         try persist(next)
-        if !isOn && staged.recovery != nil { try? FileManager.default.removeItem(at: archive(of: staged)) }
-        installed = next
         if isOn {
             failed.remove(id)
             let entry = installed[index]
@@ -585,10 +605,9 @@ final class ExtensionCenter: NSObject {
         next[index].isOn = false
         next[index].pendingRemoval = true
         try persist(next)
-        installed = next
         failed.remove(id)
         unload(id)
-        resumeRemoval(next[index])
+        resumeRemoval(installed[index])
     }
 
     private func resumeRemoval(_ entry: InstalledExtension) {
@@ -603,19 +622,41 @@ final class ExtensionCenter: NSObject {
                 guard records.allSatisfy({ $0.errors.isEmpty }) else { return }
             }
             do {
-                var files = [archive(of: entry)]
+                var files = [archive(of: entry)] + (entry.retiredArchiveIDs ?? []).map { archive($0, of: entry) }
                 if case .previous(let previous) = entry.recovery { files.append(archive(of: previous)) }
                 for file in files {
-                    do { try FileManager.default.removeItem(at: file) }
+                    do { try deleteArchive(file) }
                     catch CocoaError.fileNoSuchFile { continue }
                 }
                 let next = installed.filter { $0.id != id }
                 try persist(next)
-                installed = next
             } catch {
                 Self.log.error("Extension removal incomplete: \(error)")
             }
         }
+    }
+
+    private func archive(_ id: UUID?, of entry: InstalledExtension) -> URL {
+        directory.appendingPathComponent((id?.uuidString ?? entry.id) + ".zip")
+    }
+
+    /// Only run after reading or committing the registry. A crash before
+    /// the next write merely retries a deletion of an already missing file.
+    private func cleaningRetiredArchives(in entries: [InstalledExtension]) -> [InstalledExtension] {
+        var result = entries
+        for (index, entry) in entries.enumerated() where entry.retiredArchiveIDs != nil {
+            var remaining = Set<UUID?>()
+            for id in entry.retiredArchiveIDs ?? [] {
+                do { try deleteArchive(archive(id, of: entry)) }
+                catch CocoaError.fileNoSuchFile { continue }
+                catch {
+                    remaining.insert(id)
+                    Self.log.error("Retired archive cleanup deferred: \(error)")
+                }
+            }
+            result[index].retiredArchiveIDs = remaining.isEmpty ? nil : remaining
+        }
+        return result
     }
 
     private func persist(_ entries: [InstalledExtension]) throws {
@@ -623,8 +664,7 @@ final class ExtensionCenter: NSObject {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try JSONEncoder().encode(entries)
             .write(to: directory.appendingPathComponent("installed.json"), options: .atomic)
-        for file in retiredArchives { try? FileManager.default.removeItem(at: file) }
-        retiredArchives.removeAll()
+        installed = cleaningRetiredArchives(in: entries)
         unsavedChanges = false
     }
 
@@ -727,7 +767,6 @@ final class ExtensionCenter: NSObject {
                 var next = installed
                 next[index].heldVersion = version
                 try persist(next)
-                installed = next
                 discard(update)
                 return .held
             }
