@@ -666,6 +666,11 @@ final class MiniBrowserModel {
     /// The page's own request for the desktop site. A new page starts from the
     /// setting; changing it here never reaches another page.
     var requestsDesktopSite = false
+    /// The Chrome Web Store turns phones away, so it is always the desktop
+    /// site. The page's own choice stays as it is for the next address.
+    private(set) var needsDesktopSite = false
+    /// What the page is asked for as.
+    var showsDesktopSite: Bool { requestsDesktopSite || needsDesktopSite }
     /// 1.0 is 100%. Always inside `MiniBrowserTools` limits.
     private(set) var pageZoom: Double = MiniBrowserTools.defaultZoom
 
@@ -1114,12 +1119,14 @@ final class MiniBrowserModel {
             return
         }
         let cookies = BrowserSessionCookies.shared
-        guard !cookies.hasRestored else {
+        guard !cookies.hasRestored || BrowserExtensions.isStarting else {
             startLoading(view, history: history)
             return
         }
         Task { @MainActor [weak self] in
             await cookies.restore()
+            // Extensions join a document only as it starts.
+            await BrowserExtensions.waitForStart()
             // A page put to sleep again in the meantime has its own web view
             // by now, and this one must not start loading after it.
             guard let self, self.webView === view else { return }
@@ -2128,10 +2135,10 @@ final class MiniBrowserModel {
     func applyWebpagePreferences() {
         guard let webView else { return }
         webView.configuration.defaultWebpagePreferences.preferredContentMode =
-            requestsDesktopSite ? .desktop : .mobile
+            showsDesktopSite ? .desktop : .mobile
         // The Safari-style app name carries `Mobile`, so desktop mode sends
         // a whole Mac user agent instead (see `BrowserNavigationPolicy`).
-        webView.customUserAgent = requestsDesktopSite
+        webView.customUserAgent = showsDesktopSite
             ? BrowserNavigationPolicy.desktopUserAgent(systemVersion: UIDevice.current.systemVersion)
             : nil
     }
@@ -2157,7 +2164,7 @@ final class MiniBrowserModel {
         zoomedWebView = webView
         appliedPageZoom = pageZoom
         appliedZoomWidth = width
-        PageZoomScript.apply(pageZoom, to: webView, desktop: requestsDesktopSite)
+        PageZoomScript.apply(pageZoom, to: webView, desktop: showsDesktopSite)
     }
 
     /// The page's own width settled on something new: the phone turned, the
@@ -2485,6 +2492,11 @@ final class MiniBrowserModel {
             originalPage = nil
             showingOriginal = false
         }
+        let needsDesktop = BrowserExtensions.isAvailable && ExtensionStore.isStore(url)
+        if needsDesktop != needsDesktopSite {
+            needsDesktopSite = needsDesktop
+            applyWebpagePreferences()
+        }
         applyBlocking(host: url.host)
     }
 
@@ -2554,10 +2566,10 @@ final class MiniBrowserModel {
         // page's privacy, so a change of any of them re-applies every script.
         let forceDarkState: Bool? = forceDark ? forceDarkActive : nil
         guard configuration != appliedBlocking
-            || requestsDesktopSite != appliedDesktopViewport
+            || showsDesktopSite != appliedDesktopViewport
             || forceDarkState != appliedForceDark else { return }
         appliedBlocking = configuration
-        appliedDesktopViewport = requestsDesktopSite
+        appliedDesktopViewport = showsDesktopSite
         appliedForceDark = forceDarkState
         blocker.apply(configuration, to: controller)
         // `apply` clears every user script, these included.
@@ -2570,7 +2582,7 @@ final class MiniBrowserModel {
             forMainFrameOnly: true,
             in: BlockedResourceReport.world
         ))
-        if requestsDesktopSite, DesktopViewportScript.isNeeded(on: UIDevice.current.userInterfaceIdiom) {
+        if showsDesktopSite, DesktopViewportScript.isNeeded(on: UIDevice.current.userInterfaceIdiom) {
             controller.addUserScript(WKUserScript(
                 source: DesktopViewportScript.source,
                 injectionTime: .atDocumentStart,

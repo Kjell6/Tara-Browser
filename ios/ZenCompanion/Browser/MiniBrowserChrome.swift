@@ -1328,11 +1328,16 @@ struct MiniBrowserChrome<NavBar: View>: View {
     /// every side.
     private var expandedContent: some View {
         VStack(spacing: 8) {
-            // Downloads and Site Settings: one destination each, in one card.
+            // Downloads, Site Settings and Extensions: one destination each,
+            // in one card.
             VStack(spacing: 0) {
                 downloadsRow
                 rowDivider
                 siteSettingsRow
+                if BrowserExtensions.hasRunning, !model.isPrivate {
+                    rowDivider
+                    extensionsRow
+                }
             }
             .menuCard(scheme)
 
@@ -1619,11 +1624,12 @@ struct MiniBrowserChrome<NavBar: View>: View {
             Toggle(
                 "",
                 isOn: Binding(
-                    get: { model.requestsDesktopSite },
+                    get: { model.showsDesktopSite },
                     set: { _ in model.toggleDesktopSite() }
                 )
             )
             .labelsHidden()
+            .disabled(model.needsDesktopSite)
             // The system's switch colour, not the browser's ink around it.
             .tint(Color(uiColor: .systemGreen))
         }
@@ -1889,6 +1895,31 @@ struct MiniBrowserChrome<NavBar: View>: View {
         }
         .buttonStyle(CardPressStyle())
         .disabled(model.blockingHost == nil)
+    }
+
+    private var extensionsRow: some View {
+        Button {
+            closeMenu(then: BrowserExtensions.showActions)
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "puzzlepiece.extension")
+                    .font(.system(size: 16, weight: .semibold))
+                    .frame(width: 24)
+                    .foregroundStyle(Color.primary)
+                Text(verbatim: "Extensions")
+                    .zenFont(16, weight: .medium, design: .rounded)
+                    .menuRowText()
+                    .foregroundStyle(Color.primary)
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color.primary.opacity(0.35))
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(CardPressStyle())
     }
 
     /// Sends this page to another of the account's devices. Its own card, like

@@ -1,0 +1,357 @@
+import CryptoKit
+import Security
+import WebKit
+import XCTest
+
+@testable import ZenCompanion
+
+@MainActor
+final class ExtensionTests: XCTestCase {
+    private let darkReader = "eimadpbcbfnmbkopoojfekhnkhdbieeh"
+
+    // MARK: - The store
+
+    func testStorePagesNameTheirExtension() {
+        for page in [
+            "https://chromewebstore.google.com/detail/dark-reader/\(darkReader)",
+            "https://chromewebstore.google.com/detail/\(darkReader)?hl=de",
+            "https://chromewebstore.google.com/detail/dark-reader/\(darkReader)/reviews",
+            "https://chrome.google.com/webstore/detail/dark-reader/\(darkReader)",
+        ] {
+            XCTAssertEqual(ExtensionStore.extensionID(on: URL(string: page)), darkReader, page)
+        }
+    }
+
+    func testOtherPagesNameNone() {
+        for page in [
+            "https://chromewebstore.google.com/category/extensions",
+            "https://chromewebstore.google.com.example.org/detail/x/\(darkReader)",
+            "http://chromewebstore.google.com/detail/x/\(darkReader)",
+            "https://example.org/detail/x/\(darkReader)",
+            "https://chromewebstore.google.com/detail/dark-reader/tooshort",
+        ] {
+            XCTAssertNil(ExtensionStore.extensionID(on: URL(string: page)), page)
+        }
+        XCTAssertNil(ExtensionStore.extensionID(on: nil))
+    }
+
+    /// The store turns phones away. Only its own address is asked for as a
+    /// computer, and the page's own choice is left alone.
+    func testTheStoreIsAlwaysTheDesktopSite() throws {
+        guard BrowserExtensions.isAvailable else { throw XCTSkip("Extensions need iOS 18.4") }
+        let model = MiniBrowserModel(initialURL: nil)
+        model.requestsDesktopSite = false
+        model.prepareBlocking(for: ExtensionStore.home)
+        XCTAssertTrue(model.showsDesktopSite)
+        XCTAssertFalse(model.requestsDesktopSite)
+        model.prepareBlocking(for: URL(string: "https://example.org")!)
+        XCTAssertFalse(model.showsDesktopSite)
+    }
+
+    func testUpdateAnswerAndVersions() {
+        let answer = """
+        <?xml version="1.0" encoding="UTF-8"?><gupdate protocol="2.0"><daystart elapsed_days="1"/>\
+        <app appid="x" status="ok"><updatecheck codebase="https://x" status="ok" version="4.9.100"/></app></gupdate>
+        """
+        XCTAssertEqual(ExtensionStore.currentVersion(in: answer), "4.9.100")
+        XCTAssertNil(ExtensionStore.currentVersion(in: #"<updatecheck status="noupdate"/>"#))
+        XCTAssertTrue(ExtensionStore.isNewer("4.9.100", than: "4.9.99"))
+        XCTAssertTrue(ExtensionStore.isNewer("1.0.0.1", than: "1.0"))
+        XCTAssertFalse(ExtensionStore.isNewer("1.0", than: "1.0.0"))
+        XCTAssertFalse(ExtensionStore.isNewer("2.9", than: "2.10"))
+    }
+
+    // MARK: - Packages
+
+    func testASignedPackageGivesItsArchiveUnchanged() throws {
+        let archive = zip(["manifest.json": "{}"])
+        let (package, id) = try signedPackage(archive)
+        XCTAssertEqual(try ExtensionPackage.archive(in: package, for: id), archive)
+    }
+
+    func testAPackageOfAnotherExtensionIsRefused() throws {
+        let (package, _) = try signedPackage(zip(["manifest.json": "{}"]))
+        XCTAssertThrowsError(try ExtensionPackage.archive(in: package, for: darkReader)) {
+            XCTAssertEqual($0 as? ExtensionPackageError, .untrusted)
+        }
+    }
+
+    func testAChangedPackageIsRefused() throws {
+        var (package, id) = try signedPackage(zip(["manifest.json": "{}"]))
+        package[package.count - 1] ^= 1
+        XCTAssertThrowsError(try ExtensionPackage.archive(in: package, for: id)) {
+            XCTAssertEqual($0 as? ExtensionPackageError, .untrusted)
+        }
+    }
+
+    func testBrokenPackagesAreRefusedAtEveryLength() throws {
+        let (package, id) = try signedPackage(zip(["manifest.json": "{}"]))
+        for length in 0..<package.count {
+            XCTAssertThrowsError(try ExtensionPackage.archive(in: package.prefix(length), for: id))
+        }
+    }
+
+    // MARK: - What it may do
+
+    func testAccessNamesSitesAndSaysNothingAboutStorage() {
+        XCTAssertEqual(
+            ExtensionAccess.describe(permissions: ["storage"], hosts: ["*.youtube.com"], allSites: false).map(\.text),
+            ["Read and change your data on youtube.com"]
+        )
+        XCTAssertEqual(
+            ExtensionAccess.describe(permissions: ["tabs"], hosts: ["a.com", "*"], allSites: true).map(\.symbol),
+            ["globe", "square.on.square"]
+        )
+        XCTAssertEqual(ExtensionAccess.describe(permissions: [], hosts: [], allSites: false).count, 1)
+    }
+
+    // MARK: - Running
+
+    /// A Chrome extension as the store has it: its background is a service
+    /// worker, and its script on the page gets an answer from it.
+    @available(iOS 18.4, *)
+    func testAnUnmodifiedChromeExtensionRunsAndIsRemembered() async throws {
+        let center = makeCenter()
+        let id = darkReader
+        try center.install(await center.candidate(for: id, archive: try chromeExtension(version: "1.0")))
+        XCTAssertEqual(center.installed.map(\.name), ["Probe"])
+
+        let title = try await titleOfPage(in: center)
+        XCTAssertEqual(title?.hasPrefix("worker says 1.0 in \(id) "), true, title ?? "-")
+
+        let again = ExtensionCenter(directory: directory, configuration: .nonPersistent(), newAfter: .zero)
+        await again.start()
+        XCTAssertNotNil(again.context(of: id))
+        XCTAssertEqual(again.installed, center.installed)
+    }
+
+    /// Extensions open a welcome page when they are installed. A launch is no
+    /// installation, however long the reader takes to open a page.
+    @available(iOS 18.4, *)
+    func testOnlyAnInstallationCountsAsOne() async throws {
+        let center = ExtensionCenter(directory: directory, configuration: .nonPersistent())
+        try center.install(await center.candidate(for: darkReader, archive: try chromeExtension(version: "1.0")))
+        let first = try await titleOfPage(in: center)
+        XCTAssertEqual(first?.hasSuffix("told install"), true, first ?? "-")
+
+        // One process never has the same extension running twice.
+        try center.controller.unload(XCTUnwrap(center.context(of: darkReader)))
+        let relaunched = ExtensionCenter(directory: directory, configuration: .nonPersistent())
+        relaunched.follow(makePages())
+        try await Task.sleep(for: .seconds(6))
+        await relaunched.start()
+        let second = try await titleOfPage(in: relaunched)
+        XCTAssertEqual(second?.hasSuffix("told nothing"), true, second ?? "-")
+    }
+
+    @available(iOS 18.4, *)
+    func testTurnedOffItNoLongerRuns() async throws {
+        let center = makeCenter()
+        try center.install(await center.candidate(for: darkReader, archive: try chromeExtension(version: "1.0")))
+        try await waitUntil { center.context(of: self.darkReader) != nil }
+        center.setOn(false, darkReader)
+        XCTAssertNil(center.context(of: darkReader))
+        XCTAssertTrue(center.enabled.isEmpty)
+
+        center.remove(darkReader)
+        XCTAssertTrue(center.installed.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(
+            atPath: directory.appendingPathComponent("\(darkReader).zip").path
+        ))
+    }
+
+    @available(iOS 18.4, *)
+    func testAnUpdateThatWantsMoreWaitsForTheReader() async throws {
+        let center = makeCenter()
+        try center.install(await center.candidate(for: darkReader, archive: try chromeExtension(version: "1.0")))
+
+        center.applyUpdate(try await center.candidate(for: darkReader, archive: try chromeExtension(version: "1.1")))
+        XCTAssertEqual(center.installed[0].version, "1.1")
+        XCTAssertNil(center.installed[0].heldVersion)
+
+        center.applyUpdate(try await center.candidate(
+            for: darkReader, archive: try chromeExtension(version: "2.0", permissions: ["storage", "cookies"])
+        ))
+        XCTAssertEqual(center.installed[0].version, "1.1")
+        XCTAssertEqual(center.installed[0].heldVersion, "2.0")
+    }
+
+    @available(iOS 18.4, *)
+    func testAThemeIsNotAnExtension() async throws {
+        let archive = try file(zip(["manifest.json": #"{"manifest_version":3,"name":"T","version":"1","theme":{}}"#]))
+        do {
+            _ = try await makeCenter().candidate(for: darkReader, archive: archive)
+            XCTFail("A theme was taken")
+        } catch {
+            XCTAssertEqual(error as? ExtensionInstallError, .notAnExtension)
+        }
+    }
+
+    // MARK: - Tabs
+
+    @available(iOS 18.4, *)
+    func testExtensionsSeeOrdinaryTabsButNoPrivateOnes() {
+        let center = makeCenter()
+        let pages = makePages()
+        center.follow(pages)
+
+        let first = pages.open(url: URL(string: "https://a.example/")!)
+        let firstTab = center.activeTab
+        XCTAssertTrue(firstTab?.model === first.model)
+
+        let hidden = pages.open(url: nil)
+        hidden.model.setPrivate(true)
+        center.pagesDidChange()
+        XCTAssertEqual(center.tabs.count, 1)
+        XCTAssertNil(center.activeTab)
+
+        pages.close(hidden.id)
+        XCTAssertTrue(center.activeTab === firstTab)
+
+        _ = pages.openFromExtension(URL(string: "https://b.example/")!, after: first.model, inFront: false)
+        XCTAssertEqual(center.tabs.count, 2)
+        XCTAssertTrue(center.activeTab === firstTab)
+    }
+
+    // MARK: - Helpers
+
+    private lazy var directory: URL = {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+        return url
+    }()
+
+    @available(iOS 18.4, *)
+    private func makeCenter() -> ExtensionCenter {
+        ExtensionCenter(directory: directory, configuration: .nonPersistent(), newAfter: .zero)
+    }
+
+    private func makePages() -> OpenPagesStore {
+        OpenPagesStore(
+            directory: directory.appendingPathComponent("pages"), preferences: FakePreferences(),
+            closedPages: ClosedPagesStore(fileURL: directory.appendingPathComponent("closed.json"), saveDelay: .zero),
+            makeModel: { MiniBrowserModel(initialURL: $0, preferences: FakePreferences()) }
+        )
+    }
+
+    private func file(_ data: Data) throws -> URL {
+        let url = directory.appendingPathComponent("\(UUID().uuidString).zip")
+        try data.write(to: url)
+        return url
+    }
+
+    private func chromeExtension(version: String, permissions: [String] = ["storage"]) throws -> URL {
+        let list = permissions.map { "\"\($0)\"" }.joined(separator: ",")
+        return try file(zip([
+            "manifest.json": """
+            {"manifest_version":3,"name":"Probe","version":"\(version)","description":"Probe",
+             "permissions":[\(list)],"host_permissions":["*://*.example/*"],
+             "background":{"service_worker":"worker.js"},
+             "content_scripts":[{"matches":["*://*.example/*"],"js":["page.js"]}]}
+            """,
+            "worker.js": """
+            let told = "nothing";
+            chrome.runtime.onInstalled.addListener(details => { told = details.reason; });
+            chrome.runtime.onMessage.addListener((m, sender, reply) => {
+              // Later than the event, which comes once the worker has loaded.
+              const answer = () => reply("worker says " + chrome.runtime.getManifest().version
+                + " in " + chrome.runtime.id + " told " + told);
+              setTimeout(answer, 300);
+              return true;
+            });
+            """,
+            "page.js": "chrome.runtime.sendMessage('hi', answer => { document.title = answer; });",
+        ]))
+    }
+
+    /// The title the extension's script gives a page in a browser tab.
+    @available(iOS 18.4, *)
+    private func titleOfPage(in center: ExtensionCenter) async throws -> String? {
+        try await waitUntil { center.context(of: self.darkReader) != nil }
+        let pages = makePages()
+        center.follow(pages)
+        let page = pages.open(url: nil)
+        // Through the browser's own web view, which swaps a page's scripts
+        // and lists on every load.
+        let configuration = WKWebViewConfiguration()
+        configuration.webExtensionController = center.controller
+        let webView = MiniBrowserWebDriver.attach(to: page.model, configuration: configuration)
+        webView.loadSimulatedRequest(
+            URLRequest(url: URL(string: "https://page.example/")!), responseHTML: "<title>before</title>"
+        )
+        try? await waitUntil { webView.title?.hasPrefix("worker") == true }
+        XCTAssertEqual(center.problems(of: darkReader), [])
+        return webView.title
+    }
+
+    private func waitUntil(_ condition: @escaping @MainActor () -> Bool) async throws {
+        for _ in 0..<100 {
+            if condition() { return }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        throw CancellationError()
+    }
+
+    /// A ZIP with stored files, no compression.
+    private func zip(_ files: [String: String]) -> Data {
+        func bytes<T: FixedWidthInteger>(_ value: T) -> Data { withUnsafeBytes(of: value.littleEndian) { Data($0) } }
+        var body = Data()
+        var directory = Data()
+        for (name, text) in files.sorted(by: { $0.key < $1.key }) {
+            let content = Data(text.utf8)
+            let common = bytes(UInt16(20)) + bytes(UInt16(0)) + bytes(UInt16(0)) + bytes(UInt16(0)) + bytes(UInt16(0x21))
+                + bytes(crc32(content)) + bytes(UInt32(content.count)) + bytes(UInt32(content.count))
+                + bytes(UInt16(name.utf8.count)) + bytes(UInt16(0))
+            directory += bytes(UInt32(0x0201_4B50)) + bytes(UInt16(20)) + common + bytes(UInt16(0))
+                + bytes(UInt16(0)) + bytes(UInt16(0)) + bytes(UInt32(0)) + bytes(UInt32(body.count)) + Data(name.utf8)
+            body += bytes(UInt32(0x0403_4B50)) + common + Data(name.utf8) + content
+        }
+        return body + directory + bytes(UInt32(0x0605_4B50)) + bytes(UInt16(0)) + bytes(UInt16(0))
+            + bytes(UInt16(files.count)) + bytes(UInt16(files.count))
+            + bytes(UInt32(directory.count)) + bytes(UInt32(body.count)) + bytes(UInt16(0))
+    }
+
+    private func crc32(_ data: Data) -> UInt32 {
+        ~data.reduce(UInt32.max) { crc, byte in
+            (0..<8).reduce(crc ^ UInt32(byte)) { value, _ in value & 1 == 1 ? value >> 1 ^ 0xEDB8_8320 : value >> 1 }
+        }
+    }
+
+    /// Packs [archive] the way the store does, signed with a new key.
+    private func signedPackage(_ archive: Data) throws -> (Data, String) {
+        let key = try XCTUnwrap(SecKeyCreateRandomKey(
+            [kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: 2048] as CFDictionary, nil
+        ))
+        let rsa = try XCTUnwrap(SecKeyCopyPublicKey(key).flatMap { SecKeyCopyExternalRepresentation($0, nil) }) as Data
+        let algorithm = Data([0x30, 0x0D, 0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x01, 0x05, 0x00])
+        let publicKey = der(0x30, algorithm + der(0x03, Data([0]) + rsa))
+        let id = ExtensionPackage.extensionID(ofKey: publicKey)
+
+        let signedHeader = field(1, Data(SHA256.hash(data: publicKey).prefix(16)))
+        func size(_ value: Int) -> Data { withUnsafeBytes(of: UInt32(value).littleEndian) { Data($0) } }
+        let message = Data("CRX3 SignedData\0".utf8) + size(signedHeader.count) + signedHeader + archive
+        let signature = try XCTUnwrap(SecKeyCreateSignature(
+            key, .rsaSignatureMessagePKCS1v15SHA256, message as CFData, nil
+        )) as Data
+        let header = field(2, field(1, publicKey) + field(2, signature)) + field(10000, signedHeader)
+        return (Data("Cr24".utf8) + size(3) + size(header.count) + header + archive, id)
+    }
+
+    private func der(_ tag: UInt8, _ content: Data) -> Data {
+        Data([tag, 0x82, UInt8(content.count >> 8), UInt8(content.count & 0xFF)]) + content
+    }
+
+    private func field(_ number: Int, _ content: Data) -> Data {
+        func varint(_ value: Int) -> Data {
+            var value = value
+            var result = Data()
+            repeat {
+                result.append(UInt8(value & 0x7F) | (value > 0x7F ? 0x80 : 0))
+                value >>= 7
+            } while value > 0
+            return result
+        }
+        return varint(number << 3 | 2) + varint(content.count) + content
+    }
+}

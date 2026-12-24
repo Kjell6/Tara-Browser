@@ -180,6 +180,7 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
             let store = PrivateBrowsing.dataStore(id)
             if configuration.websiteDataStore !== store { configuration.websiteDataStore = store }
         }
+        BrowserExtensions.prepare(configuration, for: model)
         let driver = MiniBrowserWebDriver(model: model)
         // Cookie banner clicks by the app's own handling: the page reports
         // every control a script clicks, so a confirm() that follows can be
@@ -597,7 +598,7 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
         preferences: WKWebpagePreferences,
         decisionHandler: @escaping (WKNavigationActionPolicy, WKWebpagePreferences) -> Void
     ) {
-        preferences.preferredContentMode = (model?.requestsDesktopSite ?? false) ? .desktop : .mobile
+        preferences.preferredContentMode = (model?.showsDesktopSite ?? false) ? .desktop : .mobile
         // `<a download>`, `blob:` files included.
         if navigationAction.shouldPerformDownload {
             decisionHandler(.download, preferences)
@@ -699,6 +700,15 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
             // Before the page starts loading, so its first requests already
             // see the site's lists and the cookie banner script.
             MainActor.assumeIsolated { model?.prepareBlocking(for: url) }
+            // The address may need the desktop site by itself.
+            preferences.preferredContentMode = (model?.showsDesktopSite ?? false) ? .desktop : .mobile
+        }
+        // An extension's own frame inside the page. WebKit only loads what the
+        // extension made available to websites.
+        if navigationAction.targetFrame?.isMainFrame == false,
+           navigationAction.request.url?.scheme?.lowercased() == "webkit-extension" {
+            decisionHandler(.allow, preferences)
+            return
         }
         guard let url = navigationAction.request.url, !BrowserNavigationPolicy.loadsInWebView(url) else {
             decisionHandler(.allow, preferences)
@@ -742,6 +752,7 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
         loadingObservation = webView.observe(\.isLoading, options: [.new]) { [weak self] wv, _ in
             DispatchQueue.main.async {
                 self?.model?.isLoading = wv.isLoading
+                BrowserExtensions.pageDidChange(self?.model, .loading)
             }
         }
 
@@ -757,12 +768,14 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
                 self?.startOver(for: url)
                 self?.model?.updateCurrentURL(url)
                 if sameDocument { self?.routeDidChange(url) }
+                BrowserExtensions.pageDidChange(self?.model, .url)
             }
         }
 
         titleObservation = webView.observe(\.title, options: [.new]) { [weak self] wv, _ in
             DispatchQueue.main.async {
                 self?.model?.adoptPageTitle(wv.title ?? "")
+                BrowserExtensions.pageDidChange(self?.model, .title)
             }
         }
 
@@ -989,6 +1002,19 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
         }
     }
 
+    /// An extension such as Dark Reader recolours the page after it has
+    /// loaded, without anything the app is told about.
+    private func readPageColorAfterExtensions() {
+        guard MainActor.assumeIsolated({ BrowserExtensions.hasRunning && model?.isPrivate == false }) else { return }
+        let generation = pageGeneration
+        for delay in [0.5, 1.5, 3.5] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self, generation == self.pageGeneration else { return }
+                self.readPageColor()
+            }
+        }
+    }
+
     /// The colour the page shows at its top edge, as Safari tints its bar.
     /// Every answer is checked against the document it was asked of: an older
     /// page answering late must not paint the page the reader is on now.
@@ -1161,6 +1187,7 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
         // since a page can set its theme after its first paint.
         startOver(for: webView.url)
         readPageColor()
+        readPageColorAfterExtensions()
         DispatchQueue.main.async {
             self.model?.isLoading = false
             self.finishRefresh()
