@@ -1118,7 +1118,11 @@ enum ZenBookmarksWriter {
 enum BookmarkURL {
     static func same(_ a: String?, _ b: String?) -> Bool {
         guard let a, let b else { return false }
-        return a == b || key(a) == key(b)
+        if a == b { return true }
+        // Only one trailing slash can lie between two spellings of a page, so
+        // nearly every pair is told apart without taking an address apart.
+        guard abs(a.utf8.count - b.utf8.count) == 1 else { return false }
+        return key(a) == key(b)
     }
 
     /// The address with a bare origin's trailing slash dropped.

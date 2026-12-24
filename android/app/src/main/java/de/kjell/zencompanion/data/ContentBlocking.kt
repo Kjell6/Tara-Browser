@@ -8,7 +8,11 @@ import android.util.Log
 import de.kjell.zencompanion.util.moveOver
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -453,6 +457,11 @@ object ContentBlocking {
 
     @Volatile
     private var consentScript: String? = null
+    private val consentScriptLock = Any()
+
+    /** The lists are read side by side, but never on every core: a page is being drawn meanwhile. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val parsing = Dispatchers.Default.limitedParallelism(LIST_READERS)
 
     fun start(context: Context) {
         val app = context.applicationContext
@@ -472,6 +481,9 @@ object ContentBlocking {
             }
             updateIfDue(app, store)
         }
+        // The first page asks for the banner script while it is being put on
+        // screen: its 900 KB are read by then instead of during that frame.
+        scope.launch { consentScript(app) }
         observeForeground(app)
     }
 
@@ -543,9 +555,13 @@ object ContentBlocking {
     /** The bundled autoconsent script, read once. */
     fun consentScript(context: Context): String? {
         consentScript?.let { return it }
-        return runCatching {
-            context.assets.open("$ASSET_DIR/autoconsent.js").bufferedReader().use { it.readText() }
-        }.getOrNull()?.also { consentScript = it }
+        // Locked: a page that asks while the launch still reads it waits for
+        // that read instead of starting its own.
+        return synchronized(consentScriptLock) {
+            consentScript ?: runCatching {
+                context.assets.open("$ASSET_DIR/autoconsent.js").bufferedReader().use { it.readText() }
+            }.getOrNull()?.also { consentScript = it }
+        }
     }
 
     /** An app left open for days still updates: checked each time it comes back. */
@@ -631,61 +647,59 @@ object ContentBlocking {
     }
 
     /** False when a newer load started meanwhile and this one published nothing. */
-    private fun loadLists(context: Context): Boolean {
+    private suspend fun loadLists(context: Context): Boolean {
         // The generation and the selection it loads are taken together.
         val (generation, enabledRegional) = synchronized(publishLock) {
             loadGeneration.incrementAndGet() to _settings.value.enabledRegionalLists
         }
-        val loaded = HashMap<String, BlockList>()
-        val adTexts = ArrayList<String>()
-        for (list in FilterList.all) {
-            if (list.isOptional && list.id !in enabledRegional) continue
-            val downloadedText = downloadedFile(context, list).takeIf { it.exists() }
-                ?.let { runCatching { it.readText() }.getOrNull() }
-            // Only the header of the bundled copy is read to compare versions:
-            // parsing a list costs seconds on a phone, and at launch pages
-            // wait for these lists.
-            val bundledVersion = list.assetName?.let { asset ->
-                runCatching {
-                    context.assets.open("$ASSET_DIR/$asset").bufferedReader().use { BlockList.headerVersion(it) }
-                }.getOrNull()
-            }
-            val downloaded = downloadedText
-                ?.takeIf { FilterListUpdates.prefersDownload(bundledVersion, BlockList.headerVersion(it.reader())) }
-                ?.let { FilterListUpdates.accept(it, list.minRules) }
-            val chosenText: String
-            val chosen: BlockList
-            if (downloaded != null && downloadedText != null) {
-                chosen = downloaded
-                chosenText = downloadedText
-            } else {
-                chosenText = list.assetName?.let { asset ->
-                    runCatching {
-                        context.assets.open("$ASSET_DIR/$asset").bufferedReader().use { it.readText() }
-                    }.getOrNull()
-                } ?: continue
-                chosen = BlockList.parse(chosenText)
-            }
-            loaded[list.id] = chosen
-            if (list.category == BlockCategory.ADS) {
-                adTexts.add(chosenText)
-            }
-        }
+        val wanted = FilterList.all.filter { !it.isOptional || it.id in enabledRegional }
+        // Side by side: one after the other, the last list kept every request
+        // of a page restored at launch waiting for all the others.
+        val read = coroutineScope {
+            wanted.map { list -> async(parsing) { readList(context, list) } }.awaitAll()
+        }.filterNotNull()
+        val snapshot = ListSnapshot(read.associate { it.list.id to it.rules })
+        val adTexts = read.filter { it.list.category == BlockCategory.ADS }.map { it.text }
         val cosmetic = adTexts.takeIf { it.isNotEmpty() }?.let { CosmeticPayload(CosmeticFilters.parse(it)) }
         // A newer load started meanwhile: its results are the ones to keep.
-        // The check and the writes share one lock, so a load that starts in
+        // The check and the write share one lock, so a load that starts in
         // between can't be half-overwritten by this one.
         synchronized(publishLock) {
             if (generation != loadGeneration.get()) return false
-            published = ListSnapshot(loaded)
             // The element rules are swapped only once the new ones are parsed,
             // so a failed read leaves the previous ones in use.
             cosmetic?.let { cosmeticRules = it }
-            // Whatever load published, pages can stop waiting for the launch
-            // one: the lists are in memory now.
+            published = snapshot
             launchLoad.countDown()
         }
         return true
+    }
+
+    /** One list as it is used from here on, with the text its element rules are read from. */
+    private class ReadList(val list: FilterList, val text: String, val rules: BlockList)
+
+    /** The newer usable copy of [list], or null when there is none yet. */
+    private fun readList(context: Context, list: FilterList): ReadList? {
+        val downloadedText = downloadedFile(context, list).takeIf { it.exists() }
+            ?.let { runCatching { it.readText() }.getOrNull() }
+        // Only the header of the bundled copy is read to compare versions:
+        // parsing a list is the expensive part, and at launch pages wait for
+        // these lists.
+        val bundledVersion = list.assetName?.let { asset ->
+            runCatching {
+                context.assets.open("$ASSET_DIR/$asset").bufferedReader().use { BlockList.headerVersion(it) }
+            }.getOrNull()
+        }
+        val downloaded = downloadedText
+            ?.takeIf { FilterListUpdates.prefersDownload(bundledVersion, BlockList.headerVersion(it.reader())) }
+            ?.let { FilterListUpdates.accept(it, list.minRules) }
+        if (downloaded != null && downloadedText != null) return ReadList(list, downloadedText, downloaded)
+        val bundledText = list.assetName?.let { asset ->
+            runCatching {
+                context.assets.open("$ASSET_DIR/$asset").bufferedReader().use { it.readText() }
+            }.getOrNull()
+        } ?: return null
+        return ReadList(list, bundledText, BlockList.parse(bundledText))
     }
 
     /** Writes next to the list and renames over the old copy, atomically. */
@@ -742,6 +756,7 @@ object ContentBlocking {
 
     /** Long enough for the lists to load on a slow phone, short enough that a stuck read can't hang a page. */
     private const val LAUNCH_LOAD_WAIT_SECONDS = 5L
+    private const val LIST_READERS = 3
     private const val TAG = "ContentBlocking"
 }
 
@@ -836,6 +851,25 @@ internal class CosmeticPayload(val filters: CosmeticFilters) {
         if (!host.isNullOrEmpty()) chunks.addAll(CosmeticFilters.cssChunks(filters.selectors(host)))
         return chunks
     }
+
+    /** [genericChunks] as the page reads them, written once instead of per document. */
+    private val genericJSON: String by lazy { JSONArray(genericChunks).toString() }
+
+    /**
+     * [chunksFor] as a JSON array. The page's script stands still until it has
+     * this, in every frame, and the generic rules are hundreds of kilobytes:
+     * only the site's own rules are written anew.
+     */
+    fun chunksJSON(host: String?): String {
+        if (!host.isNullOrEmpty() && filters.excludedGeneric(host).isNotEmpty()) {
+            return JSONArray(chunksFor(host)).toString()
+        }
+        val own = if (host.isNullOrEmpty()) emptyList() else CosmeticFilters.cssChunks(filters.selectors(host))
+        if (own.isEmpty()) return genericJSON
+        val ownJSON = JSONArray(own).toString()
+        if (genericChunks.isEmpty()) return ownJSON
+        return genericJSON.dropLast(1) + "," + ownJSON.drop(1)
+    }
 }
 
 /**
@@ -853,7 +887,7 @@ internal fun cosmeticCSS(
     if (!settings.isOn(BlockCategory.ADS, pageHost)) return "[]"
     val payload = rules ?: return COSMETIC_LOADING
     val host = frameHost?.takeIf { it.isNotEmpty() } ?: pageHost
-    return JSONArray(payload.chunksFor(host)).toString()
+    return payload.chunksJSON(host)
 }
 
 /** The answer while the lists are still loading: not JSON, so the script retries. */

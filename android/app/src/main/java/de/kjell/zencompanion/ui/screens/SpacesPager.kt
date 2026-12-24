@@ -21,12 +21,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
@@ -374,14 +375,20 @@ internal fun SpacePageContainer(
     onPinTab: (String) -> Unit,
     onOpenUrl: (String, String?) -> Unit,
 ) {
-    val offsetInPages = pagerState.getOffsetDistanceInPages(index)
-    val minX = offsetInPages * pageWidthPx
-    val isVisible = minX > -pageWidthPx + 0.5f && minX < pageWidthPx - 0.5f
-    val isPinning = minX < -0.5f && minX > -pageWidthPx + 0.5f && nextSharesEssentials
-    val hiddenByNeighbor = minX > 0.5f && prevSharesEssentials
-
-    val xOffsetPx = if (isPinning) -minX else 0f
-    val gridOpacity = if (isVisible && !hiddenByNeighbor) 1f else 0f
+    // Both only read while placing and drawing: read here, every frame of a
+    // swipe would compose each page on screen again, its bookmark list included.
+    fun minX() = pagerState.getOffsetDistanceInPages(index) * pageWidthPx
+    fun gridOffsetPx(): Float {
+        val minX = minX()
+        val isPinning = minX < -0.5f && minX > -pageWidthPx + 0.5f && nextSharesEssentials
+        return if (isPinning) -minX else 0f
+    }
+    fun gridOpacity(): Float {
+        val minX = minX()
+        val isVisible = minX > -pageWidthPx + 0.5f && minX < pageWidthPx - 0.5f
+        val hiddenByNeighbor = minX > 0.5f && prevSharesEssentials
+        return if (isVisible && !hiddenByNeighbor) 1f else 0f
+    }
 
     Column(Modifier.fillMaxSize()) {
         if (essentials.isNotEmpty()) {
@@ -389,8 +396,8 @@ internal fun SpacePageContainer(
                 Modifier
                     .fillMaxWidth()
                     .padding(top = 4.dp, bottom = 6.dp)
-                    .offset { IntOffset(xOffsetPx.toInt(), 0) }
-                    .alpha(gridOpacity),
+                    .offset { IntOffset(gridOffsetPx().toInt(), 0) }
+                    .graphicsLayer { alpha = gridOpacity() },
             ) {
                 SwipeEssentialsGrid(
                     tabs = essentials,
@@ -430,10 +437,15 @@ private fun SwipeEssentialsGrid(
     onOpenUrl: (String, String?) -> Unit,
     onRenameTab: (String, String) -> Unit,
 ) {
-    val position = swipe.value
-    val fromDark = spaces.getOrNull(position.fromIndex)?.theme?.isDarkTheme ?: systemDark
-    val toDark = spaces.getOrNull(position.toIndex)?.theme?.isDarkTheme ?: systemDark
-    val tileDark = swipeEssentialsAreDark(fromDark, toDark, position.fraction)
+    // The answer flips once per swipe, the position it comes from every frame.
+    val tileDark by remember(spaces, swipe, systemDark) {
+        derivedStateOf {
+            val position = swipe.value
+            val fromDark = spaces.getOrNull(position.fromIndex)?.theme?.isDarkTheme ?: systemDark
+            val toDark = spaces.getOrNull(position.toIndex)?.theme?.isDarkTheme ?: systemDark
+            swipeEssentialsAreDark(fromDark, toDark, position.fraction)
+        }
+    }
     EssentialsGrid(
         tabs = tabs,
         columns = columns,

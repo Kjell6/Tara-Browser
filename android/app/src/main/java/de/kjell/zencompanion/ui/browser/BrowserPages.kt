@@ -1238,6 +1238,7 @@ class BrowserPages(
             it.recovery.appWentToBackground()
         }
         store.promote(::exit)
+        store.writeNow()
     }
 
     /** The app is on screen again: a renderer that ends now counts for its page. */
@@ -1285,6 +1286,7 @@ class BrowserPages(
         ClosedPages.saveNow()
         sessions.values.forEach(::saveHistory)
         keptShotsToDisk()
+        store.writeNow()
     }
 
     fun closeExpired() {

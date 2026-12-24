@@ -292,8 +292,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -430,8 +432,12 @@ fun MiniBrowserScreen(
     // The reader covers this page the way the overview does: while it is open
     // the download question cannot be shown, so automatic preparation waits.
     val readerOpen = session?.let { active ->
-        val activeState by active.viewModel.state.collectAsState()
-        activeState.readerArticle != null
+        // Only the answer, not every change of the page's state: this screen
+        // is the deck, the cards and the page in one.
+        val open by remember(active) {
+            active.viewModel.state.map { it.readerArticle != null }.distinctUntilChanged()
+        }.collectAsState(active.viewModel.state.value.readerArticle != null)
+        open
     } ?: false
     // A page that just came on screen can ask for the language pack it needs:
     // the download question is only shown on the page the reader looks at.
@@ -966,7 +972,7 @@ fun MiniBrowserScreen(
             if (state.isLoading) sawLoading = true
             // The first drawn frame is enough: the card only has to hide an empty view.
             if (page.paintCount > paintsBefore) return
-            if (state.progress >= 0.9f || (sawLoading && !state.isLoading)) return
+            if (page.viewModel.progress.value >= 0.9f || (sawLoading && !state.isLoading)) return
             delay(50)
         }
     }
