@@ -60,7 +60,10 @@ final class ExtensionTab: NSObject, WKWebExtensionTab {
     func reload(
         fromOrigin: Bool, for context: WKWebExtensionContext, completionHandler: @escaping ((any Error)?) -> Void
     ) {
-        if fromOrigin { model?.hardReload() } else { model?.reload() }
+        guard let model else { return completionHandler(URLError(.cancelled)) }
+        if model.webView == nil, let page { pages?.wakeForExtension(page) }
+        guard model.webView != nil else { return completionHandler(URLError(.cannotLoadFromNetwork)) }
+        if fromOrigin { model.hardReload() } else { model.reload() }
         completionHandler(nil)
     }
 

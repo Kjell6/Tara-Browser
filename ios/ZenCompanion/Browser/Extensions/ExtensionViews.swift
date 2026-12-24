@@ -87,8 +87,8 @@ private struct ExtensionSheetPresenter: ViewModifier {
         content.sheet(item: $center.sheet, onDismiss: { center.popup = nil }) { sheet in
             switch sheet {
             case .install(let id):
-                ExtensionInstallSheet(id: id) { name in
-                    model.showNotice("Added \(name)", symbol: "puzzlepiece.extension")
+                ExtensionInstallSheet(id: id) { notice in
+                    model.showNotice(notice, symbol: "puzzlepiece.extension")
                 }
             case .actions:
                 ExtensionActionsSheet()
@@ -116,15 +116,17 @@ struct ExtensionOffer: View {
     private func offer(_ id: String, installed: InstalledExtension?) -> some View {
         if installed == nil || (installed?.isOn == true && installed?.heldVersion != nil) {
             let isUpdate = installed != nil
+            let retry = isUpdate && installed?.failedUpdateVersion == installed?.heldVersion
+            let updateTitle = retry ? "Update failed" : "Update available"
             HStack(spacing: 10) {
                 Image(systemName: "puzzlepiece.extension")
                     .font(.system(size: 15, weight: .semibold))
-                Text(verbatim: isUpdate ? "Update available" : "Chrome Web Store")
+                Text(verbatim: isUpdate ? updateTitle : "Chrome Web Store")
                     .zenFont(15, weight: .semibold, design: .rounded)
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 Button { ExtensionCenter.shared.sheet = .install(id) } label: {
-                    Text(verbatim: isUpdate ? "Review" : "Add to Tara")
+                    Text(verbatim: isUpdate ? (retry ? "Retry" : "Review") : "Add to Tara")
                         .zenFont(14, weight: .bold, design: .rounded)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 7)
@@ -150,6 +152,7 @@ struct ExtensionOffer: View {
 private struct ExtensionInstallSheet: View {
     let id: String
     let onInstalled: (String) -> Void
+    private var isUpdate: Bool { ExtensionCenter.shared.installed.contains { $0.id == id } }
 
     private enum Stage {
         case loading
@@ -174,7 +177,7 @@ private struct ExtensionInstallSheet: View {
             .scrollBounceBehavior(.basedOnSize)
             .safeAreaInset(edge: .bottom) { button }
             .background(Palette.groupedBackground(scheme).ignoresSafeArea())
-            .navigationTitle(Text(verbatim: "Add Extension"))
+            .navigationTitle(Text(verbatim: isUpdate ? "Update Extension" : "Add Extension"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { ExtensionCloseButton { dismiss() } }
@@ -226,6 +229,10 @@ private struct ExtensionInstallSheet: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(16)
                     .groupedCard(scheme)
+                }
+                if isUpdate {
+                    Text("Updates can change saved extension data. Restoring an older version won’t undo those changes.")
+                        .font(.subheadline)
                 }
                 Text(verbatim: "Some features may not work on iPhone and iPad. Extensions never run in private tabs.")
                     .zenFont(12.5, design: .rounded)
@@ -289,10 +296,19 @@ private struct ExtensionInstallSheet: View {
 
     private func install(_ candidate: ExtensionCandidate) {
         do {
-            try ExtensionCenter.shared.install(candidate)
+            let updating = isUpdate
+            let center = ExtensionCenter.shared
+            try center.install(candidate)
+            guard let staged = center.installed.first(where: { $0.id == id }) else { return }
             AppServices.haptics.selectionChanged()
             dismiss()
-            onInstalled(candidate.webExtension.displayName ?? "Extension")
+            Task { @MainActor in
+                if await center.didStart(staged) {
+                    onInstalled(updating ? "Updated \(staged.name)" : "Added \(staged.name)")
+                } else {
+                    onInstalled("Check \(staged.name) in Extensions")
+                }
+            }
         } catch {
             ExtensionCenter.shared.discard(candidate)
             stage = .failed((error as? ExtensionInstallError) ?? .storage)
@@ -524,7 +540,7 @@ struct ExtensionsSettingsPage: View {
                 Text(verbatim: "Extension support is experimental. Some extensions may install but only work in part or not at all. "
                     + "Extensions never run in private tabs.\n\n"
                     + "Turn on Chrome Web Store and tap Add to Tara on an extension’s page. "
-                    + "Downloads and update checks send extension IDs to Google. Updates that request more access need your approval.")
+                    + "Downloads and update checks send extension IDs to Google. Updates that request more access need your approval. Restoring an older version won’t undo changes to saved extension data.")
                     .zenFont(12.5, design: .rounded)
                     .foregroundStyle(Palette.ink(scheme).opacity(0.6))
                     .fixedSize(horizontal: false, vertical: true)
@@ -680,7 +696,8 @@ private struct ExtensionSettingsPage: View {
             }
             Button { BrowserExtensions.openInBrowser?(ExtensionStore.page(of: id)) } label: {
                 SettingsRow(
-                    title: entry.heldVersion == nil || !allowsInstallation ? "Show in Store" : "Review Update",
+                    title: entry.heldVersion == nil || !allowsInstallation || !entry.isOn ? "Show in Store" :
+                        (entry.failedUpdateVersion == entry.heldVersion ? "Retry Update" : "Review Update"),
                     systemImage: "bag", scheme: scheme
                 ) {
                     SettingsChevron(scheme: scheme)

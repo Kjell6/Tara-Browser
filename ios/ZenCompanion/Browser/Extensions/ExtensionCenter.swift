@@ -162,6 +162,7 @@ final class ExtensionCenter: NSObject {
 
     private(set) var installed: [InstalledExtension]
     private(set) var removing: Set<String> = []
+    @ObservationIgnored private let clearRecords: @MainActor (WKWebExtensionController, [WKWebExtension.DataRecord]) async -> Bool
     @ObservationIgnored private let deleteArchive: (URL) throws -> Void
     private(set) var registryUnreadable = false
     private(set) var unsavedChanges = false
@@ -206,8 +207,17 @@ final class ExtensionCenter: NSObject {
     init(
         directory: URL, configuration: WKWebExtensionController.Configuration, session: URLSession = .shared,
         newAfter: Duration = .seconds(5.5),
+        clearRecords: @escaping @MainActor (WKWebExtensionController, [WKWebExtension.DataRecord]) async -> Bool = { controller, records in
+            for record in records {
+                guard record.errors.isEmpty else { return false }
+                await controller.removeData(ofTypes: record.containedDataTypes, from: [record])
+                guard record.errors.isEmpty else { return false }
+            }
+            return true
+        },
         deleteArchive: @escaping (URL) throws -> Void = { try FileManager.default.removeItem(at: $0) }
     ) {
+        self.clearRecords = clearRecords
         self.deleteArchive = deleteArchive
         self.newAfter = newAfter
         self.directory = directory
@@ -541,6 +551,22 @@ final class ExtensionCenter: NSObject {
         }
     }
 
+    /// A staged package can be rolled back, disabled or removed while
+    /// WebKit starts it. Only report success for the exact running archive.
+    func didStart(_ staged: InstalledExtension) async -> Bool {
+        let deadline = ContinuousClock.now + .seconds(16)
+        while let index = currentIndex(staged), installed[index].isOn, .now < deadline {
+            if installed[index].recovery == nil {
+                if failed.contains(staged.id) { return false }
+                if isReady(staged.id), contexts[staged.id]?.webExtension.version == staged.version {
+                    return !unsavedChanges
+                }
+            }
+            do { try await Task.sleep(for: .milliseconds(100)) } catch { return false }
+        }
+        return false
+    }
+
     /// An extension sets itself up when it is told it was installed.
     private func waitUntilNewCounts() async throws {
         _ = controller
@@ -615,11 +641,16 @@ final class ExtensionCenter: NSObject {
         guard removing.insert(id).inserted else { return }
         Task {
             defer { removing.remove(id) }
-            let types = WKWebExtensionController.allExtensionDataTypes
+            // Session storage belongs to the unloaded context. Querying it
+            // after unload yields a session calculation error on iOS, even
+            // when the persistent stores were successfully cleared.
+            let types = WKWebExtensionController.allExtensionDataTypes.subtracting([.session])
             let records = await controller.dataRecords(ofTypes: types).filter { $0.uniqueIdentifier == id }
             if !records.isEmpty {
-                await controller.removeData(ofTypes: types, from: records)
-                guard records.allSatisfy({ $0.errors.isEmpty }) else { return }
+                guard await clearRecords(controller, records) else { return }
+                let remaining = await controller.dataRecords(ofTypes: types)
+                guard remaining.allSatisfy({ $0.uniqueIdentifier != id ||
+                    ($0.errors.isEmpty && $0.totalSizeInBytes == 0) }) else { return }
             }
             do {
                 var files = [archive(of: entry)] + (entry.retiredArchiveIDs ?? []).map { archive($0, of: entry) }
@@ -704,14 +735,16 @@ final class ExtensionCenter: NSObject {
         updateNotice = nil
         var attempted = 0
         var errors = 0
-        var available = 0
+        var updated = 0
+        var held = 0
         defer {
             isCheckingForUpdates = false
             if !automatic {
                 if errors > 0 { updateNotice = "Some extensions couldn’t be updated. Try again later." }
                 else if attempted == 0 { updateNotice = "No enabled extensions to check." }
-                else if available == 0 { updateNotice = "Enabled extensions are up to date." }
-                else { updateNotice = "Updates found. Check the extension list for any that need review." }
+                else if held > 0 { updateNotice = "Some updates need review. Check the extension list." }
+                else if updated > 0 { updateNotice = "Extensions updated." }
+                else { updateNotice = "Enabled extensions are up to date." }
             }
         }
         UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Self.lastUpdateCheckKey)
@@ -737,7 +770,13 @@ final class ExtensionCenter: NSObject {
                 continue
             }
             switch applyUpdate(update) {
-            case .applied, .held: available += 1
+            case .applied:
+                if let staged = installed.first(where: { $0.id == entry.id }), await didStart(staged) {
+                    updated += 1
+                } else { errors += 1 }
+            case .held:
+                if installed[index].failedUpdateVersion == installed[index].heldVersion { errors += 1 }
+                else { held += 1 }
             case .failed: errors += 1
             case .ignored: break
             }
