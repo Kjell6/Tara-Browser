@@ -50,8 +50,6 @@ enum PreferenceKeys {
     static let searchEssentialsContainer = "search_essentials_container"
     /// The essentials picked in this app, as JSON.
     static let searchEssentialsCustom = "search_essentials_custom"
-    /// The spaces take the whole width, with a handle back to the browser.
-    static let spacesFullScreen = "spaces_full_screen"
     /// The browser's controls: two bottom bars (`standard`) or only the lower
     /// dock (`minimal`). Replaces the old minimal-mode switch.
     static let browserControlsMode = "browser_controls_mode"

@@ -69,7 +69,6 @@ import de.kjell.zencompanion.ui.LocalDesktopBrowser
 import de.kjell.zencompanion.ui.desktopsync.DesktopSyncSheet
 import de.kjell.zencompanion.ui.screens.DrawerMotion
 import de.kjell.zencompanion.ui.screens.BrowserLinkAction
-import de.kjell.zencompanion.ui.screens.DrawerBackHandle
 import de.kjell.zencompanion.ui.screens.DrawerReturnStrip
 import de.kjell.zencompanion.ui.screens.LocalSpacesDrawer
 import de.kjell.zencompanion.ui.screens.MiniBrowserScreen
@@ -711,9 +710,8 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val density = LocalDensity.current
         val widthPx = constraints.maxWidth.toFloat()
-        val fullScreenSpaces = preferences.spacesFullScreen
         val travelPx = with(density) {
-            DrawerMotion.travel(widthPx, DrawerMotion.MaxTravel.toPx(), fullScreen = fullScreenSpaces)
+            DrawerMotion.travel(widthPx, DrawerMotion.MaxTravel.toPx())
         }
         val travelDp = with(density) { travelPx.toDp() }
         val widthDp = with(density) { widthPx.toDp() }
@@ -800,19 +798,11 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
         }
 
         // Over the strip of browser that stays: a tap or a drag brings it back.
-        // Full screen there is no strip; the grip at the start edge is the way back.
-        if (fullScreenSpaces) {
-            DrawerBackHandle(
-                drawer = drawer,
-                modifier = Modifier.align(Alignment.CenterStart),
-            )
-        } else {
-            DrawerReturnStrip(
-                drawer = drawer,
-                stripWidth = widthDp - travelDp,
-                modifier = Modifier.align(Alignment.TopStart),
-            )
-        }
+        DrawerReturnStrip(
+            drawer = drawer,
+            stripWidth = widthDp - travelDp,
+            modifier = Modifier.align(Alignment.TopStart),
+        )
 
         // After the browser, so it wins over the handlers inside it while the
         // spaces are open. The gesture is the drawer's; back leaves the spaces.
@@ -1041,7 +1031,6 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
             onSetBookmarkSourceEnabled = { source, enabled -> viewModel.setBookmarkSourceEnabled(source, enabled) },
             onSetBookmarksZenToolbarOnly = { viewModel.setBookmarksZenToolbarOnly(it) },
             onSetLaunchDestination = { viewModel.setLaunchDestination(it) },
-            onSetSpacesFullScreen = { viewModel.setSpacesFullScreen(it) },
             onSetPeekSpaceTabs = { viewModel.setPeekSpaceTabs(it) },
             onSetKeptPageLifetime = { viewModel.setKeptPageLifetime(it) },
             onSetForceDark = { viewModel.setForceDark(it) },

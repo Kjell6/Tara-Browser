@@ -149,7 +149,7 @@ internal fun SpacesPager(
         }
     }
 
-    // A new width (a rotation, a fold, full-screen spaces coming on) puts every
+    // A new width (a rotation, a fold) puts every
     // page back through measure, and an offset measured against the old width
     // is a page out: iOS rebuilds the pager on a width change for exactly that
     // reason (`SpacesBrowserView`). The same reset here is an instant jump to

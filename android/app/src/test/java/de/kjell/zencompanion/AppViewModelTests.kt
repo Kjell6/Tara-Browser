@@ -1249,10 +1249,6 @@ private class FakePreferencesRepository : PreferencesRepository {
         state = state.copy(launchDestination = destination)
     }
 
-    override fun setSpacesFullScreen(enabled: Boolean) {
-        state = state.copy(spacesFullScreen = enabled)
-    }
-
     override fun setPeekSpaceTabs(enabled: Boolean) {
         state = state.copy(peekSpaceTabs = enabled)
     }

@@ -220,8 +220,6 @@ data class PreferencesState(
     val bookmarksZenToolbarOnly: Boolean = false,
     /** What a cold start opens: the tab switcher (default), search, last tab or spaces. */
     val launchDestination: LaunchDestination = LaunchDestination.TABS,
-    /** The spaces open over the whole width, with a handle at the start edge to go back. */
-    val spacesFullScreen: Boolean = false,
     /** A tab tapped in a space floats over the spaces as a preview card. */
     val peekSpaceTabs: Boolean = false,
     /** How long an open page stays once it was last used. */
@@ -259,7 +257,6 @@ interface PreferencesRepository {
     fun setBookmarkSourceEnabled(source: BookmarksSource, enabled: Boolean)
     fun setBookmarksZenToolbarOnly(enabled: Boolean)
     fun setLaunchDestination(destination: LaunchDestination)
-    fun setSpacesFullScreen(enabled: Boolean)
     fun setPeekSpaceTabs(enabled: Boolean)
     fun setKeptPageLifetime(lifetime: KeptPageLifetime)
     fun setForceDark(enabled: Boolean)
@@ -293,7 +290,6 @@ internal class AndroidPreferencesRepository(private val context: Context) : Pref
         bookmarksZenEnabled = BrowserSettings.getBookmarkSourceSwitches(context).zenEnabled,
         bookmarksZenToolbarOnly = BrowserSettings.getBookmarksZenToolbarOnly(context),
         launchDestination = BrowserSettings.getLaunchDestination(context),
-        spacesFullScreen = BrowserSettings.getSpacesFullScreen(context),
         peekSpaceTabs = BrowserSettings.getPeekSpaceTabs(context),
         keptPageLifetime = BrowserSettings.getKeptPageLifetime(context),
         forceDark = BrowserSettings.getForceDark(context),
@@ -328,9 +324,6 @@ internal class AndroidPreferencesRepository(private val context: Context) : Pref
 
     override fun setLaunchDestination(destination: LaunchDestination) =
         BrowserSettings.setLaunchDestination(context, destination)
-
-    override fun setSpacesFullScreen(enabled: Boolean) =
-        BrowserSettings.setSpacesFullScreen(context, enabled)
 
     override fun setPeekSpaceTabs(enabled: Boolean) =
         BrowserSettings.setPeekSpaceTabs(context, enabled)
@@ -1138,11 +1131,6 @@ class AppViewModel(
     /** The What's New sheet came up: the review prompt waits for a later launch. */
     fun noteWhatsNewShown() {
         whatsNewShownThisLaunch = true
-    }
-
-    fun setSpacesFullScreen(enabled: Boolean) {
-        preferencesRepository.setSpacesFullScreen(enabled)
-        _preferences.value = _preferences.value.copy(spacesFullScreen = enabled)
     }
 
     fun setPeekSpaceTabs(enabled: Boolean) {

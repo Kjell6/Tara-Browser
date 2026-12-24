@@ -401,15 +401,6 @@ struct SettingsSheet: View {
                 SettingsSection(title: "settings.spaces", scheme: scheme) {
                     VStack(spacing: 0) {
                         SettingsToggleRow(
-                            title: "settings.spaces_full_screen",
-                            systemImage: "rectangle.portrait.on.rectangle.portrait",
-                            scheme: scheme,
-                            isOn: $model.spacesFullScreen
-                        )
-
-                        SettingsHairline(scheme: scheme)
-
-                        SettingsToggleRow(
                             title: "settings.peek_space_tabs",
                             systemImage: "rectangle.portrait.on.rectangle.portrait",
                             scheme: scheme,

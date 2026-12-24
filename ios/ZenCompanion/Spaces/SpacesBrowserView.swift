@@ -82,10 +82,6 @@ struct SpacesBrowserView: View {
     @State private var drawer: SpacesDrawer
     /// A widget's space that was not loaded yet when the tap arrived.
     @State private var pendingWidgetSpaceID: String?
-    /// "Show spaces full screen": the spaces take the whole width, without a
-    /// strip of the browser left at the leading edge. Live: toggling it in
-    /// Settings applies to the next layout.
-    @AppStorage(PreferenceKeys.spacesFullScreen) private var spacesFullScreen = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// How far along a peek card is. The card and its scrim share it, so they
     /// fade in and out as one; both are gone once the peek is.
@@ -221,20 +217,11 @@ struct SpacesBrowserView: View {
                 let leading = safe.safeAreaInsets.leading
                 let trailing = safe.safeAreaInsets.trailing
                 let safeWidth = safe.size.width
-                // Full screen the card travels the window's whole width: the
-                // spaces take every point of it, so no edge of the browser may
-                // stay in view beside the leading inset.
-                let travel = DrawerMotion.travel(
-                    forWidth: safeWidth,
-                    fullScreen: spacesFullScreen,
-                    sideInsets: leading + trailing,
-                    trailingInset: trailing
-                )
+                let travel = DrawerMotion.travel(forWidth: safeWidth, trailingInset: trailing)
                 stage(
                     travel: travel,
                     inset: max(0, proxy.size.width - leading - travel),
-                    sideInsets: (leading, trailing),
-                    fullScreen: spacesFullScreen
+                    sideInsets: (leading, trailing)
                 )
                 .onChange(of: travel, initial: true) { _, travel in drawer.travel = travel }
             }
@@ -337,12 +324,12 @@ struct SpacesBrowserView: View {
     /// drawer's progress is read only inside the layer modifiers, so a swipe
     /// rebuilds neither the browser nor the spaces.
     private func stage(
-        travel: CGFloat, inset: CGFloat, sideInsets: (leading: CGFloat, trailing: CGFloat), fullScreen: Bool
+        travel: CGFloat, inset: CGFloat, sideInsets: (leading: CGFloat, trailing: CGFloat)
     ) -> some View {
         ZStack {
             // One background over the whole screen; the content keeps to the
             // part the browser card uncovers.
-            spacesScreen(inset: inset, showsBackHandle: fullScreen)
+            spacesScreen(inset: inset)
                 .safeAreaPadding(.leading, sideInsets.leading)
                 .safeAreaPadding(.trailing, sideInsets.trailing)
                 // On the first page a swipe to the right brings the browser
@@ -368,7 +355,7 @@ struct SpacesBrowserView: View {
                 // card stands, and its backdrop runs out to the card's edges.
                 .safeAreaPadding(.leading, splitFillsScreen ? 0 : sideInsets.leading)
                 .safeAreaPadding(.trailing, splitFillsScreen ? 0 : sideInsets.trailing)
-                .modifier(DrawerCardLayer(drawer: drawer, travel: travel, fullScreen: fullScreen))
+                .modifier(DrawerCardLayer(drawer: drawer, travel: travel))
         }
         // Never pinned to the width the geometry reader reported: a fixed
         // width feeds back up and the window's hosting root adopts it, so a
@@ -378,7 +365,7 @@ struct SpacesBrowserView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func spacesScreen(inset: CGFloat, showsBackHandle: Bool) -> some View {
+    private func spacesScreen(inset: CGFloat) -> some View {
         @Bindable var model = model
 
         return NavigationStack {
@@ -497,9 +484,9 @@ struct SpacesBrowserView: View {
                             .scrollTargetBehavior(PagerSnapBehavior(choice: pagerChoice))
                             // A new width builds a new pager. Paging keeps its
                             // offset in points, so after the width changes
-                            // (full-screen spaces on or off, rotating, iPhone
-                            // Duo, iPad windows) it rested between two spaces;
-                            // a fresh pager starts on the selected one.
+                            // (rotating, iPhone Duo, iPad windows) it rested
+                            // between two spaces; a fresh pager starts on the
+                            // selected one.
                             // So does a bookmark source going on or off: it
                             // renumbers the bookmarks pages, and the lazy
                             // stack kept showing a page under its old number.
@@ -649,14 +636,6 @@ struct SpacesBrowserView: View {
                         onOpen: { openPeekAsPage() }
                     )
                     .padding(.leading, inset)
-                }
-            }
-            // Full screen there is no strip of browser to tap or drag: the
-            // handle on the left edge brings it back instead. Inside the
-            // accessibility container, so VoiceOver reaches it.
-            .overlay(alignment: .leading) {
-                if showsBackHandle {
-                    DrawerBackHandle(drawer: drawer)
                 }
             }
             .modifier(DrawerAccessibility(drawer: drawer, shownWhenOpen: true))

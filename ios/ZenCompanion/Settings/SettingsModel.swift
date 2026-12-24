@@ -290,12 +290,6 @@ final class SettingsModel {
         }
     }
 
-    /// The spaces open the whole width, with a handle on their left edge back
-    /// to the browser. Off by default; read by the browser screen.
-    var spacesFullScreen: Bool {
-        didSet { preferences.setBool(spacesFullScreen, PreferenceKeys.spacesFullScreen, scope: .standard) }
-    }
-
     /// The browser's controls: the standard two bottom bars (default) or only
     /// the lower dock. Read by the browser screen.
     var browserControlsMode: BrowserControlsMode {
@@ -395,7 +389,6 @@ final class SettingsModel {
         self.forceDark = preferences.bool(PreferenceKeys.forceDark, scope: .standard)
         self.forceDarkSchedule = ForceDarkSchedule.stored(in: preferences)
         self.essentialsColumns = Self.loadEssentialsColumns(preferences)
-        self.spacesFullScreen = preferences.bool(PreferenceKeys.spacesFullScreen, scope: .standard)
         self.browserControlsMode = BrowserControlsMode.stored(in: preferences)
         self.tabLayout = TabLayout.stored(in: preferences)
         self.tabSortOrder = TabSortOrder.stored(in: preferences)

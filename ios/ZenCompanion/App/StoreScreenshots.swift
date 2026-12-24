@@ -80,7 +80,7 @@ enum StoreScreenshots {
     private static func setPreferences() {
         let preferences = AppServices.preferences
         for key in [
-            PreferenceKeys.essentialsColumns, PreferenceKeys.spacesFullScreen, PreferenceKeys.pageZoom,
+            PreferenceKeys.essentialsColumns, PreferenceKeys.pageZoom,
             PreferenceKeys.forceDark, PreferenceKeys.requestDesktopSite, PreferenceKeys.saveKind,
             PreferenceKeys.linkPreviews, PreferenceKeys.keptPageLifetime, PreferenceKeys.tabSortOrder,
             PreferenceKeys.openSpaceLinksExternally,
