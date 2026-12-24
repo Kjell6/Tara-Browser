@@ -133,8 +133,6 @@ class ArdiaSyncProvider(private val context: Context) : DesktopSyncProvider {
 
     override suspend fun pinTab(id: String, spaceId: String) = edit { it.pinTab(id, spaceId) }
 
-    override val renamesNormalTabs: Boolean get() = false
-
     // MARK: Bookmarks
 
     /** The spaces refresh reads the same files; its tree is this one. */

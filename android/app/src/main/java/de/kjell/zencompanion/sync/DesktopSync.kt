@@ -18,6 +18,33 @@ enum class DesktopBrowser(
     ARDIA("ardia", "Ardia"),
     ;
 
+    // What sets the browsers apart in the app's own screens. Every `when`
+    // names every browser, so adding one asks for each answer.
+
+    /**
+     * Connected through a Mozilla account: an address to show, a session to
+     * sign out of. Without one there is only a sync to disconnect.
+     */
+    val usesMozillaAccount: Boolean
+        get() = when (this) {
+            ZEN -> true
+            ARDIA -> false
+        }
+
+    /** Keeps its sidebar out of the sync until a switch on the computer is on. */
+    val needsSidebarSwitch: Boolean
+        get() = when (this) {
+            ZEN -> true
+            ARDIA -> false
+        }
+
+    /** Whether a normal (unpinned) tab can get a name of its own. */
+    val renamesNormalTabs: Boolean
+        get() = when (this) {
+            ZEN -> true
+            ARDIA -> false
+        }
+
     companion object {
         /** Accounts stored before there was a choice are Zen's; null is a browser this version doesn't know. */
         fun fromStorage(value: String?): DesktopBrowser? =
@@ -66,9 +93,6 @@ interface DesktopSyncProvider {
     suspend fun activity(): SyncedActivityService.Activity
 
     val sendTab: SendTabProvider
-
-    /** Whether a normal (unpinned) tab can get a name of its own. */
-    val renamesNormalTabs: Boolean
 }
 
 object DesktopSync {
@@ -113,5 +137,4 @@ class ZenSyncProvider(private val context: Context) : DesktopSyncProvider {
     override suspend fun activity() = SyncedActivityService.load(context)
 
     override val sendTab: SendTabProvider get() = SendTabProviders.zen(context)
-    override val renamesNormalTabs: Boolean get() = true
 }

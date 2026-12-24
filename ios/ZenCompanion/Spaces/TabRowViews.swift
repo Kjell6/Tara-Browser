@@ -81,7 +81,7 @@ struct TabRow: View {
                 Label(String(localized: "tabs.pin"), systemImage: "pin")
             }
         }
-        if !isNormalTab || DesktopSync.current.renamesNormalTabs {
+        if !isNormalTab || DesktopSync.browser.renamesNormalTabs {
             Button {
                 renameDraft = renameSeed
                 showingRename = true

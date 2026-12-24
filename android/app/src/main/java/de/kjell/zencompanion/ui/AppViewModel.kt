@@ -652,7 +652,7 @@ class AppViewModel(
         // The session that is leaving, captured before the account goes: its
         // reset must clear only this account's state, never a sign-in that
         // lands while the reset is queued.
-        val departingSession = account?.takeIf { it.browser == DesktopBrowser.ZEN }
+        val departingSession = account?.takeIf { it.browser.usesMozillaAccount }
             ?.let { sendTabSessionHash(it.sessionTokenHex) }
         // The account goes first: a registration that started before sign-out
         // either finishes before `reset()` takes the service mutex (and reset

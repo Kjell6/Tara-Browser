@@ -15,6 +15,34 @@ enum DesktopBrowser: String, Codable, CaseIterable, Identifiable, Sendable {
         case .ardia: "Ardia"
         }
     }
+
+    // What sets the browsers apart in the app's own screens. Every switch
+    // names every browser, so adding one asks for each answer.
+
+    /// Connected through a Mozilla account: an address to show, a session to
+    /// sign out of. Without one there is only a sync to disconnect.
+    var usesMozillaAccount: Bool {
+        switch self {
+        case .zen: true
+        case .ardia: false
+        }
+    }
+
+    /// Keeps its sidebar out of the sync until a switch on the computer is on.
+    var needsSidebarSwitch: Bool {
+        switch self {
+        case .zen: true
+        case .ardia: false
+        }
+    }
+
+    /// Whether a normal (unpinned) tab can get a name of its own.
+    var renamesNormalTabs: Bool {
+        switch self {
+        case .zen: true
+        case .ardia: false
+        }
+    }
 }
 
 struct AccountSnapshot: Codable {

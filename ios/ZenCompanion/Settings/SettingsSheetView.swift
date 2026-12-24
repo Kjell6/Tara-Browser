@@ -100,15 +100,15 @@ struct SettingsSheet: View {
 
     // MARK: Account
 
-    /// Zen has an address to show; an Ardia sync has no account behind it.
+    /// The address, or the browser for a sync with no account behind it.
     private func accountName(_ account: AccountSnapshot) -> String {
         if account.isDemo { return String(localized: "demo.account_name") }
-        return account.browser == .zen ? account.email : account.browser.name
+        return account.browser.usesMozillaAccount ? account.email : account.browser.name
     }
 
-    private func signOutKey(_ account: AccountSnapshot?, demo: String, zen: String, ardia: String) -> LocalizedStringKey {
+    private func signOutKey(_ account: AccountSnapshot?, demo: String, signOut: String, disconnect: String) -> LocalizedStringKey {
         if account?.isDemo == true { return LocalizedStringKey(demo) }
-        return LocalizedStringKey(account?.browser == .ardia ? ardia : zen)
+        return LocalizedStringKey(account?.browser.usesMozillaAccount == false ? disconnect : signOut)
     }
 
     /// Email, browser and demo caption on a lift card.
@@ -124,8 +124,8 @@ struct SettingsSheet: View {
                     .foregroundStyle(Palette.ink(scheme))
                     .lineLimit(2)
                     .minimumScaleFactor(0.8)
-                if account.isDemo || account.browser == .zen {
-                    Text(account.isDemo ? "demo.account_caption" : "Zen")
+                if account.isDemo || account.browser.usesMozillaAccount {
+                    (account.isDemo ? Text("demo.account_caption") : Text(verbatim: account.browser.name))
                         .zenFont(12, design: .rounded)
                         .foregroundStyle(Palette.ink(scheme).opacity(0.5))
                 }
@@ -190,7 +190,7 @@ struct SettingsSheet: View {
                 .groupedCard(scheme, fill: Color.red.opacity(scheme == .dark ? 0.15 : 0.08))
         }
         .buttonStyle(PressedButtonStyle())
-        .accessibilityLabel(Text(signOutKey(account, demo: "demo.exit", zen: "home.sign_out", ardia: "home.disconnect")))
+        .accessibilityLabel(Text(signOutKey(account, demo: "demo.exit", signOut: "home.sign_out", disconnect: "home.disconnect")))
     }
 
     /// Email on the left, the destructive action as a compact card beside it.
@@ -413,17 +413,17 @@ struct SettingsSheet: View {
         // dialog collapsed to repeated the button's own label and drew no
         // Cancel, so this is a title, one destructive action and Cancel.
         .alert(
-            signOutKey(account, demo: "demo.exit.title", zen: "settings.sign_out.title", ardia: "settings.disconnect.title"),
+            signOutKey(account, demo: "demo.exit.title", signOut: "settings.sign_out.title", disconnect: "settings.disconnect.title"),
             isPresented: $isShowingSignOutConfirm
         ) {
-            Button(signOutKey(account, demo: "demo.exit", zen: "home.sign_out", ardia: "home.disconnect"), role: .destructive) {
+            Button(signOutKey(account, demo: "demo.exit", signOut: "home.sign_out", disconnect: "home.disconnect"), role: .destructive) {
                 let model = model
                 onSignOutConfirmed { model.signOut() }
                 dismiss()
             }
             Button("common.cancel", role: .cancel) {}
         } message: {
-            Text(signOutKey(account, demo: "demo.exit.message", zen: "settings.sign_out.message", ardia: "settings.disconnect.message"))
+            Text(signOutKey(account, demo: "demo.exit.message", signOut: "settings.sign_out.message", disconnect: "settings.disconnect.message"))
         }
     }
 

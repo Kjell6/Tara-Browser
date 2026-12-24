@@ -298,7 +298,7 @@ fun TabRow(
     val deleteText = stringResource(R.string.tabs_delete)
     val renameText = stringResource(R.string.tabs_rename)
     // Ardia names an open tab after its page.
-    val offersRename = !isNormalTab || LocalDesktopBrowser.current != DesktopBrowser.ARDIA
+    val offersRename = !isNormalTab || (LocalDesktopBrowser.current ?: DesktopBrowser.ZEN).renamesNormalTabs
     val moveText = stringResource(R.string.tabs_move)
     val pinText = stringResource(R.string.tabs_pin)
     val shareText = stringResource(R.string.browser_share)

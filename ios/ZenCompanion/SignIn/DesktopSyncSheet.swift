@@ -63,8 +63,8 @@ struct DesktopSyncSheet: View {
     private func row(_ browser: DesktopBrowser) -> some View {
         ListRow(
             title: Text(verbatim: browser.name),
-            systemImage: browser == .zen ? "person.crop.circle" : "folder",
-            subtitle: Text(browser == .zen ? "desktop_sync.zen.subtitle" : "desktop_sync.ardia.subtitle"),
+            systemImage: browser.usesMozillaAccount ? "person.crop.circle" : "folder",
+            subtitle: Text(DesktopSyncText.howToConnect(browser)),
             tint: Palette.ink(scheme),
             secondary: Palette.ink(scheme).opacity(0.65)
         ) {

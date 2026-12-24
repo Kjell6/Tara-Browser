@@ -354,7 +354,7 @@ object AccountStore {
         // fetch) must never run on the caller's Main dispatcher.
         val started = currentGeneration
         val account = load(context)
-            ?.takeIf { !it.isDemo && it.browser == DesktopBrowser.ZEN }
+            ?.takeIf { !it.isDemo && it.browser.usesMozillaAccount }
             ?: throw SyncError.NotSignedIn
         val kB = FxACrypto.unhex(account.kBHex)
 

@@ -123,7 +123,12 @@ fun DesktopSyncSheet(
             } else {
                 ZenSheetTopBar(title = stringResource(R.string.desktop_sync_title), onClose = ::close)
                 BrowserPicker(
-                    onPick = { if (it == DesktopBrowser.ZEN) onZen() else showsArdia = true },
+                    onPick = {
+                        when (it) {
+                            DesktopBrowser.ZEN -> onZen()
+                            DesktopBrowser.ARDIA -> showsArdia = true
+                        }
+                    },
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -144,15 +149,15 @@ private fun BrowserPicker(onPick: (DesktopBrowser) -> Unit, modifier: Modifier =
         ZenPageHeading(stringResource(R.string.desktop_sync_pick_title))
         ZenListGroup {
             DesktopBrowser.entries.forEach { browser ->
-                val isZen = browser == DesktopBrowser.ZEN
                 ZenListItem(
                     headline = browser.displayName,
-                    supportingText = stringResource(
-                        if (isZen) R.string.desktop_sync_zen_subtitle else R.string.desktop_sync_ardia_subtitle,
-                    ),
+                    supportingText = stringResource(DesktopSyncText.howToConnect(browser)),
                     onClick = { onPick(browser) },
                     leadingContent = {
-                        Icon(if (isZen) Icons.Outlined.Person else Icons.Outlined.Folder, contentDescription = null)
+                        Icon(
+                            if (browser.usesMozillaAccount) Icons.Outlined.Person else Icons.Outlined.Folder,
+                            contentDescription = null,
+                        )
                     },
                     trailingContent = {
                         Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null)

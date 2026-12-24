@@ -108,8 +108,7 @@ fun SpacesBrowserScreen(
     // The bookmarks page has no theme of its own: it keeps the app's neutral
     // ground and system dark mode, so it blends into the first space's swipe.
     val currentTheme = if (state.showingBookmarks && bookmarkSources.isNotEmpty()) null else spaces.getOrNull(state.selectedIndex)?.theme
-    // Only Zen keeps its sidebar out of the sync until a switch is on.
-    val needsSidebarSwitch = LocalDesktopBrowser.current != DesktopBrowser.ARDIA
+    val needsSidebarSwitch = (LocalDesktopBrowser.current ?: DesktopBrowser.ZEN).needsSidebarSwitch
     var showSyncSetup by remember { mutableStateOf(false) }
     val systemDark = isSystemInDarkTheme()
     val isDark = currentTheme?.isDarkTheme ?: systemDark

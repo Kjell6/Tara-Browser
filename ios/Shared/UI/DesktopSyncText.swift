@@ -6,6 +6,23 @@ import Foundation
 enum DesktopSyncText {
     private static var browser: DesktopBrowser? { AccountStore.load()?.browser }
 
+    /// One text per browser: a new browser adds a parameter, and every text
+    /// below then asks for its version. Signed out reads like Zen.
+    private static func pick(zen: String, ardia: String) -> String {
+        switch browser {
+        case .zen, nil: zen
+        case .ardia: ardia
+        }
+    }
+
+    /// The line under the browser in the picker.
+    static func howToConnect(_ browser: DesktopBrowser) -> String {
+        switch browser {
+        case .zen: String(localized: "desktop_sync.zen.subtitle")
+        case .ardia: String(localized: "desktop_sync.ardia.subtitle")
+        }
+    }
+
     static func disclaimer(for browser: DesktopBrowser?) -> String {
         switch browser {
         case .zen: String(localized: "affiliation.disclaimer \(AppBrand.name)")
@@ -17,31 +34,27 @@ enum DesktopSyncText {
     static var disclaimer: String { disclaimer(for: browser) }
 
     static var connecting: String {
-        browser == .ardia ? String(localized: "spaces.connecting.ardia") : String(localized: "spaces.connecting")
+        pick(zen: String(localized: "spaces.connecting"), ardia: String(localized: "spaces.connecting.ardia"))
+    }
+
+    static var nothingArrived: String {
+        pick(zen: String(localized: "sync.zero.body"), ardia: String(localized: "sync.zero.body.ardia"))
     }
 
     static var normalTabsOff: String {
-        browser == .ardia
-            ? String(localized: "settings.save_kind.normal_disabled_caption.ardia")
-            : String(localized: "settings.save_kind.normal_disabled_caption")
+        pick(zen: String(localized: "settings.save_kind.normal_disabled_caption"), ardia: String(localized: "settings.save_kind.normal_disabled_caption.ardia"))
     }
 
     static var savedPinnedInstead: String {
-        browser == .ardia
-            ? String(localized: "share.saved.fallback_pinned.ardia")
-            : String(localized: "share.saved.fallback_pinned")
+        pick(zen: String(localized: "share.saved.fallback_pinned"), ardia: String(localized: "share.saved.fallback_pinned.ardia"))
     }
 
     static var historyFooter: String {
-        browser == .ardia
-            ? String(localized: "activity.history.footer.ardia")
-            : String(localized: "activity.history.footer")
+        pick(zen: String(localized: "activity.history.footer"), ardia: String(localized: "activity.history.footer.ardia"))
     }
 
     static var noSendTargets: String {
-        browser == .ardia
-            ? String(localized: "send_tab.empty_detail.ardia")
-            : String(localized: "send_tab.empty_detail")
+        pick(zen: String(localized: "send_tab.empty_detail"), ardia: String(localized: "send_tab.empty_detail.ardia"))
     }
 
     static var essentialsSource: String {
@@ -65,14 +78,10 @@ enum DesktopSyncText {
     }
 
     static var barOnlyTitle: String {
-        browser == .ardia
-            ? String(localized: "bookmarks.ardia_bar_only_title")
-            : String(localized: "bookmarks.zen_toolbar_only_title")
+        pick(zen: String(localized: "bookmarks.zen_toolbar_only_title"), ardia: String(localized: "bookmarks.ardia_bar_only_title"))
     }
 
     static var barOnlySubtitle: String {
-        browser == .ardia
-            ? String(localized: "bookmarks.ardia_bar_only_subtitle")
-            : String(localized: "bookmarks.zen_toolbar_only_subtitle")
+        pick(zen: String(localized: "bookmarks.zen_toolbar_only_subtitle"), ardia: String(localized: "bookmarks.ardia_bar_only_subtitle"))
     }
 }

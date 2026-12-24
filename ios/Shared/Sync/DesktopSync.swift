@@ -32,9 +32,6 @@ protocol DesktopSyncProvider: Sendable {
     func activity() async throws -> SyncedActivityService.Activity
 
     var sendTab: any SendTabProviding { get }
-
-    /// Whether a normal (unpinned) tab can get a name of its own.
-    var renamesNormalTabs: Bool { get }
 }
 
 extension DesktopSyncProvider {
@@ -111,6 +108,4 @@ struct ZenSyncProvider: DesktopSyncProvider {
     func activity() async throws -> SyncedActivityService.Activity { try await SyncedActivityService.load() }
 
     var sendTab: any SendTabProviding { SendTabService.shared }
-
-    var renamesNormalTabs: Bool { true }
 }

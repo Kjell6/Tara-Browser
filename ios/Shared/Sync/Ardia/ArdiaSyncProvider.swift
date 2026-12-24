@@ -141,8 +141,6 @@ struct ArdiaSyncProvider: DesktopSyncProvider {
         try await edit { try $0.pinTab(id, profile: spaceId) }
     }
 
-    var renamesNormalTabs: Bool { false }
-
     // MARK: Bookmarks
 
     /// The app's other callers know the bookmark errors by these names.

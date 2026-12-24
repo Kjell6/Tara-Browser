@@ -8,8 +8,6 @@ struct ZeroSpacesHelp: View {
     let onSetup: () -> Void
     let onRetry: () -> Void
 
-    private var isZen: Bool { DesktopSync.browser == .zen }
-
     var body: some View {
         VStack(spacing: 16) {
             Image(systemName: "square.on.square")
@@ -20,7 +18,7 @@ struct ZeroSpacesHelp: View {
                 .zenFont(19, weight: .semibold, design: .rounded)
                 .foregroundStyle(Palette.ink(scheme))
 
-            Text(isZen ? "sync.zero.body" : "sync.zero.body.ardia")
+            Text(DesktopSyncText.nothingArrived)
                 .zenFont(15, design: .rounded)
                 .foregroundStyle(Palette.ink(scheme).opacity(0.7))
                 .multilineTextAlignment(.center)
@@ -28,8 +26,8 @@ struct ZeroSpacesHelp: View {
                 .padding(.horizontal, 40)
 
             VStack(spacing: 10) {
-                // The steps are about Zen's own switches.
-                if isZen {
+                // The steps are about the switches on the computer.
+                if DesktopSync.browser.needsSidebarSwitch {
                     Button(action: onSetup) {
                         Label(String(localized: "sync.setup.open"), systemImage: "arrow.triangle.2.circlepath")
                             .zenFont(16, weight: .semibold, design: .rounded)

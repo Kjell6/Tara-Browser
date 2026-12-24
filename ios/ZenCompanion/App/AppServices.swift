@@ -317,7 +317,7 @@ struct LiveSessionSigningOut: SessionSigningOut {
         // reset must clear only this account's state, never a sign-in that
         // lands while the reset is queued.
         let departingSession = account().flatMap { account in
-            account.isDemo || account.browser != .zen ? nil : SendTabProtocol.sessionHash(account.sessionTokenHex)
+            account.isDemo || !account.browser.usesMozillaAccount ? nil : SendTabProtocol.sessionHash(account.sessionTokenHex)
         }
         endAccount()
         // Send Tab belongs to the account: its keys, index and inbox go too.

@@ -161,7 +161,8 @@ fun SettingsSheet(
     onOpenOnboarding: () -> Unit,
     onDone: () -> Unit,
 ) {
-    val isArdia = LocalDesktopBrowser.current == DesktopBrowser.ARDIA
+    // No account behind the sync: there is nothing to sign out of.
+    val onlyDisconnects = LocalDesktopBrowser.current?.usesMozillaAccount == false
     var showSignOutDialog by remember { mutableStateOf(false) }
     // Saved: a theme flip or a rotation recreates the activity, and the sheet
     // must come back on the page it was showing, not at its root.
@@ -180,7 +181,7 @@ fun SettingsSheet(
                     text = stringResource(
                         when {
                             isDemo -> R.string.demo_exit
-                            isArdia -> R.string.settings_disconnect_dialog_title
+                            onlyDisconnects -> R.string.settings_disconnect_dialog_title
                             else -> R.string.settings_sign_out_dialog_title
                         },
                     ),
@@ -193,7 +194,7 @@ fun SettingsSheet(
                 {
                     Text(
                         text = stringResource(
-                            if (isArdia) {
+                            if (onlyDisconnects) {
                                 R.string.settings_disconnect_dialog_message
                             } else {
                                 R.string.settings_sign_out_dialog_message
@@ -215,7 +216,7 @@ fun SettingsSheet(
                         text = stringResource(
                             when {
                                 isDemo -> R.string.demo_exit
-                                isArdia -> R.string.home_disconnect
+                                onlyDisconnects -> R.string.home_disconnect
                                 else -> R.string.settings_sign_out_confirm
                             },
                         ),
@@ -521,16 +522,16 @@ private fun SettingsAccountCard(
     ) {
         ZenListGroup(modifier = Modifier.weight(1f)) {
             ZenListItem(
-                // Zen has an address to show; an Ardia sync has no account
+                // The address, or the browser for a sync with no account
                 // behind it.
                 headline = when {
                     isDemo -> stringResource(R.string.demo_account_name)
-                    browser == DesktopBrowser.ARDIA -> browser.displayName
+                    browser?.usesMozillaAccount == false -> browser.displayName
                     else -> email.orEmpty()
                 },
                 supportingText = when {
                     isDemo -> stringResource(R.string.demo_account_caption)
-                    browser == DesktopBrowser.ZEN -> browser.displayName
+                    browser?.usesMozillaAccount == true -> browser.displayName
                     else -> null
                 },
                 leadingContent = {
@@ -559,7 +560,7 @@ private fun SettingsAccountCard(
                 contentDescription = stringResource(
                     when {
                         isDemo -> R.string.demo_exit
-                        browser == DesktopBrowser.ARDIA -> R.string.home_disconnect
+                        browser?.usesMozillaAccount == false -> R.string.home_disconnect
                         else -> R.string.home_sign_out
                     },
                 ),

@@ -17,12 +17,19 @@ val LocalDesktopBrowser = compositionLocalOf<DesktopBrowser?> { null }
  * has not picked one yet. Port of `DesktopSyncText.swift`.
  */
 internal object DesktopSyncText {
-    private val isArdia: Boolean
-        @Composable get() = LocalDesktopBrowser.current == DesktopBrowser.ARDIA
+    /**
+     * One text per browser: a new browser adds a parameter, and every text
+     * below then asks for its version. Signed out reads like Zen.
+     */
+    @StringRes
+    private fun pick(browser: DesktopBrowser?, @StringRes zen: Int, @StringRes ardia: Int): Int = when (browser) {
+        DesktopBrowser.ZEN, null -> zen
+        DesktopBrowser.ARDIA -> ardia
+    }
 
     @Composable
     private fun pick(@StringRes zen: Int, @StringRes ardia: Int): String =
-        stringResource(if (isArdia) ardia else zen)
+        stringResource(pick(LocalDesktopBrowser.current, zen, ardia))
 
     @Composable
     fun disclaimer(browser: DesktopBrowser? = LocalDesktopBrowser.current): String = stringResource(
@@ -33,6 +40,13 @@ internal object DesktopSyncText {
         },
         appShortName(),
     )
+
+    /** The line under the browser in the picker. */
+    @StringRes
+    fun howToConnect(browser: DesktopBrowser): Int = when (browser) {
+        DesktopBrowser.ZEN -> R.string.desktop_sync_zen_subtitle
+        DesktopBrowser.ARDIA -> R.string.desktop_sync_ardia_subtitle
+    }
 
     @Composable
     fun connecting(): String = pick(R.string.spaces_connecting, R.string.spaces_connecting_ardia)
@@ -46,7 +60,7 @@ internal object DesktopSyncText {
 
     @StringRes
     fun savedPinnedInstead(browser: DesktopBrowser?): Int =
-        if (browser == DesktopBrowser.ARDIA) R.string.save_fallback_normal_off_ardia else R.string.save_fallback_normal_off
+        pick(browser, R.string.save_fallback_normal_off, R.string.save_fallback_normal_off_ardia)
 
     @Composable
     fun historyFooter(): String = pick(R.string.activity_history_footer, R.string.activity_history_footer_ardia)
