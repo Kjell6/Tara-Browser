@@ -174,19 +174,36 @@ private class AnchoredMenuPositionProvider(
     }
 }
 
-/** Where the finger last came down on a surface whose long press opens a menu. */
+/** The finger on a surface whose long press opens a menu, and where it opened one. */
 internal class MenuTouch {
     var coordinates: LayoutCoordinates? = null
-    var inWindow: Offset? = null
+
+    /** Where the finger now on the surface came down, in the window. */
+    var finger: Offset? = null
+
+    /** Where the last menu was opened; null when no finger did it (TalkBack). */
+    var opened: Offset? = null
+        private set
+
+    fun open() {
+        opened = finger
+    }
 }
 
-/** Notes every touch in [touch] without taking it from anyone. */
+/** Follows every touch in [touch] without taking it from anyone. */
 internal fun Modifier.notesMenuTouch(touch: MenuTouch): Modifier = this
     .onPlaced { touch.coordinates = it }
     .pointerInput(touch) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-            touch.inWindow = touch.coordinates?.takeIf { it.isAttached }?.localToWindow(down.position)
+            touch.finger = touch.coordinates?.takeIf { it.isAttached }?.localToWindow(down.position)
+            try {
+                do {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                } while (event.changes.any { it.pressed })
+            } finally {
+                touch.finger = null
+            }
         }
     }
 
@@ -201,10 +218,18 @@ internal fun rememberTouchMenuPositionProvider(
     expanded: Boolean,
 ): DropdownMenuPopupPositionProvider {
     val density = LocalDensity.current
-    // Read once per opening, so the menu stays where it opened.
-    return remember(touch, expanded, density) {
-        TouchMenuPositionProvider(touch.inWindow?.round(), with(density) { MenuEdgeMargin.roundToPx() })
-    }
+    // One per opening, kept while the menu fades out, so it never moves.
+    val opening = remember(touch, density) { MenuOpening() }
+    val provider = opening.provider.takeUnless { expanded && !opening.expanded }
+        ?: TouchMenuPositionProvider(touch.opened?.round(), with(density) { MenuEdgeMargin.roundToPx() })
+    opening.provider = provider
+    opening.expanded = expanded
+    return provider
+}
+
+private class MenuOpening {
+    var expanded = false
+    var provider: TouchMenuPositionProvider? = null
 }
 
 private class TouchMenuPositionProvider(

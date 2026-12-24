@@ -1161,6 +1161,7 @@ private fun OpenPagesDeck(
                                         // Held still: the card's menu.
                                         touchedIndex?.let {
                                             Haptics.perform(context, Haptics.Kind.SELECTION)
+                                            menuTouch.open()
                                             menuCardId = list[it].id
                                         }
                                         while (true) {
@@ -1377,7 +1378,10 @@ private fun OpenPagesDeck(
                         reveal = reveal,
                         menuOpen = menuCardId == tab.id,
                         menuTouch = menuTouch,
-                        onMenuOpen = { menuCardId = tab.id },
+                        onMenuOpen = {
+                            menuTouch.open()
+                            menuCardId = tab.id
+                        },
                         onMenuDismiss = { menuCardId = null },
                         onOpen = {
                             settleTarget = null
@@ -1636,7 +1640,10 @@ private fun OpenPagesGrid(
                         pinsIntoFolders = pinsIntoFolders,
                         menuOpen = menuCardId == tab.id,
                         menuTouch = menuTouch,
-                        onMenuOpen = { menuCardId = tab.id },
+                        onMenuOpen = {
+                            menuTouch.open()
+                            menuCardId = tab.id
+                        },
                         onMenuDismiss = { menuCardId = null },
                         onOpen = {
                             menuCardId = null
