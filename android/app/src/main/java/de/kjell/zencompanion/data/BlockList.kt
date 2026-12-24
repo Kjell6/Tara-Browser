@@ -257,8 +257,41 @@ class BlockList(
             "script", "image", "stylesheet", "css", "xmlhttprequest", "xhr", "fetch",
             "subdocument", "frame", "ping", "beacon", "media", "font", "object", "other", "websocket",
         )
-        private val domainRule = Regex("""^(@@)?\|\|([a-z0-9._-]+)\^(?:\$(.*))?$""")
-        private val siteName = Regex("""^[a-z0-9._-]+$""")
+
+        /** Only the characters of a host name, and at least one of them. */
+        private fun isSiteName(text: String): Boolean = text.isNotEmpty() && text.all(::isDomainChar)
+
+        /**
+         * Where the domain of a whole-domain rule ends (`||ads.example^` or
+         * `||ads.example^$options`, [start] just past the `||`), or -1 for any
+         * other rule. By hand rather than by pattern: the lists hold well over
+         * a hundred thousand lines, and pages wait for them at launch.
+         */
+        private fun domainRuleEnd(line: String, start: Int): Int {
+            var end = start
+            while (end < line.length && isDomainChar(line[end])) end++
+            if (end == start || end >= line.length || line[end] != '^') return -1
+            return if (end + 1 == line.length || line[end + 1] == '$') end else -1
+        }
+
+        /** `##`, `#@#`, `#?#`, `#$#` or `#%#`: a rule about page elements, not requests. */
+        private fun isElementRule(line: String): Boolean {
+            var hash = line.indexOf('#')
+            while (hash >= 0 && hash + 1 < line.length) {
+                val next = line[hash + 1]
+                if (next == '#') return true
+                if ((next == '@' || next == '?' || next == '$' || next == '%') &&
+                    hash + 2 < line.length && line[hash + 2] == '#'
+                ) {
+                    return true
+                }
+                hash = line.indexOf('#', hash + 1)
+            }
+            return false
+        }
+
+        private fun splitOptions(text: String): List<String> =
+            if (text.isEmpty()) emptyList() else text.split(',').map { it.trim() }.filter { it.isNotEmpty() }
 
         /**
          * The app's own exceptions, for sites a list breaks. Google's cookie
@@ -290,16 +323,21 @@ class BlockList(
                     if (version == null) version = line.headerValue("! Version:")
                     return@forEach
                 }
-                if ("##" in line || "#@#" in line || "#?#" in line || "#$#" in line || "#%#" in line) return@forEach
+                if (isElementRule(line)) return@forEach
                 val lower = line.lowercase()
-                val match = if (lower.startsWith("||") || lower.startsWith("@@||")) domainRule.matchEntire(lower) else null
-                if (match != null) {
-                    val exception = match.groupValues[1].isNotEmpty()
-                    val domain = match.groupValues[2].trim('.')
+                val exception = lower.startsWith("@@||")
+                val domainStart = if (exception) 4 else 2
+                val domainEnd = if (exception || lower.startsWith("||")) domainRuleEnd(lower, domainStart) else -1
+                if (domainEnd >= 0) {
+                    val domain = lower.substring(domainStart, domainEnd).trim('.')
                     if (domain.isEmpty() || '.' !in domain) return@forEach
-                    val options = match.groupValues[3].split(',').map { it.trim() }.filter { it.isNotEmpty() }
+                    val options = if (domainEnd + 2 < lower.length) splitOptions(lower.substring(domainEnd + 2)) else emptyList()
 
                     if (!exception) {
+                        if (options.isEmpty()) {
+                            anywhere.add(domain)
+                            return@forEach
+                        }
                         val scope = parseScope(options) ?: return@forEach
                         if (scope.resourceTypeMask == null && scope.includeDomains.isEmpty() && scope.excludeDomains.isEmpty() &&
                             scope.loadType != ScopedRule.LoadType.FIRST_PARTY
@@ -319,7 +357,7 @@ class BlockList(
                         ?.removePrefix("domain=")
                         ?.split('|')
                         // Only plain names: iOS writes these into its rule list.
-                        ?.filter { siteName.matches(it) }
+                        ?.filter { isSiteName(it) }
                     when {
                         sites != null -> if (sites.isNotEmpty()) allowedOn.getOrPut(domain) { HashSet() }.addAll(sites)
                         "document" in options -> allowedPages.add(domain)
@@ -359,8 +397,9 @@ class BlockList(
             var loadType = ScopedRule.LoadType.ANY
             var positiveMask = 0
             var negatedMask = 0
-            val includeDomains = HashSet<String>()
-            val excludeDomains = HashSet<String>()
+            // Made only for the rules that name sites, which most do not.
+            var includeDomains: HashSet<String>? = null
+            var excludeDomains: HashSet<String>? = null
 
             for (option in options) {
                 when {
@@ -379,8 +418,12 @@ class BlockList(
                         for (entry in entries) {
                             val negated = entry.startsWith("~")
                             val name = if (negated) entry.substring(1) else entry
-                            if (name.isEmpty() || '.' !in name || !siteName.matches(name)) return null
-                            if (negated) excludeDomains.add(name) else includeDomains.add(name)
+                            if (name.isEmpty() || '.' !in name || !isSiteName(name)) return null
+                            if (negated) {
+                                (excludeDomains ?: HashSet<String>().also { excludeDomains = it }).add(name)
+                            } else {
+                                (includeDomains ?: HashSet<String>().also { includeDomains = it }).add(name)
+                            }
                         }
                     }
                     option.startsWith("~") -> {
@@ -394,7 +437,7 @@ class BlockList(
                 }
             }
 
-            if (includeDomains.isNotEmpty() && excludeDomains.isNotEmpty()) return null
+            if (includeDomains != null && excludeDomains != null) return null
             if (positiveMask != 0 && negatedMask != 0) return null
 
             val resourceTypeMask: Int? = when {
@@ -406,8 +449,8 @@ class BlockList(
             return ScopedRule(
                 loadType = loadType,
                 resourceTypeMask = resourceTypeMask,
-                includeDomains = includeDomains.toSet(),
-                excludeDomains = excludeDomains.toSet(),
+                includeDomains = includeDomains?.toSet().orEmpty(),
+                excludeDomains = excludeDomains?.toSet().orEmpty(),
             )
         }
 
@@ -427,7 +470,7 @@ class BlockList(
                 val after = rest.substring(dollar + 1)
                 if (after.isNotEmpty() && '/' !in after && '?' !in after && ' ' !in after) {
                     pattern = rest.substring(0, dollar)
-                    options = after.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+                    options = splitOptions(after)
                 }
             }
 

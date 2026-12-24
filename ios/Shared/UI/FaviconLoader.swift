@@ -141,6 +141,14 @@ final class FaviconLoader: @unchecked Sendable {
     /// Host key to the icon URL that decoded. Cold starts skip the HTML fetch.
     private var resolved: [String: String] = [:]
     private var indexLoaded = false
+    /// How often `removeAll` ran, so a load it overtook brings nothing back.
+    private var clears = 0
+    /// `clears` when the load this task belongs to began.
+    @TaskLocal private static var loadBegan: Int?
+
+    /// The icons were cleared while this load ran: what it fetched is not
+    /// kept. Read with `lock` held.
+    private var overtaken: Bool { Self.loadBegan.map { $0 != clears } ?? false }
 
     private static let maxIconBytes = 512 * 1024
     private static let failedTTL: TimeInterval = 60
@@ -151,14 +159,15 @@ final class FaviconLoader: @unchecked Sendable {
 
     /// Drops every cached icon and the site index, in memory and on disk (sign-out).
     func removeAll() {
-        cache.removeAllObjects()
         lock.withLock {
+            clears += 1
+            cache.removeAllObjects()
             failed.removeAll()
             resolved.removeAll()
             indexLoaded = true
             if let file = Self.indexFile { try? FileManager.default.removeItem(at: file) }
+            if let dir = Self.storeDir { try? FileManager.default.removeItem(at: dir) }
         }
-        if let dir = Self.storeDir { try? FileManager.default.removeItem(at: dir) }
     }
 
     /// Puts a bundled icon in the memory cache for a page, so a view that
@@ -184,11 +193,16 @@ final class FaviconLoader: @unchecked Sendable {
                 }
                 failed[key] = nil
             }
+            let began = clears
             let created = Task.detached(priority: .utility) {
-                let fetched = await Self.load(pageURL: pageURL, directURL: directURL, dataURL: dataURL)
+                let fetched = await Self.$loadBegan.withValue(began) {
+                    await Self.load(pageURL: pageURL, directURL: directURL, dataURL: dataURL)
+                }
                 let loader = FaviconLoader.shared
                 loader.lock.withLock {
-                    if let fetched {
+                    if began != loader.clears {
+                        // Cleared meanwhile: nothing of it stays.
+                    } else if let fetched {
                         loader.cache.setObject(
                             fetched,
                             forKey: key as NSString,
@@ -211,13 +225,17 @@ final class FaviconLoader: @unchecked Sendable {
     func prefetch(from snapshot: ZenSnapshot) {
         let requests = FaviconResolver.requests(in: snapshot)
         guard !requests.isEmpty else { return }
-        lock.withLock { failed.removeAll() }
+        let began = lock.withLock { () -> Int in
+            failed.removeAll()
+            return clears
+        }
         pruneIndex(keeping: requests)
         Task.detached(priority: .utility) {
             await withTaskGroup(of: Void.self) { group in
                 var iterator = requests.makeIterator()
                 func enqueue() {
-                    guard let request = iterator.next() else { return }
+                    let current = FaviconLoader.shared.lock.withLock { FaviconLoader.shared.clears }
+                    guard current == began, let request = iterator.next() else { return }
                     group.addTask {
                         _ = await FaviconLoader.shared.image(
                             pageURL: request.pageURL,
@@ -430,6 +448,7 @@ final class FaviconLoader: @unchecked Sendable {
         // interleave whole-file rewrites and the older snapshot wins.
         lock.lock()
         defer { lock.unlock() }
+        guard !overtaken else { return }
         loadIndexIfNeeded()
         resolved[key] = url.absoluteString
         writeIndexLocked()
@@ -511,15 +530,21 @@ final class FaviconLoader: @unchecked Sendable {
     }
 
     private static func storeImage(_ url: URL, data: Data) {
-        guard let file = storeFile(url) else { return }
-        try? data.write(to: file, options: .atomic)
-        trimDiskStore()
+        store(data, for: url)
     }
 
     private static func storeImage(_ url: URL, png: UIImage) {
-        guard let file = storeFile(url), let data = png.pngData() else { return }
-        try? data.write(to: file, options: .atomic)
-        trimDiskStore()
+        guard let data = png.pngData() else { return }
+        store(data, for: url)
+    }
+
+    private static func store(_ data: Data, for url: URL) {
+        let kept = shared.lock.withLock { () -> Bool in
+            guard !shared.overtaken, let file = storeFile(url) else { return false }
+            try? data.write(to: file, options: .atomic)
+            return true
+        }
+        if kept { trimDiskStore() }
     }
 
     /// Keeps the store under [diskMaxBytes], dropping the oldest files first.

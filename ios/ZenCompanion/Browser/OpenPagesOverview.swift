@@ -456,10 +456,12 @@ struct OpenPagesOverview: View {
     }
 
     private var visibleTabs: [OpenTab] {
+        // Asked for on every frame of a drag, so it takes one pass.
         let open = pages.tabs.filter { $0.id != excludedCardID }
-        let known = order.compactMap { id in open.first { $0.id == id } }
+        let byID = Dictionary(open.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let ordered = Set(order)
         // A popup or split can arrive while the deck is up; it is the newest.
-        return known + open.filter { !order.contains($0.id) }
+        return order.compactMap { byID[$0] } + open.filter { !ordered.contains($0.id) }
     }
 
     var body: some View {
@@ -882,29 +884,40 @@ struct OpenPagesOverview: View {
                 let closing = lifted != nil && index != lifted
                 let place = closing && index > lifted! ? CGFloat(index) - gap : CGFloat(index)
                 let deckFocus = closing ? focus + (closedFocus - focus) * gap : focus
-                OpenPageCard(
-                    tab: tab,
-                    store: pages,
-                    isCurrent: tab.contains(pages.activeID),
-                    hidesPicture: tab.id == hiddenCardID,
-                    isFrontCard: index == cards.count - 1,
-                    size: deck.cardSize,
-                    offset: place - deckFocus,
-                    reveal: reveal,
-                    isExpanding: tab.id == expandingCardID,
-                    expansion: tab.id == expandingCardID ? expansion : 0,
-                    splitLayout: splitLayout,
-                    onOpen: {
-                        guard !touch.hadTwoFingers else { return }
-                        // The deck parts around the card in the same move:
-                        // the cards on top of it run off, it never jumps in
-                        // front of them.
-                        withAnimation(PageDeckGeometry.openMotion) { focus = CGFloat(index) }
-                        onOpen(tab)
-                    },
-                    onClose: { closeByHand(tab) }
-                ) {
-                    menu(for: tab)
+                let isHeld = tab.id == liftedID || tab.id == hiddenCardID || tab.id == expandingCardID
+                // A stack, not a group: the card keeps its place, and the move it
+                // is in, when it goes from one to the other.
+                ZStack {
+                    if isHeld || DeckWindow.draws(offset: place - deckFocus) {
+                        OpenPageCard(
+                            tab: tab,
+                            store: pages,
+                            isCurrent: tab.contains(pages.activeID),
+                            hidesPicture: tab.id == hiddenCardID,
+                            isFrontCard: index == cards.count - 1,
+                            size: deck.cardSize,
+                            offset: place - deckFocus,
+                            reveal: reveal,
+                            isExpanding: tab.id == expandingCardID,
+                            expansion: tab.id == expandingCardID ? expansion : 0,
+                            splitLayout: splitLayout,
+                            onOpen: { openCard(tab, at: index) },
+                            onClose: { closeByHand(tab) }
+                        ) {
+                            menu(for: tab)
+                        }
+                        .transition(.identity)
+                    } else {
+                        FarPageCard(
+                            tab: tab,
+                            store: pages,
+                            isCurrent: tab.contains(pages.activeID),
+                            size: deck.cardSize,
+                            onOpen: { openCard(tab, at: index) },
+                            onClose: { closeByHand(tab) }
+                        )
+                        .transition(.identity)
+                    }
                 }
                 .modifier(DeckCardPlacement(
                     deck: deck,
@@ -922,6 +935,14 @@ struct OpenPagesOverview: View {
             }
         }
         .allowsHitTesting(reveal > 0.99)
+    }
+
+    private func openCard(_ tab: OpenTab, at index: Int) {
+        guard !touch.hadTwoFingers else { return }
+        // The deck parts around the card in the same move: the cards on top of
+        // it run off, it never jumps in front of them.
+        withAnimation(PageDeckGeometry.openMotion) { focus = CGFloat(index) }
+        onOpen(tab)
     }
 
     // MARK: - Grid
@@ -1025,6 +1046,7 @@ struct OpenPagesOverview: View {
         // The whole card opens its page: picture, title row and the gap
         // between them. Closing is a swipe, or the long-press menu.
         .contentShape(Rectangle())
+        .modifier(StillCardMenu(menu: { menu(for: tab) }))
         .onTapGesture {
             guard !touch.hadTwoFingers else { return }
             onOpen(tab)
@@ -1033,7 +1055,6 @@ struct OpenPagesOverview: View {
         .offset(x: swipe)
         .opacity(1 - Double(min(0.7, abs(swipe) / max(screenWidth, 1))))
         .dragBeforeIOS18(gridSwipeGesture(tab, screenWidth: screenWidth))
-        .contextMenu { menu(for: tab) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text(verbatim: tab.cardTitle))
         .accessibilityValue(tab.staysOpen ? Text("kept.kept_open") : Text(verbatim: ""))
@@ -1538,109 +1559,89 @@ struct OpenPagesOverview: View {
 
     // MARK: - Menu
 
-    /// Long press. Pin to space offers each space and, for a pin, its folders:
+    /// Long press. What saves or shares the page sits side by side on top, the
+    /// rest is a list below. Pin offers each space and, for a pin, its folders:
     /// the choice the browser's Pin offers.
-    @ViewBuilder
-    private func menu(for tab: OpenTab) -> some View {
-        let page = tab.page(pages.activeID) ?? tab.primary
-        if let url = page.url {
-            // A locked private card gives nothing away, its address included.
-            if !PrivateTabLock.shared.isLocked(page: page.model.privateLockID) {
-                SwiftUI.ShareLink(item: url) {
-                    Label {
-                        Text("browser.share")
-                    } icon: {
-                        Image(systemName: "square.and.arrow.up")
-                    }
-                }
-            }
+    private func menu(for tab: OpenTab) -> UIMenu {
+        let page = tab.primary
+        // A locked private card gives nothing away, its address included, and
+        // keeps its page under the cover: no share and no sheet for it.
+        let isLocked = PrivateTabLock.shared.isLocked(page: page.model.privateLockID)
+        var top: [UIMenuElement] = []
+        var rows: [UIMenuElement] = []
 
-            Divider()
-
+        // These act on one page, and a split is two: its menu goes without them.
+        if !tab.isSplit, let url = page.url {
             if !spaces.isEmpty {
-                Menu {
-                    ForEach(spaces) { space in
-                        let folders = saveKind == .pinned ? PinDestinationModel.folderEntries(in: space) : []
-                        if folders.isEmpty {
-                            Button(space.name) { pin(tab, page: page, url: url, to: PinDestination(spaceId: space.id)) }
-                        } else {
-                            Menu(space.name) {
-                                Button(space.name) { pin(tab, page: page, url: url, to: PinDestination(spaceId: space.id)) }
-                                ForEach(folders, id: \.folderId) { folder in
-                                    Button(String(repeating: "   ", count: folder.depth) + folder.name) {
-                                        pin(tab, page: page, url: url, to: PinDestination(spaceId: space.id, folderId: folder.folderId))
-                                    }
-                                }
-                            }
-                        }
-                    }
-                } label: {
-                    Label {
-                        // A save as a normal tab reads as one, as the browser's own Save does.
-                        Text(saveKind == .normal ? "kept.save_to_space" : "kept.pin_to_space")
-                    } icon: {
-                        Image(systemName: "pin")
-                    }
-                }
+                top.append(pinMenu(for: tab, page: page, url: url))
             }
-
-            // A locked private card keeps its page under the cover: no sheet for it.
-            if page.model.canBookmarkPage, !BookmarksSaving.effectiveSources().isEmpty,
-               !PrivateTabLock.shared.isLocked(page: page.model.privateLockID) {
-                Button {
-                    beginBookmark(page)
-                } label: {
-                    Label {
-                        Text("bookmark.add")
-                    } icon: {
-                        Image(systemName: "bookmark")
-                    }
-                }
+            if page.model.canBookmarkPage, !BookmarksSaving.effectiveSources().isEmpty, !isLocked {
+                top.append(UIAction(
+                    title: String(localized: "bookmark.short"),
+                    image: UIImage(systemName: "bookmark")
+                ) { _ in beginBookmark(page) })
             }
-
+            if !isLocked {
+                top.append(UIAction(
+                    title: String(localized: "browser.share"),
+                    image: UIImage(systemName: "square.and.arrow.up")
+                ) { _ in page.model.presentShare(link: url) })
+            }
             if let onSendToDevice,
                SendToDeviceMenu.isVisible(signedIn: canSendToDevice, isPrivate: page.model.isPrivate, url: url) {
-                Button {
-                    onSendToDevice(url, page.model.pageTitle)
-                } label: {
-                    Label {
-                        Text("send_tab.title")
-                    } icon: {
-                        Image(systemName: "laptopcomputer.and.iphone")
-                    }
-                }
+                rows.append(UIAction(
+                    title: String(localized: "send_tab.title"),
+                    image: UIImage(systemName: "laptopcomputer.and.iphone")
+                ) { _ in onSendToDevice(url, page.model.pageTitle) })
             }
         }
-
-        Divider()
 
         if pages.offersKeepOpen(for: tab) {
-            Toggle(isOn: Binding(
-                get: { tab.staysOpen },
-                set: { staysOpen in
-                    AppServices.haptics.selectionChanged()
-                    withAnimation(.easeOut(duration: 0.2)) { pages.setStaysOpen(staysOpen, tab: tab) }
-                }
-            )) {
-                Label {
-                    Text("kept.keep_open")
-                } icon: {
-                    Image("anchor")
-                }
-            }
+            let staysOpen = tab.staysOpen
+            rows.append(UIAction(
+                title: String(localized: "kept.keep_open"),
+                image: UIImage(named: "anchor"),
+                state: staysOpen ? .on : .off
+            ) { _ in
+                AppServices.haptics.selectionChanged()
+                withAnimation(.easeOut(duration: 0.2)) { pages.setStaysOpen(!staysOpen, tab: tab) }
+            })
         }
 
-        Divider()
+        let close = UIAction(
+            title: String(localized: "kept.close_page"),
+            image: UIImage(systemName: "xmark"),
+            attributes: .destructive
+        ) { _ in closeByHand(tab) }
 
-        Button(role: .destructive) {
-            closeByHand(tab)
-        } label: {
-            Label {
-                Text("kept.close_page")
-            } icon: {
-                Image(systemName: "xmark")
-            }
+        let topRow = UIMenu(options: .displayInline, children: top)
+        topRow.preferredElementSize = .medium
+        let list = [rows, [close]].map { UIMenu(options: .displayInline, children: $0) }
+        return UIMenu(children: ([topRow] + list).filter { !$0.children.isEmpty })
+    }
+
+    private func pinMenu(for tab: OpenTab, page: OpenPage, url: URL) -> UIMenu {
+        func row(_ title: String, _ destination: PinDestination) -> UIAction {
+            UIAction(title: title) { _ in pin(tab, page: page, url: url, to: destination) }
         }
+        return UIMenu(
+            // A save as a normal tab reads as one, as the browser's own Save does.
+            title: saveKind == .normal
+                ? String(localized: "browser.save_short")
+                : String(localized: "browser.pin_short"),
+            image: UIImage(systemName: "pin"),
+            children: spaces.map { space in
+                let whole = row(space.name, PinDestination(spaceId: space.id))
+                let folders = saveKind == .pinned ? PinDestinationModel.folderEntries(in: space) : []
+                guard !folders.isEmpty else { return whole }
+                return UIMenu(title: space.name, children: [whole] + folders.map { folder in
+                    row(
+                        String(repeating: "   ", count: folder.depth) + folder.name,
+                        PinDestination(spaceId: space.id, folderId: folder.folderId)
+                    )
+                })
+            }
+        )
     }
 
     // MARK: - Actions
@@ -1725,9 +1726,170 @@ private let pictureCardsBehind: CGFloat = 6
 /// longest move (0.42 s) is over.
 private let pictureDropDelay: Duration = .milliseconds(600)
 
+/// The cards the deck draws. The others are off its edge or deep under its
+/// pile, and drawing a hundred of them, each with its shadow and menu, is what
+/// every frame of a swipe used to wait for.
+private enum DeckWindow {
+    /// `focus` jumps to where an animation ends. The longest move is about five
+    /// cards, so one that shows when it starts (up to 1.4 ahead, about 5 behind)
+    /// is still inside when it ends, and never goes while it can be seen.
+    static func draws(offset: CGFloat) -> Bool { offset > -12 && offset < 7 }
+}
+
+/// What a card tells VoiceOver, drawn or not.
+private struct PageCardAccessibility: ViewModifier {
+    let tab: OpenTab
+    let isCurrent: Bool
+    let isHidden: Bool
+    let onOpen: () -> Void
+    let onClose: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(isCurrent ? Text(verbatim: "\(tab.cardTitle), \(String(localized: "kept.current_page"))") : Text(verbatim: tab.cardTitle))
+            .accessibilityValue(tab.staysOpen ? Text("kept.kept_open") : Text(verbatim: ""))
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction(.default, onOpen)
+            .accessibilityAction(named: Text("kept.close_page")) { onClose() }
+            .accessibilityHidden(isHidden)
+    }
+}
+
+/// The place of a card the deck does not draw: nothing to see, but VoiceOver
+/// still finds the tab there.
+private struct FarPageCard: View {
+    let tab: OpenTab
+    let store: OpenPagesStore
+    let isCurrent: Bool
+    let size: CGSize
+    let onOpen: () -> Void
+    let onClose: () -> Void
+
+    @Environment(\.spacesDrawer) private var spacesDrawer
+
+    var body: some View {
+        Color.clear
+            .frame(width: size.width, height: size.height)
+            .modifier(PageCardAccessibility(
+                tab: tab, isCurrent: isCurrent, isHidden: spacesDrawer?.isOpen == true,
+                onOpen: onOpen, onClose: onClose
+            ))
+            .allowsHitTesting(false)
+            .task {
+                // The drawn card may have gone before it let go of its picture.
+                try? await Task.sleep(for: pictureDropDelay)
+                guard !Task.isCancelled else { return }
+                for page in tab.pages { store.dropShot(of: page) }
+            }
+    }
+}
+
+/// A card's long-press menu. The system lifts the view a menu belongs to and
+/// moves it until the menu fits beside it, which pushed a deck card down the
+/// screen. Here the menu belongs to a clear layer over the card, so the card
+/// stays in its place and only steps back a little while the menu is up.
+private struct StillCardMenu: ViewModifier {
+    let menu: () -> UIMenu
+
+    @State private var isOpen = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(isOpen && !reduceMotion ? 0.94 : 1)
+            .animation(.spring(duration: 0.35, bounce: 0.2), value: isOpen)
+            .overlay { CardMenuLayer(menu: menu, isOpen: $isOpen) }
+    }
+}
+
+/// The clear layer: UIKit's own menu interaction, because SwiftUI's says too
+/// late that its menu closes and always shows a preview. Taps and swipes go on
+/// to the card's own gestures.
+private struct CardMenuLayer: UIViewRepresentable {
+    let menu: () -> UIMenu
+    @Binding var isOpen: Bool
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.backgroundColor = .clear
+        view.addInteraction(UIContextMenuInteraction(delegate: context.coordinator))
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {
+        context.coordinator.layer = self
+    }
+
+    final class Coordinator: NSObject, UIContextMenuInteractionDelegate {
+        var layer: CardMenuLayer
+
+        init(_ layer: CardMenuLayer) { self.layer = layer }
+
+        func contextMenuInteraction(
+            _ interaction: UIContextMenuInteraction,
+            configurationForMenuAtLocation location: CGPoint
+        ) -> UIContextMenuConfiguration? {
+            let configuration = UIContextMenuConfiguration(actionProvider: { [weak self] _ in self?.layer.menu() })
+            // Close stays at the bottom when the menu opens upward.
+            configuration.preferredMenuElementOrder = .fixed
+            return configuration
+        }
+
+        func contextMenuInteraction(
+            _ interaction: UIContextMenuInteraction,
+            configuration: UIContextMenuConfiguration,
+            highlightPreviewForItemWithIdentifier identifier: any NSCopying
+        ) -> UITargetedPreview? {
+            clearPoint(in: interaction.view)
+        }
+
+        func contextMenuInteraction(
+            _ interaction: UIContextMenuInteraction,
+            configuration: UIContextMenuConfiguration,
+            dismissalPreviewForItemWithIdentifier identifier: any NSCopying
+        ) -> UITargetedPreview? {
+            clearPoint(in: interaction.view)
+        }
+
+        func contextMenuInteraction(
+            _ interaction: UIContextMenuInteraction,
+            willDisplayMenuFor configuration: UIContextMenuConfiguration,
+            animator: (any UIContextMenuInteractionAnimating)?
+        ) {
+            layer.isOpen = true
+        }
+
+        func contextMenuInteraction(
+            _ interaction: UIContextMenuInteraction,
+            willEndFor configuration: UIContextMenuConfiguration,
+            animator: (any UIContextMenuInteractionAnimating)?
+        ) {
+            layer.isOpen = false
+        }
+
+        /// Nothing to see in the card's middle, for the menu to open from.
+        private func clearPoint(in view: UIView?) -> UITargetedPreview? {
+            guard let view, view.window != nil else { return nil }
+            let point = UIView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
+            point.backgroundColor = .clear
+            let parameters = UIPreviewParameters()
+            parameters.backgroundColor = .clear
+            parameters.shadowPath = UIBezierPath()
+            let center = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
+            return UITargetedPreview(
+                view: point, parameters: parameters,
+                target: UIPreviewTarget(container: view, center: center)
+            )
+        }
+    }
+}
+
 /// One page, or one split: the whole screen in small, its icon and name above
 /// it.
-private struct OpenPageCard<Menu: View>: View {
+private struct OpenPageCard: View {
     let tab: OpenTab
     let store: OpenPagesStore
     let isCurrent: Bool
@@ -1745,7 +1907,7 @@ private struct OpenPageCard<Menu: View>: View {
     let splitLayout: SplitCardLayout
     var onOpen: () -> Void
     var onClose: () -> Void
-    @ViewBuilder var menu: () -> Menu
+    var menu: () -> UIMenu
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.spacesDrawer) private var spacesDrawer
@@ -1815,16 +1977,12 @@ private struct OpenPageCard<Menu: View>: View {
                 )
             }
             .contentShape(shape)
-            .contentShape(.contextMenuPreview, shape)
+            .modifier(StillCardMenu(menu: menu))
             .onTapGesture(perform: onOpen)
-            .contextMenu { menu() }
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel(isCurrent ? Text(verbatim: "\(tab.cardTitle), \(String(localized: "kept.current_page"))") : Text(verbatim: tab.cardTitle))
-            .accessibilityValue(tab.staysOpen ? Text("kept.kept_open") : Text(verbatim: ""))
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction(.default, onOpen)
-            .accessibilityAction(named: Text("kept.close_page")) { onClose() }
-            .accessibilityHidden(hidesPicture || spacesDrawer?.isOpen == true)
+            .modifier(PageCardAccessibility(
+                tab: tab, isCurrent: isCurrent, isHidden: hidesPicture || spacesDrawer?.isOpen == true,
+                onOpen: onOpen, onClose: onClose
+            ))
             .task(id: isNear) {
                 if isNear {
                     for page in tab.pages { await store.loadShot(of: page) }

@@ -45,6 +45,70 @@ class OpenPagesTests {
     }
 
     @Test
+    fun firstSaveIsImmediateAndQueuedUpdatesCannotRestoreClearedTabs() {
+        val waiting = mutableListOf<Runnable>()
+        val pages = OpenPagesStore(
+            folder.root,
+            now = { clock },
+            recordClosedPage = { _, _, _, _ -> },
+            disk = { waiting += it },
+        )
+        val page = pages.open(a, "A")
+        pages.promote(page.id) { exit }
+        assertEquals(a, store().pages.value.single().url)
+        pages.update(page.id, b, "B")
+        assertEquals(b, store().pages.value.single().url)
+        pages.update(page.id, b, "Updated")
+        // The list in memory is current at once, the file follows.
+        assertEquals(b, pages.pages.value.single().url)
+        assertEquals("B", store().pages.value.single().title)
+
+        // Leaving the app does not wait for the writer.
+        pages.writeNow()
+        assertEquals(b, store().pages.value.single().url)
+
+        // A write that was still waiting must not bring cleared pages back.
+        pages.update(page.id, b, "Queued")
+        pages.close(page.id)
+        assertTrue(store().pages.value.isEmpty())
+        val another = pages.open(c)
+        pages.promote(another.id) { exit }
+        pages.update(another.id, c, "Queued")
+        pages.closeAll()
+        waiting.forEach { it.run() }
+        assertTrue(store().pages.value.isEmpty())
+    }
+
+    @Test
+    fun expirySeesRecentUseAndSeparatedTabsEvenIfTheWriterNeverRuns() {
+        val pages = OpenPagesStore(folder.root, now = { clock }, disk = { _ -> })
+        val first = pages.open(a)
+        val second = pages.open(b)
+        pages.promote { exit }
+        clock += 1000
+        pages.activate(first.id)
+        assertEquals(clock, store().page(first.id)?.lastUsedAt)
+        val split = requireNotNull(pages.makeSplit(first.id, second.id))
+        assertEquals(1, store().tabs().size)
+        pages.separateSplit(split.id)
+        assertEquals(2, store().tabs().size)
+        clock += 1000
+        pages.endSession { exit }
+        assertEquals(clock, store().lastUsedPage()?.lastUsedAt)
+    }
+
+    @Test
+    fun leavingRetriesAFailedWriteWithoutAnotherTabChange() {
+        val dir = folder.newFile()
+        val pages = store(dir)
+        val page = pages.open(a)
+        pages.promote(page.id) { exit }
+        assertTrue(dir.delete())
+        pages.writeNow()
+        assertEquals(a, store(dir).pages.value.single().url)
+    }
+
+    @Test
     fun aPageKeepsItsOwnZoomAcrossARestart() {
         val pages = store()
         val page = pages.open(a)

@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import de.kjell.zencompanion.data.BrowserHistory
+import de.kjell.zencompanion.data.ClosedPages
 import de.kjell.zencompanion.data.BrowserSettings
 import de.kjell.zencompanion.data.InMemorySiteTranslationRules
 import de.kjell.zencompanion.data.KeptPageLifetime
@@ -282,6 +283,9 @@ class PageSession(
         val target = hit?.extra?.trim().orEmpty()
         if (hit?.type == WebView.HitTestResult.SRC_ANCHOR_TYPE && target.isNotEmpty()) {
             view.loadUrl(target)
+            // Answered without a WebView, the window is dropped. Left open, the
+            // page's next popup would be given this one's content.
+            message.sendToTarget()
             return
         }
         // A script's window.open has no link to read. The message gets a
@@ -1286,6 +1290,7 @@ class BrowserPages(
             it.recovery.appWentToBackground()
         }
         store.promote(::exit)
+        store.writeNow()
     }
 
     /** The app is on screen again: a renderer that ends now counts for its page. */
@@ -1330,8 +1335,10 @@ class BrowserPages(
         store.promote(::exit)
         store.markActiveUsed()
         BrowserHistory.saveNow()
+        ClosedPages.saveNow()
         sessions.values.forEach(::saveHistory)
         keptShotsToDisk()
+        store.writeNow()
     }
 
     fun closeExpired() {

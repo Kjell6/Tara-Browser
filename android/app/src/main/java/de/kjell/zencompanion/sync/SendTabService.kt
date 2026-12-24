@@ -90,7 +90,14 @@ class SendTabService internal constructor(
 
     override suspend fun devices(): List<SendTabDevice> = mutex.withLock {
         val account = requireAccount()
-        registerLocked(account)
+        // Listing still works when registration fails; it only costs the
+        // "current device" marker on the server.
+        try {
+            registerLocked(account)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
         fetchDevices(account)
     }
 

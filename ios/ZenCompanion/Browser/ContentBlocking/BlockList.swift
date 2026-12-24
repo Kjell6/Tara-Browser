@@ -259,13 +259,18 @@ struct BlockList: Sendable {
         var version: String?
 
         (text + "\n" + siteFixes).enumerateLines { raw, _ in
-            let line = raw.trimmingCharacters(in: .whitespaces)
+            var line = raw.trimmingCharacters(in: .whitespaces)
+            // The lines arrive bridged from Foundation, where every look at a
+            // character is a message send. Their own storage reads far faster.
+            line.makeContiguousUTF8()
             if line.isEmpty || line.hasPrefix("[") { return }
             if line.hasPrefix("!") {
                 if version == nil { version = headerValue(line, prefix: "! Version:") }
                 return
             }
-            if line.contains("##") || line.contains("#@#") || line.contains("#?#") || line.contains("#$#") || line.contains("#%#") {
+            // Every element hiding marker (`##`, `#@#`, `#?#`, `#$#`, `#%#`) has a `#`.
+            if line.utf8.contains(UInt8(ascii: "#")),
+               line.contains("##") || line.contains("#@#") || line.contains("#?#") || line.contains("#$#") || line.contains("#%#") {
                 return
             }
             let lower = line.lowercased()

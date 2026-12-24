@@ -236,7 +236,9 @@ struct CosmeticFilters: Sendable {
 
         for text in texts {
             text.enumerateLines { raw, _ in
-                let line = raw.trimmingCharacters(in: padding)
+                var line = raw.trimmingCharacters(in: padding)
+                // Bridged lines are slow to look through: see `BlockList.parse`.
+                line.makeContiguousUTF8()
                 guard !line.isEmpty, !line.hasPrefix("!"), !line.hasPrefix("[") else { return }
                 guard let hash = line.firstIndex(of: "#") else { return }
                 let rest = line[hash...]
@@ -829,7 +831,7 @@ struct CosmeticFilters: Sendable {
             }
         }
 
-        guard let data = try? JSONSerialization.data(withJSONObject: rules),
+        guard let data = try? JSONSerialization.data(withJSONObject: rules, options: .sortedKeys),
               let json = String(data: data, encoding: .utf8) else { return "[]" }
         return json
     }

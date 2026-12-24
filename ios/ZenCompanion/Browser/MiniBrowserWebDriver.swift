@@ -146,10 +146,10 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// scrolls away changes the colour at the top, but one read per pause is
     /// enough.
     private var colorReadPending = false
-    /// When the app's own banner handling last clicked a control on this page.
+    /// The last control the app's own banner handling clicked on this page.
     /// A confirm() that follows within `CookieBannerConfirm.window` belongs to
     /// that choice, not to the reader.
-    private var lastConsentClick: Date?
+    private var lastConsentClick: CookieBannerConfirm.Click?
 
     init(model: MiniBrowserModel) {
         self.model = model
@@ -182,9 +182,8 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
         }
         BrowserExtensions.prepare(configuration, for: model)
         let driver = MiniBrowserWebDriver(model: model)
-        // Cookie banner clicks by the app's own handling: the page reports
-        // every control a script clicks, so a confirm() that follows can be
-        // answered without a dialog.
+        // Cookie banner clicks by the app's own handling, so a confirm() that
+        // follows can be answered without a dialog.
         configuration.userContentController.add(
             CookieBannerClickHandler(driver: driver),
             contentWorld: .page,
@@ -458,7 +457,12 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
             // answer it here, so the reader never sees a dialog they did not
             // cause. Any other confirm stays their question.
             let mode = ContentBlocker.shared.settings.cookieBannerMode
-            if CookieBannerConfirm.shouldAnswer(mode: mode, clickedAt: lastConsentClick, now: Date()) {
+            if CookieBannerConfirm.shouldAnswer(
+                mode: mode,
+                click: lastConsentClick,
+                origin: frame.securityOrigin.consentKey,
+                now: Date()
+            ) {
                 lastConsentClick = nil
                 completionHandler(true)
                 return
@@ -694,7 +698,9 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
             webView.load(URLRequest(url: secure))
             return
         }
-        if navigationAction.targetFrame?.isMainFrame ?? true,
+        // Not for a link that opens a window: that one has no frame yet, and its
+        // site's lists are the new page's, not this one's.
+        if navigationAction.targetFrame?.isMainFrame == true,
            let url = navigationAction.request.url,
            BrowserNavigationPolicy.loadsInWebView(url) {
             // Before the page starts loading, so its first requests already
@@ -745,14 +751,16 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
 
         progressObservation = webView.observe(\.estimatedProgress, options: [.new]) { [weak self] wv, _ in
             DispatchQueue.main.async {
-                self?.model?.estimatedProgress = wv.estimatedProgress
+                guard let model = self?.model, model.estimatedProgress != wv.estimatedProgress else { return }
+                model.estimatedProgress = wv.estimatedProgress
             }
         }
 
         loadingObservation = webView.observe(\.isLoading, options: [.new]) { [weak self] wv, _ in
             DispatchQueue.main.async {
-                self?.model?.isLoading = wv.isLoading
-                BrowserExtensions.pageDidChange(self?.model, .loading)
+                guard let model = self?.model, model.isLoading != wv.isLoading else { return }
+                model.isLoading = wv.isLoading
+                BrowserExtensions.pageDidChange(model, .loading)
             }
         }
 
@@ -781,13 +789,15 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
 
         backObservation = webView.observe(\.canGoBack, options: [.new]) { [weak self] wv, _ in
             DispatchQueue.main.async {
-                self?.model?.canGoBack = wv.canGoBack
+                guard let model = self?.model, model.canGoBack != wv.canGoBack else { return }
+                model.canGoBack = wv.canGoBack
             }
         }
 
         forwardObservation = webView.observe(\.canGoForward, options: [.new]) { [weak self] wv, _ in
             DispatchQueue.main.async {
-                self?.model?.canGoForward = wv.canGoForward
+                guard let model = self?.model, model.canGoForward != wv.canGoForward else { return }
+                model.canGoForward = wv.canGoForward
             }
         }
 
@@ -1090,10 +1100,14 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
     })()
     """
 
-    /// A control was clicked by a script on the page, which is how the app's
-    /// banner handling answers a banner.
-    func cookieBannerClicked() {
-        lastConsentClick = Date()
+    /// The app's banner handling clicked a control in a frame of `origin`.
+    func cookieBannerClicked(origin: String?) {
+        lastConsentClick = origin.map { CookieBannerConfirm.Click(at: Date(), origin: $0) }
+    }
+
+    /// The reader touched the page after that click: what follows is theirs.
+    func readerTookOverFromCookieBanner() {
+        lastConsentClick = nil
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
@@ -1125,6 +1139,7 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
         // itself before this belongs to the document that is gone.
         lastRouteURL = webView.url
         startOver(for: webView.url)
+        if let url = webView.url { MainActor.assumeIsolated { model?.linkCleanerPageDidCommit(url) } }
         // This document's own trust names the certificate its connection used:
         // not secure when that is the one the reader accepted. Read here, so a
         // reload served from the cached TLS session - with no challenge to
@@ -1296,7 +1311,14 @@ enum BrowserPageShow {
     }
 }
 
-/// The page reports a control that something other than a tap clicked.
+private extension WKSecurityOrigin {
+    /// Names the origin, or nil for a frame that has none of its own.
+    var consentKey: String? {
+        host.isEmpty ? nil : "\(`protocol`)://\(host):\(port)"
+    }
+}
+
+/// The page reports the app's own banner clicks: see `CookieBannerClicks`.
 final class CookieBannerClickHandler: NSObject, WKScriptMessageHandler {
     private weak var driver: MiniBrowserWebDriver?
 
@@ -1306,7 +1328,11 @@ final class CookieBannerClickHandler: NSObject, WKScriptMessageHandler {
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         MainActor.assumeIsolated {
-            driver?.cookieBannerClicked()
+            if (message.body as? [String: Any])?["type"] as? String == "click" {
+                driver?.cookieBannerClicked(origin: message.frameInfo.securityOrigin.consentKey)
+            } else {
+                driver?.readerTookOverFromCookieBanner()
+            }
         }
     }
 }

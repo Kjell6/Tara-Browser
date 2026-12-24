@@ -15,6 +15,7 @@ import de.kjell.zencompanion.ui.screens.tabCardTitle
 import de.kjell.zencompanion.ui.screens.tabGridAspect
 import de.kjell.zencompanion.ui.screens.tabMenuPage
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -95,16 +96,9 @@ class SplitOverviewLogicTests {
     }
 
     @Test
-    fun aCardsMenuConcernsTheActiveHalfWhenTheSplitIsInFront() {
-        val first = page("a")
-        val second = page("b")
-        val tab = splitTab(first, second)
-
-        assertEquals("b", tabMenuPage(tab, "b").id)
-        assertEquals("a", tabMenuPage(tab, "a").id)
-        // Not the tab on screen (or no page on screen): the first half.
-        assertEquals("a", tabMenuPage(tab, "other").id)
-        assertEquals("a", tabMenuPage(tab, null).id)
+    fun aSplitsMenuHasNoPageToShareOrSave() {
+        assertEquals("a", tabMenuPage(normalTab(page("a")))?.id)
+        assertNull(tabMenuPage(splitTab(page("a"), page("b"))))
     }
 
     @Test

@@ -89,6 +89,15 @@ final class LinkCleaningTests: XCTestCase {
         XCTAssertNil(cleaner.original(of: "https://www.google.com/url?foo=bar", samePageOnly: true) { _ in false })
     }
 
+    func testALaterVisitToTheCleanedPageDoesNotGoBackToTheOldLink() {
+        var cleaner = LinkCleaner()
+        XCTAssertEqual(cleaner.cleaned(tracked, now: start) { _ in true }, clean)
+        cleaner.pageStarted(clean)
+        cleaner.pageStarted("https://other.example/")
+        cleaner.pageStarted(clean)
+        XCTAssertNil(cleaner.original(of: clean) { _ in false })
+    }
+
     func testABlockedCleaningIsJudgedAnew() {
         var cleaner = LinkCleaner()
         XCTAssertEqual(cleaner.cleaned(tracked, now: start) { _ in true }, clean)

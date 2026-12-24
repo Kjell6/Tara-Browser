@@ -17,6 +17,7 @@ import de.kjell.zencompanion.ui.browser.isWebDownload
 import de.kjell.zencompanion.ui.browser.nameWithExtension
 import de.kjell.zencompanion.ui.browser.nextDownloadHop
 import de.kjell.zencompanion.ui.browser.pageAlreadyAsks
+import de.kjell.zencompanion.ui.browser.pageFileName
 import de.kjell.zencompanion.ui.browser.pageFileScript
 import de.kjell.zencompanion.ui.browser.resolveDownloadUrl
 import de.kjell.zencompanion.ui.browser.safeDownloadName
@@ -292,6 +293,22 @@ class BrowserPageRequestsTests {
             referer = "https://example.com",
         )
         assertEquals("download", announcedDownloadName(blob))
+    }
+
+    @Test
+    fun aPageLocalFileIsCalledWhatItsLinkSays() {
+        val blob = BrowserDownload(
+            url = "blob:https://example.com/1",
+            userAgent = null,
+            contentDisposition = null,
+            mimeType = null,
+            referer = null,
+            pageFileName = pageFileName("\"../notes.md\""),
+        )
+        assertEquals("_notes.md", announcedDownloadName(blob))
+        assertNull(pageFileName("null"))
+        assertNull(pageFileName("\"\""))
+        assertNull(pageFileName(null))
     }
 
     @Test

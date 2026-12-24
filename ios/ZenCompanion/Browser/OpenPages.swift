@@ -52,7 +52,12 @@ final class OpenPage: Identifiable {
     var shot: UIImage?
     /// Bumped when `shot` is let go, so a load still under way does not bring it back.
     @ObservationIgnored var shotGeneration = 0
+    /// Counts started pictures, and which one `shot` is: an older one that
+    /// comes out late does not take a newer one's place.
+    @ObservationIgnored var shotsStarted = 0
+    @ObservationIgnored var shotTaken = 0
     /// True when `shot` is the picture on disk, so letting go of it loses nothing.
+    @ObservationIgnored var dropAfterWrite = false
     @ObservationIgnored var shotStored = false
     /// WebKit's history blob while the page has no web view.
     @ObservationIgnored var history: Any?
@@ -374,6 +379,12 @@ final class OpenPagesStore: MiniBrowserPageHost {
     }
 
     @ObservationIgnored private let directory: URL
+    /// Every write and removal happens here, in the order it was asked for, so
+    /// neither encoding nor the disk holds up the main thread, and a write
+    /// still under way never brings back the file of a page that just went.
+    private nonisolated static let disk = DispatchQueue(label: "open-pages", qos: .userInitiated)
+    /// The newest page list on its way to the disk. An older one skips itself.
+    @ObservationIgnored private let newestList = PageListTicket()
     @ObservationIgnored private let preferences: PreferencesStoring
     @ObservationIgnored private let now: () -> Date
     /// Where a page that closes leaves its address for the archive. Injected
@@ -448,6 +459,8 @@ final class OpenPagesStore: MiniBrowserPageHost {
 
     /// One entry per tab in list order: a split once, in its split order.
     var tabs: [OpenTab] {
+        let pages = self.pages
+        guard !splits.isEmpty else { return pages.map { OpenTab(id: $0.id, split: nil, pages: [$0]) } }
         var seen = Set<String>()
         var result: [OpenTab] = []
         for page in pages {
@@ -524,7 +537,11 @@ final class OpenPagesStore: MiniBrowserPageHost {
     /// deck, where further right is more recent, as with the running apps.
     var recencyTabs: [OpenTab] {
         let active = activeID
-        return tabs.filter { !$0.contains(active) }.sorted { lastUsed($0) < lastUsed($1) }
+        let tabs = self.tabs
+        return tabs.filter { !$0.contains(active) }
+            .map { (tab: $0, used: lastUsed($0)) }
+            .sorted { $0.used < $1.used }
+            .map(\.tab)
             + tabs.filter { $0.contains(active) }
     }
 
@@ -552,8 +569,11 @@ final class OpenPagesStore: MiniBrowserPageHost {
     /// page swiped to does not jump to the front of the deck yet.
     var deckTabs: [OpenTab] {
         guard let switchingOrder else { return sortedTabs }
-        let known = switchingOrder.compactMap { tabID in tab(id: tabID) }
-        let seen = Set(known.map(\.id))
+        // Asked for on every step of a swipe: the tabs are put together once.
+        let tabs = self.tabs
+        let byID = Dictionary(tabs.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let known = switchingOrder.compactMap { byID[$0] }
+        let seen = Set(switchingOrder)
         return known + tabs.filter { !seen.contains($0.id) }
     }
 
@@ -1082,6 +1102,9 @@ final class OpenPagesStore: MiniBrowserPageHost {
     /// The lock was turned off: the media it suspended may play again.
     private func releasePrivatePages() {
         for page in pages where page.model.isPrivate {
+            // One that played went to sleep, even in front, where nothing else
+            // would wake it.
+            if isOnScreen(page) { wake(page, onScreen: page.id == activeID) }
             page.model.webView?.setAllMediaPlaybackSuspended(false, completionHandler: nil)
         }
     }
@@ -1212,6 +1235,8 @@ final class OpenPagesStore: MiniBrowserPageHost {
                 page.openerID = openerID.flatMap { goneIDs.contains($0) ? nil : $0 }
             }
         }
+        // Commit removals before releasing a private profile or returning to the UI.
+        if gone.contains(where: \.isKept) { writeKeptPages() }
         discardPrivateData(of: gone)
         if let activePage, activeID == activePage.id {
             activeID = nil
@@ -1249,8 +1274,9 @@ final class OpenPagesStore: MiniBrowserPageHost {
         pages = []
         splits = []
         activeID = nil
+        // At once: what the reader closed is off the disk when this returns.
+        Self.disk.sync { [directory] in try? FileManager.default.removeItem(at: directory) }
         discardPrivateData(of: gone)
-        try? FileManager.default.removeItem(at: directory)
     }
 
     /// Writes a page down for the archive, before it is gone. A private page is
@@ -1299,7 +1325,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
     /// browser is up.
     func saveStayingPages() {
         for page in pages { saveIfItStays(page) }
-        persist()
+        writeKeptPages()
     }
 
     /// Tabs past the chosen lifetime close by themselves. The tab on screen
@@ -1332,7 +1358,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
             page.staysOpen = staysOpen
             if staysOpen { keep(page) }
         }
-        persist()
+        writeKeptPages()
     }
 
     private func keep(_ page: OpenPage) {
@@ -1347,7 +1373,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
         page.keptAt = nil
         restoreShot(of: page)
         removeFiles(of: page)
-        persist()
+        writeKeptPages()
     }
 
     private var privateDataIDs: Set<UUID> {
@@ -1520,8 +1546,13 @@ final class OpenPagesStore: MiniBrowserPageHost {
                 x: 0, y: top, width: webView.bounds.width, height: webView.bounds.height - top
             )
         }
+        page.shotsStarted += 1
+        let number = page.shotsStarted
         guard let image = try? await webView.takeSnapshot(configuration: configuration) else { return nil }
-        let small = Self.shrunk(image)
+        let format = UIGraphicsImageRendererFormat.default()
+        let small = await Task.detached(priority: .userInitiated) { Self.shrunk(image, format: format) }.value
+        guard number > page.shotTaken else { return image }
+        page.shotTaken = number
         page.shot = small
         page.shotStored = false
         // The page may have been closed while the snapshot was on its way.
@@ -1541,15 +1572,16 @@ final class OpenPagesStore: MiniBrowserPageHost {
         }
     }
 
-    private static func shrunk(_ image: UIImage) -> UIImage {
+    private nonisolated static func shrunk(_ image: UIImage, format: UIGraphicsImageRendererFormat) -> UIImage {
         guard image.size.width > shotWidth else { return image }
         let size = CGSize(width: shotWidth, height: image.size.height * shotWidth / image.size.width)
-        return UIGraphicsImageRenderer(size: size).image { _ in
+        return UIGraphicsImageRenderer(size: size, format: format).image { _ in
             image.draw(in: CGRect(origin: .zero, size: size))
         }
     }
 
     func loadShot(of page: OpenPage) async {
+        page.dropAfterWrite = false
         guard page.shot == nil else { return }
         let file = fileURL(page.id, "jpg")
         let generation = page.shotGeneration
@@ -1574,7 +1606,8 @@ final class OpenPagesStore: MiniBrowserPageHost {
     /// dropped the picture, so it must be here before that happens.
     private func restoreShot(of page: OpenPage) {
         guard page.shot == nil else { return }
-        guard let data = try? Data(contentsOf: fileURL(page.id, "jpg")), let image = UIImage(data: data) else { return }
+        let file = fileURL(page.id, "jpg")
+        guard let data = Self.disk.sync(execute: { try? Data(contentsOf: file) }), let image = UIImage(data: data) else { return }
         page.shot = image
         // The file goes right after this.
         page.shotStored = false
@@ -1582,28 +1615,43 @@ final class OpenPagesStore: MiniBrowserPageHost {
 
     /// A card far from the deck's focus lets go of its picture, but only when
     /// the disk can give it back: the page is kept and the picture it holds is
-    /// the one on disk (writes are synchronous here, so a write that failed
-    /// left an older file behind). The page on screen and pages with a web view
+    /// the one on disk (a write still under way, or one that failed, leaves an
+    /// older file behind). The page on screen and pages with a web view
     /// keep theirs.
     func dropShot(of page: OpenPage) {
         guard page.id != activeID, page.model.webView == nil, page.isKept else { return }
         if page.shot != nil {
-            guard page.shotStored, FileManager.default.fileExists(atPath: fileURL(page.id, "jpg").path) else { return }
+            guard page.shotStored else {
+                page.dropAfterWrite = true
+                return
+            }
+            guard FileManager.default.fileExists(atPath: fileURL(page.id, "jpg").path) else { return }
         }
         page.shotGeneration += 1
         page.shot = nil
         page.shotStored = false
     }
 
-    private static let shotWidth = 240.0
+    private nonisolated static let shotWidth = 240.0
 
     private func writeShot(_ image: UIImage, of page: OpenPage) {
-        guard let data = image.jpegData(compressionQuality: 0.72) else { return }
-        ensureDirectory()
-        // On the main actor, like the removal: a write still under way could
-        // otherwise bring back the file of a page that just went. A failed
-        // write leaves the older file, so the page keeps the newer picture.
-        page.shotStored = (try? data.write(to: fileURL(page.id, "jpg"), options: .atomic)) != nil
+        page.shotStored = false
+        let file = fileURL(page.id, "jpg")
+        Self.disk.async { [directory, weak page, weak self] in
+            guard let data = image.jpegData(compressionQuality: 0.72) else { return }
+            Self.ensureDirectory(directory)
+            // A failed write leaves the older file, so the page keeps the
+            // newer picture.
+            guard (try? data.write(to: file, options: .atomic)) != nil else { return }
+            Task { @MainActor in
+                guard let page, page.shot === image else { return }
+                page.shotStored = true
+                if page.dropAfterWrite {
+                    page.dropAfterWrite = false
+                    self?.dropShot(of: page)
+                }
+            }
+        }
     }
 
     // MARK: - History
@@ -1617,13 +1665,17 @@ final class OpenPagesStore: MiniBrowserPageHost {
 
     private func writeHistory(_ history: Any, of page: OpenPage) {
         guard page.isKept, let data = history as? Data else { return }
-        ensureDirectory()
-        try? data.write(to: fileURL(page.id, "state"), options: .atomic)
+        let file = fileURL(page.id, "state")
+        Self.disk.async { [directory] in
+            Self.ensureDirectory(directory)
+            try? data.write(to: file, options: .atomic)
+        }
     }
 
     private func storedHistory(of page: OpenPage) -> Any? {
         guard page.isKept else { return nil }
-        return try? Data(contentsOf: fileURL(page.id, "state"))
+        let file = fileURL(page.id, "state")
+        return Self.disk.sync { try? Data(contentsOf: file) }
     }
 
     // MARK: - System
@@ -1676,7 +1728,10 @@ final class OpenPagesStore: MiniBrowserPageHost {
             page.model.appDidEnterBackground()
         }
         peek?.appDidEnterBackground()
-        persist()
+        writeKeptPages()
+        // A pin still waiting for its banner goes through now (Android does
+        // the same): the page above is saved until the space has it.
+        for page in pages { page.model.commitPinBeforeSuspension() }
     }
 
     /// Pages whose web process the system ended meanwhile load again.
@@ -1692,12 +1747,12 @@ final class OpenPagesStore: MiniBrowserPageHost {
     }
 
     private func removeFiles(of page: OpenPage) {
-        try? FileManager.default.removeItem(at: fileURL(page.id, "jpg"))
-        try? FileManager.default.removeItem(at: fileURL(page.id, "state"))
+        let files = [fileURL(page.id, "jpg"), fileURL(page.id, "state")]
+        Self.disk.async { for file in files { try? FileManager.default.removeItem(at: file) } }
     }
 
     /// Never in a device backup: the pages are local by promise.
-    private func ensureDirectory() {
+    private nonisolated static func ensureDirectory(_ directory: URL) {
         guard !FileManager.default.fileExists(atPath: directory.path) else { return }
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         var values = URLResourceValues()
@@ -1720,17 +1775,25 @@ final class OpenPagesStore: MiniBrowserPageHost {
                 staysOpen: page.staysOpen ? true : nil
             )
         }
-        ensureDirectory()
-        guard let data = try? JSONEncoder().encode(saved) else { return }
-        // The list in memory still holds; the next write tries again.
-        try? data.write(to: directory.appendingPathComponent(Self.fileName), options: .atomic)
+        // A page reports its address, title and more within moments: of the
+        // lists still waiting only the newest is written.
+        let number = newestList.next()
+        Self.disk.async { [directory, newestList] in
+            guard newestList.isNewest(number) else { return }
+            Self.ensureDirectory(directory)
+            guard let data = try? JSONEncoder().encode(saved) else { return }
+            // The list in memory still holds; the next write tries again.
+            try? data.write(to: directory.appendingPathComponent(Self.fileName), options: .atomic)
+        }
     }
 
     /// Writes the pages that stay down now, without waiting for the next
     /// change. Nothing is written away: what is on disk is replaced by what is
-    /// here.
+    /// here. Everything is on disk when this returns: the app may be ended
+    /// right after.
     func writeKeptPages() {
         persist()
+        Self.disk.sync {}
     }
 
     private struct SavedPage: Codable {
@@ -1806,14 +1869,33 @@ final class OpenPagesStore: MiniBrowserPageHost {
         }
     }
 
-    private static let fileName = "pages.json"
+    private nonisolated static let fileName = "pages.json"
 
     private static func read(from directory: URL) -> [SavedPage] {
-        guard let data = try? Data(contentsOf: directory.appendingPathComponent(fileName)) else { return [] }
+        let file = directory.appendingPathComponent(fileName)
+        guard let data = disk.sync(execute: { try? Data(contentsOf: file) }) else { return [] }
         // A damaged file loses the list, not the app. A page written without
         // an address — by an older build, or a kept page that never loaded —
         // has nothing to reopen and goes.
         let saved = (try? JSONDecoder().decode([SavedPage].self, from: data)) ?? []
         return saved.filter { $0.url != nil }
+    }
+}
+
+/// Numbers the page lists on their way to the disk, across the main thread
+/// that hands them out and the queue that writes them.
+private final class PageListTicket: @unchecked Sendable {
+    private let lock = NSLock()
+    private var last = 0
+
+    func next() -> Int {
+        lock.withLock {
+            last += 1
+            return last
+        }
+    }
+
+    func isNewest(_ number: Int) -> Bool {
+        lock.withLock { number == last }
     }
 }

@@ -834,9 +834,15 @@ final class MiniBrowserModel {
     var menuSiteSettings = false
     @ObservationIgnored private var originalPage: URL?
     @ObservationIgnored private var countedResources = Set<String>()
-    /// Reported addresses looked at for this document, counted or not.
-    @ObservationIgnored private var checkedResources = 0
+    /// Reported addresses of this document, counted or not.
+    @ObservationIgnored private var reportedResources = 0
+    /// Reported addresses not looked at yet: only the open menu shows the
+    /// count, so only then are they held against the lists.
+    @ObservationIgnored private var uncheckedResources: [String] = []
+    @ObservationIgnored private var resourceCount: Task<Void, Never>?
     @ObservationIgnored private var appliedBlocking: BlockingConfiguration?
+    /// The site `appliedBlocking` was made for.
+    @ObservationIgnored private var appliedBlockingHost: String?
     /// Whether the scripts on the web view include the desktop viewport.
     @ObservationIgnored private var appliedDesktopViewport = false
     /// The force-dark script on the web view, by whether it darkens; nil
@@ -1051,6 +1057,7 @@ final class MiniBrowserModel {
     func adopt(_ webView: WKWebView, driver: MiniBrowserWebDriver) {
         self.webView = webView
         self.driver = driver
+        blocker.follow(self)
         translationScript.webView = webView
         applyWebpagePreferences()
         applyForceDarkStyle()
@@ -1301,6 +1308,10 @@ final class MiniBrowserModel {
 
     /// The cleaned link was blocked as a redirect, not loaded.
     func cleanedLinkBlocked() { linkCleaner.forget() }
+
+    /// A document came in: a cleaned link belongs to the page it led to only
+    /// until another one takes its place.
+    func linkCleanerPageDidCommit(_ url: URL) { linkCleaner.pageStarted(url.absoluteString) }
 
     /// Link cleaning follows tracker blocking: off in Settings, for the page
     /// the reader is on, for a host the link leads to, or while the page shows
@@ -1745,6 +1756,7 @@ final class MiniBrowserModel {
         // or the Zen tree may have changed since the page loaded.
         refreshBookmarkState()
         menuExpanded = true
+        countBlockedResources()
         haptics.selectionChanged()
     }
 
@@ -2236,9 +2248,10 @@ final class MiniBrowserModel {
         cancelSuggestionRequest(keepingList: true)
         // Local, so it answers right away and also for a typed address.
         let visits = history.suggestions(for: addressText, excluding: currentURL)
-        animateSuggestions { historySuggestions = visits }
+        history.prepareSuggestions()
+        if historySuggestions != visits { animateSuggestions { historySuggestions = visits } }
         guard let url = SearchSuggestions.requestURL(for: addressText, engine: searchEngine.current) else {
-            animateSuggestions { suggestions = [] }
+            if !suggestions.isEmpty { animateSuggestions { suggestions = [] } }
             return
         }
         let generation = suggestionGeneration
@@ -2320,7 +2333,7 @@ final class MiniBrowserModel {
     /// they cannot replace the page name.
     func adoptPageTitle(_ raw: String) {
         guard let title = PageTitle.usable(raw, url: currentURL ?? webView?.url) else { return }
-        pageTitle = title
+        if pageTitle != title { pageTitle = title }
         host?.pageDidChange(self)
         // A private page leaves no trace in the history, its titles included.
         if !isPrivate, let lastRecordedVisit, lastRecordedVisit == BrowserHistoryStore.address(of: currentURL) {
@@ -2441,7 +2454,10 @@ final class MiniBrowserModel {
         readerScrollY = nil
         clearPageError()
         countedResources.removeAll()
-        checkedResources = 0
+        reportedResources = 0
+        uncheckedResources = []
+        resourceCount?.cancel()
+        resourceCount = nil
         blockedCount = 0
         // Whatever was translated belongs to the document this one replaced.
         // Its site, when it is another one, ends the tab's memory of the last.
@@ -2504,18 +2520,41 @@ final class MiniBrowserModel {
     /// count is the reported resources an active list matches.
     func resourcesLoaded(_ urls: [String], page: URL?) {
         guard originalPage == nil, let host = currentURL?.host, page?.host == host else { return }
-        for raw in urls where checkedResources < Self.maxCheckedResources {
-            checkedResources += 1
-            guard !countedResources.contains(raw), let url = URL(string: raw), blocker.blocks(url, pageHost: host) else { continue }
-            countedResources.insert(raw)
+        let room = Self.maxCheckedResources - reportedResources
+        guard room > 0 else { return }
+        reportedResources += min(room, urls.count)
+        uncheckedResources += urls.prefix(room)
+        if menuExpanded { countBlockedResources() }
+    }
+
+    /// Holds the reported addresses against the lists, off the main thread.
+    private func countBlockedResources() {
+        blocker.prepareBlockedCount()
+        guard resourceCount == nil, !uncheckedResources.isEmpty, let host = currentURL?.host else { return }
+        resourceCount = Task { [weak self, blocker] in
+            guard !Task.isCancelled else { return }
+            while let urls = self?.takeUncheckedResources() {
+                let blocked = await blocker.blocked(among: urls, pageHost: host)
+                // Another document took the page's place: its count is its own.
+                guard !Task.isCancelled, let self else { return }
+                countedResources.formUnion(blocked)
+                if blockedCount != countedResources.count { blockedCount = countedResources.count }
+            }
+            self?.resourceCount = nil
         }
-        if blockedCount != countedResources.count { blockedCount = countedResources.count }
+    }
+
+    private func takeUncheckedResources() -> [String]? {
+        guard !uncheckedResources.isEmpty else { return nil }
+        defer { uncheckedResources = [] }
+        return uncheckedResources
     }
 
     /// Opens the site's switches as a page inside the menu. The panel stays one
     /// surface instead of stacking a second sheet on top of it.
     func openSiteSettings() {
         menuExpanded = true
+        countBlockedResources()
         menuSiteSettings = true
     }
 
@@ -2561,11 +2600,19 @@ final class MiniBrowserModel {
 
     func userScriptsDidChange() {
         appliedBlocking = nil
-        applyBlocking(host: blockingHost)
+        applyBlocking(host: appliedBlockingHost)
+    }
+
+    /// The filter lists finished loading after this page began: what it asks
+    /// for from now on is blocked, instead of nothing until the next page.
+    func blockingListsDidLoad() {
+        guard appliedBlocking != nil else { return }
+        applyBlocking(host: appliedBlockingHost)
     }
 
     private func applyBlocking(host: String?) {
         guard let controller = webView?.configuration.userContentController else { return }
+        appliedBlockingHost = host
         let configuration = blocker.configuration(host: host, original: originalPage != nil)
         // The force-dark script follows the setting, its schedule and the
         // page's privacy, so a change of any of them re-applies every script.
@@ -2800,11 +2847,14 @@ final class MiniBrowserModel {
         let store = sitePermissions
         // The site asked: Site Settings offers these kinds from now on,
         // whatever the answer turns out to be.
-        store.markAsked(for: kinds, host: host)
+        // A preview asks nobody, so it leaves no trace of a question either.
+        if !isPreview { store.markAsked(for: kinds, host: host) }
         switch store.decision(for: kinds, host: host) {
         case .grant:
             completion(allowedBySystem(kinds, host: host))
         case .deny:
+            completion(false)
+        case .ask where isPreview:
             completion(false)
         case .ask:
             let answer = DialogAnswer<Bool?>(fallback: nil) { [weak self] allowed in
@@ -2941,6 +2991,25 @@ final class MiniBrowserModel {
                 pinnedURL = nil
                 showPinNotice("\(String(localized: "browser.pin_failed")) \(error.zenUserMessage)", duration: 6.0)
             }
+        }
+    }
+
+    /// The app goes to the background: a pin still waiting is saved now, and
+    /// the system is asked for the time that takes.
+    func commitPinBeforeSuspension() {
+        guard hasPendingPinSave else { return }
+        commitPendingPinSave()
+        guard let save = pinSaveTask else { return }
+        var assertion = UIBackgroundTaskIdentifier.invalid
+        let end = {
+            guard assertion != .invalid else { return }
+            UIApplication.shared.endBackgroundTask(assertion)
+            assertion = .invalid
+        }
+        assertion = UIApplication.shared.beginBackgroundTask(withName: "Pin") { end() }
+        Task {
+            await save.value
+            end()
         }
     }
 
