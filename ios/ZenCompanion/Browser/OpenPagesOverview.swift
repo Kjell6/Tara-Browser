@@ -1541,7 +1541,7 @@ struct OpenPagesOverview: View {
     /// Long press. Pin to space offers each space and, for a pin, its folders:
     /// the choice the browser's Pin offers.
     private func menu(for tab: OpenTab) -> UIMenu {
-        let page = tab.page(pages.activeID) ?? tab.primary
+        let page = tab.primary
         // A locked private card gives nothing away, its address included, and
         // keeps its page under the cover: no share and no sheet for it.
         let isLocked = PrivateTabLock.shared.isLocked(page: page.model.privateLockID)
@@ -1549,7 +1549,8 @@ struct OpenPagesOverview: View {
         var save: [UIMenuElement] = []
         var keep: [UIMenuElement] = []
 
-        if let url = page.url {
+        // These act on one page, and a split is two: its menu goes without them.
+        if !tab.isSplit, let url = page.url {
             if !isLocked {
                 share.append(UIAction(
                     title: String(localized: "browser.share"),
