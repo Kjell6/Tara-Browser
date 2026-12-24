@@ -1953,13 +1953,13 @@
         }
       }
     },
-    "settings.switch_provider": {
+    "settings.change_browser": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Switch Provider"
+            "value": "Change Desktop Browser"
           }
         }
       }
@@ -1975,13 +1975,13 @@
         }
       }
     },
-    "settings.switch_provider.subtitle": {
+    "settings.change_browser.subtitle": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sync with another desktop browser"
+            "value": "Choose which browser on your computer to sync with"
           }
         }
       }

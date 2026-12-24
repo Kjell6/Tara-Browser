@@ -47,7 +47,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.material.icons.outlined.LaptopMac
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.Composable
@@ -61,6 +61,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -481,7 +482,7 @@ private fun SettingsTopBar(
 }
 
 /**
- * The browser on the left, the destructive action as a compact icon button beside it.
+ * The account on the left, the destructive action as a compact icon button beside it.
  * Signed out, one row that starts the sign-in flow in their place.
  */
 @Composable
@@ -525,19 +526,19 @@ private fun SettingsAccountCard(
     ) {
         ZenListGroup(modifier = Modifier.weight(1f)) {
             ZenListItem(
+                // The address, or how a sync with no account is connected.
                 headline = when {
                     isDemo -> stringResource(R.string.demo_account_name)
-                    else -> (browser ?: DesktopBrowser.ZEN).displayName
-                },
-                headlineStyle = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                // The address, or how a sync with no account is connected.
-                supportingText = when {
-                    isDemo -> stringResource(R.string.demo_account_caption)
                     else -> browser?.let(DesktopSyncText::connection)?.let { stringResource(it) } ?: email.orEmpty()
                 },
+                supportingText = if (isDemo) stringResource(R.string.demo_account_caption) else null,
                 leadingContent = {
                     Icon(
-                        imageVector = if (isDemo) Icons.Outlined.Person else Icons.Outlined.LaptopMac,
+                        imageVector = if (isDemo || browser?.usesMozillaAccount != false) {
+                            Icons.Outlined.Person
+                        } else {
+                            Icons.Outlined.Folder
+                        },
                         contentDescription = null,
                     )
                 },
@@ -657,6 +658,18 @@ private fun SettingsDesktopSyncBody(
     onSetOpenSpaceLinksExternally: (Boolean) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        // The connected browser as the page's heading, above the account card.
+        val browser = LocalDesktopBrowser.current
+        if (signedIn && !isDemo && browser != null) {
+            Text(
+                text = browser.displayName,
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .semantics { heading() },
+            )
+        }
         SettingsAccountCard(
             signedIn = signedIn,
             email = email,
@@ -770,8 +783,8 @@ private fun SettingsDesktopSyncBody(
         if (!isDemo) {
             ZenListGroup {
                 ZenListItem(
-                    headline = stringResource(R.string.settings_switch_provider),
-                    supportingText = stringResource(R.string.settings_switch_provider_subtitle),
+                    headline = stringResource(R.string.settings_change_browser),
+                    supportingText = stringResource(R.string.settings_change_browser_subtitle),
                     onClick = onSignIn,
                     leadingContent = { Icon(Icons.Outlined.SwapHoriz, contentDescription = null) },
                     trailingContent = {
