@@ -153,11 +153,10 @@ final class ExtensionTests: XCTestCase {
         XCTAssertNil(center.context(of: darkReader))
         XCTAssertTrue(center.enabled.isEmpty)
 
+        let filename = try XCTUnwrap(center.installed.first?.archiveID).uuidString + ".zip"
         center.remove(darkReader)
         XCTAssertTrue(center.installed.isEmpty)
-        XCTAssertFalse(FileManager.default.fileExists(
-            atPath: directory.appendingPathComponent("\(darkReader).zip").path
-        ))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appendingPathComponent(filename).path))
     }
 
     @available(iOS 18.4, *)
@@ -174,6 +173,59 @@ final class ExtensionTests: XCTestCase {
         ))
         XCTAssertEqual(center.installed[0].version, "1.1")
         XCTAssertEqual(center.installed[0].heldVersion, "2.0")
+    }
+
+    @available(iOS 18.4, *)
+    func testWebsiteAccessCanBeRevokedAndRestored() async throws {
+        let center = makeCenter()
+        try center.install(await center.candidate(for: darkReader, archive: try chromeExtension(version: "1.0")))
+        try await waitUntil { center.isReady(self.darkReader) }
+        let site = try XCTUnwrap(center.installed.first?.sites.first)
+        let pattern = try WKWebExtension.MatchPattern(string: site)
+        try center.setAccess(false, to: site, for: darkReader)
+        XCTAssertEqual(center.context(of: darkReader)?.permissionStatus(for: pattern), .deniedExplicitly)
+        XCTAssertEqual(makeCenter().installed.first?.allowedSites, [])
+        center.setOn(false, darkReader)
+        center.setOn(true, darkReader)
+        try await waitUntil { center.isReady(self.darkReader) }
+        XCTAssertEqual(center.context(of: darkReader)?.permissionStatus(for: pattern), .deniedExplicitly)
+        try center.setAccess(true, to: site, for: darkReader)
+        XCTAssertEqual(center.context(of: darkReader)?.permissionStatus(for: pattern), .grantedExplicitly)
+        XCTAssertEqual(makeCenter().installed.first?.allowedSites, [site])
+        center.remove(darkReader)
+    }
+
+    @available(iOS 18.4, *)
+    func testBrokenUpdateRestoresLastWorkingArchiveAndRights() async throws {
+        let center = makeCenter()
+        try center.install(await center.candidate(for: darkReader, archive: try chromeExtension(version: "1.0")))
+        try await waitUntil { center.isReady(self.darkReader) }
+        let previous = try XCTUnwrap(center.installed.first)
+        let update = try await center.candidate(
+            for: darkReader, archive: try chromeExtension(version: "2.0", permissions: ["storage", "cookies"])
+        )
+        try center.install(update)
+        let filename = try XCTUnwrap(center.installed.first?.archiveID).uuidString + ".zip"
+        try FileManager.default.removeItem(at: directory.appendingPathComponent(filename))
+        try await waitUntil { center.installed.first?.version == "1.0" && center.isReady(self.darkReader) }
+        XCTAssertEqual(center.installed.first?.permissions, previous.permissions)
+        XCTAssertEqual(center.installed.first?.heldVersion, "2.0")
+        XCTAssertEqual(makeCenter().installed, center.installed)
+        let stale = try await center.candidate(for: darkReader, archive: try chromeExtension(version: "0.9"))
+        XCTAssertThrowsError(try center.install(stale))
+        center.discard(stale)
+    }
+
+    @available(iOS 18.4, *)
+    func testUnsupportedPermissionsShownBeforeInstall() async throws {
+        let center = makeCenter()
+        let candidate = try await center.candidate(
+            for: darkReader, archive: try chromeExtension(version: "1.0", permissions: ["storage", "userScripts", "offscreen"])
+        )
+        XCTAssertTrue(candidate.warnings.contains { $0.contains("offscreen") })
+        center.discard(candidate)
+        let access = ExtensionAccess.describe(permissions: [], hosts: ["a.com", "b.com", "c.com", "d.com"], allSites: false)
+        XCTAssertTrue(access.first?.text.contains("d.com") == true)
     }
 
     @available(iOS 18.4, *)
@@ -345,7 +397,7 @@ final class ExtensionTests: XCTestCase {
     /// The title the extension's script gives a page in a browser tab.
     @available(iOS 18.4, *)
     private func titleOfPage(in center: ExtensionCenter) async throws -> String? {
-        try await waitUntil { center.context(of: self.darkReader) != nil }
+        try await waitUntil { center.isReady(self.darkReader) }
         let pages = makePages()
         center.follow(pages)
         let page = pages.open(url: nil)

@@ -12,11 +12,6 @@ struct ExtensionAccess: Hashable {
         let names = Set(hosts.filter { $0 != "*" }.map { $0.hasPrefix("*.") ? String($0.dropFirst(2)) : $0 }).sorted()
         if allSites || hosts.contains("*") {
             lines.append(.init(text: "Read and change your data on all websites", symbol: "globe"))
-        } else if names.count > 3 {
-            let shown = names.prefix(3).joined(separator: ", ")
-            lines.append(.init(
-                text: "Read and change your data on \(shown) and \(names.count - 3) more", symbol: "globe"
-            ))
         } else if !names.isEmpty {
             lines.append(.init(
                 text: "Read and change your data on \(names.formatted(.list(type: .and).locale(.init(identifier: "en"))))",
@@ -36,6 +31,9 @@ struct ExtensionAccess: Hashable {
             "declarativeNetRequest", "declarativeNetRequestWithHostAccess", "declarativeNetRequestFeedback",
         ]) {
             lines.append(.init(text: "Block content on the pages you visit", symbol: "shield"))
+        }
+        if permissions.contains("activeTab") {
+            lines.append(.init(text: "Read and change the current page when you use the extension", symbol: "hand.tap"))
         }
         if lines.isEmpty {
             lines.append(.init(text: "No access to your pages until you use it", symbol: "checkmark.shield"))

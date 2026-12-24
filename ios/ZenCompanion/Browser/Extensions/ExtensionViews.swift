@@ -101,11 +101,12 @@ private struct ExtensionSheetPresenter: ViewModifier {
 
 /// "Add to Tara" over a page of the Chrome Web Store.
 struct ExtensionOffer: View {
+    @AppStorage(ExtensionStore.installationKey) private var allowsInstallation = false
     let page: URL?
     let scheme: ColorScheme
 
     var body: some View {
-        if #available(iOS 18.4, *), let id = ExtensionStore.extensionID(on: page) {
+        if #available(iOS 18.4, *), allowsInstallation, let id = ExtensionStore.extensionID(on: page) {
             offer(id, installed: ExtensionCenter.shared.installed.first { $0.id == id })
         }
     }
@@ -211,6 +212,17 @@ private struct ExtensionInstallSheet: View {
                     .foregroundStyle(Palette.ink(scheme).opacity(0.62))
                     .padding(.horizontal, 4)
                 ExtensionAccessList(access: candidate.access, scheme: scheme)
+                if !candidate.warnings.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label("Compatibility issues", systemImage: "exclamationmark.triangle")
+                            .font(.headline)
+                        ForEach(candidate.warnings, id: \.self) { Text(verbatim: $0) }
+                    }
+                    .font(.subheadline)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(16)
+                    .groupedCard(scheme)
+                }
                 Text(verbatim: "Some features may not work on iPhone and iPad. Extensions never run in private tabs.")
                     .zenFont(12.5, design: .rounded)
                     .foregroundStyle(Palette.ink(scheme).opacity(0.6))
@@ -238,7 +250,9 @@ private struct ExtensionInstallSheet: View {
         switch stage {
         case .loading: EmptyView()
         case .ready(let candidate):
-            wideButton("Add to Tara") { install(candidate) }
+            wideButton(ExtensionCenter.shared.installed.contains { $0.id == id } ? "Update Extension" : "Add to Tara") {
+                install(candidate)
+            }
         case .failed(let error):
             if error == .download { wideButton("Try Again") { attempt += 1 } }
         }
@@ -276,7 +290,8 @@ private struct ExtensionInstallSheet: View {
             dismiss()
             onInstalled(candidate.webExtension.displayName ?? "Extension")
         } catch {
-            stage = .failed(.damaged)
+            ExtensionCenter.shared.discard(candidate)
+            stage = .failed((error as? ExtensionInstallError) ?? .storage)
         }
     }
 }
@@ -427,6 +442,8 @@ struct ExtensionPageSheet: View {
 
 @available(iOS 18.4, *)
 struct ExtensionsSettingsPage: View {
+    @AppStorage(ExtensionStore.installationKey) private var allowsInstallation = false
+    @AppStorage(ExtensionStore.automaticUpdatesKey) private var automaticUpdates = false
     let scheme: ColorScheme
     private var center: ExtensionCenter { .shared }
 
@@ -459,14 +476,26 @@ struct ExtensionsSettingsPage: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 VStack(spacing: 0) {
-                    Button { BrowserExtensions.openInBrowser?(ExtensionStore.home) } label: {
-                        SettingsRow(title: "Chrome Web Store", systemImage: "plus", scheme: scheme) {
-                            SettingsChevron(scheme: scheme)
+                    SettingsToggleRow(
+                        title: "Chrome Web Store", systemImage: "puzzlepiece.extension", scheme: scheme,
+                        subtitle: "Allow installation from store pages", isOn: $allowsInstallation
+                    )
+                    if allowsInstallation {
+                        SettingsHairline(scheme: scheme)
+                        Button { BrowserExtensions.openInBrowser?(ExtensionStore.home) } label: {
+                            SettingsRow(title: "Open Chrome Web Store", systemImage: "plus", scheme: scheme) {
+                                SettingsChevron(scheme: scheme)
+                            }
                         }
+                        .buttonStyle(PressedButtonStyle())
                     }
-                    .buttonStyle(PressedButtonStyle())
 
                     if !center.installed.isEmpty {
+                        SettingsHairline(scheme: scheme)
+                        SettingsToggleRow(
+                            title: "Automatic Updates", systemImage: "arrow.triangle.2.circlepath", scheme: scheme,
+                            isOn: $automaticUpdates
+                        )
                         SettingsHairline(scheme: scheme)
                         Button { Task { await center.checkForUpdates() } } label: {
                             SettingsRow(title: "Check for Updates", systemImage: "arrow.clockwise", scheme: scheme) {
@@ -479,9 +508,13 @@ struct ExtensionsSettingsPage: View {
                 }
                 .groupedCard(scheme)
 
+                if let notice = center.updateNotice, !center.installed.isEmpty {
+                    Text(verbatim: notice).font(.subheadline)
+                }
                 Text(verbatim: "Extension support is experimental. Some extensions may install but only work in part or not at all. "
                     + "Extensions never run in private tabs.\n\n"
-                    + "Open an extension's page in the store and tap Add to Tara.")
+                    + "Turn on Chrome Web Store and tap Add to Tara on an extension’s page. "
+                    + "Downloads and update checks send extension IDs to Google. Updates that request more access need your approval.")
                     .zenFont(12.5, design: .rounded)
                     .foregroundStyle(Palette.ink(scheme).opacity(0.6))
                     .fixedSize(horizontal: false, vertical: true)
@@ -513,7 +546,8 @@ struct ExtensionsSettingsPage: View {
 
     private func state(of entry: InstalledExtension) -> String {
         if center.failed.contains(entry.id) { return "Couldn't start" }
-        if entry.heldVersion != nil { return "Update needs your approval" }
+        if entry.heldVersion != nil { return "Review update" }
+        if entry.isOn && !center.problems(of: entry.id).isEmpty { return "On · Reported problems" }
         return entry.isOn ? "On" : "Off"
     }
 }
@@ -524,6 +558,8 @@ private struct ExtensionSettingsPage: View {
     let scheme: ColorScheme
     @Bindable private var center = ExtensionCenter.shared
     @State private var confirmsRemoval = false
+    @State private var accessError = false
+    @AppStorage(ExtensionStore.installationKey) private var allowsInstallation = false
     @Environment(\.dismiss) private var dismiss
 
     init(id: String, scheme: ColorScheme) {
@@ -538,7 +574,38 @@ private struct ExtensionSettingsPage: View {
                 SettingsSection(title: "It can", scheme: scheme) {
                     ExtensionAccessList(access: access(of: entry), scheme: scheme)
                 }
+                let sites = entry.sites.union(entry.laterSites).sorted()
+                if !sites.isEmpty {
+                    SettingsSection(title: "Website Access", scheme: scheme) {
+                        VStack(spacing: 0) {
+                            ForEach(sites, id: \.self) { site in
+                                Toggle(isOn: Binding(get: { entry.allowedSites.contains(site) }, set: { allowed in
+                                    do { try center.setAccess(allowed, to: site, for: id) }
+                                    catch { accessError = true }
+                                })) {
+                                    Text(verbatim: site == "<all_urls>" ? "All websites" : site)
+                                        .font(.subheadline)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                                .padding(16)
+                                if site != sites.last { SettingsHairline(scheme: scheme) }
+                            }
+                        }
+                        .groupedCard(scheme)
+                        Text("Reload open pages after changing access. Some features may stop working.")
+                            .font(.subheadline)
+                    }
+                }
                 problems
+                Link(destination: Legal.supportURL.appending(queryItems: [
+                    URLQueryItem(name: "subject", value: "Tara Browser extension report"),
+                    URLQueryItem(name: "body", value: "Extension: " + ExtensionStore.page(of: id).absoluteString + "\n\n")
+                ])) {
+                    SettingsRow(title: "Report Extension", systemImage: "flag", scheme: scheme) {
+                        Image(systemName: "envelope")
+                    }
+                }
+                .groupedCard(scheme)
                 Button(role: .destructive) { confirmsRemoval = true } label: {
                     Text(verbatim: "Remove Extension")
                         .zenFont(16, weight: .medium, design: .rounded)
@@ -553,6 +620,7 @@ private struct ExtensionSettingsPage: View {
                     .foregroundStyle(Palette.ink(scheme).opacity(0.6))
             }
         }
+        .alert("Couldn’t save website access", isPresented: $accessError) { Button("OK") {} }
         .sheet(item: $center.settingsPage) { page in
             ExtensionPageSheet(page: page) { center.close(page) }
         }
@@ -583,9 +651,16 @@ private struct ExtensionSettingsPage: View {
                 .buttonStyle(PressedButtonStyle())
             }
             SettingsHairline(scheme: scheme)
+            if entry.heldVersion != nil && !allowsInstallation {
+                SettingsToggleRow(
+                    title: "Chrome Web Store", systemImage: "bag", scheme: scheme,
+                    subtitle: "Allow installation to review this update", isOn: $allowsInstallation
+                )
+                SettingsHairline(scheme: scheme)
+            }
             Button { BrowserExtensions.openInBrowser?(ExtensionStore.page(of: id)) } label: {
                 SettingsRow(
-                    title: entry.heldVersion == nil ? "Show in Store" : "Review Update",
+                    title: entry.heldVersion == nil || !allowsInstallation ? "Show in Store" : "Review Update",
                     systemImage: "bag", scheme: scheme
                 ) {
                     SettingsChevron(scheme: scheme)
@@ -597,7 +672,7 @@ private struct ExtensionSettingsPage: View {
     }
 
     private func access(of entry: InstalledExtension) -> [ExtensionAccess] {
-        let patterns = entry.sites.union(entry.laterSites)
+        let patterns = entry.allowedSites
             .compactMap { try? WKWebExtension.MatchPattern(string: $0) }
         return ExtensionAccess.describe(
             permissions: entry.permissions.union(entry.laterPermissions),

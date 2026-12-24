@@ -604,7 +604,7 @@ struct MiniBrowserView: View {
 
     private var offersExtension: Bool {
         // One message at a time above the bar; the offer comes back after it.
-        !privateLocked && !showOverview && !addressEditing && !model.menuExpanded && !linkPeekShowing
+        !model.isPrivate && !privateLocked && !showOverview && !addressEditing && !model.menuExpanded && !linkPeekShowing
             && model.pinNotice == nil && model.actionNotice == nil && inbox.hint == nil
             && downloads.tasks.isEmpty
     }

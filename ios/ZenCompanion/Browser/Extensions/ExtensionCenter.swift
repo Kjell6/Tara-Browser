@@ -14,9 +14,16 @@ struct InstalledExtension: Codable, Identifiable, Equatable {
     /// Allowed later, when the extension asked while running.
     var laterPermissions: Set<String> = []
     var laterSites: Set<String> = []
+    var deniedSites: Set<String>?
+    var allowedSites: Set<String> { sites.union(laterSites).subtracting(deniedSites ?? []) }
     /// A newer version that wants more than was allowed. It waits for the
     /// reader; until then the installed one keeps running.
     var heldVersion: String?
+    // Older installs use the extension ID as their file name. Updates get
+    // a separate file until WebKit confirms the new version has started.
+    var archiveID: UUID?
+    indirect enum Recovery: Codable, Equatable { case previous(InstalledExtension) }
+    var recovery: Recovery?
 }
 
 /// A package that is downloaded and checked but not installed yet.
@@ -26,10 +33,25 @@ struct ExtensionCandidate {
     let archive: URL
     let webExtension: WKWebExtension
     let access: [ExtensionAccess]
+
+    var warnings: [String] {
+        var issues = webExtension.errors.map(\.localizedDescription)
+        let requested = webExtension.manifest["permissions"] as? [String] ?? []
+        let recognized = Set(webExtension.requestedPermissions.map(\.rawValue))
+        let missing = Set(requested.filter {
+            !$0.contains("://") && $0 != "<all_urls>" && !recognized.contains($0)
+        }).sorted()
+        if !missing.isEmpty {
+            issues.append("WebKit did not recognize these permissions: " + missing.joined(separator: ", "))
+        }
+        return Array(Set(issues)).sorted()
+    }
 }
 
 enum ExtensionInstallError: Error, Equatable {
     case download
+    case storage
+    case outdated
     case damaged
     /// WebKit on iPhone cannot run what the package asks for.
     case unsupported
@@ -38,6 +60,8 @@ enum ExtensionInstallError: Error, Equatable {
 
     var message: String {
         switch self {
+        case .storage: "Tara couldn’t save this extension. Check your available storage and try again."
+        case .outdated: "This version is already installed or another update is in progress."
         case .download: "The extension couldn't be downloaded. Check your connection and try again."
         case .damaged: "The download didn't match the extension in the store, so it wasn't installed."
         case .unsupported: "This extension needs features that aren't available on iPhone and iPad."
@@ -86,7 +110,7 @@ final class ExtensionCenter: NSObject {
     static let shared = ExtensionCenter(
         directory: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Extensions", isDirectory: true),
-        configuration: .default()
+        configuration: .default(), session: URLSession(configuration: .ephemeral)
     )
 
     private static let log = Logger(subsystem: "de.kjell.zencompanion", category: "extensions")
@@ -97,6 +121,7 @@ final class ExtensionCenter: NSObject {
     /// Extensions WebKit refused to start, with nothing the reader can do.
     private(set) var failed: Set<String> = []
     private(set) var isCheckingForUpdates = false
+    private(set) var updateNotice: String?
     /// Bumped when an extension changes its icon, badge or title.
     private(set) var actionChanges = 0
     var sheet: ExtensionSheet?
@@ -127,6 +152,7 @@ final class ExtensionCenter: NSObject {
     @ObservationIgnored private var starting: Task<Void, Never>?
     @ObservationIgnored private(set) var hasStarted = false
     /// Extensions whose background script is still being loaded.
+    @ObservationIgnored private var newArchives: Set<UUID> = []
     @ObservationIgnored private var startingBackgrounds: Set<String> = []
     @ObservationIgnored private let directory: URL
     @ObservationIgnored private let session: URLSession
@@ -156,6 +182,10 @@ final class ExtensionCenter: NSObject {
     var enabled: [InstalledExtension] { installed.filter { $0.isOn && !failed.contains($0.id) } }
 
     func context(of id: String) -> WKWebExtensionContext? { contexts[id] }
+
+    func isReady(_ id: String) -> Bool {
+        contexts[id] != nil && !startingBackgrounds.contains(id)
+    }
 
     func icon(of id: String, size: CGFloat) -> UIImage? {
         contexts[id]?.webExtension.icon(for: CGSize(width: size, height: size))
@@ -190,20 +220,57 @@ final class ExtensionCenter: NSObject {
         checkForUpdatesIfDue()
     }
 
-    private func archive(of id: String) -> URL { directory.appendingPathComponent("\(id).zip") }
+    private func archive(of entry: InstalledExtension) -> URL {
+        directory.appendingPathComponent((entry.archiveID?.uuidString ?? entry.id) + ".zip")
+    }
+
+    private func currentIndex(_ entry: InstalledExtension) -> Int? {
+        installed.firstIndex { $0.id == entry.id && $0.archiveID == entry.archiveID }
+    }
+
+    /// Keep the previous archive across process termination. Only retire it
+    /// after a successful load and a durable registry write.
+    private func finishUpdate(_ entry: InstalledExtension, success: Bool) {
+        guard let index = currentIndex(entry), case .previous(var previous) = installed[index].recovery else { return }
+        var active = installed[index]
+        active.recovery = nil
+        previous.isOn = active.isOn
+        previous.deniedSites = active.deniedSites
+        previous.heldVersion = active.version
+        var next = installed
+        next[index] = success ? active : previous
+        do { try persist(next) } catch {
+            Self.log.error("Could not finalize extension update: \(error)")
+            return
+        }
+        installed = next
+        if !success {
+            unload(entry.id)
+            if previous.isOn { Task { await load(previous) } }
+        }
+        try? FileManager.default.removeItem(at: archive(of: success ? previous : active))
+    }
 
     @discardableResult
     private func load(_ entry: InstalledExtension) async -> Bool {
+        if let archiveID = entry.archiveID, newArchives.contains(archiveID) {
+            await waitUntilNewCounts()
+            newArchives.remove(archiveID)
+        }
+        guard currentIndex(entry) != nil else { return false }
         do {
-            let webExtension = try await WKWebExtension(resourceBaseURL: archive(of: entry.id))
+            let webExtension = try await WKWebExtension(resourceBaseURL: archive(of: entry))
             // Turned off or removed while the archive was read.
-            guard let current = installed.first(where: { $0.id == entry.id }), current.isOn else { return false }
+            guard let index = currentIndex(entry), installed[index].isOn else { return false }
+            let current = installed[index]
             try load(webExtension, for: current)
             failed.remove(entry.id)
             return true
         } catch {
             Self.log.error("Extension \(entry.id, privacy: .public) did not start: \(error, privacy: .public)")
+            guard let index = currentIndex(entry), installed[index].isOn else { return false }
             failed.insert(entry.id)
+            finishUpdate(entry, success: false)
             return false
         }
     }
@@ -219,20 +286,33 @@ final class ExtensionCenter: NSObject {
         for permission in entry.permissions.union(entry.laterPermissions) {
             context.setPermissionStatus(.grantedExplicitly, for: WKWebExtension.Permission(permission))
         }
-        for site in entry.sites.union(entry.laterSites) {
+        for site in entry.allowedSites {
             guard let pattern = try? WKWebExtension.MatchPattern(string: site) else { continue }
             context.setPermissionStatus(.grantedExplicitly, for: pattern)
+        }
+        for site in entry.deniedSites ?? [] {
+            guard let pattern = try? WKWebExtension.MatchPattern(string: site) else { continue }
+            context.setPermissionStatus(.deniedExplicitly, for: pattern)
         }
         try controller.load(context)
         contexts[entry.id] = context
         actionChanges += 1
         if webExtension.hasBackgroundContent {
             startingBackgrounds.insert(entry.id)
-            context.loadBackgroundContent { [weak self] error in
-                Task { @MainActor in self?.startingBackgrounds.remove(entry.id) }
-                guard let error else { return }
-                Self.log.error("Background of \(entry.id, privacy: .public): \(error, privacy: .public)")
+            context.loadBackgroundContent { [weak self, weak context] error in
+                Task { @MainActor in
+                    guard let self, let context, self.contexts[entry.id] === context else { return }
+                    self.startingBackgrounds.remove(entry.id)
+                    if let error {
+                        Self.log.error("Background of \(entry.id) failed: \(error)")
+                        self.failed.insert(entry.id)
+                        self.unload(entry.id)
+                    }
+                    self.finishUpdate(entry, success: error == nil)
+                }
             }
+        } else {
+            finishUpdate(entry, success: true)
         }
     }
 
@@ -245,6 +325,7 @@ final class ExtensionCenter: NSObject {
     }
 
     private func unload(_ id: String) {
+        startingBackgrounds.remove(id)
         guard let context = contexts.removeValue(forKey: id) else { return }
         try? controller.unload(context)
         actionChanges += 1
@@ -316,27 +397,37 @@ final class ExtensionCenter: NSObject {
 
         let manager = FileManager.default
         try manager.createDirectory(at: directory, withIntermediateDirectories: true)
-        let target = archive(of: candidate.id)
-        if manager.fileExists(atPath: target.path) {
-            _ = try manager.replaceItemAt(target, withItemAt: candidate.archive)
+        var next = installed
+        if let index = currentIndex(entry) {
+            let previous = installed[index]
+            guard previous.recovery == nil, ExtensionStore.isNewer(entry.version, than: previous.version) else {
+                throw ExtensionInstallError.outdated
+            }
+            entry.recovery = .previous(previous)
+            entry.archiveID = UUID()
+            next[index] = entry
         } else {
-            try manager.moveItem(at: candidate.archive, to: target)
+            entry.archiveID = UUID()
+            next.append(entry)
         }
-        if let index = installed.firstIndex(where: { $0.id == entry.id }) {
-            installed[index] = entry
-        } else {
-            installed.append(entry)
+        let target = archive(of: entry)
+        try manager.moveItem(at: candidate.archive, to: target)
+        do { try persist(next) } catch {
+            try? manager.removeItem(at: target)
+            throw error
         }
-        save()
+        installed = next
+        if entry.recovery == nil, let archiveID = entry.archiveID { newArchives.insert(archiveID) }
         // Web views only take the controller when they are made.
         if hadNone { pages?.remakeWebViews() }
         guard entry.isOn else { return }
-        // From its place on disk: WebKit reads the files as they are needed.
-        // The first one starts them all, or the pages waiting for that would
-        // start it a second time.
         Task {
-            await waitUntilNewCounts()
-            if hasStarted { await load(entry) } else { await start() }
+            await start()
+            // The first startup may already have loaded this archive. An
+            // installation that arrived during startup still needs loading.
+            guard currentIndex(entry) != nil, !failed.contains(entry.id) || entry.recovery != nil,
+                  contexts[entry.id]?.webExtension.version != entry.version else { return }
+            await load(entry)
         }
     }
 
@@ -352,11 +443,25 @@ final class ExtensionCenter: NSObject {
         try? FileManager.default.removeItem(at: candidate.archive)
     }
 
+    func setAccess(_ allowed: Bool, to site: String, for id: String) throws {
+        guard let index = installed.firstIndex(where: { $0.id == id }),
+              installed[index].sites.union(installed[index].laterSites).contains(site) else { return }
+        let pattern = try WKWebExtension.MatchPattern(string: site)
+        var next = installed
+        var denied = next[index].deniedSites ?? []
+        if allowed { denied.remove(site) } else { denied.insert(site) }
+        next[index].deniedSites = denied
+        try persist(next)
+        installed = next
+        contexts[id]?.setPermissionStatus(allowed ? .grantedExplicitly : .deniedExplicitly, for: pattern)
+    }
+
     func setOn(_ isOn: Bool, _ id: String) {
         guard let index = installed.firstIndex(where: { $0.id == id }), installed[index].isOn != isOn else { return }
         installed[index].isOn = isOn
         save()
         if isOn {
+            failed.remove(id)
             let entry = installed[index]
             Task { await load(entry) }
         } else {
@@ -366,11 +471,16 @@ final class ExtensionCenter: NSObject {
 
     /// Takes an extension off the phone with everything it stored.
     func remove(_ id: String) {
+        guard let removed = installed.first(where: { $0.id == id }) else { return }
         installed.removeAll { $0.id == id }
+        if let archiveID = removed.archiveID { newArchives.remove(archiveID) }
         failed.remove(id)
         unload(id)
         save()
-        try? FileManager.default.removeItem(at: archive(of: id))
+        try? FileManager.default.removeItem(at: archive(of: removed))
+        if case .previous(let previous) = removed.recovery {
+            try? FileManager.default.removeItem(at: archive(of: previous))
+        }
         let types = WKWebExtensionController.allExtensionDataTypes
         controller.fetchDataRecords(ofTypes: types) { [controller] records in
             let own = records.filter { $0.uniqueIdentifier == id }
@@ -379,12 +489,14 @@ final class ExtensionCenter: NSObject {
         }
     }
 
+    private func persist(_ entries: [InstalledExtension]) throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try JSONEncoder().encode(entries)
+            .write(to: directory.appendingPathComponent("installed.json"), options: .atomic)
+    }
+
     private func save() {
-        do {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try JSONEncoder().encode(installed)
-                .write(to: directory.appendingPathComponent("installed.json"), options: .atomic)
-        } catch {
+        do { try persist(installed) } catch {
             Self.log.error("Extensions not saved: \(error, privacy: .public)")
         }
     }
@@ -401,25 +513,55 @@ final class ExtensionCenter: NSObject {
 
     /// Once a day, a while after the start so it never competes with a page.
     private func checkForUpdatesIfDue() {
-        guard !installed.isEmpty else { return }
+        guard !installed.isEmpty, UserDefaults.standard.bool(forKey: ExtensionStore.automaticUpdatesKey) else { return }
         let last = UserDefaults.standard.double(forKey: Self.lastUpdateCheckKey)
         guard Date().timeIntervalSince1970 - last > 86_400 else { return }
         Task {
             try? await Task.sleep(for: .seconds(20))
-            await checkForUpdates()
+            guard UserDefaults.standard.bool(forKey: ExtensionStore.automaticUpdatesKey) else { return }
+            await checkForUpdates(automatic: true)
         }
     }
 
-    func checkForUpdates() async {
+    func checkForUpdates(automatic: Bool = false) async {
         guard !isCheckingForUpdates else { return }
         isCheckingForUpdates = true
-        defer { isCheckingForUpdates = false }
+        updateNotice = nil
+        var attempted = 0
+        var errors = 0
+        var available = 0
+        defer {
+            isCheckingForUpdates = false
+            if !automatic {
+                if errors > 0 { updateNotice = "Some extensions couldn’t be updated. Try again later." }
+                else if attempted == 0 { updateNotice = "No enabled extensions to check." }
+                else if available == 0 { updateNotice = "Enabled extensions are up to date." }
+                else { updateNotice = "Updates found. Check the extension list for any that need review." }
+            }
+        }
         UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Self.lastUpdateCheckKey)
-        for entry in installed {
-            guard let (data, _) = try? await session.data(from: ExtensionStore.updateCheckURL(of: entry.id)),
-                  let version = ExtensionStore.currentVersion(in: String(decoding: data, as: UTF8.self)),
-                  ExtensionStore.isNewer(version, than: entry.version),
-                  let update = try? await candidate(for: entry.id) else { continue }
+        for entry in installed where entry.isOn && entry.recovery == nil {
+            if automatic && !UserDefaults.standard.bool(forKey: ExtensionStore.automaticUpdatesKey) { break }
+            guard let current = currentIndex(entry), installed[current].isOn else { continue }
+            attempted += 1
+            guard let (data, response) = try? await session.data(from: ExtensionStore.updateCheckURL(of: entry.id)),
+                  (response as? HTTPURLResponse)?.statusCode == 200,
+                  let version = ExtensionStore.currentVersion(in: String(decoding: data, as: UTF8.self)) else {
+                errors += 1
+                continue
+            }
+            guard ExtensionStore.isNewer(version, than: entry.version) else { continue }
+            if automatic && !UserDefaults.standard.bool(forKey: ExtensionStore.automaticUpdatesKey) { break }
+            guard let update = try? await candidate(for: entry.id) else {
+                errors += 1
+                continue
+            }
+            available += 1
+            guard let index = currentIndex(entry), installed[index].isOn,
+                  !automatic || UserDefaults.standard.bool(forKey: ExtensionStore.automaticUpdatesKey) else {
+                discard(update)
+                continue
+            }
             applyUpdate(update)
         }
     }
@@ -432,10 +574,14 @@ final class ExtensionCenter: NSObject {
             return
         }
         let entry = installed[index]
+        guard let version = update.webExtension.version, ExtensionStore.isNewer(version, than: entry.version) else {
+            discard(update)
+            return
+        }
         let asksForMore = !Self.permissions(of: update.webExtension)
             .isSubset(of: entry.permissions.union(entry.laterPermissions))
             || !Self.sites(of: update.webExtension).isSubset(of: entry.sites.union(entry.laterSites))
-        if asksForMore {
+        if asksForMore || entry.heldVersion == version || !update.warnings.isEmpty {
             installed[index].heldVersion = update.webExtension.version
             save()
             discard(update)
