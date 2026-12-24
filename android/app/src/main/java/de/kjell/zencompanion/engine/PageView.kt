@@ -371,7 +371,11 @@ open class PageView(
     fun clearMatches() {
         if (findQuery.isEmpty()) return
         findQuery = ""
-        onceOpen { page.finder.clear() }
+        onceOpen {
+            page.finder.clear()
+            // The engine leaves a link it stopped at framed, as if chosen.
+            evaluateJavascript("document.activeElement?.localName === 'a' && document.activeElement.blur()")
+        }
     }
 
     private fun find(flags: Int) {

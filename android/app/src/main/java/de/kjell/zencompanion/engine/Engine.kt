@@ -118,6 +118,11 @@ object Engine {
         setPref("network.connectivity-service.enabled", false)
         // A long press answers as soon as everywhere else on the phone.
         setPref("ui.click_hold_context_menus.delay", ViewConfiguration.getLongPressTimeout())
+        // Find in page marks its matches yellow and the current one orange.
+        setPref("ui.textHighlightBackground", "#ffff00")
+        setPref("ui.textHighlightForeground", "#000000")
+        setPref("ui.textSelectAttentionBackground", "#ff9632")
+        setPref("ui.textSelectAttentionForeground", "#000000")
         setPasskeys(BrowserSettings.getBrowserPasskeys(context))
         started.webExtensionController.ensureBuiltIn(EXTENSION, EXTENSION_ID).accept(
             { },
@@ -160,6 +165,11 @@ object Engine {
                 override fun onOrientationUnlock() = turn(null)
             }
         }
+    }
+
+    private fun setPref(name: String, value: String) {
+        GeckoPreferenceController.setGeckoPref(name, value, GeckoPreferenceController.PREF_BRANCH_USER)
+            .accept({ }, { Log.w(TAG, "Pref $name", it) })
     }
 
     /** Passkeys on websites, for every page from its next load on. */
