@@ -500,7 +500,10 @@ struct SpacesBrowserView: View {
                             // (full-screen spaces on or off, rotating, iPhone
                             // Duo, iPad windows) it rested between two spaces;
                             // a fresh pager starts on the selected one.
-                            .id(width)
+                            // So does a bookmark source going on or off: it
+                            // renumbers the bookmarks pages, and the lazy
+                            // stack kept showing a page under its old number.
+                            .id(PagerIdentity(width: width, bookmarkSources: model.bookmarkSources))
                             .coordinateSpace(name: SpacesPagerSpace.name)
                             // A scroll view draws on into the safe area beside
                             // it. iPhone Duo keeps its status bar and camera in
@@ -563,7 +566,7 @@ struct SpacesBrowserView: View {
                             // selected space. Put the selected space back
                             // in view, without animation, once the new width
                             // is laid out.
-                            .onChange(of: width) { _, _ in
+                            .onChange(of: PagerIdentity(width: width, bookmarkSources: model.bookmarkSources)) { _, _ in
                                 realignPager(pager)
                             }
                             // Reopening the drawer puts the reader back on the
@@ -1086,7 +1089,7 @@ struct SpacesBrowserView: View {
                 .scrollDisabled(model.bookmarkSources.isEmpty)
                 // As in the spaces' pager: a new width builds a new pager, and
                 // the pages end at the safe area sideways.
-                .id(width)
+                .id(PagerIdentity(width: width, bookmarkSources: model.bookmarkSources))
                 .mask { Rectangle().padding(.vertical, -10_000) }
                 .scrollPosition(id: Binding(
                     get: { model.pagerPosition },
@@ -1098,7 +1101,9 @@ struct SpacesBrowserView: View {
                     turn: { turnPager(pager, toPage: $0) },
                     onTurning: { pagerIsTurning(toPage: $0) }
                 )
-                .onChange(of: width) { _, _ in realignPager(pager) }
+                .onChange(of: PagerIdentity(width: width, bookmarkSources: model.bookmarkSources)) { _, _ in
+                    realignPager(pager)
+                }
                 .onChange(of: drawer.isOpen) { _, open in
                     if open { realignPager(pager) }
                 }
@@ -1639,4 +1644,10 @@ struct FolderBlock: View {
 /// edges. Phones are narrower than this, so nothing changes there.
 enum SpacesLayout {
     static let maxWidth: CGFloat = MiniBrowserChromeMetrics.maxWidth
+}
+
+/// What a spaces pager is built for; a change builds a new one.
+private struct PagerIdentity: Hashable {
+    let width: CGFloat
+    let bookmarkSources: [BookmarksSource]
 }
