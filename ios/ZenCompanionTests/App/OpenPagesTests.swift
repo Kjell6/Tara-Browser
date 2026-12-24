@@ -743,13 +743,18 @@ final class OpenPagesTests: XCTestCase {
     }
 
     func testATabKeptOpenStillClosesByHand() throws {
-        let pages = store()
+        let directory = tempDirectory()
+        let pages = store(directory: directory)
         let page = pages.open(url: a)
         pages.setStaysOpen(true, tab: try XCTUnwrap(pages.tabs.first))
 
+        pages.writeKeptPages()
         pages.close(page.id)
 
         XCTAssertTrue(pages.pages.isEmpty)
+        // Read directly so the store's queue cannot mask a pending removal.
+        let data = try Data(contentsOf: directory.appendingPathComponent("pages.json"))
+        XCTAssertEqual(try JSONDecoder().decode([String].self, from: data), [])
     }
 
     func testPinningATabKeptOpenLeavesItOpen() throws {

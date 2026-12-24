@@ -283,7 +283,7 @@ final class BrowserHistoryStore {
         // keystroke.
         let found = indexedVisits()
             .enumerated()
-            .filter { $0.element.url != open && $0.element.matches(needles) }
+            .filter { $0.element.url != open && $0.element.matches(needles, typed: typed) }
             .map { (order: $0.offset, visit: visits[$0.offset], namesSite: $0.element.host.hasPrefix(siteStart)) }
         let ranked = found.sorted { a, b in
             if a.namesSite != b.namesSite { return a.namesSite }
@@ -413,6 +413,7 @@ private struct HistorySearchEntry: Sendable {
     let title: String
     let host: String
     private let words: [UInt8]
+    private let complexWords: [String]?
 
     init(_ visit: BrowserVisit) {
         url = visit.url
@@ -420,10 +421,18 @@ private struct HistorySearchEntry: Sendable {
         host = Self.normalized(visit.host.lowercased())
         let address = visit.displayAddress.split(separator: "?", maxSplits: 1).first.map(String.init) ?? ""
         var bytes: [UInt8] = []
-        for word in BrowserHistoryStore.tokens(in: visit.title) + BrowserHistoryStore.tokens(in: address) {
+        let tokens = BrowserHistoryStore.tokens(in: visit.title) + BrowserHistoryStore.tokens(in: address)
+        var complex = false
+        for word in tokens {
             bytes.append(Self.wordStart)
-            bytes.append(contentsOf: Self.normalized(word).utf8)
+            let normalized = Self.normalized(word)
+            bytes.append(contentsOf: normalized.utf8)
+            // A byte prefix can end inside a character, e.g. the lowercase form of İ.
+            if !complex && normalized.utf8.contains(where: { $0 >= 128 }) {
+                complex = normalized.contains { $0.unicodeScalars.count > 1 }
+            }
         }
+        complexWords = complex ? tokens : nil
         words = bytes
     }
 
@@ -432,8 +441,11 @@ private struct HistorySearchEntry: Sendable {
         text.utf8.allSatisfy { $0 < 0x80 } ? text : text.precomposedStringWithCanonicalMapping
     }
 
-    func matches(_ needles: [[UInt8]]) -> Bool {
-        words.withUnsafeBytes { words in
+    func matches(_ needles: [[UInt8]], typed: [String]) -> Bool {
+        if let complexWords {
+            return typed.allSatisfy { word in complexWords.contains { $0.hasPrefix(word) } }
+        }
+        return words.withUnsafeBytes { words in
             guard let start = words.baseAddress else { return false }
             return needles.allSatisfy { needle in
                 needle.withUnsafeBytes { memmem(start, words.count, $0.baseAddress!, $0.count) != nil }

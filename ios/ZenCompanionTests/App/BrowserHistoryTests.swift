@@ -195,6 +195,13 @@ final class BrowserHistoryTests: XCTestCase {
         XCTAssertEqual(home.displayAddress, "example.com")
     }
 
+    func testSuggestionPrefixCannotEndInsideACharacter() {
+        let store = makeStore()
+        store.record(url("https://a.example/"), title: "İstanbul Café")
+        XCTAssertTrue(store.suggestions(for: "i café").isEmpty)
+        XCTAssertEqual(store.suggestions(for: "İ café").count, 1)
+    }
+
     func testALateTitleReplacesTheOldOneButEmptyDoesNot() {
         let store = makeStore()
         store.record(url("https://a.example"), title: "Old")

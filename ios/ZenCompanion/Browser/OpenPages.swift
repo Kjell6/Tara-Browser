@@ -1226,6 +1226,8 @@ final class OpenPagesStore: MiniBrowserPageHost {
                 page.openerID = openerID.flatMap { goneIDs.contains($0) ? nil : $0 }
             }
         }
+        // Commit removals before releasing a private profile or returning to the UI.
+        if gone.contains(where: \.isKept) { writeKeptPages() }
         discardPrivateData(of: gone)
         if let activePage, activeID == activePage.id {
             activeID = nil
@@ -1263,9 +1265,9 @@ final class OpenPagesStore: MiniBrowserPageHost {
         pages = []
         splits = []
         activeID = nil
-        discardPrivateData(of: gone)
         // At once: what the reader closed is off the disk when this returns.
         Self.disk.sync { [directory] in try? FileManager.default.removeItem(at: directory) }
+        discardPrivateData(of: gone)
     }
 
     /// Writes a page down for the archive, before it is gone. A private page is
@@ -1362,7 +1364,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
         page.keptAt = nil
         restoreShot(of: page)
         removeFiles(of: page)
-        persist()
+        writeKeptPages()
     }
 
     private var privateDataIDs: Set<UUID> {
@@ -1683,7 +1685,6 @@ final class OpenPagesStore: MiniBrowserPageHost {
         }
         peek?.appDidEnterBackground()
         writeKeptPages()
-        persist()
         // A pin still waiting for its banner goes through now (Android does
         // the same): the page above is saved until the space has it.
         for page in pages { page.model.commitPinBeforeSuspension() }
