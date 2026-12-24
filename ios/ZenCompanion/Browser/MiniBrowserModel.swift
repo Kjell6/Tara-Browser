@@ -1071,6 +1071,7 @@ final class MiniBrowserModel {
         guard isPrivate != on, opensWithSearch else { return }
         let previous = privateDataID
         makePrivate(on ? UUID() : nil)
+        host?.pagePrivacyDidChange()
         // Made private by the one holding the phone: it opens without Face ID.
         if let id = privateLockID { PrivateTabLock.shared.didOpenPrivately(id) }
         if webView != nil {

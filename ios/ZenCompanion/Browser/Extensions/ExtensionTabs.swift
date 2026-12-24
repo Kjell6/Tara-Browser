@@ -6,11 +6,17 @@ import WebKit
 @available(iOS 18.4, *)
 @MainActor
 final class ExtensionTab: NSObject, WKWebExtensionTab {
-    private(set) weak var model: MiniBrowserModel?
+    private weak var representedModel: MiniBrowserModel?
+    var model: MiniBrowserModel? {
+        guard let representedModel, !representedModel.isPrivate else { return nil }
+        return representedModel
+    }
+
+    func invalidate() { representedModel = nil }
     private weak var center: ExtensionCenter?
 
     init(model: MiniBrowserModel, center: ExtensionCenter) {
-        self.model = model
+        self.representedModel = model
         self.center = center
     }
 

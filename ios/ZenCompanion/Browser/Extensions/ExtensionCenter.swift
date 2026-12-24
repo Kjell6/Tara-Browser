@@ -302,6 +302,10 @@ final class ExtensionCenter: NSObject {
         }
         try controller.load(context)
         contexts[entry.id] = context
+        for name in [WKWebExtensionContext.grantedPermissionsWereRemovedNotification,
+                     WKWebExtensionContext.grantedPermissionMatchPatternsWereRemovedNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(grantsRemoved(_:)), name: name, object: context)
+        }
         actionChanges += 1
         if webExtension.hasBackgroundContent {
             startingBackgrounds.insert(entry.id)
@@ -330,9 +334,25 @@ final class ExtensionCenter: NSObject {
         #endif
     }
 
+    /// Optional access can also be withdrawn from an extension's own UI.
+    /// Keep patterns explicitly switched off in Tara available for re-enabling.
+    @objc private func grantsRemoved(_ notification: Notification) {
+        guard let context = notification.object as? WKWebExtensionContext,
+              contexts[context.uniqueIdentifier] === context else { return }
+        remember(context) { entry in
+            if notification.name == WKWebExtensionContext.grantedPermissionsWereRemovedNotification {
+                entry.laterPermissions.formIntersection(context.grantedPermissions.keys.map(\.rawValue))
+            } else {
+                let granted = Set(context.grantedPermissionMatchPatterns.keys.map(\.string))
+                entry.laterSites.formIntersection(granted.union(entry.deniedSites ?? []))
+            }
+        }
+    }
+
     private func unload(_ id: String) {
         startingBackgrounds.remove(id)
         guard let context = contexts.removeValue(forKey: id) else { return }
+        NotificationCenter.default.removeObserver(self, name: nil, object: context)
         try? controller.unload(context)
         actionChanges += 1
     }
@@ -571,37 +591,51 @@ final class ExtensionCenter: NSObject {
                 errors += 1
                 continue
             }
-            available += 1
             guard let index = currentIndex(entry), installed[index].isOn,
                   !automatic || UserDefaults.standard.bool(forKey: ExtensionStore.automaticUpdatesKey) else {
                 discard(update)
                 continue
             }
-            applyUpdate(update)
+            switch applyUpdate(update) {
+            case .applied, .held: available += 1
+            case .failed: errors += 1
+            case .ignored: break
+            }
         }
     }
 
+    enum UpdateResult { case applied, held, failed, ignored }
+
     /// An update that asks for nothing new goes on by itself. One that wants
     /// more waits for the reader.
-    func applyUpdate(_ update: ExtensionCandidate) {
+    @discardableResult
+    func applyUpdate(_ update: ExtensionCandidate) -> UpdateResult {
         guard let index = installed.firstIndex(where: { $0.id == update.id }) else {
             discard(update)
-            return
+            return .ignored
         }
         let entry = installed[index]
         guard let version = update.webExtension.version, ExtensionStore.isNewer(version, than: entry.version) else {
             discard(update)
-            return
+            return .ignored
         }
         let asksForMore = !Self.permissions(of: update.webExtension)
             .isSubset(of: entry.permissions.union(entry.laterPermissions))
             || !Self.sites(of: update.webExtension).isSubset(of: entry.sites.union(entry.laterSites))
-        if asksForMore || entry.heldVersion == version || !update.warnings.isEmpty {
-            installed[index].heldVersion = update.webExtension.version
-            save()
+        do {
+            if asksForMore || entry.heldVersion == version || !update.warnings.isEmpty {
+                var next = installed
+                next[index].heldVersion = version
+                try persist(next)
+                installed = next
+                discard(update)
+                return .held
+            }
+            try install(update)
+            return .applied
+        } catch {
             discard(update)
-        } else {
-            do { try install(update) } catch { discard(update) }
+            return .failed
         }
     }
 
@@ -621,10 +655,12 @@ final class ExtensionCenter: NSObject {
             previous.first { $0.model === model } ?? ExtensionTab(model: model, center: self)
         }
         activeTab = pages.active.flatMap { tab(for: $0.model) }
+        let closed = previous.filter { old in !tabs.contains { $0 === old } }
+        for tab in closed { tab.invalidate() }
         // An extension asks for the open tabs itself when it starts.
         guard !contexts.isEmpty else { return }
         for tab in tabs where !previous.contains(where: { $0 === tab }) { controller.didOpenTab(tab) }
-        for tab in previous where !tabs.contains(where: { $0 === tab }) {
+        for tab in closed {
             controller.didCloseTab(tab, windowIsClosing: false)
         }
         guard activeTab !== previousActive else { return }

@@ -18,6 +18,7 @@ protocol MiniBrowserPageHost: AnyObject {
     /// `window.close()`.
     func pageRequestedClose(_ model: MiniBrowserModel)
     func pageDidChange(_ model: MiniBrowserModel)
+    func pagePrivacyDidChange()
     func pageDidFinishLoading(_ model: MiniBrowserModel)
     func pageWasPinned(_ model: MiniBrowserModel, url: URL)
     /// Returns true when the page was out of sight and simply went to sleep.
@@ -1493,6 +1494,8 @@ final class OpenPagesStore: MiniBrowserPageHost {
         guard let page = pages.first(where: { $0.model === model }) else { return }
         close(page.id)
     }
+
+    func pagePrivacyDidChange() { onPagesChange?() }
 
     func pageDidChange(_ model: MiniBrowserModel) {
         guard pages.contains(where: { $0.model === model && $0.isKept }) else { return }

@@ -209,6 +209,9 @@ final class ExtensionTests: XCTestCase {
         let registry = directory.appendingPathComponent("installed.json")
         try FileManager.default.moveItem(at: registry, to: directory.appendingPathComponent("backup.json"))
         try FileManager.default.createDirectory(at: registry, withIntermediateDirectories: false)
+        let update = try await center.candidate(for: darkReader, archive: try chromeExtension(version: "1.1"))
+        XCTAssertEqual(center.applyUpdate(update), .failed)
+        XCTAssertEqual(center.installed.first?.version, "1.0")
         XCTAssertThrowsError(try center.setOn(false, darkReader))
         XCTAssertThrowsError(try center.remove(darkReader))
         XCTAssertTrue(center.isReady(darkReader))
@@ -232,6 +235,33 @@ final class ExtensionTests: XCTestCase {
         try center.setAccess(true, to: site, for: darkReader)
         XCTAssertEqual(center.context(of: darkReader)?.permissionStatus(for: pattern), .grantedExplicitly)
         XCTAssertEqual(makeCenter().installed.first?.allowedSites, [site])
+        try center.remove(darkReader)
+    }
+
+    @available(iOS 18.4, *)
+    func testRevokedOptionalAccessDoesNotReturnOrAuthorizeAnUpdate() async throws {
+        let site = "https://optional.example.org/*"
+        let entry = InstalledExtension(
+            id: darkReader, name: "Probe", version: "1.0", permissions: ["storage"], sites: ["*://*.example/*"],
+            laterPermissions: ["cookies"], laterSites: [site]
+        )
+        try JSONEncoder().encode([entry]).write(to: directory.appendingPathComponent("installed.json"))
+        try FileManager.default.moveItem(
+            at: chromeExtension(version: "1.0"), to: directory.appendingPathComponent("\(darkReader).zip")
+        )
+        let center = makeCenter()
+        await center.start()
+        let context = try XCTUnwrap(center.context(of: darkReader))
+        context.setPermissionStatus(.unknown, for: WKWebExtension.Permission("cookies"))
+        context.setPermissionStatus(.unknown, for: try WKWebExtension.MatchPattern(string: site))
+        try await waitUntil {
+            center.installed.first?.laterPermissions.isEmpty == true && center.installed.first?.laterSites.isEmpty == true
+        }
+        XCTAssertEqual(makeCenter().installed, center.installed)
+        let update = try await center.candidate(
+            for: darkReader, archive: try chromeExtension(version: "1.1", permissions: ["storage", "cookies"])
+        )
+        XCTAssertEqual(center.applyUpdate(update), .held)
         try center.remove(darkReader)
     }
 
@@ -282,7 +312,7 @@ final class ExtensionTests: XCTestCase {
     // MARK: - Tabs
 
     @available(iOS 18.4, *)
-    func testExtensionsSeeOrdinaryTabsButNoPrivateOnes() {
+    func testExtensionsSeeOrdinaryTabsButNoPrivateOnes() throws {
         let center = makeCenter()
         let pages = makePages()
         center.follow(pages)
@@ -292,8 +322,14 @@ final class ExtensionTests: XCTestCase {
         XCTAssertTrue(firstTab?.model === first.model)
 
         let hidden = pages.open(url: nil)
+        let oldTab = try XCTUnwrap(center.activeTab)
         hidden.model.setPrivate(true)
-        center.pagesDidChange()
+        XCTAssertNil(oldTab.model)
+        XCTAssertNil(center.tab(for: hidden.model))
+        hidden.model.setPrivate(false)
+        XCTAssertTrue(center.activeTab?.model === hidden.model)
+        XCTAssertNil(oldTab.model)
+        hidden.model.setPrivate(true)
         XCTAssertEqual(center.tabs.count, 1)
         XCTAssertNil(center.activeTab)
 
