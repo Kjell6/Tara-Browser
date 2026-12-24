@@ -84,6 +84,7 @@ object Engine {
 
     private fun start(context: Context): GeckoRuntime {
         forgetOldScripts(context)
+        ChosenFiles.forgetCopies(context)
         val settings = GeckoRuntimeSettings.Builder()
             .aboutConfigEnabled(false)
             // The app reads a page's manifest itself, and only when asked to.

@@ -14,6 +14,7 @@ import android.text.format.DateFormat
 import android.view.ContextThemeWrapper
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.MimeTypeMap
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.GridLayout
@@ -411,14 +412,16 @@ class PagePrompts(
 
     override fun onFilePrompt(session: GeckoSession, prompt: FilePrompt): GeckoResult<PromptResponse> {
         val result = GeckoResult<PromptResponse>()
-        val opened = chooseFiles(fileIntent(prompt.type, prompt.mimeTypes)) { files ->
-            answer(prompt, result) {
+        val isFolder = prompt.type == FilePrompt.Type.FOLDER
+        val opened = chooseFiles(fileIntent(prompt.type, prompt.mimeTypes)) { chosen ->
+            fun hand(files: List<Uri>) = answer(prompt, result) {
                 when {
                     files.isEmpty() -> prompt.dismiss()
                     prompt.type == FilePrompt.Type.MULTIPLE -> prompt.confirm(context, files.toTypedArray())
                     else -> prompt.confirm(context, files.first())
                 }
             }
+            if (isFolder || chosen.isEmpty()) hand(chosen) else ChosenFiles.open(view.context, chosen, ::hand)
         }
         if (!opened) result.complete(prompt.dismiss())
         return result
@@ -434,12 +437,22 @@ class PagePrompts(
 /** The phone's own file screen for what a page's field accepts. */
 internal fun fileIntent(type: Int, accepts: Array<String>?): Intent {
     if (type == FilePrompt.Type.FOLDER) return Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
-    val types = accepts.orEmpty().filter { '/' in it }.distinct()
+    val types = acceptedTypes(accepts.orEmpty().toList(), MimeTypeMap.getSingleton()::getMimeTypeFromExtension)
     return Intent(Intent.ACTION_GET_CONTENT)
         .addCategory(Intent.CATEGORY_OPENABLE)
         .setType(types.singleOrNull() ?: "*/*")
         .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, type == FilePrompt.Type.MULTIPLE)
         .apply { if (types.size > 1) putExtra(Intent.EXTRA_MIME_TYPES, types.toTypedArray()) }
+}
+
+/**
+ * The kinds of file a field takes, from kinds and from endings such as ".pdf".
+ * Nothing when one of them is unknown to the phone: every file can be chosen then.
+ */
+internal fun acceptedTypes(accepts: List<String>, typeOf: (ending: String) -> String?): List<String> {
+    val types = accepts.map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+        .map { if ('/' in it) it else typeOf(it.removePrefix(".")) }
+    return if (null in types) emptyList() else types.filterNotNull().distinct()
 }
 
 /** The files the reader chose on the phone's file screen. */
