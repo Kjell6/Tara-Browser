@@ -2544,17 +2544,18 @@ private fun PageCardMenu(
     // A locked private card keeps its page under the cover: no sheet for it.
     // (A popup's lock is its opener's; asking by the page's own id errs on hiding.)
     val locked = page?.privateProfile != null && lock.isLocked(page.id)
-    // Read once per opening: the switches live in the preferences.
-    val showsBookmark = remember(expanded, page?.url) {
-        expanded && page != null && SendToDeviceMenu.isWebAddress(page.url) &&
-            BookmarksSaving.effectiveSources(context).isNotEmpty()
-    } && !locked
-    var pinning by remember(expanded) { mutableStateOf(false) }
     ZenMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
         positionProvider = rememberTouchMenuPositionProvider(touch, expanded),
     ) {
+        // Remembered in the popup, which lives for one opening and its fade out:
+        // the menu goes looking as it did. The switches live in the preferences.
+        val showsBookmark = remember(page?.url) {
+            page != null && SendToDeviceMenu.isWebAddress(page.url) &&
+                BookmarksSaving.effectiveSources(context).isNotEmpty()
+        } && !locked
+        var pinning by remember { mutableStateOf(false) }
         if (pinning) {
             // One card per space: the space first, then its folders. The
             // indent sits in the label, so every row's highlight spans the card.
