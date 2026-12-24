@@ -589,11 +589,17 @@ final class ContentBlocker {
             guard cosmetic != nil else { return false }
         }
         // The selection changed, or a load started, during the look-ups.
-        guard generation == loadGeneration else { return true }
+        guard generation == loadGeneration else {
+            // The newer load owns publication, but may still be compiling.
+            // Cover the gap with saved rules without starting another load.
+            await restoreCompiledLists()
+            return true
+        }
         ruleLists = restored
         cosmeticRuleList = cosmetic
         cosmeticSources = cosmetic == nil ? nil : Set(manifest.cosmeticSources)
         setCosmeticRuntime(manifest.runtimeScript)
+        tellOpenPages()
         return true
     }
 

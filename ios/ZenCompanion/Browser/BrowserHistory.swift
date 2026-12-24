@@ -53,6 +53,7 @@ final class BrowserHistoryStore {
     /// The stored list while it has not been taken over yet.
     @ObservationIgnored private var loading: LoadedHistory?
     /// The pages with their words worked out, newest first; nil after a change.
+    @ObservationIgnored private var preparing: Task<Void, Never>?
     @ObservationIgnored private var searchIndex: [HistorySearchEntry]?
     /// The words of every page seen so far, so a change works out only its own.
     @ObservationIgnored private var searchEntries: [String: HistorySearchEntry] = [:]
@@ -255,6 +256,8 @@ final class BrowserHistoryStore {
     func removeAll() {
         loading = nil
         list = []
+        preparing?.cancel()
+        preparing = nil
         searchEntries = [:]
         saveTask?.cancel()
         saveTask = nil
@@ -296,22 +299,30 @@ final class BrowserHistoryStore {
     /// Works out the words of all pages ahead of the first typed letter, off
     /// the main thread.
     func prepareSuggestions() {
-        guard searchIndex == nil else { return }
+        guard preparing == nil, searchIndex == nil else { return }
         let missing = visits.filter { searchEntries[$0.url]?.title != $0.title }
         guard missing.count > 50 else { return }
-        Task.detached(priority: .userInitiated) { [weak self] in
-            let entries = missing.map(HistorySearchEntry.init)
+        preparing = Task.detached(priority: .userInitiated) { [weak self] in
+            var entries: [HistorySearchEntry] = []
+            for visit in missing {
+                guard !Task.isCancelled else { return }
+                entries.append(HistorySearchEntry(visit))
+            }
             await self?.keep(entries)
         }
     }
 
     private func keep(_ entries: [HistorySearchEntry]) {
+        guard !Task.isCancelled else { return }
+        preparing = nil
         for entry in entries { searchEntries[entry.url] = entry }
     }
 
     private func indexedVisits() -> [HistorySearchEntry] {
         let visits = self.visits
         if let searchIndex { return searchIndex }
+        preparing?.cancel()
+        preparing = nil
         var known: [String: HistorySearchEntry] = [:]
         known.reserveCapacity(visits.count)
         let index = visits.map { visit in

@@ -57,6 +57,7 @@ final class OpenPage: Identifiable {
     @ObservationIgnored var shotsStarted = 0
     @ObservationIgnored var shotTaken = 0
     /// True when `shot` is the picture on disk, so letting go of it loses nothing.
+    @ObservationIgnored var dropAfterWrite = false
     @ObservationIgnored var shotStored = false
     /// WebKit's history blob while the page has no web view.
     @ObservationIgnored var history: Any?
@@ -1349,7 +1350,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
             page.staysOpen = staysOpen
             if staysOpen { keep(page) }
         }
-        persist()
+        writeKeptPages()
     }
 
     private func keep(_ page: OpenPage) {
@@ -1546,6 +1547,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
     }
 
     func loadShot(of page: OpenPage) async {
+        page.dropAfterWrite = false
         guard page.shot == nil else { return }
         let file = fileURL(page.id, "jpg")
         let generation = page.shotGeneration
@@ -1585,7 +1587,11 @@ final class OpenPagesStore: MiniBrowserPageHost {
     func dropShot(of page: OpenPage) {
         guard page.id != activeID, page.model.webView == nil, page.isKept else { return }
         if page.shot != nil {
-            guard page.shotStored, FileManager.default.fileExists(atPath: fileURL(page.id, "jpg").path) else { return }
+            guard page.shotStored else {
+                page.dropAfterWrite = true
+                return
+            }
+            guard FileManager.default.fileExists(atPath: fileURL(page.id, "jpg").path) else { return }
         }
         page.shotGeneration += 1
         page.shot = nil
@@ -1597,7 +1603,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
     private func writeShot(_ image: UIImage, of page: OpenPage) {
         page.shotStored = false
         let file = fileURL(page.id, "jpg")
-        Self.disk.async { [directory, weak page] in
+        Self.disk.async { [directory, weak page, weak self] in
             guard let data = image.jpegData(compressionQuality: 0.72) else { return }
             Self.ensureDirectory(directory)
             // A failed write leaves the older file, so the page keeps the
@@ -1606,6 +1612,10 @@ final class OpenPagesStore: MiniBrowserPageHost {
             Task { @MainActor in
                 guard let page, page.shot === image else { return }
                 page.shotStored = true
+                if page.dropAfterWrite {
+                    page.dropAfterWrite = false
+                    self?.dropShot(of: page)
+                }
             }
         }
     }

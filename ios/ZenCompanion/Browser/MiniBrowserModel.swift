@@ -2236,12 +2236,12 @@ final class MiniBrowserModel {
             cancelSuggestionRequest()
             return
         }
-        history.prepareSuggestions()
         // Keep the current list until the new answer arrives, so it does not
         // flicker on every keystroke.
         cancelSuggestionRequest(keepingList: true)
         // Local, so it answers right away and also for a typed address.
         let visits = history.suggestions(for: addressText, excluding: currentURL)
+        history.prepareSuggestions()
         if historySuggestions != visits { animateSuggestions { historySuggestions = visits } }
         guard let url = SearchSuggestions.requestURL(for: addressText, engine: searchEngine.current) else {
             if !suggestions.isEmpty { animateSuggestions { suggestions = [] } }
@@ -2520,6 +2520,7 @@ final class MiniBrowserModel {
         blocker.prepareBlockedCount()
         guard resourceCount == nil, !uncheckedResources.isEmpty, let host = currentURL?.host else { return }
         resourceCount = Task { [weak self, blocker] in
+            guard !Task.isCancelled else { return }
             while let urls = self?.takeUncheckedResources() {
                 let blocked = await blocker.blocked(among: urls, pageHost: host)
                 // Another document took the page's place: its count is its own.

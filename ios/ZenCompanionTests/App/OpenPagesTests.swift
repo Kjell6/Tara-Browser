@@ -748,7 +748,9 @@ final class OpenPagesTests: XCTestCase {
         let page = pages.open(url: a)
         pages.setStaysOpen(true, tab: try XCTUnwrap(pages.tabs.first))
 
-        pages.writeKeptPages()
+        let saved = try Data(contentsOf: directory.appendingPathComponent("pages.json"))
+        let rows = try XCTUnwrap(JSONSerialization.jsonObject(with: saved) as? [[String: Any]])
+        XCTAssertEqual(rows.first?["staysOpen"] as? Bool, true)
         pages.close(page.id)
 
         XCTAssertTrue(pages.pages.isEmpty)
