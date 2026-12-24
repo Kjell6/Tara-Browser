@@ -244,8 +244,7 @@ class OpenPagesStore(
         ClosedPages::record,
     /**
      * Where the list is written. In place by default; the app hands it to a
-     * thread of its own, since every tab switch and every page load writes and
-     * the main thread is drawing just then.
+     * thread of its own, for title updates while a page is loading.
      */
     private val disk: Executor = Executor { it.run() },
 ) {
@@ -568,7 +567,7 @@ class OpenPagesStore(
         // A tab kept open that takes a page in keeps that one too: the split is
         // one tab, and it has to come back whole.
         val staysOpen = page(firstId)?.staysOpen == true || page(secondId)?.staysOpen == true
-        change(splits = nextSplits, immediate = staysOpen) { pages ->
+        change(splits = nextSplits) { pages ->
             pages.map { page ->
                 val used = if (page.id in onScreen) page.copy(lastUsedAt = at) else page
                 if (staysOpen && (page.id == firstId || page.id == secondId)) {
@@ -741,14 +740,14 @@ class OpenPagesStore(
 
     private fun keep(id: String) {
         val at = now()
-        change(immediate = true) { pages -> pages.map { if (it.id == id) it.copy(keptAt = at) else it } }
+        change { pages -> pages.map { if (it.id == id) it.copy(keptAt = at) else it } }
     }
 
     /** "Keep tab open" for a whole tab, both halves of a split. */
     fun setStaysOpen(tab: OpenTab, staysOpen: Boolean) {
         val ids = tab.pages.map { it.id }.toSet()
         val at = now()
-        change(immediate = true) { pages ->
+        change { pages ->
             pages.map {
                 when {
                     it.id !in ids -> it
@@ -761,7 +760,7 @@ class OpenPagesStore(
 
     /** A page pinned into a space stops staying on its own, here. */
     private fun release(id: String) {
-        change(immediate = true) { pages -> pages.map { if (it.id == id) it.copy(keptAt = null) else it } }
+        change { pages -> pages.map { if (it.id == id) it.copy(keptAt = null) else it } }
         removeFiles(id)
     }
 
@@ -831,7 +830,7 @@ class OpenPagesStore(
         val activeSplit = activePage?.let { splitContaining(it.id) }
         for (page in gone) recordClosed(page, reason)
         val nextSplits = _splits.value.filterNot { it.firstId in goneIds || it.secondId in goneIds }
-        change(splits = nextSplits, immediate = true) { pages ->
+        change(splits = nextSplits) { pages ->
             pages.filterNot { it.id in goneIds }.map { page ->
                 var openerId = page.openerId
                 var hops = 0
@@ -999,7 +998,7 @@ class OpenPagesStore(
 
     private fun change(
         splits: List<OpenSplit> = _splits.value,
-        immediate: Boolean = false,
+        immediate: Boolean = true,
         transform: (List<OpenPage>) -> List<OpenPage>,
     ) {
         synchronized(this) {
@@ -1008,7 +1007,7 @@ class OpenPagesStore(
             if (splits != _splits.value) _splits.value = splits
             unwritten.set(StoredPages(next, splits))
         }
-        // Commit tab membership and addresses before returning to the caller.
+        // Only title changes may wait. Startup expiry relies on both recency and split membership.
         if (immediate) writeNow() else disk.execute(::writeNow)
     }
 

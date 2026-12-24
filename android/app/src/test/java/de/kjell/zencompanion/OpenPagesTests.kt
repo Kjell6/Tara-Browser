@@ -80,6 +80,24 @@ class OpenPagesTests {
     }
 
     @Test
+    fun expirySeesRecentUseAndSeparatedTabsEvenIfTheWriterNeverRuns() {
+        val pages = OpenPagesStore(folder.root, now = { clock }, disk = { _ -> })
+        val first = pages.open(a)
+        val second = pages.open(b)
+        pages.promote { exit }
+        clock += 1000
+        pages.activate(first.id)
+        assertEquals(clock, store().page(first.id)?.lastUsedAt)
+        val split = requireNotNull(pages.makeSplit(first.id, second.id))
+        assertEquals(1, store().tabs().size)
+        pages.separateSplit(split.id)
+        assertEquals(2, store().tabs().size)
+        clock += 1000
+        pages.endSession { exit }
+        assertEquals(clock, store().lastUsedPage()?.lastUsedAt)
+    }
+
+    @Test
     fun leavingRetriesAFailedWriteWithoutAnotherTabChange() {
         val dir = folder.newFile()
         val pages = store(dir)
