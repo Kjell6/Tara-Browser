@@ -17,8 +17,9 @@ struct SettingsSheet: View {
     /// Called right after the user picks the essentials-per-row count, so the
     /// start-page grid re-renders immediately instead of on dismissal.
     var onEssentialsColumnsChange: (EssentialsColumns) -> Void = { _ in }
-    /// Starts setting up Desktop Sync from the signed-out account row.
-    var onSignIn: () -> Void = {}
+    /// Starts setting up Desktop Sync: from the signed-out account row, or
+    /// with the browser to switch to.
+    var onSignIn: (DesktopBrowser?) -> Void = { _ in }
     /// The About row asked for the onboarding. The caller brings it up once
     /// this sheet is gone; it leaves every stored setting and flag alone.
     var onReplayOnboarding: () -> Void = {}
@@ -100,10 +101,14 @@ struct SettingsSheet: View {
 
     // MARK: Account
 
-    /// The address, or the browser for a sync with no account behind it.
-    private func accountName(_ account: AccountSnapshot) -> String {
-        if account.isDemo { return String(localized: "demo.account_name") }
-        return account.browser.usesMozillaAccount ? account.email : account.browser.name
+    private func accountTitle(_ account: AccountSnapshot) -> String {
+        account.isDemo ? String(localized: "demo.account_name") : account.browser.name
+    }
+
+    /// The address, or how a sync with no account behind it is connected.
+    private func accountDetail(_ account: AccountSnapshot) -> String {
+        if account.isDemo { return String(localized: "demo.account_caption") }
+        return account.browser.usesMozillaAccount ? account.email : DesktopSyncText.connection
     }
 
     private func signOutKey(_ account: AccountSnapshot?, demo: String, signOut: String, disconnect: String) -> LocalizedStringKey {
@@ -111,24 +116,22 @@ struct SettingsSheet: View {
         return LocalizedStringKey(account?.browser.usesMozillaAccount == false ? disconnect : signOut)
     }
 
-    /// Email, browser and demo caption on a lift card.
+    /// The connected browser, large, and the account behind it.
     private func accountBadge(_ account: AccountSnapshot) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: "person.crop.circle")
-                .font(.system(size: 16, weight: .semibold))
+            Image(systemName: account.isDemo ? "person.crop.circle" : "laptopcomputer")
+                .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(Palette.ink(scheme).opacity(0.6))
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(accountName(account))
-                    .zenFont(16, weight: .medium, design: .rounded)
+                Text(verbatim: accountTitle(account))
+                    .zenFont(20, weight: .bold, design: .rounded)
                     .foregroundStyle(Palette.ink(scheme))
+                Text(verbatim: accountDetail(account))
+                    .zenFont(14, design: .rounded)
+                    .foregroundStyle(Palette.ink(scheme).opacity(0.7))
                     .lineLimit(2)
                     .minimumScaleFactor(0.8)
-                if account.isDemo || account.browser.usesMozillaAccount {
-                    (account.isDemo ? Text("demo.account_caption") : Text(verbatim: account.browser.name))
-                        .zenFont(12, design: .rounded)
-                        .foregroundStyle(Palette.ink(scheme).opacity(0.5))
-                }
             }
 
             Spacer(minLength: 0)
@@ -142,15 +145,7 @@ struct SettingsSheet: View {
     /// Signed out the account card is one row that starts setting up Desktop
     /// Sync, where the email and sign-out would be.
     private var signInCard: some View {
-        Button {
-            // The settings sheet has to be gone before the sign-in sheet can
-            // come up: one sheet at a time from the same screen.
-            dismiss()
-            Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(300))
-                onSignIn()
-            }
-        } label: {
+        Button { startSetup(nil) } label: {
             HStack(spacing: 12) {
                 Image(systemName: "person.crop.circle")
                     .font(.system(size: 16, weight: .semibold))
@@ -170,6 +165,51 @@ struct SettingsSheet: View {
         }
         .buttonStyle(PressedButtonStyle())
         .groupedCard(scheme)
+    }
+
+    /// The settings sheet has to be gone before the sign-in sheet can come up:
+    /// one sheet at a time from the same screen.
+    private func startSetup(_ browser: DesktopBrowser?) {
+        dismiss()
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(300))
+            onSignIn(browser)
+        }
+    }
+
+    /// The other browsers, last on the page. Tapping one opens its own setup;
+    /// the connected browser stays until that is done.
+    private func switchSection(_ account: AccountSnapshot) -> some View {
+        SettingsSection(title: "settings.switch_browser", scheme: scheme) {
+            VStack(alignment: .leading, spacing: 8) {
+                VStack(spacing: 0) {
+                    ForEach(DesktopBrowser.allCases.filter { $0 != account.browser }) { browser in
+                        if browser != DesktopBrowser.allCases.first(where: { $0 != account.browser }) {
+                            SettingsHairline(scheme: scheme)
+                        }
+                        Button { startSetup(browser) } label: {
+                            SettingsRow(
+                                title: "settings.switch_browser.to \(browser.name)",
+                                systemImage: "arrow.left.arrow.right",
+                                scheme: scheme,
+                                subtitle: "\(DesktopSyncText.howToConnect(browser))"
+                            ) {
+                                SettingsChevron(scheme: scheme)
+                            }
+                        }
+                        .buttonStyle(PressedButtonStyle())
+                        .accessibilityIdentifier("switch-to-\(browser.rawValue)")
+                    }
+                }
+                .groupedCard(scheme)
+
+                Text("settings.switch_browser.note \(account.browser.name)")
+                    .zenFont(14, design: .rounded)
+                    .foregroundStyle(Palette.ink(scheme).opacity(0.7))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 4)
+            }
+        }
     }
 
     /// The destructive action, square on its own card.
@@ -193,7 +233,7 @@ struct SettingsSheet: View {
         .accessibilityLabel(Text(signOutKey(account, demo: "demo.exit", signOut: "home.sign_out", disconnect: "home.disconnect")))
     }
 
-    /// Email on the left, the destructive action as a compact card beside it.
+    /// The browser on the left, the destructive action as a compact card beside it.
     /// Signed out both make way for the sign-in row.
     private var accountCard: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -406,6 +446,8 @@ struct SettingsSheet: View {
                     .groupedCard(scheme)
                 }
             }
+
+            if let account, !account.isDemo { switchSection(account) }
         }
         // On this page, not on the root behind it: the destructive card lives
         // here, and a dialog raised from the root would show behind this page.

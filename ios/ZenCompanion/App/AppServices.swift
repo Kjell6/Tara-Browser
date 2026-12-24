@@ -278,7 +278,13 @@ struct LiveAccountSession: AccountSessioning {
 
 @MainActor
 protocol SessionSigningOut {
-    func signOut()
+    /// Quiet when another account takes over at once: the app is not signed
+    /// out then, and nothing may treat it so.
+    func signOut(announces: Bool)
+}
+
+extension SessionSigningOut {
+    func signOut() { signOut(announces: true) }
 }
 
 struct LiveSessionSigningOut: SessionSigningOut {
@@ -312,7 +318,7 @@ struct LiveSessionSigningOut: SessionSigningOut {
         self.notifications = notifications
     }
 
-    func signOut() {
+    func signOut(announces: Bool) {
         // The session that is leaving, captured before the account goes: its
         // reset must clear only this account's state, never a sign-in that
         // lands while the reset is queued.
@@ -335,7 +341,7 @@ struct LiveSessionSigningOut: SessionSigningOut {
         // nothing of them waits on a save that may not come.
         pages().writeKeptPages()
         history().saveNow()
-        notifications.post(name: .zenCompanionSignedOut, object: nil)
+        if announces { notifications.post(name: .zenCompanionSignedOut, object: nil) }
     }
 
     @MainActor

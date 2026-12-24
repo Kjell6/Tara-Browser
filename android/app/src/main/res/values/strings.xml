@@ -642,10 +642,14 @@
     <!-- Desktop Sync: which browser, then how to connect Ardia -->
     <string name="desktop_sync_title">Desktop Sync</string>
     <string name="desktop_sync_pick_title">Which browser do you use on your computer?</string>
-    <string name="desktop_sync_pick_note">Tara Browser syncs with one browser at a time. To change it later, disconnect in Settings first.</string>
+    <string name="desktop_sync_pick_note">Tara Browser syncs with one browser at a time. You can switch later in Settings.</string>
     <string name="desktop_sync_zen_subtitle">Sign in with your Mozilla account</string>
     <string name="desktop_sync_ardia_subtitle">Connect with your sync folder and recovery phrase</string>
     <string name="settings_desktop_sync_subtitle">Sync with Zen or Ardia on your computer.</string>
+    <string name="settings_account_ardia">Connected through your sync folder</string>
+    <string name="settings_switch_browser">Switch Browser</string>
+    <string name="settings_switch_browser_to">Switch to %1$s</string>
+    <string name="settings_switch_browser_note">%1$s stays connected until the other browser is set up. Nothing changes on your computer.</string>
     <string name="settings_desktop_sync_connected">Connected with %1$s</string>
     <string name="ardia_setup_intro">On your computer, open Ardia’s Settings › General › Sync and turn sync on. Then choose Connect Another Device and Show Words.</string>
     <string name="ardia_setup_folder">Sync folder</string>

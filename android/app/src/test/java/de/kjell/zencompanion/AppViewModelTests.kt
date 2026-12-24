@@ -39,6 +39,7 @@ import de.kjell.zencompanion.ui.LoginCompleter
 import de.kjell.zencompanion.ui.PreferencesRepository
 import de.kjell.zencompanion.ui.PreferencesState
 import androidx.lifecycle.viewModelScope
+import de.kjell.zencompanion.sync.DesktopBrowser
 import de.kjell.zencompanion.ui.screens.FxAWebLogin
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -224,6 +225,24 @@ class AppViewModelTests {
         assertNull(vm.session.value)
         assertEquals(R.string.session_expired, vm.sessionNotice.value)
         assertFalse(AccountStore.isSignedIn(context))
+    }
+
+    /** Switching browsers: the new account takes over, and nothing hears of a sign-out. */
+    @Test
+    fun completeSignInReplacesAnotherAccount() = runTest(mainDispatcherRule.testDispatcher) {
+        val vm = newViewModel()
+        vm.completeSignIn(
+            AccountStore.AccountSnapshot("", "old", "", "", browser = DesktopBrowser.ARDIA, ardiaEntropyHex = "00".repeat(32)),
+        )
+        advanceUntilIdle()
+        assertEquals("old", vm.session.value?.uid)
+
+        vm.completeSignIn(snapshot())
+        advanceUntilIdle()
+
+        assertEquals(snapshot().uid, vm.session.value?.uid)
+        assertEquals(DesktopBrowser.ZEN, AccountStore.load(context)?.browser)
+        assertEquals(snapshot().uid, AccountStore.load(context)?.uid)
     }
 
     /**

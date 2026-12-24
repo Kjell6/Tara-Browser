@@ -1915,7 +1915,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tara Browser syncs with one browser at a time. To change it later, disconnect in Settings first."
+            "value": "Tara Browser syncs with one browser at a time. You can switch later in Settings."
           }
         }
       }
@@ -1938,6 +1938,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "Desktop Sync"
+          }
+        }
+      }
+    },
+    "settings.account.ardia": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connected through your sync folder"
+          }
+        }
+      }
+    },
+    "settings.switch_browser": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch Browser"
+          }
+        }
+      }
+    },
+    "settings.switch_browser.note %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ stays connected until the other browser is set up. Nothing changes on your computer."
+          }
+        }
+      }
+    },
+    "settings.switch_browser.to %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch to %@"
           }
         }
       }

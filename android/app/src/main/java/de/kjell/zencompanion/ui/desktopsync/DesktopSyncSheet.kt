@@ -67,13 +67,15 @@ import de.kjell.zencompanion.ui.theme.ZenSheetTopBar
 
 /**
  * Setting up Desktop Sync: which browser runs on the computer, then that
- * browser's own way in. One browser at a time, so this only comes up while none
- * is connected. Zen's sign-in is a web page with a sheet of its own.
+ * browser's own way in. Switching from Settings starts at the other browser's way
+ * in; the connected one goes once that is done. Zen's sign-in is a web page with a sheet of its own.
  *
  * Port of `DesktopSyncSheet.swift` and `ArdiaSetupView.swift`.
  */
 @Composable
 fun DesktopSyncSheet(
+    /** The browser to set up; null asks for it first. */
+    browser: DesktopBrowser? = null,
     onZen: () -> Unit,
     /** Stores the finished Ardia account; throws when that fails. */
     onConnected: (AccountStore.AccountSnapshot) -> Unit,
@@ -86,7 +88,9 @@ fun DesktopSyncSheet(
         },
     )
     val state by model.state.collectAsState()
-    var showsArdia by rememberSaveable { mutableStateOf(false) }
+    var showsArdia by rememberSaveable { mutableStateOf(browser == DesktopBrowser.ARDIA) }
+    // The setup is the sheet's first page: there is no picker to go back to.
+    val startsAtSetup = browser != null
 
     fun close() {
         model.close()
@@ -96,18 +100,19 @@ fun DesktopSyncSheet(
     ZenSheet(
         onDismiss = ::close,
         skipPartiallyExpanded = true,
-        dismissOnBackPress = !showsArdia,
+        dismissOnBackPress = !showsArdia || startsAtSetup && !state.isConnecting,
         dismissible = !state.isConnecting,
     ) {
-        BackHandler(enabled = showsArdia) {
+        BackHandler(enabled = showsArdia && (!startsAtSetup || state.isConnecting)) {
             if (state.isConnecting) model.cancel() else showsArdia = false
         }
         Column(Modifier.settingsSheetPage()) {
             if (showsArdia) {
                 ZenSheetTopBar(
                     title = DesktopBrowser.ARDIA.displayName,
-                    onClose = null,
-                    onBack = { if (state.isConnecting) model.cancel() else showsArdia = false },
+                    onClose = ({ if (state.isConnecting) model.cancel() else close() }).takeIf { startsAtSetup },
+                    onBack = ({ if (state.isConnecting) model.cancel() else showsArdia = false })
+                        .takeUnless { startsAtSetup },
                 )
                 ArdiaSetupPage(
                     state = state,

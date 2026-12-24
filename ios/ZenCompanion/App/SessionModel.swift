@@ -9,6 +9,8 @@ import Observation
 final class SessionModel {
     var account: AccountSnapshot?
     var showDesktopSync = false
+    /// The browser the reader wants to switch to; nil lets them pick one.
+    private(set) var setupBrowser: DesktopBrowser?
     var showSignInHelp = false
     /// Explains an automatic sign-out in the signed-out home's sign-in card
     /// (e.g. the Mozilla account password changed on another device).
@@ -92,8 +94,15 @@ final class SessionModel {
     /// state when the secret could not be persisted securely: the message
     /// comes back instead, so the sign-in sheet can show it and stay open.
     /// Nil means the session is saved and the app is signed in.
+    ///
+    /// The app holds one account. Switching browsers keeps the old one until
+    /// this moment, so a setup that is given up changes nothing.
     @discardableResult
     func completeSignIn(_ snapshot: AccountSnapshot) -> String? {
+        if let account, account.uid != snapshot.uid {
+            signerOut.signOut(announces: false)
+            signedOut()
+        }
         do {
             try accounts.save(snapshot)
             account = snapshot
@@ -153,7 +162,8 @@ final class SessionModel {
         pendingWidgetLink = nil
     }
 
-    func presentSignIn() {
+    func presentSignIn(_ browser: DesktopBrowser? = nil) {
+        setupBrowser = browser
         showDesktopSync = true
     }
 

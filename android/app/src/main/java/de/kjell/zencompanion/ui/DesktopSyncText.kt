@@ -31,6 +31,13 @@ internal object DesktopSyncText {
     private fun pick(@StringRes zen: Int, @StringRes ardia: Int): String =
         stringResource(pick(LocalDesktopBrowser.current, zen, ardia))
 
+    /** Stands in for the address of a sync without an account. */
+    @StringRes
+    fun connection(browser: DesktopBrowser): Int? = when (browser) {
+        DesktopBrowser.ZEN -> null
+        DesktopBrowser.ARDIA -> R.string.settings_account_ardia
+    }
+
     @Composable
     fun disclaimer(browser: DesktopBrowser? = LocalDesktopBrowser.current): String = stringResource(
         when (browser) {

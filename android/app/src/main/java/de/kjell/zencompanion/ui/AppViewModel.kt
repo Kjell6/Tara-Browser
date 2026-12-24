@@ -577,9 +577,23 @@ class AppViewModel(
      * Persists the session before entering the signed-in state. A storage
      * failure throws [SyncError.StorageUnavailable] so a real sign-in never
      * leaves a phantom in-memory session.
+     *
+     * The app holds one account. Switching browsers keeps the old one until
+     * this moment, so a setup that is given up changes nothing.
      */
     fun completeSignIn(snapshot: AccountStore.AccountSnapshot) {
-        AccountStore.save(appContext, snapshot)
+        val replaces = _session.value?.let { it.uid != snapshot.uid } == true
+        if (replaces) {
+            // Without the sign-out event: another account takes over at once.
+            endAccount()
+            _session.value = null
+        }
+        try {
+            AccountStore.save(appContext, snapshot)
+        } catch (e: SyncError.StorageUnavailable) {
+            if (replaces) AppEvents.emitSignedOut()
+            throw e
+        }
         SnapshotCache.invalidateMemory()
         _session.value = snapshot
         _sessionNotice.value = null
@@ -640,6 +654,12 @@ class AppViewModel(
     }
 
     fun signOut() {
+        endAccount()
+        AppEvents.emitSignedOut()
+    }
+
+    /** Clears everything that belongs to the account. */
+    private fun endAccount() {
         // Arrivals already polled belong to the account that is leaving: bump
         // synchronously, before anything suspends, so the screen drops them.
         receivedTabsGeneration++
@@ -692,7 +712,6 @@ class AppViewModel(
                 }
             }
         }
-        AppEvents.emitSignedOut()
     }
 
     /**

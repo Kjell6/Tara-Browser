@@ -422,5 +422,5 @@ private final class BookmarksTestSearchEngine: SearchEngineProviding {
 private final class BookmarksTestSignerOut: SessionSigningOut {
     nonisolated init() {}
 
-    func signOut() {}
+    func signOut(announces: Bool) {}
 }

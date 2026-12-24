@@ -23,6 +23,11 @@ enum DesktopSyncText {
         }
     }
 
+    /// Stands in for the address of a sync without an account.
+    static var connection: String {
+        pick(zen: "", ardia: String(localized: "settings.account.ardia"))
+    }
+
     static func disclaimer(for browser: DesktopBrowser?) -> String {
         switch browser {
         case .zen: String(localized: "affiliation.disclaimer \(AppBrand.name)")

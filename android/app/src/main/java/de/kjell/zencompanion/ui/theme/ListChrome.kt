@@ -9,6 +9,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemColors
 import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -32,6 +33,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -185,11 +187,13 @@ internal fun ZenListItem(
     colors: ListItemColors = zenListItemColors(),
     /** Page titles and addresses: one line each, cut with an ellipsis. */
     singleLine: Boolean = false,
+    /** A row that names what its page is about stands out from the others. */
+    headlineStyle: TextStyle? = null,
 ) {
     val maxLines = if (singleLine) 1 else Int.MAX_VALUE
     val overflow = if (singleLine) TextOverflow.Ellipsis else TextOverflow.Clip
     val label: @Composable () -> Unit = {
-        Text(text = headline, maxLines = maxLines, overflow = overflow)
+        Text(text = headline, maxLines = maxLines, overflow = overflow, style = headlineStyle ?: LocalTextStyle.current)
     }
     val supporting: (@Composable () -> Unit)? = supportingText?.let { line ->
         { Text(text = line, maxLines = maxLines, overflow = overflow) }

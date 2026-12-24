@@ -252,5 +252,5 @@ private final class FakeSignerOut: SessionSigningOut {
 
     private(set) var signOutCount = 0
 
-    func signOut() { signOutCount += 1 }
+    func signOut(announces: Bool) { signOutCount += 1 }
 }

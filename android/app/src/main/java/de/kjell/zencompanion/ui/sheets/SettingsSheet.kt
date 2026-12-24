@@ -47,6 +47,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.material.icons.outlined.LaptopMac
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -134,7 +136,8 @@ fun SettingsSheet(
     normalTabsCapability: ZenSpaces.NormalTabsCapability,
     /** The synced spaces, for the Essentials page's Zen preview and its containers. */
     snapshot: ZenSpaces.ZenSnapshot,
-    onSignIn: () -> Unit,
+    /** Sets up Desktop Sync, with the browser to switch to if one is connected. */
+    onSignIn: (DesktopBrowser?) -> Unit,
     onSetSearchEngine: (SearchEngine) -> Unit,
     onAddSearchEngine: (String, String) -> SearchEngineValidation?,
     onDeleteSearchEngine: (String) -> Unit,
@@ -478,7 +481,7 @@ private fun SettingsTopBar(
 }
 
 /**
- * Email on the left, the destructive action as a compact icon button beside it.
+ * The browser on the left, the destructive action as a compact icon button beside it.
  * Signed out, one row that starts the sign-in flow in their place.
  */
 @Composable
@@ -522,21 +525,19 @@ private fun SettingsAccountCard(
     ) {
         ZenListGroup(modifier = Modifier.weight(1f)) {
             ZenListItem(
-                // The address, or the browser for a sync with no account
-                // behind it.
                 headline = when {
                     isDemo -> stringResource(R.string.demo_account_name)
-                    browser?.usesMozillaAccount == false -> browser.displayName
-                    else -> email.orEmpty()
+                    else -> (browser ?: DesktopBrowser.ZEN).displayName
                 },
+                headlineStyle = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                // The address, or how a sync with no account is connected.
                 supportingText = when {
                     isDemo -> stringResource(R.string.demo_account_caption)
-                    browser?.usesMozillaAccount == true -> browser.displayName
-                    else -> null
+                    else -> browser?.let(DesktopSyncText::connection)?.let { stringResource(it) } ?: email.orEmpty()
                 },
                 leadingContent = {
                     Icon(
-                        imageVector = Icons.Outlined.Person,
+                        imageVector = if (isDemo) Icons.Outlined.Person else Icons.Outlined.LaptopMac,
                         contentDescription = null,
                     )
                 },
@@ -645,7 +646,7 @@ private fun SettingsDesktopSyncBody(
     isDemo: Boolean,
     preferences: PreferencesState,
     normalTabsCapability: ZenSpaces.NormalTabsCapability,
-    onSignIn: () -> Unit,
+    onSignIn: (DesktopBrowser?) -> Unit,
     onSignOut: () -> Unit,
     onSetSaveKind: (SaveKind) -> Unit,
     onSetBookmarkSourceEnabled: (BookmarksSource, Boolean) -> Unit,
@@ -660,7 +661,7 @@ private fun SettingsDesktopSyncBody(
             signedIn = signedIn,
             email = email,
             isDemo = isDemo,
-            onSignIn = onSignIn,
+            onSignIn = { onSignIn(null) },
             onSignOut = onSignOut,
         )
         // The not-affiliated note as a segment of its own under the account,
@@ -764,6 +765,39 @@ private fun SettingsDesktopSyncBody(
                 )
             }
         }
+
+        if (!isDemo) SettingsSwitchBrowser(onSwitch = onSignIn)
+    }
+}
+
+/**
+ * The other browsers, last on the page. Tapping one opens its own setup; the
+ * connected browser stays until that is done.
+ */
+@Composable
+private fun SettingsSwitchBrowser(onSwitch: (DesktopBrowser) -> Unit) {
+    val connected = LocalDesktopBrowser.current ?: return
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SettingsSectionLabel(stringResource(R.string.settings_switch_browser))
+        ZenListGroup {
+            DesktopBrowser.entries.filter { it != connected }.forEach { browser ->
+                ZenListItem(
+                    headline = stringResource(R.string.settings_switch_browser_to, browser.displayName),
+                    supportingText = stringResource(DesktopSyncText.howToConnect(browser)),
+                    onClick = { onSwitch(browser) },
+                    leadingContent = { Icon(Icons.Outlined.SwapHoriz, contentDescription = null) },
+                    trailingContent = {
+                        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null)
+                    },
+                )
+            }
+        }
+        Text(
+            text = stringResource(R.string.settings_switch_browser_note, connected.displayName),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp),
+        )
     }
 }
 

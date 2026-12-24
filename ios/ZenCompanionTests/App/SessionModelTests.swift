@@ -84,6 +84,33 @@ final class SessionModelTests: XCTestCase {
         XCTAssertNil(accounts.stored)
     }
 
+    /// Switching browsers: the old account ends once the new one is there,
+    /// and nothing hears of a sign-out.
+    func testCompleteSignInReplacesAnotherAccount() {
+        let accounts = FakeAccountSession()
+        accounts.stored = ZenCompanion.AccountSnapshot(email: "", uid: "old", sessionTokenHex: "", kBHex: "", browser: .ardia)
+        let signer = FakeSessionSignerOut()
+        let model = SessionModel(
+            accounts: accounts,
+            spaces: FakeSessionSpaces(),
+            preferences: FakePreferences(),
+            haptics: FakeSessionHaptics(),
+            signerOut: signer,
+            defaultBrowser: .forTests
+        )
+        model.presentSignIn(.zen)
+        XCTAssertEqual(model.setupBrowser, .zen)
+        XCTAssertEqual(signer.announced, [], "opening the setup ends nothing")
+
+        XCTAssertNil(model.completeSignIn(snapshot()))
+        XCTAssertEqual(signer.announced, [false])
+        XCTAssertEqual(model.account?.uid, "u1")
+        XCTAssertEqual(accounts.stored?.uid, "u1")
+
+        model.completeSignIn(snapshot())
+        XCTAssertEqual(signer.signOutCount, 1, "the same account again replaces nothing")
+    }
+
     func testReloadIfSignedOutShowsAStoredSessionTheScreenMissed() {
         let accounts = FakeAccountSession()
         let model = SessionModel(
@@ -577,7 +604,11 @@ private final class FakeSessionHaptics: HapticsPlaying {
 @MainActor
 private final class FakeSessionSignerOut: SessionSigningOut {
     private(set) var signOutCount = 0
-    func signOut() { signOutCount += 1 }
+    private(set) var announced: [Bool] = []
+    func signOut(announces: Bool) {
+        signOutCount += 1
+        announced.append(announces)
+    }
 }
 
 private actor ResetRecorder {
