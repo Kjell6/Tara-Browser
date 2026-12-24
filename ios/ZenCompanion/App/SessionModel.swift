@@ -9,8 +9,6 @@ import Observation
 final class SessionModel {
     var account: AccountSnapshot?
     var showDesktopSync = false
-    /// The browser the reader wants to switch to; nil lets them pick one.
-    private(set) var setupBrowser: DesktopBrowser?
     var showSignInHelp = false
     /// Explains an automatic sign-out in the signed-out home's sign-in card
     /// (e.g. the Mozilla account password changed on another device).
@@ -162,8 +160,7 @@ final class SessionModel {
         pendingWidgetLink = nil
     }
 
-    func presentSignIn(_ browser: DesktopBrowser? = nil) {
-        setupBrowser = browser
+    func presentSignIn() {
         showDesktopSync = true
     }
 

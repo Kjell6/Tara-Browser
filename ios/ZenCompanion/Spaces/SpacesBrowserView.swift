@@ -21,7 +21,7 @@ struct SpacesBrowserView: View {
     var incomingWidgetLink: WidgetLink? = nil
     var onConsumeWidgetLink: () -> Void = {}
     /// Starts the existing Mozilla sign-in flow from the signed-out card.
-    var onPresentSignIn: (DesktopBrowser?) -> Void = { _ in }
+    var onPresentSignIn: () -> Void = {}
     /// The sign-in help sheet under the card.
     var onPresentSignInHelp: () -> Void = {}
     /// The hidden demo unlock behind the card's app mark and title.
@@ -122,7 +122,7 @@ struct SpacesBrowserView: View {
         onConsumeIncomingLink: @escaping (URL) -> Void = { _ in },
         incomingWidgetLink: WidgetLink? = nil,
         onConsumeWidgetLink: @escaping () -> Void = {},
-        onPresentSignIn: @escaping (DesktopBrowser?) -> Void = { _ in },
+        onPresentSignIn: @escaping () -> Void = {},
         onPresentSignInHelp: @escaping () -> Void = {},
         onDemoTap: @escaping () -> Void = {},
         isCovered: Bool = false,
@@ -688,7 +688,7 @@ struct SpacesBrowserView: View {
                     normalTabsCapability: model.snapshot.normalTabsCapability,
                     snapshot: model.snapshot,
                     onEssentialsColumnsChange: { model.setEssentialsColumns($0) },
-                    onSignIn: { onPresentSignIn($0) },
+                    onSignIn: { onPresentSignIn() },
                     onReplayOnboarding: { replayOnboardingAfterSettings = true },
                     onSignOutConfirmed: { signOutAfterSettings = $0 }
                 )
@@ -1283,7 +1283,7 @@ struct SpacesBrowserView: View {
                     .padding(.top, 6)
             }
 
-            Button { onPresentSignIn(nil) } label: {
+            Button { onPresentSignIn() } label: {
                 Text("signedout.sign_in")
                     .zenFont(15, weight: .semibold, design: .rounded)
                     .lineLimit(1)

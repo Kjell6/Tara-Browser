@@ -67,15 +67,14 @@ import de.kjell.zencompanion.ui.theme.ZenSheetTopBar
 
 /**
  * Setting up Desktop Sync: which browser runs on the computer, then that
- * browser's own way in. Switching from Settings starts at the other browser's way
- * in; the connected one goes once that is done. Zen's sign-in is a web page with a sheet of its own.
+ * browser's own way in. Also where Settings switches to another one; the connected
+ * browser goes once that one is set up. Zen's sign-in is a web page with a sheet of its own.
  *
  * Port of `DesktopSyncSheet.swift` and `ArdiaSetupView.swift`.
  */
 @Composable
 fun DesktopSyncSheet(
-    /** The browser to set up; null asks for it first. */
-    browser: DesktopBrowser? = null,
+    connected: DesktopBrowser?,
     onZen: () -> Unit,
     /** Stores the finished Ardia account; throws when that fails. */
     onConnected: (AccountStore.AccountSnapshot) -> Unit,
@@ -88,9 +87,7 @@ fun DesktopSyncSheet(
         },
     )
     val state by model.state.collectAsState()
-    var showsArdia by rememberSaveable { mutableStateOf(browser == DesktopBrowser.ARDIA) }
-    // The setup is the sheet's first page: there is no picker to go back to.
-    val startsAtSetup = browser != null
+    var showsArdia by rememberSaveable { mutableStateOf(false) }
 
     fun close() {
         model.close()
@@ -100,19 +97,18 @@ fun DesktopSyncSheet(
     ZenSheet(
         onDismiss = ::close,
         skipPartiallyExpanded = true,
-        dismissOnBackPress = !showsArdia || startsAtSetup && !state.isConnecting,
+        dismissOnBackPress = !showsArdia,
         dismissible = !state.isConnecting,
     ) {
-        BackHandler(enabled = showsArdia && (!startsAtSetup || state.isConnecting)) {
+        BackHandler(enabled = showsArdia) {
             if (state.isConnecting) model.cancel() else showsArdia = false
         }
         Column(Modifier.settingsSheetPage()) {
             if (showsArdia) {
                 ZenSheetTopBar(
                     title = DesktopBrowser.ARDIA.displayName,
-                    onClose = ({ if (state.isConnecting) model.cancel() else close() }).takeIf { startsAtSetup },
-                    onBack = ({ if (state.isConnecting) model.cancel() else showsArdia = false })
-                        .takeUnless { startsAtSetup },
+                    onClose = null,
+                    onBack = { if (state.isConnecting) model.cancel() else showsArdia = false },
                 )
                 ArdiaSetupPage(
                     state = state,
@@ -128,6 +124,7 @@ fun DesktopSyncSheet(
             } else {
                 ZenSheetTopBar(title = stringResource(R.string.desktop_sync_title), onClose = ::close)
                 BrowserPicker(
+                    connected = connected,
                     onPick = {
                         when (it) {
                             DesktopBrowser.ZEN -> onZen()
@@ -142,7 +139,11 @@ fun DesktopSyncSheet(
 }
 
 @Composable
-private fun BrowserPicker(onPick: (DesktopBrowser) -> Unit, modifier: Modifier = Modifier) {
+private fun BrowserPicker(
+    connected: DesktopBrowser?,
+    onPick: (DesktopBrowser) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -156,8 +157,10 @@ private fun BrowserPicker(onPick: (DesktopBrowser) -> Unit, modifier: Modifier =
             DesktopBrowser.entries.forEach { browser ->
                 ZenListItem(
                     headline = browser.displayName,
-                    supportingText = stringResource(DesktopSyncText.howToConnect(browser)),
-                    onClick = { onPick(browser) },
+                    supportingText = stringResource(
+                        if (browser == connected) R.string.desktop_sync_connected else DesktopSyncText.howToConnect(browser),
+                    ),
+                    onClick = { onPick(browser) }.takeIf { browser != connected },
                     leadingContent = {
                         Icon(
                             if (browser.usesMozillaAccount) Icons.Outlined.Person else Icons.Outlined.Folder,
@@ -165,12 +168,22 @@ private fun BrowserPicker(onPick: (DesktopBrowser) -> Unit, modifier: Modifier =
                         )
                     },
                     trailingContent = {
-                        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null)
+                        if (browser == connected) {
+                            Icon(Icons.Outlined.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        } else {
+                            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null)
+                        }
                     },
                 )
             }
         }
-        Note(stringResource(R.string.desktop_sync_pick_note))
+        Note(
+            if (connected != null) {
+                stringResource(R.string.desktop_sync_switch_note, connected.displayName)
+            } else {
+                stringResource(R.string.desktop_sync_pick_note)
+            },
+        )
         Note(DesktopSyncText.disclaimer(null))
     }
 }

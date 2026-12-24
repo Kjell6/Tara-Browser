@@ -17,9 +17,8 @@ struct SettingsSheet: View {
     /// Called right after the user picks the essentials-per-row count, so the
     /// start-page grid re-renders immediately instead of on dismissal.
     var onEssentialsColumnsChange: (EssentialsColumns) -> Void = { _ in }
-    /// Starts setting up Desktop Sync: from the signed-out account row, or
-    /// with the browser to switch to.
-    var onSignIn: (DesktopBrowser?) -> Void = { _ in }
+    /// Opens the choice of desktop browser, to set up the first one or switch.
+    var onSignIn: () -> Void = {}
     /// The About row asked for the onboarding. The caller brings it up once
     /// this sheet is gone; it leaves every stored setting and flag alone.
     var onReplayOnboarding: () -> Void = {}
@@ -145,7 +144,7 @@ struct SettingsSheet: View {
     /// Signed out the account card is one row that starts setting up Desktop
     /// Sync, where the email and sign-out would be.
     private var signInCard: some View {
-        Button { startSetup(nil) } label: {
+        Button(action: startSetup) {
             HStack(spacing: 12) {
                 Image(systemName: "person.crop.circle")
                     .font(.system(size: 16, weight: .semibold))
@@ -169,47 +168,30 @@ struct SettingsSheet: View {
 
     /// The settings sheet has to be gone before the sign-in sheet can come up:
     /// one sheet at a time from the same screen.
-    private func startSetup(_ browser: DesktopBrowser?) {
+    private func startSetup() {
         dismiss()
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(300))
-            onSignIn(browser)
+            onSignIn()
         }
     }
 
-    /// The other browsers, last on the page. Tapping one opens its own setup;
-    /// the connected browser stays until that is done.
-    private func switchSection(_ account: AccountSnapshot) -> some View {
-        SettingsSection(title: "settings.switch_browser", scheme: scheme) {
-            VStack(alignment: .leading, spacing: 8) {
-                VStack(spacing: 0) {
-                    ForEach(DesktopBrowser.allCases.filter { $0 != account.browser }) { browser in
-                        if browser != DesktopBrowser.allCases.first(where: { $0 != account.browser }) {
-                            SettingsHairline(scheme: scheme)
-                        }
-                        Button { startSetup(browser) } label: {
-                            SettingsRow(
-                                title: "settings.switch_browser.to \(browser.name)",
-                                systemImage: "arrow.left.arrow.right",
-                                scheme: scheme,
-                                subtitle: "\(DesktopSyncText.howToConnect(browser))"
-                            ) {
-                                SettingsChevron(scheme: scheme)
-                            }
-                        }
-                        .buttonStyle(PressedButtonStyle())
-                        .accessibilityIdentifier("switch-to-\(browser.rawValue)")
-                    }
-                }
-                .groupedCard(scheme)
-
-                Text("settings.switch_browser.note \(account.browser.name)")
-                    .zenFont(14, design: .rounded)
-                    .foregroundStyle(Palette.ink(scheme).opacity(0.7))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 4)
+    /// Last on the page, and the same for every browser: it opens the choice
+    /// of all of them.
+    private var switchProviderRow: some View {
+        Button(action: startSetup) {
+            SettingsRow(
+                title: "settings.switch_provider",
+                systemImage: "arrow.left.arrow.right",
+                scheme: scheme,
+                subtitle: "settings.switch_provider.subtitle"
+            ) {
+                SettingsChevron(scheme: scheme)
             }
         }
+        .buttonStyle(PressedButtonStyle())
+        .groupedCard(scheme)
+        .accessibilityIdentifier("switch-provider")
     }
 
     /// The destructive action, square on its own card.
@@ -447,7 +429,7 @@ struct SettingsSheet: View {
                 }
             }
 
-            if let account, !account.isDemo { switchSection(account) }
+            if let account, !account.isDemo { switchProviderRow }
         }
         // On this page, not on the root behind it: the destructive card lives
         // here, and a dialog raised from the root would show behind this page.

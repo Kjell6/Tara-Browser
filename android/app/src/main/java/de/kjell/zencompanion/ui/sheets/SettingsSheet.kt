@@ -136,8 +136,8 @@ fun SettingsSheet(
     normalTabsCapability: ZenSpaces.NormalTabsCapability,
     /** The synced spaces, for the Essentials page's Zen preview and its containers. */
     snapshot: ZenSpaces.ZenSnapshot,
-    /** Sets up Desktop Sync, with the browser to switch to if one is connected. */
-    onSignIn: (DesktopBrowser?) -> Unit,
+    /** Opens the choice of desktop browser, to set up the first one or switch. */
+    onSignIn: () -> Unit,
     onSetSearchEngine: (SearchEngine) -> Unit,
     onAddSearchEngine: (String, String) -> SearchEngineValidation?,
     onDeleteSearchEngine: (String) -> Unit,
@@ -646,7 +646,7 @@ private fun SettingsDesktopSyncBody(
     isDemo: Boolean,
     preferences: PreferencesState,
     normalTabsCapability: ZenSpaces.NormalTabsCapability,
-    onSignIn: (DesktopBrowser?) -> Unit,
+    onSignIn: () -> Unit,
     onSignOut: () -> Unit,
     onSetSaveKind: (SaveKind) -> Unit,
     onSetBookmarkSourceEnabled: (BookmarksSource, Boolean) -> Unit,
@@ -661,7 +661,7 @@ private fun SettingsDesktopSyncBody(
             signedIn = signedIn,
             email = email,
             isDemo = isDemo,
-            onSignIn = { onSignIn(null) },
+            onSignIn = onSignIn,
             onSignOut = onSignOut,
         )
         // The not-affiliated note as a segment of its own under the account,
@@ -766,25 +766,13 @@ private fun SettingsDesktopSyncBody(
             }
         }
 
-        if (!isDemo) SettingsSwitchBrowser(onSwitch = onSignIn)
-    }
-}
-
-/**
- * The other browsers, last on the page. Tapping one opens its own setup; the
- * connected browser stays until that is done.
- */
-@Composable
-private fun SettingsSwitchBrowser(onSwitch: (DesktopBrowser) -> Unit) {
-    val connected = LocalDesktopBrowser.current ?: return
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SettingsSectionLabel(stringResource(R.string.settings_switch_browser))
-        ZenListGroup {
-            DesktopBrowser.entries.filter { it != connected }.forEach { browser ->
+        // Last, and the same for every browser: it opens the choice of all.
+        if (!isDemo) {
+            ZenListGroup {
                 ZenListItem(
-                    headline = stringResource(R.string.settings_switch_browser_to, browser.displayName),
-                    supportingText = stringResource(DesktopSyncText.howToConnect(browser)),
-                    onClick = { onSwitch(browser) },
+                    headline = stringResource(R.string.settings_switch_provider),
+                    supportingText = stringResource(R.string.settings_switch_provider_subtitle),
+                    onClick = onSignIn,
                     leadingContent = { Icon(Icons.Outlined.SwapHoriz, contentDescription = null) },
                     trailingContent = {
                         Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null)
@@ -792,15 +780,8 @@ private fun SettingsSwitchBrowser(onSwitch: (DesktopBrowser) -> Unit) {
                 )
             }
         }
-        Text(
-            text = stringResource(R.string.settings_switch_browser_note, connected.displayName),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 16.dp),
-        )
     }
 }
-
 
 @Composable
 private fun SettingsSaveKindCard(

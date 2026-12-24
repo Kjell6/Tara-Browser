@@ -96,7 +96,7 @@ struct HomeView: View {
             onConsumeIncomingLink: { model.consumePendingOpenURL($0) },
             incomingWidgetLink: model.pendingWidgetLink,
             onConsumeWidgetLink: { model.consumePendingWidgetLink() },
-            onPresentSignIn: { model.presentSignIn($0) },
+            onPresentSignIn: { model.presentSignIn() },
             onPresentSignInHelp: { model.presentSignInHelp() },
             onDemoTap: { model.registerDemoTap() },
             isCovered: showsOnboarding,
@@ -152,7 +152,7 @@ struct HomeView: View {
             // However the sheet closed: if a session got stored, show it now.
             model.reloadIfSignedOut()
         }) {
-            DesktopSyncSheet(browser: model.setupBrowser) { snap in
+            DesktopSyncSheet(connected: model.account?.browser) { snap in
                 model.completeSignIn(snap)
             }
             .presentationBackground(Palette.sheet(scheme))

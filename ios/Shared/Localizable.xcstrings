@@ -1953,35 +1953,46 @@
         }
       }
     },
-    "settings.switch_browser": {
+    "settings.switch_provider": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Switch Browser"
+            "value": "Switch Provider"
           }
         }
       }
     },
-    "settings.switch_browser.note %@": {
+    "desktop_sync.switch.note %@": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ stays connected until the other browser is set up. Nothing changes on your computer."
+            "value": "%@ stays connected until the other browser is set up."
           }
         }
       }
     },
-    "settings.switch_browser.to %@": {
+    "settings.switch_provider.subtitle": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Switch to %@"
+            "value": "Sync with another desktop browser"
+          }
+        }
+      }
+    },
+    "desktop_sync.connected": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connected"
           }
         }
       }
@@ -3619,7 +3630,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sync with Zen or Ardia on your computer."
+            "value": "Sync with the browser on your computer."
           }
         }
       }

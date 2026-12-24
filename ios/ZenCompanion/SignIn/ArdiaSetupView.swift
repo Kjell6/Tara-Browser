@@ -7,8 +7,6 @@ import UniformTypeIdentifiers
 struct ArdiaSetupView: View {
     var onSuccess: (AccountSnapshot) -> String?
     var onDone: () -> Void
-    /// Closes the sheet when this page is its first one.
-    var onCancel: (() -> Void)?
 
     @Environment(\.colorScheme) private var scheme
     @State private var model = ArdiaSetupModel()
@@ -64,11 +62,9 @@ struct ArdiaSetupView: View {
         .navigationBarBackButtonHidden(model.isConnecting)
         .interactiveDismissDisabled(model.isConnecting)
         .toolbar {
-            if model.isConnecting || onCancel != nil {
+            if model.isConnecting {
                 ToolbarItem(placement: .cancellationAction) {
-                    ToolbarIconButton(systemName: "xmark", accessibilityKey: "common.cancel") {
-                        if model.isConnecting { connecting?.cancel() } else { onCancel?() }
-                    }
+                    ToolbarIconButton(systemName: "xmark", accessibilityKey: "common.cancel") { connecting?.cancel() }
                 }
             }
         }
