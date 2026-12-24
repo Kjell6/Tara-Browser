@@ -47,6 +47,8 @@ enum BookmarksSyncError: LocalizedError, Equatable {
 struct BookmarkEditSession {
     private(set) var client: SyncClient
     private let renew: (SyncClient) async throws -> SyncClient
+    /// The sign-in this edit belongs to; another account never finishes it.
+    private let generation = AccountStore.currentGeneration
 
     init(
         client: SyncClient,
@@ -69,6 +71,7 @@ struct BookmarkEditSession {
         do {
             return try await request(client)
         } catch SyncError.unauthorized {
+            guard AccountStore.isCurrent(generation) else { throw SyncError.unauthorized }
             client = try await renew(client)
             return try await request(client)
         }

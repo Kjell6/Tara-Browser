@@ -69,6 +69,15 @@ final class PageTitleTests: XCTestCase {
         XCTAssertEqual(PageTitle.usable("שלום", url: page), "שלום")
     }
 
+    func testAnotherPortIsAnotherDocument() {
+        XCTAssertFalse(PageTitle.sameDocument(
+            URL(string: "http://localhost:3000/app"), URL(string: "http://localhost:8080/app")
+        ))
+        XCTAssertTrue(PageTitle.sameDocument(page, URL(string: page.absoluteString.replacingOccurrences(
+            of: "pin.example", with: "pin.example:443"
+        ))))
+    }
+
     func testPickDocumentTitlePrefersTheTabTitle() {
         XCTAssertEqual(PageTitle.pickDocumentTitle("Pinned Page\u{1e}Other", url: page), "Pinned Page")
         XCTAssertEqual(

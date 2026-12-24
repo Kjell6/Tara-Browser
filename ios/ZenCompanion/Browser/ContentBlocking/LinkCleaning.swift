@@ -220,6 +220,9 @@ struct LinkCleaner {
     }
 
     private var last: Cleaned?
+    /// Another page came after the cleaned one. A later visit to the same
+    /// address did not come from that link any more.
+    private var leftCleanedPage = false
     /// The original address the next load lets through as it is.
     private var passThrough: String?
 
@@ -240,6 +243,7 @@ struct LinkCleaner {
         guard let cleaned = LinkCleaning.clean(url),
               allowed(LinkCleaning.host(url)), allowed(LinkCleaning.host(cleaned)) else { return nil }
         last = Cleaned(original: url, cleaned: cleaned, at: now, unwrapped: LinkCleaning.unwraps(url))
+        leftCleanedPage = false
         return cleaned
     }
 
@@ -249,12 +253,19 @@ struct LinkCleaner {
     /// same page (its tracking parameters taken off), not a redirect link or
     /// AMP viewer, whose own load would leave the page.
     mutating func original(of current: String?, samePageOnly: Bool = false, allowed: (String?) -> Bool) -> String? {
-        guard let last, let current, Self.sameAddress(current, last.cleaned) else { return nil }
+        guard !leftCleanedPage, let last, let current, Self.sameAddress(current, last.cleaned) else { return nil }
         if samePageOnly, last.unwrapped { return nil }
         guard !(allowed(LinkCleaning.host(last.original)) && allowed(LinkCleaning.host(last.cleaned))) else { return nil }
         passThrough = last.original
         self.last = nil
         return last.original
+    }
+
+    /// A document started at `url`. `last` stays for the site that sends the
+    /// reader straight back; only the way back to the link ends here.
+    mutating func pageStarted(_ url: String) {
+        guard let last, !Self.sameAddress(url, last.cleaned) else { return }
+        leftCleanedPage = true
     }
 
     /// The cleaning just decided was not loaded: forget it, so a repeat is judged anew.

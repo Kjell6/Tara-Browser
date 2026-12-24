@@ -17,6 +17,8 @@ internal suspend fun fetchRemotePageTitle(url: String): String? =
 internal object PageTitleFetcher {
     private const val BYTE_LIMIT = 65_536
     private const val TIMEOUT_MS = 4_000
+    /** For the whole fetch, redirects included: [TIMEOUT_MS] starts over with every read. iOS: 6 s too. */
+    private const val DEADLINE_MS = 6_000L
     private const val MAX_REDIRECTS = 5
 
     /** A browser UA: many sites omit `<title>` for clients that do not look like a browser. */
@@ -25,7 +27,11 @@ internal object PageTitleFetcher {
 
     fun fetch(rawUrl: String): String? {
         var current = rawUrl.trim()
+        val end = System.nanoTime() + DEADLINE_MS * 1_000_000
+        /** What a connection or read may still take; null when the time is up. */
+        fun timeout(): Int? = ((end - System.nanoTime()) / 1_000_000).coerceAtMost(TIMEOUT_MS.toLong()).toInt().takeIf { it > 0 }
         repeat(MAX_REDIRECTS) {
+            val timeout = timeout() ?: return null
             val uri = runCatching { URI(current) }.getOrNull() ?: return null
             val scheme = uri.scheme?.lowercase()
             if (scheme != "http" && scheme != "https") return null
@@ -33,8 +39,8 @@ internal object PageTitleFetcher {
                 ?: return null
             try {
                 connection.instanceFollowRedirects = false
-                connection.connectTimeout = TIMEOUT_MS
-                connection.readTimeout = TIMEOUT_MS
+                connection.connectTimeout = timeout
+                connection.readTimeout = timeout
                 connection.setRequestProperty("User-Agent", USER_AGENT)
                 connection.setRequestProperty("Accept", "text/html,application/xhtml+xml")
                 connection.setRequestProperty("Accept-Language", java.util.Locale.getDefault().toLanguageTag())
@@ -54,7 +60,8 @@ internal object PageTitleFetcher {
                     val chunk = ByteArray(8_192)
                     while (buffer.size() < BYTE_LIMIT) {
                         val read = stream.read(chunk)
-                        if (read < 0) break
+                        // A title may be in what came so far.
+                        if (read < 0 || System.nanoTime() > end) break
                         buffer.write(chunk, 0, minOf(read, BYTE_LIMIT - buffer.size()))
                     }
                     buffer.toByteArray()

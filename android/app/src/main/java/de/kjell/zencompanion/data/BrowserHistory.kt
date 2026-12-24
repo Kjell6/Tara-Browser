@@ -88,10 +88,13 @@ internal fun withVisit(
  */
 internal fun cleanedHistory(visits: List<BrowserVisit>): List<BrowserVisit>? {
     val cleaned = mutableListOf<BrowserVisit>()
+    // Looked up, not searched: this runs over thousands of pages at launch.
+    val places = HashMap<String, Int>()
     visits.forEach { visit ->
         val address = historyAddress(visit.url) ?: return@forEach
-        val at = cleaned.indexOfFirst { it.url == address }
-        if (at < 0) {
+        val at = places[address]
+        if (at == null) {
+            places[address] = cleaned.size
             cleaned += visit.copy(url = address)
             return@forEach
         }

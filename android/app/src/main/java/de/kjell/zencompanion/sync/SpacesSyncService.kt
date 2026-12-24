@@ -1383,6 +1383,10 @@ object SpacesSyncService {
     private fun deleteTabSafe(client: SyncClient, id: String): String? {
         var kind: String? = null
         var fallbackMembers = emptyList<String>()
+        // What is left of each split the deleted tab was part of, kept across
+        // the retry: when the server stored a split's tombstone but not its
+        // parent, the fresh read no longer says which tab takes its place.
+        val collapsed = mutableMapOf<String, List<String>>()
         var lastFailure: PostOutcome = PostOutcome.Applied
         for (attempt in 0 until 2) {
             val read = client.getCollectionWithMetadata(collection)
@@ -1396,7 +1400,7 @@ object SpacesSyncService {
             val batch = if (kind == "split") {
                 unsplitBatch(id, fallbackMembers, incoming)
             } else {
-                tombstoneBatch(id, incoming)
+                tombstoneBatch(id, incoming, collapsed)
             }
             when (val outcome = client.postRecords(collection, batch, read.lastModified)) {
                 is PostOutcome.Applied -> return kind
@@ -1412,25 +1416,30 @@ object SpacesSyncService {
         is PostOutcome.Applied -> "applied"
     }
 
-    /** Tombstone + every semantic rewrite caused by removing [tabId]. */
-    private fun tombstoneBatch(tabId: String, incoming: List<IncomingCleartext>): List<JSONObject> {
+    /**
+     * Tombstone + every semantic rewrite caused by removing [tabId].
+     * [collapsed] comes in with the splits an earlier attempt collapsed; one
+     * that is still there is judged afresh.
+     */
+    private fun tombstoneBatch(
+        tabId: String,
+        incoming: List<IncomingCleartext>,
+        collapsed: MutableMap<String, List<String>>,
+    ): List<JSONObject> {
         val batch = mutableListOf(tombstoneRecord(tabId))
-        val collapsing = mutableListOf<Pair<String, List<String>>>()
         for (rec in incoming) {
             if (rec.id == tabId || rec.kind != "split") continue
+            collapsed.remove(rec.id)
             val tabs = stringList(rec.data.optJSONArray("tabs"))
             if (!tabs.contains(tabId)) continue
             val remaining = tabs.filter { it != tabId }
             if (remaining.size < 2) {
-                collapsing.add(rec.id to remaining)
+                collapsed[rec.id] = remaining
+                batch += tombstoneRecord(rec.id)
             } else {
                 batch += rewritten(rec, rec.data.put("tabs", jsonArray(remaining)))
             }
         }
-        for ((splitId, _) in collapsing) {
-            batch += tombstoneRecord(splitId)
-        }
-        val collapsed = collapsing.associate { it.first to it.second }
         for (rec in incoming) {
             if (rec.id == tabId) continue
             when (rec.kind) {

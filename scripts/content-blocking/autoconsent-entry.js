@@ -3,7 +3,8 @@
 // own world, so autoconsent's eval rules work without a background script.
 //
 // The apps wrap the bundle in a function that declares `taraCookieMode`
-// ('decline' or 'accept'), which this file reads as a free variable.
+// ('decline' or 'accept'), which this file reads as a free variable, and
+// `taraClick`, which the build passes to every DOM click made here.
 import AutoConsent, { filterCompactRules } from '@duckduckgo/autoconsent';
 import compactRules from '@duckduckgo/autoconsent/rules/compact-rules.json';
 

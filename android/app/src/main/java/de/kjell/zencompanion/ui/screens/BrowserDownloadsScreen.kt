@@ -48,6 +48,7 @@ import de.kjell.zencompanion.ui.browser.DownloadFailure
 import de.kjell.zencompanion.ui.browser.BrowserDownloadCentre
 import de.kjell.zencompanion.ui.browser.DownloadState
 import de.kjell.zencompanion.ui.browser.DownloadTask
+import de.kjell.zencompanion.ui.browser.listedDownloads
 import de.kjell.zencompanion.ui.browser.downloadPercent
 import de.kjell.zencompanion.ui.browser.typeForName
 import de.kjell.zencompanion.ui.sheets.ZenSheet
@@ -75,9 +76,7 @@ internal fun BrowserDownloadsScreen(
     val context = LocalContext.current
     val records by BrowserDownloadHistory.records.collectAsState()
     val tasks by BrowserDownloadCentre.tasks.collectAsState()
-    val active = remember(tasks) {
-        tasks.filter { it.state == DownloadState.Downloading || it.state == DownloadState.ChoosingLocation }
-    }
+    val active = remember(tasks) { listedDownloads(tasks) }
     /** Whether the system can still open a saved file; null until it is asked. */
     var openable by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
 
