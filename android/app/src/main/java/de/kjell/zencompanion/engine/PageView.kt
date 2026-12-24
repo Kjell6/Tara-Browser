@@ -105,6 +105,10 @@ open class PageView(
     private var awaitingDocument = false
     private var loading = false
 
+    /** Something of the document has been drawn. */
+    private var painted = false
+    private val oncePainted = ArrayList<Runnable>()
+
     /** The document took the page; its certificate comes a moment later. */
     private var committedUrl: String? = null
 
@@ -599,6 +603,7 @@ open class PageView(
         override fun onPageStart(session: GeckoSession, url: String) {
             if (!counts(url)) return
             commit()
+            painted = false
             awaitingDocument = true
             loading = true
             client.onPageStarted(url)
@@ -646,6 +651,9 @@ open class PageView(
         override fun onFirstContentfulPaint(session: GeckoSession) {
             if (!sawDocument) return
             commit()
+            painted = true
+            oncePainted.forEach(main::post)
+            oncePainted.clear()
             client.onFirstPaint()
         }
 
@@ -826,24 +834,40 @@ open class PageView(
 
     /** Runs [done] once the page has drawn at the size and in the state it has now. */
     fun onceDrawn(done: () -> Unit) {
-        // The engine answers a script only after what came before it; two
-        // frames later its picture is on the texture.
+        // The engine answers a script only after what came before it.
         evaluateJavascript("1") {
-            val listener = object : ViewTreeObserver.OnPreDrawListener {
-                private var frames = 0
-                override fun onPreDraw(): Boolean {
-                    if (++frames >= 3) {
-                        viewTreeObserver.removeOnPreDrawListener(this)
-                        done()
-                    } else {
-                        postInvalidateOnAnimation()
-                    }
-                    return true
+            if (painted) {
+                framesLater(done)
+            } else {
+                // A document can be loaded before any of it is drawn, and an
+                // empty one never says that it is.
+                var waiting = true
+                val go = Runnable {
+                    if (waiting) framesLater(done)
+                    waiting = false
                 }
+                oncePainted += go
+                main.postDelayed(go, PAINT_MS)
             }
-            viewTreeObserver.addOnPreDrawListener(listener)
-            postInvalidateOnAnimation()
         }
+    }
+
+    /** Two frames after the engine is done, its picture is on the texture. */
+    private fun framesLater(done: () -> Unit) {
+        val listener = object : ViewTreeObserver.OnPreDrawListener {
+            private var frames = 0
+            override fun onPreDraw(): Boolean {
+                if (++frames >= 3) {
+                    viewTreeObserver.removeOnPreDrawListener(this)
+                    done()
+                } else {
+                    postInvalidateOnAnimation()
+                }
+                return true
+            }
+        }
+        viewTreeObserver.addOnPreDrawListener(listener)
+        postInvalidateOnAnimation()
     }
 
     /** Ends the page: its sound, its timers and its session. */
@@ -851,6 +875,7 @@ open class PageView(
         if (isDestroyed) return
         isDestroyed = true
         beforeOpen.clear()
+        oncePainted.clear()
         page.pageDispatcher.unregisterUiThreadListener(listener, *EVENTS)
         page.navigationDelegate = null
         page.contentDelegate = null
@@ -880,6 +905,7 @@ open class PageView(
         private const val COMMIT_WAIT_MS = 150L
         private const val SURFACE_MS = 300L
         private const val PLACE_MS = 100L
+        private const val PAINT_MS = 2_000L
 
         /** Longer than two frames lie apart, shorter than anyone waits. */
         private const val SETTLE_MS = 120L
