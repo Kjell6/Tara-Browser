@@ -240,6 +240,27 @@ final class ExtensionTests: XCTestCase {
     }
 
     @available(iOS 18.4, *)
+    func testAllWebsitesControlRevokesBothPatternsOnLoadedPages() async throws {
+        let center = makeCenter()
+        let archive = try chromeExtension(version: "1.0", host: "<all_urls>", match: "*://*/*")
+        try center.install(await center.candidate(for: darkReader, archive: archive))
+        let entry = try XCTUnwrap(center.installed.first)
+        XCTAssertEqual(entry.websiteControls.count, 1)
+        let control = try XCTUnwrap(entry.websiteControls.first)
+        XCTAssertEqual(entry.patterns(for: control), ["<all_urls>", "*://*/*"])
+        let before = try await titleOfPage(in: center)
+        XCTAssertTrue(before?.hasPrefix("worker") == true)
+        try center.setAccess(false, to: control, for: darkReader)
+        XCTAssertEqual(makeCenter().installed.first?.allowedSites, [])
+        let denied = try await titleOfPage(in: center, expectingScript: false)
+        XCTAssertEqual(denied, "before")
+        try center.setAccess(true, to: control, for: darkReader)
+        XCTAssertEqual(makeCenter().installed.first?.allowedSites, entry.sites)
+        let restored = try await titleOfPage(in: center)
+        XCTAssertTrue(restored?.hasPrefix("worker") == true)
+    }
+
+    @available(iOS 18.4, *)
     func testWebsiteAccessCanBeRevokedAndRestored() async throws {
         let center = makeCenter()
         try center.install(await center.candidate(for: darkReader, archive: try chromeExtension(version: "1.0")))
@@ -555,14 +576,15 @@ final class ExtensionTests: XCTestCase {
         return url
     }
 
-    private func chromeExtension(version: String, permissions: [String] = ["storage"]) throws -> URL {
+    private func chromeExtension(version: String, permissions: [String] = ["storage"],
+                                 host: String = "*://*.example/*", match: String = "*://*.example/*") throws -> URL {
         let list = permissions.map { "\"\($0)\"" }.joined(separator: ",")
         return try file(zip([
             "manifest.json": """
             {"manifest_version":3,"name":"Probe","version":"\(version)","description":"Probe",
-             "permissions":[\(list)],"host_permissions":["*://*.example/*"],
+             "permissions":[\(list)],"host_permissions":["\(host)"],
              "background":{"service_worker":"worker.js"},
-             "content_scripts":[{"matches":["*://*.example/*"],"js":["page.js"]}]}
+             "content_scripts":[{"matches":["\(match)"],"js":["page.js"]}]}
             """,
             "worker.js": """
             let told = "nothing";
@@ -575,13 +597,13 @@ final class ExtensionTests: XCTestCase {
               return true;
             });
             """,
-            "page.js": "chrome.runtime.sendMessage('hi', answer => { document.title = answer; });",
+            "page.js": "document.title = 'injected'; chrome.runtime.sendMessage('hi', answer => { document.title = answer; });",
         ]))
     }
 
     /// The title the extension's script gives a page in a browser tab.
     @available(iOS 18.4, *)
-    private func titleOfPage(in center: ExtensionCenter) async throws -> String? {
+    private func titleOfPage(in center: ExtensionCenter, expectingScript: Bool = true) async throws -> String? {
         try await waitUntil { center.isReady(self.darkReader) }
         let pages = makePages()
         center.follow(pages)
@@ -594,7 +616,12 @@ final class ExtensionTests: XCTestCase {
         webView.loadSimulatedRequest(
             URLRequest(url: URL(string: "https://page.example/")!), responseHTML: "<title>before</title>"
         )
-        try? await waitUntil { webView.title?.hasPrefix("worker") == true }
+        if expectingScript {
+            try? await waitUntil { webView.title?.hasPrefix("worker") == true }
+        } else {
+            try await waitUntil { !webView.isLoading && webView.title != nil }
+            try await Task.sleep(for: .seconds(1))
+        }
         XCTAssertEqual(center.problems(of: darkReader), [])
         return webView.title
     }

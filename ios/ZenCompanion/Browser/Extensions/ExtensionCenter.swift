@@ -16,6 +16,23 @@ struct InstalledExtension: Codable, Identifiable, Equatable {
     var laterSites: Set<String> = []
     var deniedSites: Set<String>?
     var allowedSites: Set<String> { sites.union(laterSites).subtracting(deniedSites ?? []) }
+
+    // Host permissions and content scripts can request the same web access
+    // with different patterns. Keep the originals for WebKit and updates.
+    static let allWebsites: Set<String> = ["<all_urls>", "*://*/*"]
+
+    var websiteControls: [String] {
+        let requested = sites.union(laterSites)
+        let specific = requested.subtracting(Self.allWebsites).sorted()
+        return Self.allWebsites.intersection(requested).sorted().prefix(1) + specific
+    }
+
+    func patterns(for site: String) -> Set<String> {
+        let requested = sites.union(laterSites)
+        guard requested.contains(site) else { return [] }
+        return Self.allWebsites.contains(site) ? requested.intersection(Self.allWebsites) : [site]
+    }
+
     /// A newer version that wants more than was allowed. It waits for the
     /// reader; until then the installed one keeps running.
     var heldVersion: String?
@@ -515,16 +532,27 @@ final class ExtensionCenter: NSObject {
 
     func setAccess(_ allowed: Bool, to site: String, for id: String) throws {
         guard let index = installed.firstIndex(where: { $0.id == id }),
-              installed[index].pendingRemoval != true,
-              installed[index].sites.union(installed[index].laterSites).contains(site) else { return }
-        let pattern = try WKWebExtension.MatchPattern(string: site)
+              installed[index].pendingRemoval != true else { return }
+        let sites = installed[index].patterns(for: site)
+        guard !sites.isEmpty else { return }
+        for pattern in sites { _ = try WKWebExtension.MatchPattern(string: pattern) }
         var next = installed
         var denied = next[index].deniedSites ?? []
-        if allowed { denied.remove(site) } else { denied.insert(site) }
+        if allowed { denied.subtract(sites) } else { denied.formUnion(sites) }
         next[index].deniedSites = denied
         try persist(next)
         installed = next
-        contexts[id]?.setPermissionStatus(allowed ? .grantedExplicitly : .deniedExplicitly, for: pattern)
+        // WebKit can leave registered content scripts active after live
+        // permission changes. Build a fresh context with the saved grants
+        // before any further navigation can use this extension.
+        guard let webExtension = contexts[id]?.webExtension else { return }
+        do {
+            try load(webExtension, for: next[index])
+        } catch {
+            failed.insert(id)
+            finishUpdate(next[index], success: false)
+            Self.log.error("Extension failed to reload after access change: \(error)")
+        }
     }
 
     func setOn(_ isOn: Bool, _ id: String) throws {

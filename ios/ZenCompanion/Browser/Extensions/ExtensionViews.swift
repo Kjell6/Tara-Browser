@@ -589,16 +589,16 @@ private struct ExtensionSettingsPage: View {
                 SettingsSection(title: "It can", scheme: scheme) {
                     ExtensionAccessList(access: access(of: entry), scheme: scheme)
                 }
-                let sites = entry.sites.union(entry.laterSites).sorted()
+                let sites = entry.websiteControls
                 if !sites.isEmpty {
                     SettingsSection(title: "Website Access", scheme: scheme) {
                         VStack(spacing: 0) {
                             ForEach(sites, id: \.self) { site in
-                                Toggle(isOn: Binding(get: { entry.allowedSites.contains(site) }, set: { allowed in
+                                Toggle(isOn: Binding(get: { !entry.allowedSites.isDisjoint(with: entry.patterns(for: site)) }, set: { allowed in
                                     do { try center.setAccess(allowed, to: site, for: id) }
                                     catch { accessError = true }
                                 })) {
-                                    Text(verbatim: site == "<all_urls>" ? "All websites" : site)
+                                    Text(verbatim: InstalledExtension.allWebsites.contains(site) ? "All websites" : site)
                                         .font(.subheadline)
                                         .fixedSize(horizontal: false, vertical: true)
                                 }
