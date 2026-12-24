@@ -36,6 +36,12 @@ for own domains (associated domains `applinks:`), and these Info.plist keys:
 
 ## Android — when Google approves the app
 
+Gecko does not replace the approval. Checked on 2026-12-24 (Android 14, GeckoView
+162): a page's passkey request reaches Android's Credential Manager and works
+with a password manager that trusts the app; Google's own refuses it with "the
+calling app did not match the privileged allowlist". Below Android 14 the engine
+asks Google Play services, which check the same list.
+
 1. Passkeys are an opt-in Settings toggle ("Passkeys (experimental)",
    `BrowserSettings.getBrowserPasskeys`, off by default) so password managers
    that already trust the app, such as Bitwarden, work today. The switch sets

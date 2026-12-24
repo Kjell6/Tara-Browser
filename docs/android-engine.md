@@ -8,6 +8,7 @@ app brings along. iOS uses the system's WKWebView.
 | Runtime, settings, cookies, website data | `engine/Engine.kt` |
 | A page and its view | `engine/PageView.kt`, `engine/PageClient.kt` |
 | Dialogs, pickers, site permissions | `engine/PagePrompts.kt`, `engine/PagePermissions.kt` |
+| Files a page is given | `engine/ChosenFiles.kt` |
 | One-time move of cookies from the old WebView | `engine/WebViewCookies.kt` |
 | Doors into GeckoView's package-private parts | `org/mozilla/geckoview/SessionDispatcher.kt` |
 | The app's part inside the engine | `assets/gecko/` |
@@ -15,6 +16,25 @@ app brings along. iOS uses the system's WKWebView.
 `assets/gecko` is a built-in extension whose privileged API loads
 `TaraEngine.sys.mjs` (requests, popups, cookies, a page's scripts) and the
 `TaraPage` actor (runs those scripts in the page and carries their messages).
+
+## Where the engine needs help
+
+These parts exist because GeckoView does something else than one would expect:
+
+- `PageView.SurfaceNews`: GeckoView's texture view reports a new surface on every
+  frame. Passed on, each report reconnects the page and blocks the main thread.
+- `PageView.setRunning`: `setActive(false)` also flushes the engine's memory, so a
+  page behind the tab switcher only stops running.
+- `PageView.onceDrawn`: a page is "loaded" before its first paint; tab pictures
+  wait for the paint.
+- `ChosenFiles`: the engine opens plain files only. Documents of other apps are
+  copied to the cache and deleted at the next start.
+- `TaraSuggestions.sys.mjs`: a field's `<datalist>` would only go to Android's
+  autofill, so the app shows the list itself.
+- `MiniBrowserPageView.takes`: a page's start is reported before the app is asked
+  about it; the protection against unwanted redirects must not count it as under way.
+- `PageActivities`: passkeys need the activity that is on screen, not the app.
+- `Engine.forgetOldScripts`: the engine keeps compiled scripts over an update.
 
 ## Raising the version
 
@@ -26,6 +46,9 @@ raising it, check on a device, in a release build,
 1. a cold start with a page open: ad blocking and the page scripts work at once,
 2. links into a new tab, a sign-in popup, a blocked popup,
 3. a private tab: signed out of what the normal tabs are signed in to,
-4. a download, a file upload, a site's camera prompt,
+4. a download, the upload of a PDF, a site's camera and location prompt,
 5. page zoom, desktop site, reader, translation, find in page,
-6. `adb logcat -s GeckoConsole` shows no error from `Tara*.sys.mjs`.
+6. a field's suggestions, a capital letter at the start of a text field,
+7. a video in full screen, in a small window and in the background,
+8. turning the phone while a page scrolls,
+9. `adb logcat -s GeckoConsole` shows no error from `Tara*.sys.mjs`.
