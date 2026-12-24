@@ -1357,6 +1357,13 @@ fun MiniBrowserScreen(
             // back may take the app off the screen.
             val backLeavesOverview = drawer == null || (session != null && !drawer.isOpen)
             BackHandler(enabled = backLeavesOverview) {
+                // A new page still on its way in is given up, as Back in its
+                // search does a moment later.
+                val arriving = excludedCardId?.let { pages.session(it) }
+                if (arriving != null) {
+                    returnToOverview(arriving)
+                    return@BackHandler
+                }
                 pages.active?.let { active ->
                     pages.store.page(active.id)?.let(::closeOverview)
                 } ?: fadeOverviewOut()
@@ -1953,6 +1960,10 @@ private fun BrowserPageScreen(
     // over from wherever the finger let go.
     val pageSwipe = remember { DragValue(0f) }
     var pageSwiping by remember { mutableStateOf(false) }
+    /** Counts the page's slides: one that is no longer the latest finishes nothing. */
+    val swipeCount = remember { intArrayOf(0) }
+    /** The tab a slide is on its way to, and how far the page moves for it. */
+    val slidingTo = remember { arrayOfNulls<Pair<String, Float>>(1) }
     /** A new page sliding in from the right, and how much of the way is left, 1 to 0. */
     val arrivingId = remember { arrayOfNulls<String>(1) }
     val arrivingWay = remember { DragValue(0f) }
@@ -2997,15 +3008,36 @@ private fun BrowserPageScreen(
         }
     }
 
+    /**
+     * A finger is back on the bar while the page still slides to the tab it
+     * was swiped to: that tab is the current one at once, from where it
+     * stands. Left to its end, the old slide would switch tabs under the
+     * finger, also when it had come back to stay.
+     */
+    fun takeOverSlide() {
+        val (id, way) = slidingTo[0] ?: return
+        slidingTo[0] = null
+        if (pages.store.page(id) == null) return
+        colorJumps = true
+        activateSwiped(id)
+        pageSwipe.snap(pageSwipe.value - way)
+        scope.launch {
+            withFrameNanos { }
+            withFrameNanos { }
+            colorJumps = false
+        }
+    }
+
     val swipe = PageSwipe(
         onCancel = {
             pages.finishSwitching()
             barGestureEnded()
+            val mine = swipeCount[0]
             scope.launch {
                 try {
                     pageSwipe.animateTo(0f, PageSpring)
                 } finally {
-                    pageSwiping = false
+                    if (mine == swipeCount[0]) pageSwiping = false
                 }
             }
         },
@@ -3019,6 +3051,8 @@ private fun BrowserPageScreen(
             onSwipeStart()
             arrivedSplitSwipeJob?.cancel()
             arrivedSplitSwipe = null
+            swipeCount[0]++
+            takeOverSlide()
             pages.beginSwitching()
             pages.prepareNeighbours()
         },
@@ -3041,6 +3075,7 @@ private fun BrowserPageScreen(
         onEnd = { velocity ->
             pages.finishSwitching()
             barGestureEnded()
+            val mine = swipeCount[0]
             scope.launch {
                 try {
                     val span = paneWidth + pageGapPx
@@ -3076,11 +3111,12 @@ private fun BrowserPageScreen(
                         }
                     } else if (leaving && target != null) {
                         Haptics.perform(context, Haptics.Kind.SELECTION)
-                        pageSwipe.animateTo(
-                            if (moved < 0) -span else span,
-                            PageSpring,
-                            initialVelocity = velocity,
-                        )
+                        val way = if (moved < 0) -span else span
+                        slidingTo[0] = target.id to way
+                        pageSwipe.animateTo(way, PageSpring, initialVelocity = velocity)
+                        // Another swipe took over and switched already.
+                        if (mine != swipeCount[0]) return@launch
+                        slidingTo[0] = null
                         colorJumps = true
                         // No frame between these: the page is already where it
                         // belongs, and with the swipe still applied both pages
@@ -3095,7 +3131,7 @@ private fun BrowserPageScreen(
                         pageSwipe.animateTo(0f, PageSpring, initialVelocity = velocity)
                     }
                 } finally {
-                    pageSwiping = false
+                    if (mine == swipeCount[0]) pageSwiping = false
                 }
             }
         },
@@ -3111,8 +3147,17 @@ private fun BrowserPageScreen(
             pages.prepareNeighbours()
             Haptics.perform(context, Haptics.Kind.SELECTION)
             pageSwiping = true
+            val mine = ++swipeCount[0]
             try {
-                pageSwipe.animateTo(-(paneWidth + pageGapPx), PageSpring)
+                val way = -(paneWidth + pageGapPx)
+                slidingTo[0] = id to way
+                pageSwipe.animateTo(way, PageSpring)
+                // A swipe took over and switched already; the order is its now.
+                if (mine != swipeCount[0]) {
+                    pages.slideTarget = null
+                    return@LaunchedEffect
+                }
+                slidingTo[0] = null
                 colorJumps = true
                 // No frame between these, as with a swipe to a neighbour: the tab
                 // is already composed where it belongs.
@@ -3123,7 +3168,10 @@ private fun BrowserPageScreen(
                 withFrameNanos { }
                 colorJumps = false
             } finally {
-                pageSwiping = false
+                if (mine == swipeCount[0]) {
+                    pageSwiping = false
+                    slidingTo[0] = null
+                }
             }
         } else {
             pages.activate(id)
@@ -4135,6 +4183,9 @@ private fun BrowserPageScreen(
                         onSiteBlockingChange = { category, on ->
                             pageHost(effectiveUrl)?.let { host ->
                                 ContentBlocking.update(blockingSettings.withSite(category, host, on))
+                                // As below: a switch ends "Reload without blocking".
+                                blocker.blockAgain()
+                                viewModel.onShowingOriginalChange(false)
                                 // The page reloads so the new switches apply.
                                 session.blockingReload++
                             }
@@ -4264,6 +4315,8 @@ private fun BrowserPageScreen(
                         mimeType = null,
                         referer = downloadReferrer(effectiveUrl, image),
                         dataContext = view.dataContext,
+                        pageUrl = effectiveUrl,
+                        isPrivate = session.isPrivate,
                     ),
                 )
             }

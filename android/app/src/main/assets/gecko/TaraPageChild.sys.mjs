@@ -43,6 +43,7 @@ const BRIDGES = {
   ZenPageFile: ["begin", "chunk", "end", "fail"],
   TaraMedia: ["onMediaState"],
   zTranslate: ["postMessage"],
+  ZenCookieBannerClick: ["postMessage"],
   AndroidBridge: ["fxa"],
 };
 

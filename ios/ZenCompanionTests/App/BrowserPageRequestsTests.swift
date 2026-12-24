@@ -195,6 +195,18 @@ final class BrowserPageRequestsTests: XCTestCase {
         XCTAssertTrue(model.dialogs.isEmpty)
     }
 
+    func testAPreviewRefusesWithoutLeavingATrace() {
+        let store = makeStore()
+        let preview = MiniBrowserModel(initialURL: nil, sitePermissions: store)
+        preview.isPreview = true
+        var answers: [Bool] = []
+        preview.requestPermission([.location], host: "maps.example") { answers.append($0) }
+        XCTAssertEqual(answers, [false])
+        // The site opened for real is still asked about.
+        XCTAssertEqual(store.decision(for: [.location], host: "maps.example"), .ask)
+        XCTAssertTrue(store.askedKinds(for: "maps.example").isEmpty)
+    }
+
     func testADroppedDialogStillAnswersThePage() {
         var answers: [Bool] = []
         do {
@@ -424,6 +436,18 @@ final class BrowserPageRequestsTests: XCTestCase {
         XCTAssertEqual(content?.kind, .choosingFolder)
         XCTAssertEqual(content?.fileName, "waiting.pdf")
         _ = failed
+    }
+
+    func testAPrivateFileShowsInTheCapsuleButNotInTheList() {
+        var ledger = BrowserDownloadLedger()
+        ledger.start(fileName: "secret.pdf", isPrivate: true)
+        XCTAssertEqual(BrowserDownloadCapsule.content(for: ledger.tasks)?.fileName, "secret.pdf")
+        XCTAssertTrue(ledger.listed.isEmpty)
+
+        let open = ledger.start(fileName: "open.pdf")
+        XCTAssertEqual(ledger.listed.map(\.id), [open.id])
+        ledger.saved(id: open.id, name: nil)
+        XCTAssertTrue(ledger.listed.isEmpty)
     }
 
     func testCombinedProgressWeighsEveryFile() {

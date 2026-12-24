@@ -490,7 +490,7 @@ fun MozillaSignInScreen(
                                     topOnly = true,
                                 ),
                             )
-                            setBridge(FxAWeb.BRIDGE) { _, args, isTop ->
+                            setBridge(FxAWeb.BRIDGE) { _, args, isTop, _ ->
                                 val json = args.optString(0)
                                 val body = runCatching { JSONObject(json) }.getOrNull() ?: return@setBridge
                                 // Silent drop: anything that did not come from the

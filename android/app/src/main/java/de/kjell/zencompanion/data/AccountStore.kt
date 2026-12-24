@@ -383,7 +383,9 @@ object AccountStore {
         return try {
             try {
                 operation(connect(context))
-            } catch (_: SyncError.Unauthorized) {
+            } catch (e: SyncError.Unauthorized) {
+                // Another account signed in meanwhile: this work is not its.
+                if (!isCurrent(generation)) throw e
                 invalidateCreds()
                 operation(connect(context))
             }
@@ -407,6 +409,7 @@ object AccountStore {
         val generation = currentGeneration
         return try {
             val renew: suspend () -> SyncClient = {
+                if (!isCurrent(generation)) throw SyncError.NotSignedIn
                 invalidateCreds()
                 connect(context)
             }

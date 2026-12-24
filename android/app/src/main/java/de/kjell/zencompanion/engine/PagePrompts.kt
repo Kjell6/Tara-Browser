@@ -48,6 +48,8 @@ class PagePrompts(
      * acknowledged, a question is a no, and leaving is allowed.
      */
     private val answersInline: () -> Boolean,
+    /** The page asks about a choice the app made for the reader: the answer is yes. */
+    private val confirmsItself: () -> Boolean,
     private val httpLogin: (host: String, proceed: (String, String) -> Unit, cancel: () -> Unit) -> Unit,
     /** Opens the phone's file screen; false when it cannot. */
     private val chooseFiles: (intent: Intent, done: (List<Uri>) -> Unit) -> Boolean,
@@ -109,6 +111,7 @@ class PagePrompts(
     override fun onButtonPrompt(session: GeckoSession, prompt: PromptDelegate.ButtonPrompt): GeckoResult<PromptResponse> {
         val no = PromptDelegate.ButtonPrompt.Type.NEGATIVE
         val yes = PromptDelegate.ButtonPrompt.Type.POSITIVE
+        if (confirmsItself()) return GeckoResult.fromValue(prompt.confirm(yes))
         if (answersInline()) return GeckoResult.fromValue(prompt.confirm(no))
         val result = GeckoResult<PromptResponse>()
         return show(

@@ -10,6 +10,7 @@ import de.kjell.zencompanion.ui.browser.downloadMimeType
 import de.kjell.zencompanion.ui.browser.downloadPercent
 import de.kjell.zencompanion.ui.browser.downloadSummary
 import de.kjell.zencompanion.ui.browser.isPageLocalDownload
+import de.kjell.zencompanion.ui.browser.listedDownloads
 import de.kjell.zencompanion.ui.browser.safeDownloadName
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -88,6 +89,14 @@ class BrowserDownloadProgressTests {
         val summary = downloadSummary(tasks)
         assertEquals(DownloadState.ChoosingLocation, summary?.state)
         assertEquals("waiting.pdf", summary?.name)
+    }
+
+    @Test
+    fun aPrivateFileShowsInTheCapsuleButNotInTheList() {
+        val private = task(1, "secret.pdf", DownloadState.Downloading).copy(isPrivate = true)
+        val open = task(2, "open.pdf", DownloadState.ChoosingLocation)
+        val saved = task(3, "saved.pdf", DownloadState.Saved)
+        assertEquals(listOf(open), listedDownloads(listOf(private, open, saved)))
     }
 
     @Test

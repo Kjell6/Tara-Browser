@@ -581,7 +581,17 @@ class AppViewModel(
                 runCatching { sendTabProvider.registerIfNeeded() }
             }
         }
+        // Tabs sent while signed out are waiting: no return to the foreground
+        // follows a sign-in, so nothing else would ask for them.
+        receiveSentTabs()
     }
+
+    /**
+     * The account of a login whose keys were fetched but that is not stored
+     * yet, by the login's one-time token: the page may hand the same login
+     * over again as a new message.
+     */
+    private var completedLogin: Pair<String, AccountStore.AccountSnapshot>? = null
 
     /**
      * Finishes a captured web login through [LoginCompleter] and persists the
@@ -589,9 +599,13 @@ class AppViewModel(
      * error and stay open; a storage failure carries the friendly message.
      */
     suspend fun completeWebLogin(login: FxAWebLogin) {
-        val snapshot = loginCompleter.complete(login)
+        // The login's keys can be fetched once. A retry after a failed save
+        // stores the account they already gave.
+        val snapshot = completedLogin?.takeIf { it.first == login.keyFetchToken }?.second
+            ?: loginCompleter.complete(login).also { completedLogin = login.keyFetchToken to it }
         try {
             completeSignIn(snapshot)
+            completedLogin = null
         } catch (e: SyncError.StorageUnavailable) {
             throw IllegalStateException(appContext.getString(FriendlyError.messageRes(e)), e)
         }
@@ -930,7 +944,9 @@ class AppViewModel(
             ),
         )
         viewModelScope.launch {
+            // Show the name the server has instead of one that was never saved.
             runCatching { browserRepository.renameTab(id, label) }
+                .onFailure { if (it !is CancellationException) reload() }
         }
     }
 

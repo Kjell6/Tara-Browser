@@ -94,7 +94,7 @@ open class PageView(
     /** The page goes on although its window is away, as while it plays. */
     var keepsRunning: () -> Boolean = { false }
 
-    private val bridges = HashMap<String, (method: String, args: JSONArray, isTop: Boolean) -> Unit>()
+    private val bridges = HashMap<String, (method: String, args: JSONArray, isTop: Boolean, origin: String) -> Unit>()
     private val startScripts = LinkedHashMap<String, StartScript>()
     private val beforeOpen = ArrayDeque<() -> Unit>()
     private var opened = false
@@ -400,7 +400,7 @@ open class PageView(
         if (opened) sendScripts()
     }
 
-    fun setBridge(name: String, handler: (method: String, args: JSONArray, isTop: Boolean) -> Unit) {
+    fun setBridge(name: String, handler: (method: String, args: JSONArray, isTop: Boolean, origin: String) -> Unit) {
         bridges[name] = handler
     }
 
@@ -447,6 +447,7 @@ open class PageView(
                 message.getString("method").orEmpty(),
                 runCatching { JSONArray(message.getString("args", "[]")) }.getOrDefault(JSONArray()),
                 message.getBoolean("top"),
+                message.getString("origin").orEmpty(),
             )
             "Tara:Request" -> answerRequest(message, callback)
             "Tara:Cosmetics" -> answerCosmetics(message, callback)

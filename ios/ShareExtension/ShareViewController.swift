@@ -6,6 +6,7 @@ final class ShareViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .clear
+        AccountStore.followOtherProcess()
         let root = ShareSheetView(
             itemProviders: extensionItemProviders,
             pageTitle: sharedPageTitle

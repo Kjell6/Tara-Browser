@@ -1372,10 +1372,11 @@ enum SpacesSyncService {
     /// partial outcome re-reads and recomputes the same semantic edits
     /// against fresh server state, retrying once.
     private static func deleteTabConflictSafe(client: SyncClient, id: String) async throws {
+        var splits = RemovedSplits()
         for attempt in 0..<2 {
             let (records, lastModified) = try await client.getCollectionWithMetadata(collection: collection)
             let incoming = try await decryptedCleartexts(client: client, records: records)
-            let changeSet = deleteChangeSet(id: id, incoming: incoming)
+            let changeSet = deleteChangeSet(id: id, incoming: incoming, splits: &splits)
 
             let outcome = try await client.postRecords(
                 collection: collection,
@@ -1402,21 +1403,46 @@ enum SpacesSyncService {
         let wasSplit: Bool
     }
 
-    private static func deleteChangeSet(id: String, incoming: [IncomingCleartext]) -> DeleteChangeSet {
-        if incoming.first(where: { $0.id == id })?.kind == "split" {
-            return DeleteChangeSet(writes: unsplitChangeSet(splitId: id, incoming: incoming), wasSplit: true)
+    /// The splits a delete dissolves, kept across its one retry: when the
+    /// server stored a split's tombstone but not its parent, the fresh read no
+    /// longer says which tabs belong in the split's place (SPEC §7.2).
+    private struct RemovedSplits {
+        /// The members of the split being deleted itself; nil for a tab.
+        var targetMembers: [String]?
+        /// What is left of each split the deleted tab was part of.
+        var collapsed: [String: [String]] = [:]
+    }
+
+    private static func deleteChangeSet(
+        id: String,
+        incoming: [IncomingCleartext],
+        splits: inout RemovedSplits
+    ) -> DeleteChangeSet {
+        if let live = incoming.first(where: { $0.id == id }), live.kind == "split" {
+            splits.targetMembers = stringEntries(live.data["tabs"])
         }
-        return DeleteChangeSet(writes: tombstoneChangeSet(tabId: id, incoming: incoming), wasSplit: false)
+        if let members = splits.targetMembers {
+            let writes = unsplitChangeSet(splitId: id, members: members, incoming: incoming)
+            return DeleteChangeSet(writes: writes, wasSplit: true)
+        }
+        let writes = tombstoneChangeSet(tabId: id, incoming: incoming, collapsedRemaining: &splits.collapsed)
+        return DeleteChangeSet(writes: writes, wasSplit: false)
     }
 
     /// Tombstone + rewrite change set for deleting one tab id. Split members
     /// that drop below two members collapse: their tombstone and the parent
     /// splice are part of the same set, so one POST applies them together.
-    private static func tombstoneChangeSet(tabId: String, incoming: [IncomingCleartext]) -> [SyncWriteRecord] {
+    /// `collapsedRemaining` comes in with the splits an earlier attempt
+    /// collapsed; one that is still there is judged afresh.
+    private static func tombstoneChangeSet(
+        tabId: String,
+        incoming: [IncomingCleartext],
+        collapsedRemaining: inout [String: [String]]
+    ) -> [SyncWriteRecord] {
         var writes = [tombstoneWrite(id: tabId)]
 
-        var collapsedRemaining: [String: [String]] = [:]
         for rec in incoming where rec.id != tabId && rec.kind == "split" {
+            collapsedRemaining[rec.id] = nil
             let tabs = stringEntries(rec.data["tabs"])
             guard tabs.contains(tabId) else { continue }
             let remaining = tabs.filter { $0 != tabId }
@@ -1466,8 +1492,11 @@ enum SpacesSyncService {
     }
 
     /// Tombstone the split + splice its members into every parent `children`.
-    private static func unsplitChangeSet(splitId: String, incoming: [IncomingCleartext]) -> [SyncWriteRecord] {
-        let members = stringEntries(incoming.first { $0.id == splitId }?.data["tabs"])
+    private static func unsplitChangeSet(
+        splitId: String,
+        members: [String],
+        incoming: [IncomingCleartext]
+    ) -> [SyncWriteRecord] {
         var writes = [tombstoneWrite(id: splitId)]
         for rec in incoming where rec.id != splitId && (rec.kind == "space" || rec.kind == "folder") {
             let children = stringEntries(rec.data["children"])

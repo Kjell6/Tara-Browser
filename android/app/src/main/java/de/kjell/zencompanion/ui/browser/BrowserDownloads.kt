@@ -56,6 +56,13 @@ data class BrowserDownload(
      * page made. Whoever drops the download closes it ([discard]).
      */
     val body: InputStream? = null,
+    /**
+     * The page's whole address, for the download list, which opens it again.
+     * [referer] is only its origin.
+     */
+    val pageUrl: String? = null,
+    /** From a private page: the capsule shows it, the download list never does. */
+    val isPrivate: Boolean = false,
 ) {
     fun discard() {
         runCatching { body?.close() }
@@ -82,8 +89,8 @@ internal fun webDownloadName(download: BrowserDownload): String = safeDownloadNa
 
 /**
  * The name a download is asked about. A web file is named as the downloader
- * will name it. A page-local one often comes without a name until the page
- * reads it, and then its type is the best there is to go on.
+ * will name it. The engine names a page-local one as the link that started it
+ * says; one without a name goes by its type alone.
  */
 internal fun announcedDownloadName(download: BrowserDownload): String {
     if (isWebDownload(download.url) || !download.contentDisposition.isNullOrEmpty()) return webDownloadName(download)
@@ -93,7 +100,7 @@ internal fun announcedDownloadName(download: BrowserDownload): String {
     return nameWithExtension(PAGE_LOCAL_NAME, extension)
 }
 
-/** What a page-local file is called until its page gives it a real name. */
+/** What a page-local file is called when its page gives it no name. */
 private const val PAGE_LOCAL_NAME = "download"
 
 /** True for addresses only the page itself can read. */
@@ -205,9 +212,17 @@ internal class CreateDownloadDocument : ActivityResultContract<DownloadTarget, U
         intent?.data?.takeIf { resultCode == Activity.RESULT_OK }
 }
 
-/** The type the save screen is asked for: the page's, or from the file's name. */
-internal fun downloadMimeType(download: BrowserDownload): String =
-    download.mimeType?.takeIf { it.isNotEmpty() } ?: typeForName(announcedDownloadName(download))
+/**
+ * The type the save screen is asked for: the one the file's name says, and the
+ * page's only for a name that says none. The system adds an extension of its
+ * own to a name that doesn't match the type: "notes.md" sent as plain text
+ * would be saved as "notes.md.txt".
+ */
+internal fun downloadMimeType(download: BrowserDownload): String {
+    val name = announcedDownloadName(download)
+    if (name.substringAfterLast('.', "").isNotEmpty()) return typeForName(name)
+    return download.mimeType?.takeIf { it.isNotEmpty() } ?: typeForName(name)
+}
 
 /** The type of a file from its extension, or a stream of bytes when unknown. */
 internal fun typeForName(name: String): String {
@@ -226,10 +241,17 @@ internal data class DownloadTask(
     val bytes: Long = 0,
     /** -1 when the server sent no length. */
     val total: Long = -1,
+    /** From a private page: see [BrowserDownload.isPrivate]. */
+    val isPrivate: Boolean = false,
 ) {
     /** How far this one file has come, or null while its size is unknown. */
     val fraction: Float?
         get() = if (total > 0) (bytes.toFloat() / total).coerceIn(0f, 1f) else null
+}
+
+/** The files on their way that the download list shows above its records. */
+internal fun listedDownloads(tasks: List<DownloadTask>): List<DownloadTask> = tasks.filter {
+    !it.isPrivate && (it.state == DownloadState.Downloading || it.state == DownloadState.ChoosingLocation)
 }
 
 /** Where one download stands. */
@@ -349,7 +371,7 @@ internal class QueuedDownload(val id: Long, val file: File)
  * reader saw, where the file and its page came from, and its document.
  */
 private class DownloadInfo(
-    val fileName: String,
+    var fileName: String,
     val pageUrl: String?,
     val fileUrl: String?,
     var documentUri: String? = null,
@@ -384,15 +406,27 @@ internal object BrowserDownloadCentre {
     fun startChoosing(name: String, download: BrowserDownload): Long {
         val id = nextId.getAndIncrement()
         synchronized(infos) {
-            infos[id] = DownloadInfo(fileName = name, pageUrl = download.referer, fileUrl = download.url)
+            // Without this a finished file leaves no entry in the list.
+            if (!download.isPrivate) {
+                infos[id] = DownloadInfo(fileName = name, pageUrl = download.pageUrl ?: download.referer, fileUrl = download.url)
+            }
         }
-        _tasks.update { it + DownloadTask(id, name, DownloadState.ChoosingLocation) }
+        _tasks.update { it + DownloadTask(id, name, DownloadState.ChoosingLocation, isPrivate = download.isPrivate) }
         return id
     }
 
-    /** The document the reader chose: the file writes into it, and it stays readable. */
-    fun documentChosen(id: Long, uri: Uri) {
+    /**
+     * The document the reader chose: the file writes into it, and it stays
+     * readable. Under the name they gave it there, which is the file they see.
+     */
+    fun documentChosen(context: Context, id: Long, uri: Uri) {
         synchronized(infos) { infos[id]?.documentUri = uri.toString() }
+        val app = context.applicationContext
+        scope.launch {
+            val chosen = withContext(Dispatchers.IO) { documentName(app, uri) } ?: return@launch
+            synchronized(infos) { infos[id]?.fileName = chosen }
+            update(id) { it.copy(name = chosen) }
+        }
     }
 
     /** The reader chose the folder: the file starts arriving now. */
@@ -455,6 +489,7 @@ internal object BrowserDownloadCentre {
                 stopped.set(true)
                 app.getSystemService(DownloadManager::class.java).remove(queued.id)
                 queued.file.delete()
+                queued.file.parentFile?.delete()
                 // Stopped before it was complete: the reader's document is empty.
                 discardDocument(app, destination)
             }
@@ -519,8 +554,8 @@ internal object BrowserDownloadCentre {
                     val copied = withContext(Dispatchers.IO) {
                         copyToDocument(context, queued.file::inputStream, destination, stopped)
                     }
-                    queued.file.parentFile?.delete()
                     queued.file.delete()
+                    queued.file.parentFile?.delete()
                     when (copied) {
                         CopyResult.SAVED -> saved(id)
                         // The reader stopped it, so the capsule says nothing more.
@@ -575,7 +610,7 @@ internal object BrowserDownloadCentre {
 
     /**
      * Writes the task's entry in the download list, once: a task whose entry
-     * is already written leaves nothing behind.
+     * is already written leaves nothing behind, and neither does a private one.
      */
     private fun finished(
         id: Long,
@@ -586,11 +621,11 @@ internal object BrowserDownloadCentre {
         val info = synchronized(infos) { infos.remove(id) } ?: return
         val context = appContext ?: return
         val finishedAt = System.currentTimeMillis()
-        fun write(size: Long) = BrowserDownloadHistory.record(
+        fun write(size: Long, name: String = info.fileName) = BrowserDownloadHistory.record(
             context,
             BrowserDownloadRecord(
                 id = UUID.randomUUID().toString(),
-                fileName = info.fileName,
+                fileName = name,
                 pageUrl = info.pageUrl,
                 fileUrl = info.fileUrl,
                 finishedAt = finishedAt,
@@ -603,9 +638,14 @@ internal object BrowserDownloadCentre {
         val document = info.documentUri
         // A small file is done before the progress poll ever sees it, and a
         // page's own file never reports progress: the saved document knows.
-        if (outcome == DownloadOutcome.SAVED && bytes < 0 && document != null) {
+        // It may also be done before [documentChosen] has read its name.
+        if (outcome == DownloadOutcome.SAVED && document != null) {
             scope.launch {
-                write(withContext(Dispatchers.IO) { documentSize(context, Uri.parse(document)) })
+                val uri = Uri.parse(document)
+                val (size, name) = withContext(Dispatchers.IO) {
+                    (if (bytes < 0) documentSize(context, uri) else bytes) to documentName(context, uri)
+                }
+                write(size, name ?: info.fileName)
             }
         } else {
             write(bytes)
@@ -618,6 +658,13 @@ internal object BrowserDownloadCentre {
             if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else -1L
         } ?: -1L
     }.getOrDefault(-1L)
+
+    /** What the document is called where the reader saved it. */
+    private fun documentName(context: Context, uri: Uri): String? = runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0)?.ifEmpty { null } else null
+        }
+    }.getOrNull()
 
     private fun update(id: Long, block: (DownloadTask) -> DownloadTask) {
         _tasks.update { list -> list.map { if (it.id == id) block(it) else it } }
@@ -768,16 +815,11 @@ internal fun pageFileScript(url: String, token: String): String {
         (function () {
           var api = $PAGE_FILE_BRIDGE;
           var url = $address, token = $key;
-          var name = '';
-          var links = document.querySelectorAll('a[download]');
-          for (var i = 0; i < links.length; i++) {
-            if (links[i].href === url) name = links[i].download;
-          }
           var STEP = 262144 * 3;
           fetch(url).then(function (response) {
             return response.blob();
           }).then(function (blob) {
-            api.begin(token, name, blob.type);
+            api.begin(token);
             var at = 0;
             function next() {
               if (at >= blob.size) { api.end(token); return; }
@@ -823,7 +865,7 @@ internal class PageFileBridge(
         scope.launch(writer) {
             val token = args.optString(0)
             when (method) {
-                "begin" -> begin(token, args.optString(1), args.optString(2))
+                "begin" -> begin(token)
                 "chunk" -> chunk(token, args.optString(1))
                 "end" -> end(token)
                 "fail" -> fail(token)
@@ -849,7 +891,7 @@ internal class PageFileBridge(
         return token
     }
 
-    fun begin(token: String, name: String?, mimeType: String?): Boolean {
+    fun begin(token: String): Boolean {
         val pending = synchronized(this) { expected.remove(token) } ?: return false
         val file = runCatching { PageFile.inDocument(context, pending.uri) }.getOrNull()
         if (file == null) {

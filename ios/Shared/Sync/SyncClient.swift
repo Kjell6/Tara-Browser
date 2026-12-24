@@ -88,9 +88,9 @@ actor SyncClient {
         }
         let def = try bundle(from: obj["default"] as? [Any])
         var map: [String: SyncCrypto.KeyBundle] = [:]
-        if let cols = obj["collections"] as? [String: [Any]] {
-            for (name, arr) in cols {
-                map[name] = try bundle(from: arr)
+        if let cols = obj["collections"] as? [String: Any] {
+            for (name, keys) in cols {
+                map[name] = try bundle(from: keys as? [Any])
             }
         }
         return (def, map)

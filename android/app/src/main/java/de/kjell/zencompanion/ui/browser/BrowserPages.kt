@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import de.kjell.zencompanion.data.BrowserHistory
+import de.kjell.zencompanion.data.ClosedPages
 import de.kjell.zencompanion.data.BrowserSettings
 import de.kjell.zencompanion.engine.PageView
 import de.kjell.zencompanion.engine.PendingWindow
@@ -1281,6 +1282,7 @@ class BrowserPages(
         store.promote(::exit)
         store.markActiveUsed()
         BrowserHistory.saveNow()
+        ClosedPages.saveNow()
         sessions.values.forEach(::saveHistory)
         keptShotsToDisk()
     }

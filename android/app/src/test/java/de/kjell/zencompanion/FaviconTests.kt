@@ -43,6 +43,12 @@ class FaviconResolverTests {
     }
 
     @Test
+    fun aUnicodeDomainHasAFavicon() {
+        val document = FaviconDiscovery.documentURL("https://bücher.example/a?x=1|2")
+        assertEquals("https://xn--bcher-kva.example/a", document.toString())
+    }
+
+    @Test
     fun ignoresNonHTTPDirectURL() {
         assertNull(
             FaviconResolver.url(pageURL = "https://example.com", directURL = "chrome://branding/content/icon.png"),

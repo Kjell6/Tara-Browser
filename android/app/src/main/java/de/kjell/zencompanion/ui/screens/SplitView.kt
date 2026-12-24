@@ -750,15 +750,22 @@ fun SplitHandle(
                             val translation = Size(mdx / density, mdy / density)
                             // With the lift too: the last stretch can come together with it.
                             actions.dragHandle(translation)
+                            // The system took the touch away: nothing was let go.
+                            if (event.isSystemCancel()) {
+                                lastTapUp = Long.MIN_VALUE
+                                break
+                            }
                             change.consume()
                             if (!change.pressed) {
                                 up = change
                                 break
                             }
                         }
-                        hadAxis = controller.axis != null
-                        released = true
-                        actions.releaseHandle()
+                        if (up != null) {
+                            hadAxis = controller.axis != null
+                            released = true
+                            actions.releaseHandle()
+                        }
                     } finally {
                         if (!released) actions.cancelDrag()
                     }

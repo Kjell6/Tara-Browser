@@ -9,6 +9,7 @@ export class TaraPageParent extends JSWindowActorParent {
     const message = {
       ...data,
       top: this.browsingContext === this.browsingContext?.top,
+      origin: this.manager?.documentPrincipal?.originNoSuffix || "",
     };
     switch (name) {
       case "Bridge":

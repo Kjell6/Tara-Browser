@@ -527,13 +527,25 @@ final class BrowserModel {
     /// success, matching Android's auto refresh.
     func reloadQuietly() async {
         guard isSignedIn else { return }
-        guard !reloading else { return }
+        guard !reloading else {
+            // The fetch in flight may have started before the app went away.
+            reloadQueued = true
+            return
+        }
         reloading = true
         defer { reloading = false }
         do {
             let fresh = try await repository.refresh()
             loadError = nil
-            guard !fresh.spaces.isEmpty else { return }
+            // The last space went meanwhile: the same help view as in `reload`,
+            // not spaces that are gone.
+            guard !fresh.spaces.isEmpty else {
+                zeroSpaces = true
+                snapshot = fresh
+                await drainQueuedReloads()
+                return
+            }
+            zeroSpaces = false
             let currentId = snapshot.spaces.indices.contains(selectedIndex)
                 ? snapshot.spaces[selectedIndex].id
                 : preferences.string(PreferenceKeys.lastSpaceId, scope: .appGroup)
@@ -723,7 +735,12 @@ final class BrowserModel {
         // self-corrects on the next reload.
         let normalized = SpacesSyncService.normalizedStaticLabel(label)
         snapshot = SpacesSyncEdits.renaming(id: id, staticLabel: normalized, in: snapshot)
-        try? await repository.renameTab(id: id, label: label)
+        do {
+            try await repository.renameTab(id: id, label: label)
+        } catch {
+            // Show the name the server has instead of one that was never saved.
+            await reload()
+        }
     }
 
     func moveTab(id: String, toFolder folderId: String?, in spaceId: String) async {

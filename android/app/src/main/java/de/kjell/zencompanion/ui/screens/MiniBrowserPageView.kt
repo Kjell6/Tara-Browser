@@ -56,7 +56,9 @@ import de.kjell.zencompanion.ui.browser.BackgroundPlayback
 import de.kjell.zencompanion.ui.browser.BrowserDownload
 import de.kjell.zencompanion.ui.browser.BrowserPrompt
 import de.kjell.zencompanion.ui.browser.ForceDarkScript
+import de.kjell.zencompanion.ui.browser.COOKIE_BANNER_CLICK_LISTENER
 import de.kjell.zencompanion.ui.browser.COSMETIC_SCRIPT
+import de.kjell.zencompanion.ui.browser.CookieBannerClicks
 import de.kjell.zencompanion.ui.browser.MEDIA_BACKGROUND_SCRIPT
 import de.kjell.zencompanion.ui.browser.MEDIA_BRIDGE_NAME
 import de.kjell.zencompanion.ui.browser.MediaBridge
@@ -481,7 +483,7 @@ internal fun MiniBrowserPageView(
             // its old offset before any finger is on it, and a page's own
             // `scrollTo` is not the reader either. It also says whether this
             // touch may pull the page down.
-            pageView.setBridge(SCROLL_BRIDGE_NAME) { method, args, _ ->
+            pageView.setBridge(SCROLL_BRIDGE_NAME) { method, args, _, _ ->
                 if (method == "pull") {
                     page.pageAllowsPull = args.optBoolean(0)
                 } else {
@@ -492,11 +494,11 @@ internal fun MiniBrowserPageView(
                     }
                 }
             }
-            pageView.setBridge(PAGE_FILE_BRIDGE) { method, args, _ ->
+            pageView.setBridge(PAGE_FILE_BRIDGE) { method, args, _, _ ->
                 holder.requests.pageFiles?.onPageCall(method, args)
             }
             // A popup's address and features, reported just before it opens.
-            pageView.setBridge(POPUP_BRIDGE_NAME) { method, args, _ ->
+            pageView.setBridge(POPUP_BRIDGE_NAME) { method, args, _, _ ->
                 if (method == "opening") {
                     popupWindows.opening(args.optString(0), args.optString(1))
                 } else {
@@ -507,12 +509,18 @@ internal fun MiniBrowserPageView(
             // not pause when the reader leaves the app, and it says whether
             // it still has sound (see BackgroundPlayback).
             val media = MediaBridge(ctx.applicationContext, pageView, isPrivate) { holder.privateLockId }
-            pageView.setBridge(MEDIA_BRIDGE_NAME) { _, args, _ -> media.onMediaState(args) }
+            pageView.setBridge(MEDIA_BRIDGE_NAME) { _, args, _, _ -> media.onMediaState(args) }
             // The page translation script asks for text here. Only the main
             // frame speaks for the page, and only while it has a run: the
             // translator drops anything else.
-            pageView.setBridge(TRANSLATION_BRIDGE_NAME) { _, args, isTop ->
+            pageView.setBridge(TRANSLATION_BRIDGE_NAME) { _, args, isTop, _ ->
                 if (isTop) translationMessage(args.optString(0))
+            }
+            // What the banner script clicks, so that the page's question about it
+            // is answered as well.
+            val cookieBannerClicks = CookieBannerClicks { SystemClock.uptimeMillis() }
+            pageView.setBridge(COOKIE_BANNER_CLICK_LISTENER) { _, args, _, origin ->
+                cookieBannerClicks.reported(args.optString(0), origin)
             }
             pageView.setStartScript("popup", StartScript(POPUP_WINDOW_SCRIPT, listOf(POPUP_BRIDGE_NAME)))
             pageView.setStartScript("cosmetics", StartScript(COSMETIC_SCRIPT, listOf(COSMETIC_BRIDGE_NAME)))
@@ -529,7 +537,13 @@ internal fun MiniBrowserPageView(
             // A link to another app, chosen by a tap. Mail, dialer and messages
             // go at once; every other scheme is named and confirmed first.
             fun openAppNow(uri: Uri) {
-                if (!openURLExternally(ctx, uri)) linkUnavailable()
+                val opened = openURLExternally(ctx, uri) { fallback ->
+                    // The app is missing and the link names a page instead: that
+                    // page belongs in this tab, not in another browser.
+                    AppLoadClock.mark(pageView)
+                    pageView.loadUrl(fallback)
+                }
+                if (!opened) linkUnavailable()
             }
             fun askForApp(uri: Uri) {
                 externalAppRequested(externalAppLabel(ctx, uri)) { openAppNow(uri) }
@@ -604,6 +618,9 @@ internal fun MiniBrowserPageView(
             val prompts = PagePrompts(
                 view = pageView,
                 answersInline = { answerJavaScriptDialogsInline },
+                confirmsItself = {
+                    cookieBannerClicks.answersConfirm(ContentBlocking.settings.value.cookieBannerMode, pageView.url)
+                },
                 httpLogin = { host, proceed, cancel ->
                     requests.httpLogin(BrowserPrompt.HttpLogin(host = host, proceed = proceed, cancel = cancel))
                 },
@@ -683,6 +700,8 @@ internal fun MiniBrowserPageView(
                         mainFrameFailed = false
                         // A new document cannot still be reading the old one's file.
                         requests.closePageFiles()
+                        // A click from the page before this document is gone.
+                        cookieBannerClicks.forget()
                         // Back and forward can skip the main-frame request.
                         blocker.pageStarted(url, isReload = false)
                         // Leaving the page shown as the original: the next
@@ -698,6 +717,7 @@ internal fun MiniBrowserPageView(
 
                     override fun onDocumentCommitted(url: String) {
                         pageView.documentCommitted(url)
+                        linkCleaner.pageCommitted(url)
                         // The upgraded document arrived: its load cannot fail
                         // into the no-HTTPS panel any more.
                         upgradedLoad = null
@@ -993,6 +1013,8 @@ internal fun MiniBrowserPageView(
                                 mimeType = response.header("Content-Type")?.substringBefore(';')?.trim(),
                                 referer = downloadReferrer(pageView.url, url),
                                 dataContext = dataContext,
+                                pageUrl = pageView.url,
+                                isPrivate = isPrivate,
                                 body = response.body.takeIf { keeps },
                             ),
                         )
@@ -1470,7 +1492,7 @@ internal class ConsentScriptSlot(var handledReload: Int) {
         val wanted = settings to blocker.originalHost
         if (wanted == key) return
         key = wanted
-        view.setStartScript("consent", blocker.consentScript(bundle, settings)?.let(::StartScript))
+        view.setStartScript("consent", blocker.consentScript(bundle, settings)?.let { StartScript(it, listOf(COOKIE_BANNER_CLICK_LISTENER)) })
     }
 }
 
