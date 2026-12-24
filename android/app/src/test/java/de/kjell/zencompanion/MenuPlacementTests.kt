@@ -21,6 +21,13 @@ class MenuPlacementTests {
     fun staysInsideTheWindow() {
         assertEquals(20, start(touch = 5, size = 400))
         assertEquals(580, start(touch = 995, size = 400))
-        assertEquals(20, start(touch = 500, size = 2000))
+    }
+
+    @Test
+    fun givesUpTheMarginsWhenItIsTooLong() {
+        assertEquals(20, start(touch = 500, size = 960))
+        assertEquals(10, start(touch = 500, size = 980))
+        assertEquals(0, start(touch = 500, size = 1000))
+        assertEquals(0, start(touch = 500, size = 2000))
     }
 }

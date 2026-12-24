@@ -264,12 +264,14 @@ private class TouchMenuPositionProvider(
 /**
  * Where a menu of [size] starts along one axis of a [window] when opened at
  * [touch]: after the finger when it fits there, else before it, else around it
- * and pushed inside the window.
+ * and pushed inside the window. One too long for the margins gives them up
+ * evenly, so its last row stays on screen.
  */
 internal fun menuStart(touch: Int, size: Int, window: Int, margin: Int): Int = when {
+    size > window - 2 * margin -> ((window - size) / 2).coerceAtLeast(0)
     touch >= margin && touch + size <= window - margin -> touch
     touch <= window - margin && touch - size >= margin -> touch - size
-    else -> (touch - size / 2).coerceIn(margin, (window - margin - size).coerceAtLeast(margin))
+    else -> (touch - size / 2).coerceIn(margin, window - margin - size)
 }
 
 /** Air between an anchored menu and the window's edges. */
