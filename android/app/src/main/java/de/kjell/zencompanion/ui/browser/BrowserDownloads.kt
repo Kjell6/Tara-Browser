@@ -82,11 +82,11 @@ internal fun webDownloadName(download: BrowserDownload): String = safeDownloadNa
 
 /**
  * The name a download is asked about. A web file is named as the downloader
- * will name it; a page-local one names itself only once the page reads it, so
- * its type is the best there is to go on.
+ * will name it. A page-local one often comes without a name until the page
+ * reads it, and then its type is the best there is to go on.
  */
 internal fun announcedDownloadName(download: BrowserDownload): String {
-    if (isWebDownload(download.url)) return webDownloadName(download)
+    if (isWebDownload(download.url) || !download.contentDisposition.isNullOrEmpty()) return webDownloadName(download)
     val extension = download.mimeType
         ?.takeIf { it.isNotEmpty() }
         ?.let { MimeTypeMap.getSingleton().getExtensionFromMimeType(it) }

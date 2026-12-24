@@ -426,6 +426,11 @@ internal fun MiniBrowserPageView(
             // load under way, when the last one finished, and the reader's
             // last touch. `null`/zero until they happen.
             var navigationInFlight = false
+            // The engine starts a document before it asks whether it may load:
+            // the one just started, and how things stood before it.
+            var startedUrl: String? = null
+            var startedInFlight = false
+            var startedOverFinished = false
             var pageFinishedAt = 0L
             var lastTouchAt = 0L
             // Where that touch came down, in window pixels.
@@ -669,6 +674,9 @@ internal fun MiniBrowserPageView(
                         // this one: its link no longer counts.
                         linkLifter?.cancel()
                         // Its server redirects are part of reaching this page.
+                        startedInFlight = navigationInFlight
+                        startedOverFinished = documentFinished
+                        startedUrl = url
                         navigationInFlight = true
                         // A new document has not finished, and cannot be a route.
                         documentFinished = false
@@ -798,6 +806,19 @@ internal fun MiniBrowserPageView(
                     override fun onHistoryChanged() = reportCanGo()
 
                     override fun onNavigation(navigation: PageNavigation): Boolean {
+                        val started = navigation.isMainFrame && navigation.url == startedUrl
+                        val inFlight = if (started) startedInFlight else navigationInFlight
+                        if (navigation.isMainFrame) startedUrl = null
+                        val taken = takes(navigation, inFlight)
+                        // It never loads: the page shown is still the one it was.
+                        if (taken && started) {
+                            navigationInFlight = inFlight
+                            documentFinished = startedOverFinished
+                        }
+                        return taken
+                    }
+
+                    private fun takes(navigation: PageNavigation, inFlight: Boolean): Boolean {
                         val uri = Uri.parse(navigation.url)
                         val action = browserLinkAction(
                             scheme = uri.scheme,
@@ -832,7 +853,7 @@ internal fun MiniBrowserPageView(
                             PopupBlocking.blocksRedirect(
                                 fromUrl = from,
                                 toUrl = target,
-                                navigationInFlight = navigationInFlight,
+                                navigationInFlight = inFlight,
                                 pageFinishedAt = pageFinishedAt,
                                 lastTouchAt = lastTouchAt,
                                 appLoadAt = AppLoadClock.at(pageView),
