@@ -23,7 +23,10 @@ enum ExtensionStore {
         default: false
         }
         guard isDetail else { return nil }
-        return parts.first(where: isExtensionID)
+        var detail = parts.dropFirst(host == "chrome.google.com" ? 2 : 1)
+        if detail.last == "reviews" { detail = detail.dropLast() }
+        guard (1...2).contains(detail.count), let id = detail.last, isExtensionID(id) else { return nil }
+        return id
     }
 
     /// 32 letters from a to p: the store's own way to write 16 bytes.

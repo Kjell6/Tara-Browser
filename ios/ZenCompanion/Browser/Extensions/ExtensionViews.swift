@@ -114,7 +114,7 @@ struct ExtensionOffer: View {
     @available(iOS 18.4, *)
     @ViewBuilder
     private func offer(_ id: String, installed: InstalledExtension?) -> some View {
-        if installed == nil || installed?.heldVersion != nil {
+        if installed == nil || (installed?.isOn == true && installed?.heldVersion != nil) {
             let isUpdate = installed != nil
             HStack(spacing: 10) {
                 Image(systemName: "puzzlepiece.extension")
@@ -463,8 +463,8 @@ struct ExtensionsSettingsPage: View {
             .buttonStyle(PressedButtonStyle())
             .groupedCard(scheme)
 
-            if center.unsavedPermissions {
-                Text("Permission changes couldn’t be saved and may be lost after restart. Check device storage and try again.")
+            if center.unsavedChanges {
+                Text("Extension changes couldn’t be saved and may be lost after restart. Check device storage and try again.")
             }
             if center.registryUnreadable {
                 Text("Tara couldn’t read the installed extensions. They are inactive and the saved list won’t be overwritten.")
@@ -555,7 +555,9 @@ struct ExtensionsSettingsPage: View {
     }
 
     private func state(of entry: InstalledExtension) -> String {
+        if entry.pendingRemoval == true { return center.removing.contains(entry.id) ? "Removing…" : "Removal incomplete" }
         if center.failed.contains(entry.id) { return "Couldn't start" }
+        if let version = entry.failedUpdateVersion { return "Update to \(version) failed · Kept \(entry.version)" }
         if entry.heldVersion != nil { return "Review update" }
         if entry.isOn && !center.problems(of: entry.id).isEmpty { return "On · Reported problems" }
         return entry.isOn ? "On" : "Off"
@@ -580,7 +582,10 @@ private struct ExtensionSettingsPage: View {
     var body: some View {
         SettingsSubpage(title: "\(center.installed.first { $0.id == id }?.name ?? "")", scheme: scheme) {
             if let entry = center.installed.first(where: { $0.id == id }) {
-                controls(entry)
+                controls(entry).disabled(entry.pendingRemoval == true)
+                if let version = entry.failedUpdateVersion {
+                    Text("Update to \(version) failed. Version \(entry.version) was restored.")
+                }
                 SettingsSection(title: "It can", scheme: scheme) {
                     ExtensionAccessList(access: access(of: entry), scheme: scheme)
                 }
@@ -602,6 +607,7 @@ private struct ExtensionSettingsPage: View {
                             }
                         }
                         .groupedCard(scheme)
+                        .disabled(entry.pendingRemoval == true)
                         Text("Reload open pages after changing access. Some features may stop working.")
                             .font(.subheadline)
                     }
@@ -617,7 +623,7 @@ private struct ExtensionSettingsPage: View {
                 }
                 .groupedCard(scheme)
                 Button(role: .destructive) { confirmsRemoval = true } label: {
-                    Text(verbatim: "Remove Extension")
+                    Text(verbatim: entry.pendingRemoval == true ? "Retry Removal" : "Remove Extension")
                         .zenFont(16, weight: .medium, design: .rounded)
                         .foregroundStyle(.red)
                         .frame(maxWidth: .infinity, minHeight: ListRowMetrics.minHeight)
@@ -625,6 +631,7 @@ private struct ExtensionSettingsPage: View {
                 }
                 .buttonStyle(PressedButtonStyle())
                 .groupedCard(scheme)
+                .disabled(center.removing.contains(id))
                 Text(verbatim: "Version \(entry.version)")
                     .zenFont(12.5, design: .rounded)
                     .foregroundStyle(Palette.ink(scheme).opacity(0.6))

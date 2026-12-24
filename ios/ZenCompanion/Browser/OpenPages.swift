@@ -312,14 +312,20 @@ final class OpenPagesStore: MiniBrowserPageHost {
     /// Pages with a live web view, the one on screen included. A live page
     /// comes back instantly with its scripts still running; each one costs a
     /// web content process.
-    static let liveLimit = 4
+    nonisolated static let liveLimit = 4
 
     /// Oldest first; new pages join at the end, or right after their opener.
     private(set) var pages: [OpenPage] = [] {
-        didSet { onPagesChange?() }
+        didSet { notifyPagesChange() }
     }
     /// Pages opened, closed, or came to the front. For the extensions.
     @ObservationIgnored var onPagesChange: (() -> Void)?
+    // Moving a live preview into pages must never look like closing its tab.
+    @ObservationIgnored private var promotingPeek = false
+
+    private func notifyPagesChange() {
+        if !promotingPeek { onPagesChange?() }
+    }
     /// Splits joining two pages as one tab. Local like the pages themselves.
     private(set) var splits: [OpenSplit] = []
     /// The page on screen; nil while the browser is closed.
@@ -328,7 +334,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
             // Another page came to the front (a link from another app, say):
             // the picker went with the page it was opened from.
             if pendingSplitFirstID != nil, pendingSplitFirstID != activeID { pendingSplitFirstID = nil }
-            if activeID != oldValue { onPagesChange?() }
+            if activeID != oldValue { notifyPagesChange() }
             guard let activeID, let split = split(containing: activeID) else { return }
             lastActiveHalf[split.id] = activeID
         }
@@ -348,7 +354,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
     /// page yet. It never enters `pages`, is never saved and keeps out of the
     /// tab switcher, so it either goes or becomes a real page.
     private(set) var peek: MiniBrowserModel? {
-        didSet { onPagesChange?() }
+        didSet { notifyPagesChange() }
     }
     /// Where the preview came from, so its controls know what opening means.
     private(set) var peekOrigin: PeekOrigin?
@@ -738,6 +744,11 @@ final class OpenPagesStore: MiniBrowserPageHost {
         if case .link(let from) = peekOrigin {
             opener = pages.first { $0.model === from }
         }
+        promotingPeek = true
+        defer {
+            promotingPeek = false
+            notifyPagesChange()
+        }
         released(peekOrigin)
         peek = nil
         peekOrigin = nil
@@ -769,6 +780,11 @@ final class OpenPagesStore: MiniBrowserPageHost {
         guard case .link(let from) = peekOrigin, let model = peek,
               let opener = pages.first(where: { $0.model === from }), opener.id == activeID else {
             return openPeekAsPage()
+        }
+        promotingPeek = true
+        defer {
+            promotingPeek = false
+            notifyPagesChange()
         }
         released(peekOrigin)
         peek = nil
@@ -873,6 +889,11 @@ final class OpenPagesStore: MiniBrowserPageHost {
         guard let opener = pages.first(where: { $0.model === from }) else {
             openPeekAsPage()
             return nil
+        }
+        promotingPeek = true
+        defer {
+            promotingPeek = false
+            notifyPagesChange()
         }
         released(peekOrigin)
         peek = nil
@@ -1125,13 +1146,14 @@ final class OpenPagesStore: MiniBrowserPageHost {
 
     /// Keeps the most recently used pages live. Both halves of the split on
     /// screen stay awake, whatever the limit.
-    private func trimLivePages(limit: Int = OpenPagesStore.liveLimit) {
+    private func trimLivePages(limit: Int = OpenPagesStore.liveLimit, protecting target: OpenPage? = nil) {
         let tabPages = activeTab?.pages ?? []
-        let awake = Set(tabPages.map(\.id))
+        var awake = Set(tabPages.map(\.id))
+        if let target { awake.insert(target.id) }
         let live = pages
             .filter { $0.model.webView != nil && !awake.contains($0.id) }
             .sorted { $0.lastUsedAt > $1.lastUsedAt }
-        for page in live.dropFirst(max(0, limit - tabPages.count)) {
+        for page in live.dropFirst(max(0, limit - awake.count)) {
             putToSleep(page)
         }
     }
@@ -1460,7 +1482,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
 
     func wakeForExtension(_ page: OpenPage) {
         wake(page, onScreen: false)
-        trimLivePages()
+        trimLivePages(protecting: page)
     }
 
     /// Every page gets a new web view and loads again: one made before the
