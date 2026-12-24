@@ -7,6 +7,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.view.MenuItem
+import android.view.View
+import android.view.inputmethod.InputMethodManager
 import androidx.core.content.ContextCompat
 import de.kjell.zencompanion.R
 import org.mozilla.geckoview.BasicSelectionActionDelegate
@@ -83,7 +85,15 @@ class PagePermissions(
 }
 
 /** The bar over selected text, with the two actions Android's own text has beside copy. */
-class PageSelection(activity: Activity) : BasicSelectionActionDelegate(activity) {
+class PageSelection(activity: Activity, private val page: View) : BasicSelectionActionDelegate(activity) {
+    /** A long press in a field also means to write there; the engine's keyboard waits for a tap. */
+    override fun onShowActionRequest(session: GeckoSession, selection: GeckoSession.SelectionActionDelegate.Selection) {
+        super.onShowActionRequest(session, selection)
+        if (selection.flags and GeckoSession.SelectionActionDelegate.FLAG_IS_EDITABLE != 0) {
+            mActivity.getSystemService(InputMethodManager::class.java)?.showSoftInput(page, 0)
+        }
+    }
+
     override fun getAllActions(): Array<String> {
         val all = super.getAllActions().toMutableList()
         val copy = all.indexOf(ACTION_COPY)

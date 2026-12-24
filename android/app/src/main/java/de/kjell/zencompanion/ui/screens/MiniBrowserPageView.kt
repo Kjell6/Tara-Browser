@@ -617,7 +617,7 @@ internal fun MiniBrowserPageView(
                     requests.askPermission(sitePermissionsFor(camera, microphone), host, done)
                 },
             )
-            ctx.activity()?.let { pageView.page.selectionActionDelegate = PageSelection(it) }
+            ctx.activity()?.let { pageView.page.selectionActionDelegate = PageSelection(it, pageView) }
 
             var linkLifter: LinkLifter? = null
             fun longPressed(link: String?, image: String?) {
