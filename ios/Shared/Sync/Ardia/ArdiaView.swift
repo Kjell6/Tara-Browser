@@ -256,8 +256,8 @@ struct ArdiaView {
             return BookmarkPlace(owner: owner.id, key: String(id.dropFirst(owner.id.count + 1)))
         }
         switch id {
-        case "toolbar": return BookmarkPlace(owner: main.id, key: "bar")
-        case "unfiled", "mobile", "menu": return BookmarkPlace(owner: main.id, key: "other")
+        case "toolbar", "mobile": return BookmarkPlace(owner: main.id, key: "bar")
+        case "unfiled", "menu": return BookmarkPlace(owner: main.id, key: "other")
         default: return BookmarkPlace(owner: main.id, key: id)
         }
     }

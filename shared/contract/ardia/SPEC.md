@@ -126,7 +126,8 @@ without tabs is not shown. Only `http` and `https` addresses are shown.
 `bm:<id>` `{k: "u" or "f", p: parent, t: title, u: address, a: added, pos}` in the
 owner's scope. Parents are `bar`, `other` or a folder's id. A missing parent, or
 a circle, means `other`. The app shows them under its own root ids (`toolbar`,
-`unfiled`). Owners beside the main one appear as a folder of their own with the
+`unfiled`); a bookmark saved without a folder goes into `bar`, the top level of the
+page. Owners beside the main one appear as a folder of their own with the
 ids `<profile>/<id>`.
 
 ## 8. History

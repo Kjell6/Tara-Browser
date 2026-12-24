@@ -168,7 +168,7 @@ class ArdiaEditor(val replica: ArdiaReplica, private val now: Double) {
 
     /** Adds a bookmark at the end of a folder. False when the address is already among that profile's bookmarks. */
     fun addBookmark(key: String, url: String, title: String, parent: String?): Boolean {
-        val place = view.bookmarkPlace(parent?.takeIf { it.isNotEmpty() } ?: "unfiled") ?: throw ArdiaEditException.NotFound()
+        val place = view.bookmarkPlace(parent?.takeIf { it.isNotEmpty() } ?: "toolbar") ?: throw ArdiaEditException.NotFound()
         val bookmarks = ArdiaBookmarks(scope(place.owner))
         requireFolder(place.key, bookmarks)
         if (bookmarks.values.values.any { it.field("k").string == "u" && sameAddress(it.field("u").string, url) }) return false

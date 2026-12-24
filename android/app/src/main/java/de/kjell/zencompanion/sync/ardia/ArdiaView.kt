@@ -219,8 +219,8 @@ class ArdiaView(val replica: ArdiaReplica) {
         return BookmarkPlace(
             main.id,
             when (id) {
-                "toolbar" -> "bar"
-                "unfiled", "mobile", "menu" -> "other"
+                "toolbar", "mobile" -> "bar"
+                "unfiled", "menu" -> "other"
                 else -> id
             },
         )

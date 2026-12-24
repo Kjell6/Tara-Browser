@@ -200,7 +200,7 @@ struct ArdiaEditor {
     /// Adds a bookmark at the end of a folder. False when the address is
     /// already among that profile's bookmarks.
     mutating func addBookmark(key: String, url: String, title: String, parent: String?) throws -> Bool {
-        guard let place = view.bookmarkPlace(parent ?? "unfiled") else { throw ArdiaEditError.notFound }
+        guard let place = view.bookmarkPlace(parent ?? "toolbar") else { throw ArdiaEditError.notFound }
         let bookmarks = ArdiaBookmarks(scope(place.owner))
         try requireFolder(place.key, in: bookmarks)
         guard !bookmarks.values.values.contains(where: { $0["k"]?.string == "u" && BookmarkURL.same($0["u"]?.string, url) }) else {

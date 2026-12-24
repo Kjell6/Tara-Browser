@@ -197,6 +197,20 @@ final class ArdiaEngineTests: XCTestCase {
         XCTAssertTrue(queue.queued().isEmpty)
     }
 
+    /// It shows up at the top of the Ardia Bookmarks page, not in a folder.
+    func testBookmarkWithoutAFolderGoesIntoTheBar() async throws {
+        let engine = engine()
+        _ = try await engine.join(account, folder: desktop.folder, deviceName: "Phone")
+        for (key, parent) in [("b1", nil), ("b2", "mobile")] as [(String, String?)] {
+            _ = try await engine.edit(account) {
+                try $0.addBookmark(key: key, url: "https://\(key).example/", title: key, parent: parent)
+            }
+        }
+        let roots = try desktop.read().bookmarks()
+        XCTAssertEqual(roots.first { $0.id == "toolbar" }?.children.map(\.id), ["b1", "b2"])
+        XCTAssertEqual(roots.first { $0.id == "unfiled" }?.children.count, 0)
+    }
+
     func testTabsGoBothWays() async throws {
         let engine = engine()
         _ = try await engine.join(account, folder: desktop.folder, deviceName: "Phone")

@@ -225,6 +225,19 @@ class ArdiaEngineTests {
     private fun ArdiaView.name(key: String): String? =
         (replica.scopes.getValue("p:P1").value("pin:t:$key") as Map<*, *>)["t"] as String?
 
+    /** It shows up at the top of the Ardia Bookmarks page, not in a folder. */
+    @Test
+    fun bookmarkWithoutAFolderGoesIntoTheBar() = runBlocking {
+        val engine = engine()
+        engine.join(account, desktop.folder.path, "Phone")
+        for ((key, parent) in listOf("b1" to null, "b2" to "mobile")) {
+            engine.edit(account) { it.addBookmark(key, "https://$key.example/", key, parent) }
+        }
+        val roots = desktop.read().bookmarks()
+        assertEquals(listOf("b1", "b2"), roots.first { it.id == "toolbar" }.children.map { it.id })
+        assertEquals(0, roots.first { it.id == "unfiled" }.children.size)
+    }
+
     @Test
     fun tabsGoBothWays() = runBlocking {
         val engine = engine()

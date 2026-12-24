@@ -186,10 +186,10 @@ struct ArdiaSyncProvider: DesktopSyncProvider {
         return .saved
     }
 
-    /// Ardia has no folder for phones: what Zen keeps there goes into Other
-    /// Bookmarks.
+    /// Ardia has no folder for phones. A bookmark saved without a folder goes
+    /// into the Bookmarks Bar, the top level of the Ardia Bookmarks page.
     private static func folder(_ parentid: String?) -> String {
-        guard let parentid, !parentid.isEmpty, parentid != "mobile" else { return "unfiled" }
+        guard let parentid, !parentid.isEmpty, parentid != "mobile" else { return "toolbar" }
         return parentid
     }
 
