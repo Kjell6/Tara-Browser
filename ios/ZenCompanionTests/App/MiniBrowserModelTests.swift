@@ -1309,16 +1309,73 @@ final class MiniBrowserModelTests: XCTestCase {
         throw CancellationError()
     }
 
-    func testFirstNavigationHonorsOriginReload() {
+    private final class EmptySessionVault: BrowserSessionCookieVault {
+        func read() throws -> Data? { nil }
+        func write(_ data: Data) throws {}
+        func delete() throws {}
+    }
+
+    func testFirstNavigationHonorsOriginReload() async throws {
         let url = URL(string: "https://page.example/")!
         for fromOrigin in [true, false] {
             let (model, _) = makeModel(initialURL: url)
             let view = FakeWebView(frame: .zero, configuration: WKWebViewConfiguration())
-            model.webView = view
-            model.startLoading(view, history: nil, fromOrigin: fromOrigin)
+            let cookies = BrowserSessionCookies(store: .nonPersistent(), vault: EmptySessionVault())
+            model.wake(history: "saved", navigation: .reload(fromOrigin: fromOrigin), session: cookies) {
+                $0.webView = view
+                return view
+            }
+            XCTAssertNil(view.interactionState)
+            XCTAssertTrue(view.loaded.isEmpty)
+            try await waitUntil("deferred reload") { !view.loaded.isEmpty }
+            XCTAssertTrue(cookies.hasRestored)
+            XCTAssertEqual(view.interactionState as? String, "saved")
+            XCTAssertEqual(view.originReloads, fromOrigin ? 1 : 0)
+            XCTAssertEqual(view.reloads, fromOrigin ? 0 : 1)
             XCTAssertEqual(view.loaded, [url])
+            XCTAssertEqual(view.lastCachePolicy, fromOrigin ? .reloadIgnoringLocalAndRemoteCacheData : .reloadRevalidatingCacheData)
+        }
+    }
+
+    func testDeferredReloadRetriesFailedAddressBeforeRestoringHistory() async throws {
+        let previous = URL(string: "https://page.example/a")!
+        let failed = URL(string: "https://page.example/b")!
+        for fromOrigin in [true, false] {
+            let (model, _) = makeModel(initialURL: previous)
+            model.loadDidFail(URLError(.notConnectedToInternet, userInfo: [NSURLErrorFailingURLErrorKey: failed]))
+            XCTAssertEqual(model.failedURL, failed)
+            let view = FakeWebView(frame: .zero, configuration: WKWebViewConfiguration())
+            let cookies = BrowserSessionCookies(store: .nonPersistent(), vault: EmptySessionVault())
+            model.wake(history: "saved", navigation: .reload(fromOrigin: fromOrigin), session: cookies) {
+                $0.webView = view
+                return view
+            }
+            XCTAssertTrue(view.loaded.isEmpty)
+            try await waitUntil("failed address retry") { !view.loaded.isEmpty }
+            XCTAssertNil(view.interactionState)
+            XCTAssertEqual(view.loaded, [failed])
             XCTAssertEqual(view.lastCachePolicy, fromOrigin ? .reloadIgnoringLocalAndRemoteCacheData : .useProtocolCachePolicy)
         }
+    }
+
+    func testExtensionDestinationWaitsForCookiesAndSupersedesSavedHistory() async throws {
+        let (model, _) = makeModel(initialURL: URL(string: "https://page.example/a")!)
+        let view = FakeWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        let cookies = BrowserSessionCookies(store: .nonPersistent(), vault: EmptySessionVault())
+        let destination = URL(string: "https://page.example/b")!
+        model.wake(history: "saved", navigation: .navigate(destination), session: cookies) {
+            $0.webView = view
+            return view
+        }
+        let latest = URL(string: "https://page.example/c")!
+        XCTAssertTrue(model.queueDuringWake(.navigate(latest)))
+        XCTAssertFalse(cookies.hasRestored)
+        XCTAssertTrue(view.loaded.isEmpty)
+        try await waitUntil("extension destination") { !view.loaded.isEmpty }
+        XCTAssertTrue(cookies.hasRestored)
+        XCTAssertNil(view.interactionState)
+        XCTAssertEqual(view.loaded, [latest])
+        XCTAssertFalse(model.queueDuringWake(.navigate(destination)))
     }
 
     func testCrashKeepsThePageAddressAndReloadsIt() {
@@ -1892,6 +1949,17 @@ private final class FakeWebView: WKWebView {
     var stubbedIsLoading = false
     private(set) var loaded: [URL] = []
     private(set) var lastCachePolicy: URLRequest.CachePolicy?
+    private(set) var originReloads = 0
+    private var savedState: Any?
+    override var interactionState: Any? {
+        get { savedState }
+        set { savedState = newValue }
+    }
+
+    override func reloadFromOrigin() -> WKNavigation? {
+        originReloads += 1
+        return nil
+    }
     private(set) var wentBack = 0
     private(set) var reloads = 0
 

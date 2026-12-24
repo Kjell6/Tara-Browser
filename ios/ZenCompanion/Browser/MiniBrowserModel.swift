@@ -1100,12 +1100,32 @@ final class MiniBrowserModel {
         siteTranslationRules = id == nil ? savedSiteTranslationRules : SiteTranslationRuleStore.inMemory()
     }
 
+    enum WakeNavigation {
+        case restore
+        case navigate(URL)
+        case reload(fromOrigin: Bool)
+    }
+
+    @ObservationIgnored private var pendingWake: WakeNavigation?
+
+    /// A view can be attached while its sign-in cookies are still missing.
+    /// Replace the queued navigation instead of starting a second request.
+    func queueDuringWake(_ navigation: WakeNavigation) -> Bool {
+        guard pendingWake != nil else { return false }
+        pendingWake = navigation
+        return true
+    }
+
     /// Gives the page a web view again: from [history] when there is one, at
     /// its last address otherwise. Nothing happens to a page that is awake.
     /// [onScreen] says whether this is the tab in front: a page woken beside
     /// the one on screen is out of sight from its first document, so an
     /// automatic translation waits for the reader to look at it.
-    func wake(history: Any? = nil, onScreen: Bool = true, fromOrigin: Bool = false) {
+    func wake(
+        history: Any? = nil, onScreen: Bool = true, navigation: WakeNavigation = .restore,
+        session: BrowserSessionCookies? = nil,
+        attach: @MainActor (MiniBrowserModel) -> WKWebView = { MiniBrowserWebDriver.attach(to: $0) }
+    ) {
         guard webView == nil else { return }
         // The appearance may have changed while the page slept.
         deviceIsDark = Self.deviceAppearanceIsDark
@@ -1113,7 +1133,7 @@ final class MiniBrowserModel {
         // asks to be translated, and Apple's session belongs to the page in
         // front.
         translation.pageWillLoad(onScreen: onScreen)
-        let view = MiniBrowserWebDriver.attach(to: self)
+        let view = attach(self)
         // A restored page can start without asking the navigation delegate
         // first, so its lists and scripts go on before the state comes back.
         if let url = pageURL { prepareBlocking(for: url) }
@@ -1123,37 +1143,48 @@ final class MiniBrowserModel {
         // site answering a missing session cookie signs the reader out for
         // good. A private page has its own store and is never carried over.
         guard !isPrivate else {
-            startLoading(view, history: history, fromOrigin: fromOrigin)
+            startLoading(view, history: history, navigation: navigation)
             return
         }
-        let cookies = BrowserSessionCookies.shared
+        let cookies = session ?? BrowserSessionCookies.shared
         guard !cookies.hasRestored || BrowserExtensions.isStarting else {
-            startLoading(view, history: history, fromOrigin: fromOrigin)
+            startLoading(view, history: history, navigation: navigation)
             return
         }
+        pendingWake = navigation
         Task { @MainActor [weak self] in
             await cookies.restore()
-            // Extensions join a document only as it starts.
             await BrowserExtensions.waitForStart()
-            // A page put to sleep again in the meantime has its own web view
-            // by now, and this one must not start loading after it.
-            guard let self, self.webView === view else { return }
-            // An address the reader submitted while waiting has already
-            // started; the old page must not replace it.
+            guard let self, self.webView === view, let pending = self.pendingWake else { return }
+            self.pendingWake = nil
+            // A navigation submitted by the reader takes priority.
             guard view.url == nil, !view.isLoading else { return }
-            self.startLoading(view, history: history, fromOrigin: fromOrigin)
+            self.startLoading(view, history: history, navigation: pending)
         }
     }
 
-    /// The first navigation of a woken page: its saved history when there is
-    /// one, its address otherwise.
-    func startLoading(_ view: WKWebView, history: Any?, fromOrigin: Bool) {
-        if let history {
-            view.interactionState = history
-            if !fromOrigin || view.reloadFromOrigin() != nil { return }
-        }
-        if let url = pageURL {
-            load(url: url, fromOrigin: fromOrigin)
+    private func startLoading(_ view: WKWebView, history: Any?, navigation: WakeNavigation) {
+        switch navigation {
+        case .navigate(let url):
+            load(url: url)
+        case .reload(let fromOrigin):
+            // Restoring history first could reopen the last successful page
+            // and clear the failed address before we retry it.
+            if pageError != nil, failedURL != nil {
+                retryFailedLoad(ignoringCache: fromOrigin)
+                return
+            }
+            if let history {
+                view.interactionState = history
+                let request = fromOrigin ? view.reloadFromOrigin() : view.reload()
+                if request != nil { return }
+            }
+            if let url = pageURL {
+                load(url: url, cachePolicy: fromOrigin ? .reloadIgnoringLocalAndRemoteCacheData : .reloadRevalidatingCacheData)
+            }
+        case .restore:
+            if let history { view.interactionState = history }
+            else if let url = pageURL { load(url: url) }
         }
     }
 
@@ -1162,6 +1193,7 @@ final class MiniBrowserModel {
     @discardableResult
     func sleep() -> Any? {
         guard let webView else { return nil }
+        pendingWake = nil
         let history = webView.interactionState
         webView.stopLoading()
         webView.configuration.userContentController.removeAllScriptMessageHandlers()
@@ -1225,9 +1257,9 @@ final class MiniBrowserModel {
         lastRecordedVisit = BrowserHistoryStore.address(of: pageURL)
     }
 
-    func load(url: URL) { load(url: url, fromOrigin: false) }
+    func load(url: URL) { load(url: url, cachePolicy: .useProtocolCachePolicy) }
 
-    private func load(url: URL, fromOrigin: Bool) {
+    private func load(url: URL, cachePolicy: URLRequest.CachePolicy) {
         // A typed or synced mailto:/tel: is an explicit request to leave the
         // browser; the page navigation policy only lets taps through.
         guard BrowserNavigationPolicy.loadsInWebView(url) else {
@@ -1242,8 +1274,7 @@ final class MiniBrowserModel {
         }
         // Another address takes the page: the picture is not sent again.
         imageSearch = nil
-        let policy: URLRequest.CachePolicy = fromOrigin ? .reloadIgnoringLocalAndRemoteCacheData : .useProtocolCachePolicy
-        webView?.load(URLRequest(url: url, cachePolicy: policy))
+        webView?.load(URLRequest(url: url, cachePolicy: cachePolicy))
     }
 
     /// The picture to post when the page opens its engine's upload address.

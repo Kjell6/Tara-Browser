@@ -1068,9 +1068,9 @@ final class OpenPagesStore: MiniBrowserPageHost {
         saveHistory(of: page)
     }
 
-    private func wake(_ page: OpenPage, onScreen: Bool, fromOrigin: Bool = false) {
+    private func wake(_ page: OpenPage, onScreen: Bool, navigation: MiniBrowserModel.WakeNavigation = .restore) {
         guard page.model.webView == nil else { return }
-        page.model.wake(history: page.history ?? storedHistory(of: page), onScreen: onScreen, fromOrigin: fromOrigin)
+        page.model.wake(history: page.history ?? storedHistory(of: page), onScreen: onScreen, navigation: navigation)
         page.history = nil
         // A locked private page loads behind its cover, without a sound.
         if PrivateTabLock.shared.isLocked(page: page.model.privateLockID) {
@@ -1480,8 +1480,8 @@ final class OpenPagesStore: MiniBrowserPageHost {
         return page
     }
 
-    func wakeForExtension(_ page: OpenPage, fromOrigin: Bool = false) {
-        wake(page, onScreen: false, fromOrigin: fromOrigin)
+    func wakeForExtension(_ page: OpenPage, navigation: MiniBrowserModel.WakeNavigation = .restore) {
+        wake(page, onScreen: false, navigation: navigation)
         trimLivePages(protecting: page)
     }
 
