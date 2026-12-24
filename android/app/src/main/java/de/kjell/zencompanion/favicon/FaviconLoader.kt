@@ -38,6 +38,8 @@ object FaviconLoader {
     private const val TIMEOUT_MS = 12_000
     private const val DOWNLOAD_DEADLINE_MS = 30_000L
     private const val DOCUMENT_TIMEOUT_MS = 5_000
+    /** For the whole document: the timeout above starts over with every read. iOS: 8 s too. */
+    private const val DOCUMENT_DEADLINE_MS = 8_000L
     private const val DOCUMENT_BYTES = 65_536
     private const val MAX_REDIRECTS = 4
     private const val MAX_CONCURRENT = 6
@@ -75,14 +77,24 @@ object FaviconLoader {
 
     /** Drops every cached icon and the site index, in memory and on disk (sign-out). */
     fun clear() {
-        memoryCache.evictAll()
         synchronized(this) {
+            clears++
+            memoryCache.evictAll()
             failures.clear()
             resolved.clear()
             indexLoaded = true
             diskDir?.listFiles()?.forEach { it.delete() }
         }
     }
+
+    /** How often [clear] ran, so a load it overtook brings nothing back. */
+    @Volatile private var clears = 0
+
+    /** [clears] when the load on this worker began; unset outside of one. */
+    private val loadBegan = ThreadLocal<Int?>()
+
+    /** The icons were cleared while this worker's load ran: what it fetched is not kept. */
+    private val overtaken: Boolean get() = loadBegan.get()?.let { it != clears } == true
 
     /** iOS `NSCache` parity: a ~20 MB byte budget, not a fixed count. */
     private val memoryCache = object : LruCache<String, Bitmap>(20 * 1024 * 1024) {
@@ -116,17 +128,20 @@ object FaviconLoader {
         } }
         val future = inflight[key] ?: synchronized(this) {
             inflight.getOrPut(key) {
+                val began = clears
                 executor.submit<Bitmap?> {
+                    loadBegan.set(began)
                     try {
-                        val fetched = load(pageURL, directURL, dataURL, key)
+                        val fetched = if (overtaken) null else load(pageURL, directURL, dataURL, key)
                         if (fetched != null) {
-                            memoryCache.put(key, fetched)
+                            synchronized(this) { if (!overtaken) memoryCache.put(key, fetched) }
                             failures.remove(key)
-                        } else {
+                        } else if (!overtaken) {
                             failures[key] = System.currentTimeMillis()
                         }
                         fetched
                     } finally {
+                        loadBegan.remove()
                         synchronized(this) { inflight.remove(key) }
                     }
                 }
@@ -140,18 +155,19 @@ object FaviconLoader {
         // All of it off the caller's thread, which is the main one at launch:
         // collecting the tabs and reading and writing the site index is disk
         // work, behind a lock the loaders hold while they do the same.
+        val began = clears
         prefetchScope.launch {
             val requests = FaviconResolver.requests(snapshot)
-            if (requests.isEmpty()) return@launch
+            if (requests.isEmpty() || began != clears) return@launch
             failures.clear()
-            pruneIndex(requests)
+            pruneIndex(requests, began)
             val next = java.util.concurrent.atomic.AtomicInteger(0)
             coroutineScope {
                 repeat(minOf(MAX_CONCURRENT, requests.size)) {
                     launch(Dispatchers.IO) {
                         while (true) {
                             val index = next.getAndIncrement()
-                            if (index >= requests.size) break
+                            if (index >= requests.size || clears != began) break
                             val request = requests[index]
                             imageBlocking(request.pageURL, request.directURL, request.dataURL, request.cacheKey)
                         }
@@ -252,6 +268,7 @@ object FaviconLoader {
         // One writer at a time, atomic replace: six loader threads otherwise
         // interleave whole-file rewrites and corrupt the index.
         synchronized(this) {
+            if (overtaken) return
             loadIndex()
             resolved[cacheKey] = iconURL
             writeIndexLocked(dir)
@@ -259,10 +276,11 @@ object FaviconLoader {
     }
 
     /** Drop index entries for sites no longer present in the snapshot. */
-    private fun pruneIndex(requests: List<FaviconRequest>) {
+    private fun pruneIndex(requests: List<FaviconRequest>, began: Int) {
         val dir = diskDir ?: return
         val keep = requests.mapNotNull { FaviconResolver.cacheKey(it.pageURL, null, null) }.toSet()
         synchronized(this) {
+            if (began != clears) return
             loadIndex()
             if (resolved.keys.retainAll(keep)) writeIndexLocked(dir)
         }
@@ -303,6 +321,7 @@ object FaviconLoader {
     /** First 64KB only. Icon links are in `<head>`; synced tabs are not opened. */
     private fun fetchDocument(page: java.net.URI): Document? {
         var current = page.toString()
+        val end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(DOCUMENT_DEADLINE_MS)
         repeat(MAX_REDIRECTS + 1) {
             val uri = runCatching { java.net.URI(current) }.getOrNull() ?: return null
             val scheme = uri.scheme?.lowercase()
@@ -331,7 +350,7 @@ object FaviconLoader {
                     val buffer = ByteArray(8 * 1024)
                     while (out.size() < DOCUMENT_BYTES) {
                         val read = stream.read(buffer)
-                        if (read < 0) break
+                        if (read < 0 || System.nanoTime() > end) break
                         out.write(buffer, 0, minOf(read, DOCUMENT_BYTES - out.size()))
                     }
                     out.toByteArray()
@@ -387,8 +406,11 @@ object FaviconLoader {
         val dir = diskDir ?: return
         runCatching {
             val file = File(dir, diskKey(urlString))
-            file.writeBytes(bytes)
-            file.setLastModified(System.currentTimeMillis())
+            synchronized(this) {
+                if (overtaken) return
+                file.writeBytes(bytes)
+                file.setLastModified(System.currentTimeMillis())
+            }
             trimDiskCache(dir)
         }
     }

@@ -72,6 +72,17 @@ class OpenPagesTests {
     }
 
     @Test
+    fun leavingRetriesAFailedWriteWithoutAnotherTabChange() {
+        val dir = folder.newFile()
+        val pages = store(dir)
+        val page = pages.open(a)
+        pages.promote(page.id) { exit }
+        assertTrue(dir.delete())
+        pages.writeNow()
+        assertEquals(a, store(dir).pages.value.single().url)
+    }
+
+    @Test
     fun aPageKeepsItsOwnZoomAcrossARestart() {
         val pages = store()
         val page = pages.open(a)

@@ -1023,7 +1023,11 @@ class OpenPagesStore(
                 temp.writeText(encode(persisted(stored.pages), stored.splits))
                 temp.moveOver(File(dir, FILE_NAME))
             }.getOrDefault(false)
-            if (!written) temp.delete()
+            if (!written) {
+                temp.delete()
+                // Retry on stop unless a more recent change is already pending.
+                unwritten.compareAndSet(null, stored)
+            }
         }
     }
 

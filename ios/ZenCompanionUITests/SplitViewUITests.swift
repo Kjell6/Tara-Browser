@@ -340,6 +340,33 @@ final class SplitViewUITests: XCTestCase {
         attach("after-open-a")
     }
 
+    /// What acts on one page is not offered for a split, which is two.
+    func testASplitCardsMenuOnlyConcernsTheWholeTab() throws {
+        app.launchArguments += ["-tab_layout", "grid"]
+        app.launchEnvironment["TARA_UI_TEST_OPEN"] = "\(server.pageC)\n\(server.pageA)\n\(server.pageB)"
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Page B"].waitForExistence(timeout: 20))
+        openSplitWithPageA()
+        XCTAssertTrue(app.buttons["Split handle"].waitForExistence(timeout: 5), app.debugDescription)
+        app.buttons["3 open pages"].tap()
+
+        let split = app.staticTexts["Page B · Page A"].firstMatch
+        XCTAssertTrue(split.waitForExistence(timeout: 5), app.debugDescription)
+        split.press(forDuration: 1.2)
+        let close = app.buttons["Close tab"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 5), app.debugDescription)
+        attach("split-card-menu")
+        for label in ["Share", "Pin to Space", "Save to Space", "Add to Bookmarks", "Send to Device"] {
+            XCTAssertFalse(app.buttons[label].exists, label)
+        }
+        close.tap()
+        XCTAssertTrue(waitForDisappearance(split, timeout: 5), app.debugDescription)
+
+        // An ordinary tab keeps them.
+        app.staticTexts["Page C"].firstMatch.press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["Share"].waitForExistence(timeout: 5), app.debugDescription)
+        attach("page-card-menu")
+    }
 
     func testScrollingAndLinksInBothPanes() throws {
         app.launch()
@@ -438,6 +465,49 @@ final class SplitViewUITests: XCTestCase {
             .withOffset(CGVector(dx: app.buttons["More"].frame.minX - 30, dy: pages.midY))
         right.press(forDuration: 0.05, thenDragTo: right.withOffset(CGVector(dx: -230, dy: 0)))
         XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 6), "Past the last tab a swipe opens a new one")
+    }
+
+    /// Scrolled away, the bar is a small pill at the bottom edge. It keeps the
+    /// bar's swipes, a tap opens it, and a swipe on it is never a tap.
+    func testThePillKeepsTheBarsSwipes() throws {
+        // Minimal mode has no pill.
+        app.launchArguments += ["-browser_controls_mode", "standard"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Page B"].waitForExistence(timeout: 20))
+        let more = app.buttons["More"]
+        let pill = app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: app.frame.midX, dy: app.frame.maxY - 36))
+        func foldBar() {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)))
+            XCTAssertTrue(more.waitForNonExistence(timeout: 5), app.debugDescription)
+            sleep(1)
+        }
+
+        foldBar()
+        attach("pill")
+        pill.tap()
+        XCTAssertTrue(more.waitForExistence(timeout: 5), "A tap opens the bar")
+        sleep(1)
+
+        foldBar()
+        pill.press(forDuration: 0.05, thenDragTo: pill.withOffset(CGVector(dx: 0, dy: -300)))
+        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 5), app.debugDescription)
+        sleep(1)
+        attach("pill-pulled-up")
+        // The bar's address, faded out under the overview, has the same label.
+        let card = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Page B"))
+            .allElementsBoundByIndex.first { $0.frame.height > 100 }
+        try XCTUnwrap(card, app.debugDescription).tap()
+        XCTAssertTrue(app.buttons["Settings"].waitForNonExistence(timeout: 5), "The card opens its page")
+        sleep(1)
+        attach("back-on-page-b")
+
+        XCTAssertFalse(more.exists, "The pull was no tap: the bar is still a pill")
+        pill.press(forDuration: 0.05, thenDragTo: pill.withOffset(CGVector(dx: 195, dy: 0)))
+        XCTAssertTrue(app.staticTexts["Page A"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(more.waitForExistence(timeout: 5), "Page A was never scrolled: its bar is open")
+        attach("pill-swiped-to-page-a")
     }
 
     func testInactivePaneFirstTouchScrollsAndTypes() throws {

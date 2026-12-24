@@ -538,6 +538,11 @@ fun MiniBrowserScreen(
      */
     var dockHandoff by remember { mutableStateOf(false) }
     val dockMorph = remember { DragValue(0f) }
+    /**
+     * The page pulled up by its pill: it has no dock for the overview's to stand
+     * in for, so that one only fades, in its own shape, also on the way back.
+     */
+    var pillPageId by remember { mutableStateOf<String?>(null) }
     var overviewControls by remember { mutableStateOf(showOverview) }
     /** The page is above the deck, moving with the finger or landing on its card. */
     var pageFloats by remember { mutableStateOf(false) }
@@ -697,7 +702,7 @@ fun MiniBrowserScreen(
     }
 
     /** The finger took hold of the page: the deck goes in behind it right away. */
-    fun beginPagePull() {
+    fun beginPagePull(fromPill: Boolean = false) {
         val page = pages.active ?: return
         if (committingPull) return
         move[0]?.cancel()
@@ -733,6 +738,7 @@ fun MiniBrowserScreen(
         // Covered from this moment, before the next frame says so: a page
         // still preparing may not claim the download question behind the deck.
         page.onScreen = false
+        pillPageId = page.id.takeIf { fromPill }
         dockHandoff = true
         dockMorph.snap(1f)
         showOverview = true
@@ -1011,6 +1017,7 @@ fun MiniBrowserScreen(
             privateCoverHolds = true
             scope.launch { privateCoverFade.snapTo(1f) }
         }
+        if (pillPageId != page.id) pillPageId = null
         dockHandoff = true
         dockMorph.snap(0f)
         transition {
@@ -1051,7 +1058,8 @@ fun MiniBrowserScreen(
                 barOverDeck.snapTo(0f)
                 if (cause != null) {
                     expandingCardId = null
-                    dockHandoff = false
+                    // Unless a pull cut it short: the dock is that one's now.
+                    if (!pageFloats) dockHandoff = false
                 }
             }
         }
@@ -1360,6 +1368,13 @@ fun MiniBrowserScreen(
             // back may take the app off the screen.
             val backLeavesOverview = drawer == null || (session != null && !drawer.isOpen)
             BackHandler(enabled = backLeavesOverview) {
+                // A new page still on its way in is given up, as Back in its
+                // search does a moment later.
+                val arriving = excludedCardId?.let { pages.session(it) }
+                if (arriving != null) {
+                    returnToOverview(arriving)
+                    return@BackHandler
+                }
                 pages.active?.let { active ->
                     pages.store.page(active.id)?.let(::closeOverview)
                 } ?: fadeOverviewOut()
@@ -1478,17 +1493,19 @@ fun MiniBrowserScreen(
         // Standing in for the page's dock it is whole: the morph is what changes.
         // Under a search going down it is there from the start.
         val underSearch = excludedCardId != null && overviewControls
-        // A split's bar sits in its pane, not here: beside it the dock only
-        // fades, in its own shape.
+        // A split's bar sits in its pane, not here, and a pill has no dock:
+        // beside those the dock only fades, in its own shape.
+        val dockOnlyFades = activeSplitNow != null || pillPageId != null
         val dockAlpha = when {
             underSearch -> 1f
             !dockHandoff -> dockFade.value
-            activeSplitNow != null -> 1f - dockMorph.value
+            dockOnlyFades -> 1f - dockMorph.value
             else -> 1f
         }
         if (showOverview && dockAlpha > 0f) {
             OverviewDock(
-                morph = if (dockHandoff && activeSplitNow == null) dockMorph.value else 0f,
+                morph = if (dockHandoff && !dockOnlyFades) dockMorph.value else 0f,
+                takesTaps = !dockHandoff,
                 pageCount = tabCount,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -1847,7 +1864,8 @@ private fun BrowserPageScreen(
     /** The split's safe-area strips and proportions for its flight and previews. */
     splitCardLayout: SplitCardLayout? = null,
     onSwipeStart: () -> Unit,
-    onPullStart: () -> Unit,
+    /** Whether the pull took hold of the pill the bar shrinks into. */
+    onPullStart: (Boolean) -> Unit,
     onPullChange: (Offset) -> Unit,
     onPullEnd: (PagePullEnd) -> Unit,
     onOpenOverview: () -> Unit,
@@ -1953,6 +1971,10 @@ private fun BrowserPageScreen(
     // over from wherever the finger let go.
     val pageSwipe = remember { DragValue(0f) }
     var pageSwiping by remember { mutableStateOf(false) }
+    /** Counts the page's slides: one that is no longer the latest finishes nothing. */
+    val swipeCount = remember { intArrayOf(0) }
+    /** The tab a slide is on its way to, and how far the page moves for it. */
+    val slidingTo = remember { arrayOfNulls<Pair<String, Float>>(1) }
     /** A new page sliding in from the right, and how much of the way is left, 1 to 0. */
     val arrivingId = remember { arrayOfNulls<String>(1) }
     val arrivingWay = remember { DragValue(0f) }
@@ -2023,7 +2045,11 @@ private fun BrowserPageScreen(
     }
 
     // Scroll-driven bar: tucks away on the way down, returns on the way up.
-    var barHidden by remember { mutableStateOf(false) }
+    // Kept with the page it belongs to: another page has its full bar from its
+    // first frame on, not only once an effect has caught up with the switch.
+    var barHiddenOn by remember { mutableStateOf<String?>(null) }
+    val barHidden = barHiddenOn == session.id
+    val shownPageId by rememberUpdatedState(session.id)
     // Written on every scroll packet; a state write would recompose the screen.
     val scroll = remember { ScrollTracker() }
 
@@ -2055,14 +2081,14 @@ private fun BrowserPageScreen(
         scroll.downRun = step.downRun
         when (step.decision) {
             BarScrollDecision.KEEP -> Unit
-            BarScrollDecision.SHOW -> barHidden = false
-            BarScrollDecision.HIDE -> barHidden = true
+            BarScrollDecision.SHOW -> barHiddenOn = null
+            BarScrollDecision.HIDE -> barHiddenOn = shownPageId
         }
     }
 
     // Another page came on screen: the chrome starts over for it.
     LaunchedEffect(session.id) {
-        barHidden = false
+        barHiddenOn = null
         scroll.downRun = 0
         scroll.lastY = 0
     }
@@ -2075,7 +2101,7 @@ private fun BrowserPageScreen(
     // back: the scroll-driven hide only ever belongs to a page that scrolls.
     LaunchedEffect(state.notice) {
         if (state.notice != null) {
-            barHidden = false
+            barHiddenOn = null
             scroll.downRun = 0
         }
     }
@@ -2111,7 +2137,7 @@ private fun BrowserPageScreen(
         // A video in full screen sits above the whole browser: it goes.
         requests.exitFullscreen()
         // The dock stays over the cover, however far the page was scrolled.
-        barHidden = false
+        barHiddenOn = null
     }
 
     // A translation that could not happen says why once, then the menu goes
@@ -2940,7 +2966,7 @@ private fun BrowserPageScreen(
 
     val navigationBarInset = dockNavigationInset()
     val reservedHeight = if (barMinimized) {
-        minimizedBarHeight() + barBottomGap(navigationBarInset)
+        minimizedBarHeight() + barBottomGap(navigationBarInset) + pillGestureLift(navigationBarInset)
     } else {
         collapsedBarHeight(singleHidesTopBar) + barBottomGap(navigationBarInset)
     }
@@ -3016,7 +3042,39 @@ private fun BrowserPageScreen(
         }
     }
 
+    /**
+     * A finger is back on the bar while the page still slides to the tab it
+     * was swiped to: that tab is the current one at once, from where it
+     * stands. Left to its end, the old slide would switch tabs under the
+     * finger, also when it had come back to stay.
+     */
+    fun takeOverSlide() {
+        val (id, way) = slidingTo[0] ?: return
+        slidingTo[0] = null
+        if (pages.store.page(id) == null) return
+        colorJumps = true
+        activateSwiped(id)
+        pageSwipe.snap(pageSwipe.value - way)
+        scope.launch {
+            withFrameNanos { }
+            withFrameNanos { }
+            colorJumps = false
+        }
+    }
+
     val swipe = PageSwipe(
+        onCancel = {
+            pages.finishSwitching()
+            barGestureEnded()
+            val mine = swipeCount[0]
+            scope.launch {
+                try {
+                    pageSwipe.animateTo(0f, PageSpring)
+                } finally {
+                    if (mine == swipeCount[0]) pageSwiping = false
+                }
+            }
+        },
         offset = { pageSwipe.value },
         span = { paneWidth + pageGapPx },
         previous = previousPage?.let { peekBar(pages, it, lock, privateTitle) },
@@ -3027,12 +3085,14 @@ private fun BrowserPageScreen(
             onSwipeStart()
             arrivedSplitSwipeJob?.cancel()
             arrivedSplitSwipe = null
+            swipeCount[0]++
+            takeOverSlide()
             pages.beginSwitching()
             pages.prepareNeighbours()
         },
         onPullStart = {
             barGesture = true
-            onPullStart()
+            onPullStart(barMinimized)
         },
         onPullChange = onPullChange,
         onPullEnd = { end ->
@@ -3049,6 +3109,7 @@ private fun BrowserPageScreen(
         onEnd = { velocity ->
             pages.finishSwitching()
             barGestureEnded()
+            val mine = swipeCount[0]
             scope.launch {
                 try {
                     val span = paneWidth + pageGapPx
@@ -3084,11 +3145,12 @@ private fun BrowserPageScreen(
                         }
                     } else if (leaving && target != null) {
                         Haptics.perform(context, Haptics.Kind.SELECTION)
-                        pageSwipe.animateTo(
-                            if (moved < 0) -span else span,
-                            PageSpring,
-                            initialVelocity = velocity,
-                        )
+                        val way = if (moved < 0) -span else span
+                        slidingTo[0] = target.id to way
+                        pageSwipe.animateTo(way, PageSpring, initialVelocity = velocity)
+                        // Another swipe took over and switched already.
+                        if (mine != swipeCount[0]) return@launch
+                        slidingTo[0] = null
                         colorJumps = true
                         // No frame between these: the page is already where it
                         // belongs, and with the swipe still applied both pages
@@ -3103,7 +3165,7 @@ private fun BrowserPageScreen(
                         pageSwipe.animateTo(0f, PageSpring, initialVelocity = velocity)
                     }
                 } finally {
-                    pageSwiping = false
+                    if (mine == swipeCount[0]) pageSwiping = false
                 }
             }
         },
@@ -3119,8 +3181,17 @@ private fun BrowserPageScreen(
             pages.prepareNeighbours()
             Haptics.perform(context, Haptics.Kind.SELECTION)
             pageSwiping = true
+            val mine = ++swipeCount[0]
             try {
-                pageSwipe.animateTo(-(paneWidth + pageGapPx), PageSpring)
+                val way = -(paneWidth + pageGapPx)
+                slidingTo[0] = id to way
+                pageSwipe.animateTo(way, PageSpring)
+                // A swipe took over and switched already; the order is its now.
+                if (mine != swipeCount[0]) {
+                    pages.slideTarget = null
+                    return@LaunchedEffect
+                }
+                slidingTo[0] = null
                 colorJumps = true
                 // No frame between these, as with a swipe to a neighbour: the tab
                 // is already composed where it belongs.
@@ -3131,7 +3202,10 @@ private fun BrowserPageScreen(
                 withFrameNanos { }
                 colorJumps = false
             } finally {
-                pageSwiping = false
+                if (mine == swipeCount[0]) {
+                    pageSwiping = false
+                    slidingTo[0] = null
+                }
             }
         } else {
             pages.activate(id)
@@ -3487,7 +3561,7 @@ private fun BrowserPageScreen(
                         forceDarkSchedule = forceDarkSchedule,
                         onActiveScroll = onPageScroll,
                         onActivePageStarted = {
-                            barHidden = false
+                            barHiddenOn = null
                             scroll.downRun = 0
                             scroll.lastY = 0
                         },
@@ -3902,7 +3976,8 @@ private fun BrowserPageScreen(
                         .padding(bottom = splitBarBottomInset.dp)
                         .offset {
                             val span = (paneWidth + pageGapPx).coerceAtLeast(1f)
-                            val barTravel = splitBarWidth * density.density * 0.62f
+                            // The pill stays put, as below a single page.
+                            val barTravel = if (barMinimized) 0f else splitBarWidth * density.density * 0.62f
                             IntOffset(
                                 (splitBarXOffsetDp * density.density).roundToInt() +
                                     (pageSwipe.value * barTravel / span).roundToInt(),
@@ -3943,7 +4018,7 @@ private fun BrowserPageScreen(
                         searchHeld = session.holdsSearch,
                         minimized = barMinimized,
                         onExpand = {
-                            barHidden = false
+                            barHiddenOn = null
                             scroll.downRun = 0
                         },
                         splitBar = wantsSplitBar,
@@ -4146,6 +4221,9 @@ private fun BrowserPageScreen(
                         onSiteBlockingChange = { category, on ->
                             pageHost(effectiveUrl)?.let { host ->
                                 ContentBlocking.update(blockingSettings.withSite(category, host, on))
+                                // As below: a switch ends "Reload without blocking".
+                                blocker.blockAgain()
+                                viewModel.onShowingOriginalChange(false)
                                 // The page reloads so the new switches apply.
                                 session.blockingReload++
                             }
@@ -4276,6 +4354,8 @@ private fun BrowserPageScreen(
                         mimeType = null,
                         referer = downloadReferrer(effectiveUrl, image),
                         cookies = if (session.isPrivate) PrivateBrowsing.cookies(view) else null,
+                        pageUrl = effectiveUrl,
+                        isPrivate = session.isPrivate,
                     ),
                 )
             }
@@ -4995,7 +5075,7 @@ private fun PageStack(
                                     privateProfile = session.privateProfile,
                                     privateLockId = session.privateLockId,
                                     certificateExceptions = session.permissions,
-                                    // After a crash it waits for Reload instead.
+                                    // A page that keeps crashing waits for Reload instead.
                                     initialUrl = if (state.pageError == BrowserPageError.CRASHED) {
                                         null
                                     } else {
@@ -5104,13 +5184,17 @@ private fun PageStack(
                                     },
                                     onLoadFailed = viewModel::onPageLoadFailed,
                                     onRendererGone = { url ->
-                                        viewModel.onPageLoadFailed(BrowserPageError.CRASHED, url ?: state.currentUrl)
                                         viewModel.onLoadingChange(false)
                                         // The page's own files went with its renderer.
                                         requests.pageLeft(session.id)
                                         // Still this session's view, so its document is the
                                         // one that died: the translator ends with it.
-                                        pages.rendererGone(session)
+                                        if (!pages.rendererGone(session)) {
+                                            viewModel.onPageLoadFailed(
+                                                BrowserPageError.CRASHED,
+                                                url ?: state.currentUrl,
+                                            )
+                                        }
                                     },
                                     onLinkUnavailable = viewModel::onLinkUnavailable,
                                     requests = remember(session.id) { requests.forSession(session) },

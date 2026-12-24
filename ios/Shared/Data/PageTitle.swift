@@ -123,9 +123,11 @@ enum PageTitle {
         guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return nil }
         guard var host = url.host?.lowercased(), !host.isEmpty else { return nil }
         if host.hasPrefix("www.") { host.removeFirst(4) }
+        // Another port is another server; the scheme's own one goes unsaid.
+        let port = url.port.flatMap { $0 == (scheme == "https" ? 443 : 80) ? nil : ":\($0)" } ?? ""
         let path = url.path == "/" ? "" : url.path.trimmingSuffixSlash().lowercased()
         let query = url.query.flatMap { $0.isEmpty ? nil : "?\($0)" } ?? ""
-        return host + path + query
+        return host + port + path + query
     }
 
     // MARK: - HTML

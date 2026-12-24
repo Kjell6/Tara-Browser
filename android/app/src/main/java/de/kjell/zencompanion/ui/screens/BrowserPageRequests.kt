@@ -64,6 +64,8 @@ import de.kjell.zencompanion.ui.browser.downloadMimeType
 import de.kjell.zencompanion.ui.browser.isPageLocalDownload
 import de.kjell.zencompanion.ui.browser.isWebDownload
 import de.kjell.zencompanion.ui.browser.pageAlreadyAsks
+import de.kjell.zencompanion.ui.browser.pageFileName
+import de.kjell.zencompanion.ui.browser.pageFileNameScript
 import de.kjell.zencompanion.ui.browser.pageFileScript
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -210,11 +212,14 @@ internal class BrowserPageRequests(
             BrowserDownloadCentre.remove(next.taskId)
         } else {
             // The reader chose the document, so its access outlives this run:
-            // the download list opens the file again after a restart.
-            runCatching {
-                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            // the download list opens the file again after a restart. A private
+            // page's file is not in that list.
+            if (!next.download.isPrivate) {
+                runCatching {
+                    context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
             }
-            BrowserDownloadCentre.documentChosen(next.taskId, uri)
+            BrowserDownloadCentre.documentChosen(context, next.taskId, uri)
         }
         finishSave(next, uri)
         launchNextSave()
@@ -374,6 +379,17 @@ internal class BrowserPageRequests(
         }
 
         override fun askDownload(view: WebView, download: BrowserDownload) {
+            if (!isPageLocalDownload(download.url)) {
+                ask(view, download)
+                return
+            }
+            // Only the page knows what its own file is called.
+            view.evaluateJavascript(pageFileNameScript(download.url)) { answer ->
+                ask(view, download.copy(pageFileName = pageFileName(answer)))
+            }
+        }
+
+        private fun ask(view: WebView, download: BrowserDownload) {
             // The same file twice while the first question is open asks once.
             if (pageAlreadyAsks(session.prompts, download.url)) return
             session.prompts += BrowserPrompt.Download(

@@ -88,9 +88,8 @@ internal fun withVisit(
  */
 internal fun cleanedHistory(visits: List<BrowserVisit>): List<BrowserVisit>? {
     val cleaned = mutableListOf<BrowserVisit>()
-    // Where each address went: the list holds thousands, and searching it anew
-    // for every entry made reading the history quadratic.
-    val places = HashMap<String, Int>(visits.size * 2)
+    // Looked up, not searched: this runs over thousands of pages at launch.
+    val places = HashMap<String, Int>()
     visits.forEach { visit ->
         val address = historyAddress(visit.url) ?: return@forEach
         val at = places[address]

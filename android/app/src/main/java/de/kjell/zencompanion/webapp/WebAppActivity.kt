@@ -235,6 +235,8 @@ private fun WebAppScreen(app: WebApp, session: PageSession, onClose: () -> Unit)
     // The browser's settings can change while the app waits in Recents.
     var forceDark by remember { mutableStateOf(BrowserSettings.getForceDark(context)) }
     var forceDarkSchedule by remember { mutableStateOf(BrowserSettings.getForceDarkSchedule(context)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { session.recovery.appWentToBackground() }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { session.recovery.appCameBack() }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         forceDark = BrowserSettings.getForceDark(context)
         forceDarkSchedule = BrowserSettings.getForceDarkSchedule(context)
@@ -286,7 +288,7 @@ private fun WebAppScreen(app: WebApp, session: PageSession, onClose: () -> Unit)
         Box(Modifier.fillMaxWidth().weight(1f).background(siteColor ?: zen.background)) {
             key(session.webViewGeneration) {
                 MiniBrowserWebView(
-                    // After a crash it waits for a retry instead.
+                    // A page that keeps crashing waits for a retry instead.
                     initialUrl = if (state.pageError == BrowserPageError.CRASHED) {
                         null
                     } else {
@@ -342,7 +344,9 @@ private fun WebAppScreen(app: WebApp, session: PageSession, onClose: () -> Unit)
                     onDocumentCommitted = viewModel::onDocumentCommitted,
                     onLoadFailed = viewModel::onPageLoadFailed,
                     onRendererGone = { url ->
-                        viewModel.onPageLoadFailed(BrowserPageError.CRASHED, url ?: state.currentUrl)
+                        if (!session.recovery.shouldRecover()) {
+                            viewModel.onPageLoadFailed(BrowserPageError.CRASHED, url ?: state.currentUrl)
+                        }
                         viewModel.onLoadingChange(false)
                         // The new view has no history, so Back leaves the app.
                         viewModel.onCanGoBackChange(false)
@@ -409,6 +413,7 @@ private fun WebAppScreen(app: WebApp, session: PageSession, onClose: () -> Unit)
                             contentDisposition = null,
                             mimeType = null,
                             referer = downloadReferrer(view.url, image),
+                            pageUrl = view.url,
                         ),
                     )
                 }

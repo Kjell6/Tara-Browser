@@ -25,6 +25,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -160,30 +161,36 @@ fun FolderBlock(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
+                // Keyed, so an open menu or rename dialog stays with its tab when a
+                // refresh changes the list.
                 for (tab in folder.tabs) {
-                    TabRow(
-                        tab = tab,
-                        deletable = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        currentFolderId = folder.id,
-                        spaceName = spaceName,
-                        moveFolders = moveFolders,
-                        onDelete = { onDeleteTab(tab.id) },
-                        onRename = { label -> onRenameTab(tab.id, label) },
-                        onMove = { folderId -> onMoveTab(tab.id, folderId) },
-                        onOpenUrl = onOpenUrl,
-                    )
+                    key(tab.id) {
+                        TabRow(
+                            tab = tab,
+                            deletable = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            currentFolderId = folder.id,
+                            spaceName = spaceName,
+                            moveFolders = moveFolders,
+                            onDelete = { onDeleteTab(tab.id) },
+                            onRename = { label -> onRenameTab(tab.id, label) },
+                            onMove = { folderId -> onMoveTab(tab.id, folderId) },
+                            onOpenUrl = onOpenUrl,
+                        )
+                    }
                 }
                 for (subfolder in folder.subfolders ?: emptyList()) {
-                    FolderBlock(
-                        folder = subfolder,
-                        onDeleteTab = onDeleteTab,
-                        onRenameTab = onRenameTab,
-                        onMoveTab = onMoveTab,
-                        spaceName = spaceName,
-                        moveFolders = moveFolders,
-                        onOpenUrl = onOpenUrl,
-                    )
+                    key(subfolder.id) {
+                        FolderBlock(
+                            folder = subfolder,
+                            onDeleteTab = onDeleteTab,
+                            onRenameTab = onRenameTab,
+                            onMoveTab = onMoveTab,
+                            spaceName = spaceName,
+                            moveFolders = moveFolders,
+                            onOpenUrl = onOpenUrl,
+                        )
+                    }
                 }
             }
         }

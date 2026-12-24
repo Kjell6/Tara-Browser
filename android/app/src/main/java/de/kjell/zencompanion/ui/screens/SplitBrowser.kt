@@ -318,10 +318,17 @@ internal fun splitPillGesture(
                         while (true) {
                             val event = awaitPointerEvent()
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            // The system took the touch away: nothing was let go.
+                            if (event.isSystemCancel()) break
                             val here = rootPoint(change.position)
                             val dx = (here.x - startRoot.x) / density
                             val dy = (here.y - startRoot.y) / density
                             val distance = hypot(dx.toDouble(), dy.toDouble()).toFloat()
+                            // The bar's swipe took the finger: no tap any more.
+                            if (change.isConsumed) {
+                                movedFar = true
+                                pressed.value = false
+                            }
                             if (!dragging && distance >= 10f && dragState.value != null) {
                                 dragging = true
                                 pressed.value = false

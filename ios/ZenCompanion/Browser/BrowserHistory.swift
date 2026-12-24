@@ -89,9 +89,12 @@ final class BrowserHistoryStore {
     /// file loses the logins too.
     nonisolated static func cleanedHistory(_ visits: [BrowserVisit]) -> [BrowserVisit]? {
         var cleaned: [BrowserVisit] = []
+        // Looked up, not searched: this runs over thousands of pages at launch.
+        var places: [String: Int] = [:]
         for visit in visits {
             guard let address = address(of: URL(string: visit.url)) else { continue }
-            guard let at = cleaned.firstIndex(where: { $0.url == address }) else {
+            guard let at = places[address] else {
+                places[address] = cleaned.count
                 cleaned.append(
                     BrowserVisit(url: address, title: visit.title, lastVisited: visit.lastVisited, visits: visit.visits)
                 )

@@ -50,6 +50,23 @@ final class AccountStoreTests: XCTestCase {
         XCTAssertTrue(files.storage.isEmpty)
     }
 
+    func testAnotherProcessSigningInOrOutIsFollowed() throws {
+        try AccountStore.save(sample)
+        let before = AccountStore.currentGeneration
+        AccountStore.followOtherProcess()
+        XCTAssertTrue(AccountStore.isCurrent(before))
+
+        let other = AccountSnapshot(email: "x@b.c", uid: "u2", sessionTokenHex: "cc", kBHex: "dd")
+        secure.stored = try JSONEncoder().encode(other)
+        AccountStore.followOtherProcess()
+        XCTAssertEqual(AccountStore.load()?.uid, "u2")
+        XCTAssertFalse(AccountStore.isCurrent(before))
+
+        secure.stored = nil
+        AccountStore.followOtherProcess()
+        XCTAssertNil(AccountStore.load())
+    }
+
     func testLoadPrefersKeychainOverLegacyFile() throws {
         secure.stored = try JSONEncoder().encode(sample)
         let legacy = AccountSnapshot(email: "legacy@b.c", uid: "old", sessionTokenHex: "cc", kBHex: "dd")

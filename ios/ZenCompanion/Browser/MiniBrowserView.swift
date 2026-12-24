@@ -56,6 +56,9 @@ struct MiniBrowserView: View {
     /// The native address field owns the real first responder; this mirrors it
     /// so the chrome can react (composer, keyboard, selection).
     @State private var isAddressFocused = false
+    /// The keyboard's height as last reported, even while `keyboardOverlap`
+    /// holds on to an earlier one.
+    @State private var reportedKeyboardOverlap: CGFloat = 0
     /// Composer is up. Separate from focus so the text field is created
     /// before it becomes first responder, and removed only after it resigns.
     @State private var editingAddress = false
@@ -150,6 +153,9 @@ struct MiniBrowserView: View {
     @State private var pageFrame: CGRect = .zero
     /// The neighbours sit beside the page while the address bar is swiped.
     @State private var peeking = false
+    /// Counts the swipes: one that starts while the last still slides home
+    /// keeps the neighbours that slide's end would put away.
+    @State private var swipeCount = 0
     /// The swipe heads past the last page, towards a new one. Stays set until
     /// the page has settled, so the way back animates too.
     @State private var revealingNewPage = false
@@ -850,6 +856,7 @@ struct MiniBrowserView: View {
                         // The upper half's pill lies right above the gap.
                         onPillDrag: splitLayout.map { $0.pane == .first && !$0.sideBySide } == true
                             ? { splitController.pillDrag = $0 } : nil,
+                        swipesPill: isFront,
                         expandsFromTap: expandingFromTap || expandingAfterPeek,
                         onToggleMenu: toggleMenu,
                         isAddressFocused: barAddressFocus,
@@ -924,6 +931,14 @@ struct MiniBrowserView: View {
     /// left with the swipe and comes in at its new place.
     private func activateSwiped(_ id: String) {
         let moves = barMoves(to: id)
+        // The pill stayed put for the swipe. A page whose own bar is open
+        // takes over with the pill, which then grows into that bar.
+        if barMinimized, let arriving = pages.page(id)?.model, !arriving.scrollHidesBar {
+            arriving.setScrollHidesBar(true)
+            DispatchQueue.main.async {
+                withAnimation(barMotion) { arriving.setScrollHidesBar(false) }
+            }
+        }
         pages.activate(id)
         guard moves else { return }
         barArrival = 0
@@ -1309,10 +1324,6 @@ struct MiniBrowserView: View {
             // larger by that scale, grow, and its pages would lay out anew.
             .ignoresSafeArea(edges: splitShowing ? .all : .bottom)
             .ignoresSafeArea(.keyboard)
-            // The pill sits right above the home indicator. As in Safari, a
-            // touch there goes to the pill first; the system's own gestures
-            // (going home, Siri on a tap) need the swipe again.
-            .defersSystemGestures(on: barMinimized ? .bottom : [])
             .modifier(DrawerAccessibility(drawer: spacesDrawer, shownWhenOpen: false))
             .presentationBackground(pages.active == nil ? Palette.background(scheme) : barBackground)
             .modifier(BrowserDialogPresenter(model: model))
@@ -1382,6 +1393,7 @@ struct MiniBrowserView: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
                 let overlap = Self.keyboardOverlap(from: note)
+                reportedKeyboardOverlap = overlap
                 // While the address field is focused, a frame that reports the
                 // keyboard gone is a transient (predictive bar, dictation, a
                 // hardware keyboard taking over). Dropping the composer to the
@@ -1456,6 +1468,13 @@ struct MiniBrowserView: View {
                     // hit a live editor.
                     DispatchQueue.main.async {
                         guard !isAddressFocused, searchImagePick == nil else { return }
+                        // The keys left while the field still had the focus (a
+                        // hardware keyboard took over): no frame comes to say so
+                        // again, and the bar would stay up for a keyboard that
+                        // is gone.
+                        if reportedKeyboardOverlap == 0, keyboardOverlap > 0 {
+                            withAnimation(.easeOut(duration: 0.22)) { keyboardOverlap = 0 }
+                        }
                         let ending = addressEnding
                         addressEnding = nil
                         guard ending != nil else {
@@ -2695,6 +2714,10 @@ private extension MiniBrowserView {
             pagePose = .identity
             hiddenCardID = nil
             aheadReveal = 1
+            // The overview's cover over a private page goes with it: left
+            // behind, it would hide the next private page for good.
+            privateCoverHolds = false
+            privateCoverFade = 0
         }
         activePageChanged()
     }
@@ -3073,6 +3096,7 @@ private extension MiniBrowserView {
         arrivedSplitSwipe = nil
         pages.beginSwitching()
         pages.prepareNeighbours()
+        swipeCount += 1
         peeking = true
         Task { await pictureActivePage() }
     }
@@ -3168,6 +3192,7 @@ private extension MiniBrowserView {
         let destination = end.direction * span
         let distance = destination - pageSwipe
         let speed = distance == 0 ? 0 : end.velocity / distance
+        let swipe = swipeCount
         withAnimation(
             .interpolatingSpring(duration: 0.3, bounce: 0, initialVelocity: speed),
             completionCriteria: .logicallyComplete
@@ -3191,7 +3216,11 @@ private extension MiniBrowserView {
                 case .newPage: pages.open(url: nil)
                 case .stay: break
                 }
-                peeking = false
+                if swipe == swipeCount {
+                    peeking = false
+                } else {
+                    pages.prepareNeighbours()
+                }
                 revealingNewPage = false
                 pageSwipe = 0
             }

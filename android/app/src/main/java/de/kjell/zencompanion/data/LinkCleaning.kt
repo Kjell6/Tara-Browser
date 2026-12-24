@@ -184,6 +184,12 @@ internal class LinkCleaner(private val clock: () -> Long) {
 
     private var last: Cleaned? = null
 
+    /**
+     * Another page came after the cleaned one. A later visit to the same
+     * address did not come from that link any more.
+     */
+    private var leftCleanedPage = false
+
     /** The original address the next load lets through as it is. */
     private var passThrough: String? = null
 
@@ -206,6 +212,7 @@ internal class LinkCleaner(private val clock: () -> Long) {
         val cleaned = LinkCleaning.clean(url) ?: return null
         if (!allowed(host(url)) || !allowed(host(cleaned))) return null
         last = Cleaned(url, cleaned, now, LinkCleaning.unwraps(url))
+        leftCleanedPage = false
         return cleaned
     }
 
@@ -218,6 +225,7 @@ internal class LinkCleaner(private val clock: () -> Long) {
      */
     fun original(current: String?, samePageOnly: Boolean = false, allowed: (host: String?) -> Boolean): String? {
         val last = last ?: return null
+        if (leftCleanedPage) return null
         if (current == null || !sameAddress(current, last.cleaned)) return null
         if (samePageOnly && last.unwrapped) return null
         if (allowed(host(last.original)) && allowed(host(last.cleaned))) return null
@@ -227,6 +235,15 @@ internal class LinkCleaner(private val clock: () -> Long) {
     }
 
     private fun host(url: String): String? = LinkCleaning.host(url)
+
+    /**
+     * The document at [url] is in the page; one that failed to load never is. [last] stays for the site that sends the
+     * reader straight back; only the way back to the link ends here.
+     */
+    fun pageCommitted(url: String) {
+        val last = last ?: return
+        if (!sameAddress(url, last.cleaned)) leftCleanedPage = true
+    }
 
     /** The cleaning just decided was not loaded: forget it, so a repeat is judged anew. */
     fun forget() {

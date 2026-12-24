@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -21,6 +22,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import de.kjell.zencompanion.data.BrowserHistory
+import de.kjell.zencompanion.data.ClosedPages
 import de.kjell.zencompanion.data.BrowserSettings
 import de.kjell.zencompanion.data.InMemorySiteTranslationRules
 import de.kjell.zencompanion.data.KeptPageLifetime
@@ -198,6 +200,10 @@ class PageSession(
     var reloadScroll: Int? = null
     /** The back and forward list while the page has no WebView. */
     var history: Bundle? = null
+    /** The address the page was at when [history] was taken. */
+    var historyUrl: String? = null
+    /** Decides whether the page loads again after its renderer ended. */
+    var recovery = RendererRecovery()
     /** A kept page's history file has been read into [history], or never needs to be. */
     var historyLoaded = false
     /** `window.open` waiting for this page's WebView. */
@@ -277,6 +283,9 @@ class PageSession(
         val target = hit?.extra?.trim().orEmpty()
         if (hit?.type == WebView.HitTestResult.SRC_ANCHOR_TYPE && target.isNotEmpty()) {
             view.loadUrl(target)
+            // Answered without a WebView, the window is dropped. Left open, the
+            // page's next popup would be given this one's content.
+            message.sendToTarget()
             return
         }
         // A script's window.open has no link to read. The message gets a
@@ -295,6 +304,12 @@ class PageSession(
         shim.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view2: WebView?, request: WebResourceRequest?): Boolean {
                 request?.url?.toString()?.let(view::loadUrl)
+                main.post(dropShim)
+                return true
+            }
+
+            // Unanswered, the end of the shared renderer ends the app.
+            override fun onRenderProcessGone(view2: WebView?, detail: RenderProcessGoneDetail?): Boolean {
                 main.post(dropShim)
                 return true
             }
@@ -1210,12 +1225,36 @@ class BrowserPages(
      * The renderer of [session]'s page is gone. The view is still the session's
      * here, so the engine is looking at the document that just died: it ends
      * with it instead of waiting for it to come back.
+     *
+     * All pages share one renderer, so this comes for each live one. A page out
+     * of sight just goes to sleep and loads when it is shown. One on screen gets
+     * a fresh view with its history. False when the page keeps failing: the
+     * caller shows the error panel.
      */
-    fun rendererGone(session: PageSession) {
+    fun rendererGone(session: PageSession): Boolean {
         session.dismissPrompts()
         session.translation.reset()
+        // Without a renderer the view may refuse; what the page last saved
+        // stands in, with the address it has moved on to since on top.
+        saveHistory(session)
+        val address = session.viewModel.state.value.currentUrl
+        if (session.history != null && address.isNotEmpty() && session.historyUrl != address) {
+            session.wakeLoad = address
+        }
         session.webView = null
+        if (session.id !in activeTabPageIds()) {
+            live.remove(session)
+            recent.remove(session)
+            return true
+        }
+        val recovers = session.recovery.shouldRecover()
+        if (!recovers) {
+            // The fresh view must not load the page that keeps failing.
+            session.history = null
+            session.wakeLoad = null
+        }
         session.webViewGeneration++
+        return recovers
     }
 
     /**
@@ -1248,9 +1287,15 @@ class BrowserPages(
         sessions.values.forEach {
             it.viewModel.commitPendingPinSave()
             saveHistory(it)
+            it.recovery.appWentToBackground()
         }
         store.promote(::exit)
         store.writeNow()
+    }
+
+    /** The app is on screen again: a renderer that ends now counts for its page. */
+    fun appCameBack() {
+        sessions.values.forEach { it.recovery.appCameBack() }
     }
 
     /** A page that stays is saved now: the app can end without saying so. */
@@ -1290,6 +1335,7 @@ class BrowserPages(
         store.promote(::exit)
         store.markActiveUsed()
         BrowserHistory.saveNow()
+        ClosedPages.saveNow()
         sessions.values.forEach(::saveHistory)
         keptShotsToDisk()
         store.writeNow()
@@ -1339,6 +1385,7 @@ class BrowserPages(
             session.history
         } ?: return
         session.history = bundle
+        if (view != null) session.historyUrl = session.viewModel.state.value.currentUrl
         if (store.page(session.id)?.isKept == true) {
             val file = store.historyFile(session.id)
             writeKept(session.id, file) { writeHistory(file, bundle) }
