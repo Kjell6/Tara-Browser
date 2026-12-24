@@ -215,13 +215,17 @@ private class TouchMenuPositionProvider(
     override var transformOrigin: TransformOrigin by mutableStateOf(TransformOrigin(0f, 0f))
         private set
 
+    /** Settled once: the anchor may shrink under the open menu. */
+    private var origin: IntOffset? = null
+
     override fun calculatePosition(
         anchorBounds: IntRect,
         windowSize: IntSize,
         layoutDirection: LayoutDirection,
         popupContentSize: IntSize,
     ): IntOffset {
-        val point = touch?.takeIf { anchorBounds.contains(it) } ?: anchorBounds.center
+        val point = origin
+            ?: (touch?.takeIf { anchorBounds.contains(it) } ?: anchorBounds.center).also { origin = it }
         val x = menuStart(point.x, popupContentSize.width, windowSize.width, margin)
         val y = menuStart(point.y, popupContentSize.height, windowSize.height, margin)
         transformOrigin = TransformOrigin(
