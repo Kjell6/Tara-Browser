@@ -140,12 +140,15 @@ import de.kjell.zencompanion.ui.theme.LocalZenColors
 import de.kjell.zencompanion.ui.theme.NebelwaldBackground
 import de.kjell.zencompanion.ui.theme.PrivateInk
 import de.kjell.zencompanion.ui.theme.PrivatePageDark
+import de.kjell.zencompanion.ui.theme.MenuTouch
 import de.kjell.zencompanion.ui.theme.ZenMenu
 import de.kjell.zencompanion.ui.theme.ZenMenuGroup
 import de.kjell.zencompanion.ui.theme.ZenMenuGroupGap
 import de.kjell.zencompanion.ui.theme.ZenMenuItem
 import de.kjell.zencompanion.ui.theme.ZenMenuTiles
 import de.kjell.zencompanion.ui.theme.ZenTile
+import de.kjell.zencompanion.ui.theme.notesMenuTouch
+import de.kjell.zencompanion.ui.theme.rememberTouchMenuPositionProvider
 import de.kjell.zencompanion.ui.theme.zenMenuItemColors
 import de.kjell.zencompanion.util.Haptics
 import de.kjell.zencompanion.util.PageTitle
@@ -920,6 +923,7 @@ private fun OpenPagesDeck(
     /** How far the other cards have closed the gap the lifted one will leave. */
     val gap = remember { DragValue(0f) }
     var menuCardId by remember { mutableStateOf<String?>(null) }
+    val menuTouch = remember { MenuTouch() }
 
     val open = openTabs.filter { it.id !in closed }
     val known = order.mapNotNull { id -> open.firstOrNull { it.id == id } }
@@ -1096,6 +1100,7 @@ private fun OpenPagesDeck(
             Modifier
                 .fillMaxSize()
                 .onPlaced { deckCoordinates = it }
+                .notesMenuTouch(menuTouch)
                 .then(
                     if (interactive) {
                         Modifier.pointerInput(deck.screen, deck.count) {
@@ -1363,6 +1368,7 @@ private fun OpenPagesDeck(
                         offset = { place() - deckFocus() },
                         reveal = reveal,
                         menuOpen = menuCardId == tab.id,
+                        menuTouch = menuTouch,
                         onMenuOpen = { menuCardId = tab.id },
                         onMenuDismiss = { menuCardId = null },
                         onOpen = {
@@ -1500,6 +1506,7 @@ private fun OpenPagesGrid(
     val drawer = LocalSpacesDrawer.current
     // The card whose menu is up, as in the deck.
     var menuCardId by remember { mutableStateOf<String?>(null) }
+    val menuTouch = remember { MenuTouch() }
     // Every tab keeps its cell, the one the page floats over too: the page
     // lands in it, and the cells around it must not move up to fill it.
     val cells = openTabs
@@ -1516,6 +1523,7 @@ private fun OpenPagesGrid(
         Modifier
             .fillMaxSize()
             .onGloballyPositioned { gridFrames.grid = it }
+            .notesMenuTouch(menuTouch)
             // A swipe to the left beside the cards pulls the spaces in. The
             // cards see the touch first and keep the swipes that start on them.
             .pointerInput(Unit) {
@@ -1617,6 +1625,7 @@ private fun OpenPagesGrid(
                         canPin = canPin,
                         pinsIntoFolders = pinsIntoFolders,
                         menuOpen = menuCardId == tab.id,
+                        menuTouch = menuTouch,
                         onMenuOpen = { menuCardId = tab.id },
                         onMenuDismiss = { menuCardId = null },
                         onOpen = {
@@ -1784,6 +1793,7 @@ private fun GridPageCard(
     canPin: Boolean,
     pinsIntoFolders: Boolean,
     menuOpen: Boolean,
+    menuTouch: MenuTouch,
     onMenuOpen: () -> Unit,
     onMenuDismiss: () -> Unit,
     onOpen: () -> Unit,
@@ -1964,6 +1974,7 @@ private fun GridPageCard(
             }
             PageCardMenu(
                 expanded = menuOpen,
+                touch = menuTouch,
                 page = menuPage,
                 spaces = spaces,
                 canPin = canPin,
@@ -2102,6 +2113,7 @@ private fun OpenPageCard(
     offset: () -> Float,
     reveal: () -> Float,
     menuOpen: Boolean,
+    menuTouch: MenuTouch,
     onMenuOpen: () -> Unit,
     onMenuDismiss: () -> Unit,
     onOpen: () -> Unit,
@@ -2236,6 +2248,7 @@ private fun OpenPageCard(
         )
         PageCardMenu(
             expanded = menuOpen,
+            touch = menuTouch,
             page = menuPage,
             spaces = spaces,
             canPin = canPin,
@@ -2460,6 +2473,8 @@ private fun sendToDevice(page: OpenPage, signedIn: Boolean, send: () -> Unit): (
 @Composable
 private fun PageCardMenu(
     expanded: Boolean,
+    /** Where the finger was: the menu opens there. */
+    touch: MenuTouch,
     /** Null for a split: only the rows for the whole tab are left. */
     page: OpenPage?,
     spaces: List<ZenSpaces.ZenSpace>,
@@ -2486,7 +2501,11 @@ private fun PageCardMenu(
             BookmarksSaving.effectiveSources(context).isNotEmpty()
     } && !locked
     var pinning by remember(expanded) { mutableStateOf(false) }
-    ZenMenu(expanded = expanded, onDismissRequest = onDismiss) {
+    ZenMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        positionProvider = rememberTouchMenuPositionProvider(touch, expanded),
+    ) {
         if (pinning) {
             // One card per space: the space first, then its folders. The
             // indent sits in the label, so every row's highlight spans the card.
