@@ -1542,8 +1542,9 @@ struct OpenPagesOverview: View {
     /// the choice the browser's Pin offers.
     @ViewBuilder
     private func menu(for tab: OpenTab) -> some View {
-        let page = tab.page(pages.activeID) ?? tab.primary
-        if let url = page.url {
+        // These act on one page, and a split is two: its menu goes without them.
+        let page = tab.primary
+        if !tab.isSplit, let url = page.url {
             // A locked private card gives nothing away, its address included.
             if !PrivateTabLock.shared.isLocked(page: page.model.privateLockID) {
                 SwiftUI.ShareLink(item: url) {

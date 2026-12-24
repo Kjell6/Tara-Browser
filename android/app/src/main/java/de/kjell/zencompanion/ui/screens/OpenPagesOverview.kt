@@ -328,9 +328,11 @@ internal fun tabCardTitle(tab: OpenTab, privateTitle: String, newPageTitle: Stri
     return pageCardTitle(tab.primary, privateTitle, newPageTitle)
 }
 
-/** The one page a split card's menu concerns: the active half, else the first. */
-internal fun tabMenuPage(tab: OpenTab, activeId: String?): OpenPage =
-    tab.page(activeId) ?: tab.primary
+/**
+ * The page a card's menu can share, save, bookmark or send. Those act on one
+ * page, and a split is two: null, and its menu goes without them.
+ */
+internal fun tabMenuPage(tab: OpenTab): OpenPage? = tab.primary.takeUnless { tab.isSplit }
 
 /**
  * A split's grid cell aspect: at least the usual card's, wider when the split
@@ -1338,7 +1340,7 @@ private fun OpenPagesDeck(
                 androidx.compose.runtime.key(tab.id) {
                     val closing = lifted != null && index != lifted
                     val isExpanding = cardMatchesId(tab, expandingCardId)
-                    val menuPage = tabMenuPage(tab, activeId)
+                    val menuPage = tabMenuPage(tab)
                     fun place(): Float = if (closing && index > lifted!!) index - gap.value else index.toFloat()
                     fun deckFocus(): Float {
                         if (!closing) return focus.value
@@ -1376,11 +1378,11 @@ private fun OpenPagesDeck(
                             throwAway(tab)
                         },
                         onPin = { destination ->
-                            onPin(menuPage, destination)
+                            menuPage?.let { onPin(it, destination) }
                         },
-                        onShare = { onShare(menuPage) },
-                        onBookmark = { onBookmark(menuPage) },
-                        onSendToDevice = sendToDevice(menuPage, signedIn) { onSendToDevice(menuPage) },
+                        onShare = { menuPage?.let(onShare) },
+                        onBookmark = { menuPage?.let(onBookmark) },
+                        onSendToDevice = menuPage?.let { page -> sendToDevice(page, signedIn) { onSendToDevice(page) } },
                         modifier = Modifier
                             .zIndex(index.toFloat())
                             .graphicsLayer {
@@ -1593,7 +1595,7 @@ private fun OpenPagesGrid(
                 verticalArrangement = Arrangement.spacedBy(PageGridGeometry.RowSpacing.dp),
             ) {
                 items(cells, key = { it.id }) { tab ->
-                    val menuPage = tabMenuPage(tab, activeId)
+                    val menuPage = tabMenuPage(tab)
                     GridPageCard(
                         // The cards after a closed one move up into its place.
                         modifier = Modifier.animateItem(),
@@ -1621,11 +1623,11 @@ private fun OpenPagesGrid(
                             onOpen(tab)
                         },
                         onPin = { destination ->
-                            onPin(menuPage, destination)
+                            menuPage?.let { onPin(it, destination) }
                         },
-                        onShare = { onShare(menuPage) },
-                        onBookmark = { onBookmark(menuPage) },
-                        onSendToDevice = sendToDevice(menuPage, signedIn) { onSendToDevice(menuPage) },
+                        onShare = { menuPage?.let(onShare) },
+                        onBookmark = { menuPage?.let(onBookmark) },
+                        onSendToDevice = menuPage?.let { page -> sendToDevice(page, signedIn) { onSendToDevice(page) } },
                         onClose = {
                             menuCardId = null
                             onCloseTab(tab)
@@ -1763,7 +1765,8 @@ private fun GridCardFlight(
 private fun GridPageCard(
     modifier: Modifier = Modifier,
     tab: OpenTab,
-    menuPage: OpenPage,
+    /** Null for a split: see [tabMenuPage]. */
+    menuPage: OpenPage?,
     pages: BrowserPages,
     splitLayout: SplitCardLayout,
     isCurrent: Boolean,
@@ -2082,7 +2085,8 @@ internal fun GridCardLabel(tab: OpenTab) {
 @Composable
 private fun OpenPageCard(
     tab: OpenTab,
-    menuPage: OpenPage,
+    /** Null for a split: see [tabMenuPage]. */
+    menuPage: OpenPage?,
     pages: BrowserPages,
     splitLayout: SplitCardLayout,
     isCurrent: Boolean,
@@ -2452,7 +2456,8 @@ private fun sendToDevice(page: OpenPage, signedIn: Boolean, send: () -> Unit): (
 @Composable
 private fun PageCardMenu(
     expanded: Boolean,
-    page: OpenPage,
+    /** Null for a split: only the rows for the whole tab are left. */
+    page: OpenPage?,
     spaces: List<ZenSpaces.ZenSpace>,
     canPin: Boolean,
     pinsIntoFolders: Boolean,
@@ -2470,10 +2475,10 @@ private fun PageCardMenu(
     val lock by PrivateTabLock.state.collectAsState()
     // A locked private card keeps its page under the cover: no sheet for it.
     // (A popup's lock is its opener's; asking by the page's own id errs on hiding.)
-    val locked = page.privateProfile != null && lock.isLocked(page.id)
+    val locked = page?.privateProfile != null && lock.isLocked(page.id)
     // Read once per opening: the switches live in the preferences.
-    val showsBookmark = remember(expanded, page.url) {
-        expanded && SendToDeviceMenu.isWebAddress(page.url) &&
+    val showsBookmark = remember(expanded, page?.url) {
+        expanded && page != null && SendToDeviceMenu.isWebAddress(page.url) &&
             BookmarksSaving.effectiveSources(context).isNotEmpty()
     } && !locked
     var pinning by remember(expanded) { mutableStateOf(false) }
@@ -2521,7 +2526,7 @@ private fun PageCardMenu(
             }
             return@ZenMenu
         }
-        val hasUrl = page.url.isNotEmpty()
+        val hasUrl = !page?.url.isNullOrEmpty()
         val showsPin = hasUrl && canPin
         // Each row only where it can act, and no group without a row.
         val groups = listOf(
