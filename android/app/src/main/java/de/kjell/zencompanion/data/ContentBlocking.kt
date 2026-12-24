@@ -658,14 +658,7 @@ object ContentBlocking {
         val read = coroutineScope {
             wanted.map { list -> async(parsing) { readList(context, list) } }.awaitAll()
         }.filterNotNull()
-        synchronized(publishLock) {
-            if (generation != loadGeneration.get()) return false
-            published = ListSnapshot(read.associate { it.list.id to it.rules })
-            // Whatever load published, pages can stop waiting for the launch
-            // one: the lists are in memory now. The element rules follow; a
-            // page asks for those again by itself.
-            launchLoad.countDown()
-        }
+        val snapshot = ListSnapshot(read.associate { it.list.id to it.rules })
         val adTexts = read.filter { it.list.category == BlockCategory.ADS }.map { it.text }
         val cosmetic = adTexts.takeIf { it.isNotEmpty() }?.let { CosmeticPayload(CosmeticFilters.parse(it)) }
         // A newer load started meanwhile: its results are the ones to keep.
@@ -676,6 +669,8 @@ object ContentBlocking {
             // The element rules are swapped only once the new ones are parsed,
             // so a failed read leaves the previous ones in use.
             cosmetic?.let { cosmeticRules = it }
+            published = snapshot
+            launchLoad.countDown()
         }
         return true
     }

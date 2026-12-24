@@ -700,7 +700,9 @@ class OpenPagesStore(
         val next = current.copy(url = url.ifEmpty { current.url }, title = title.ifBlank { current.title })
         if (next == current) return
         if (current.isKept) {
-            change { pages -> pages.map { if (it.id == id) next else it } }
+            change(immediate = current.url != next.url) { pages ->
+                pages.map { if (it.id == id) next else it }
+            }
         } else {
             _pages.value = _pages.value.map { if (it.id == id) next else it }
         }
@@ -759,7 +761,7 @@ class OpenPagesStore(
 
     /** A page pinned into a space stops staying on its own, here. */
     private fun release(id: String) {
-        change { pages -> pages.map { if (it.id == id) it.copy(keptAt = null) else it } }
+        change(immediate = true) { pages -> pages.map { if (it.id == id) it.copy(keptAt = null) else it } }
         removeFiles(id)
     }
 
@@ -829,7 +831,7 @@ class OpenPagesStore(
         val activeSplit = activePage?.let { splitContaining(it.id) }
         for (page in gone) recordClosed(page, reason)
         val nextSplits = _splits.value.filterNot { it.firstId in goneIds || it.secondId in goneIds }
-        change(splits = nextSplits) { pages ->
+        change(splits = nextSplits, immediate = true) { pages ->
             pages.filterNot { it.id in goneIds }.map { page ->
                 var openerId = page.openerId
                 var hops = 0
@@ -1006,7 +1008,7 @@ class OpenPagesStore(
             if (splits != _splits.value) _splits.value = splits
             unwritten.set(StoredPages(next, splits))
         }
-        // A newly kept tab must survive process death as soon as promotion returns.
+        // Commit tab membership and addresses before returning to the caller.
         if (immediate) writeNow() else disk.execute(::writeNow)
     }
 

@@ -55,17 +55,25 @@ class OpenPagesTests {
         )
         val page = pages.open(a, "A")
         pages.promote(page.id) { exit }
+        assertEquals(a, store().pages.value.single().url)
         pages.update(page.id, b, "B")
+        assertEquals(b, store().pages.value.single().url)
+        pages.update(page.id, b, "Updated")
         // The list in memory is current at once, the file follows.
         assertEquals(b, pages.pages.value.single().url)
-        assertEquals(a, store().pages.value.single().url)
+        assertEquals("B", store().pages.value.single().title)
 
         // Leaving the app does not wait for the writer.
         pages.writeNow()
         assertEquals(b, store().pages.value.single().url)
 
         // A write that was still waiting must not bring cleared pages back.
-        pages.update(page.id, c, "C")
+        pages.update(page.id, b, "Queued")
+        pages.close(page.id)
+        assertTrue(store().pages.value.isEmpty())
+        val another = pages.open(c)
+        pages.promote(another.id) { exit }
+        pages.update(another.id, c, "Queued")
         pages.closeAll()
         waiting.forEach { it.run() }
         assertTrue(store().pages.value.isEmpty())

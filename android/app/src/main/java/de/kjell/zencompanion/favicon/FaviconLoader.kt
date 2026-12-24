@@ -89,6 +89,7 @@ object FaviconLoader {
 
     /** How often [clear] ran, so a load it overtook brings nothing back. */
     @Volatile private var clears = 0
+    private val prefetchGeneration = java.util.concurrent.atomic.AtomicLong()
 
     /** [clears] when the load on this worker began; unset outside of one. */
     private val loadBegan = ThreadLocal<Int?>()
@@ -156,11 +157,12 @@ object FaviconLoader {
         // collecting the tabs and reading and writing the site index is disk
         // work, behind a lock the loaders hold while they do the same.
         val began = clears
+        val generation = prefetchGeneration.incrementAndGet()
         prefetchScope.launch {
             val requests = FaviconResolver.requests(snapshot)
-            if (requests.isEmpty() || began != clears) return@launch
+            if (requests.isEmpty() || began != clears || generation != prefetchGeneration.get()) return@launch
             failures.clear()
-            pruneIndex(requests, began)
+            pruneIndex(requests, began, generation)
             val next = java.util.concurrent.atomic.AtomicInteger(0)
             coroutineScope {
                 repeat(minOf(MAX_CONCURRENT, requests.size)) {
@@ -276,11 +278,11 @@ object FaviconLoader {
     }
 
     /** Drop index entries for sites no longer present in the snapshot. */
-    private fun pruneIndex(requests: List<FaviconRequest>, began: Int) {
+    private fun pruneIndex(requests: List<FaviconRequest>, began: Int, generation: Long) {
         val dir = diskDir ?: return
         val keep = requests.mapNotNull { FaviconResolver.cacheKey(it.pageURL, null, null) }.toSet()
         synchronized(this) {
-            if (began != clears) return
+            if (began != clears || generation != prefetchGeneration.get()) return
             loadIndex()
             if (resolved.keys.retainAll(keep)) writeIndexLocked(dir)
         }
