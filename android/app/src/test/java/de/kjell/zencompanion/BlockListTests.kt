@@ -64,7 +64,8 @@ class BlockListTests {
             """.trimIndent(),
         )
         assertEquals(3, rules.urlRules.size)
-        assertEquals(1, rules.urlExceptions.size)
+        // One from the list, and the app's own for Google's cookie question.
+        assertEquals(2, rules.urlExceptions.size)
 
         assertTrue(
             rules.blocks(
@@ -281,6 +282,20 @@ class BlockListTests {
         assertTrue(list.blocks("a.example", "a.example", requestUrl = "https://a.example/adframes.js"))
         assertTrue(list.blocks("cdn.example", "a.example", requestUrl = "https://cdn.example/promo?x=1"))
         assertFalse(list.blocks("a.example", "a.example", requestUrl = "https://a.example/banners/x"))
+    }
+
+    /**
+     * Google's cookie question hangs when its report is blocked. Everywhere
+     * else the same address stays blocked.
+     */
+    @Test
+    fun googlesCookieQuestionCanReportItsAnswer() {
+        val list = BlockList.parse("/log?format=\n||google.com/log^\$domain=~accounts.google.com\n")
+        val log = "https://play.google.com/log?format=json&hasfast=true"
+        assertFalse(list.blocks("play.google.com", "consent.google.com", requestUrl = log))
+        assertFalse(list.blocks("play.google.com", "consent.youtube.com", requestUrl = log))
+        assertTrue(list.blocks("play.google.com", "www.google.com", requestUrl = log))
+        assertTrue(list.blocks("play.google.com", "news.example", requestUrl = log))
     }
 
     /** The regional lists for the phone's languages are on by default. */
