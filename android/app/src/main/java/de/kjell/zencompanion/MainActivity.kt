@@ -816,7 +816,8 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
                 }
                 drawer.close()
             } catch (cancelled: CancellationException) {
-                drawer.endTracking(0f)
+                // Caught mid-glide it may be less than half open: it stays open.
+                drawer.open()
                 throw cancelled
             }
         }

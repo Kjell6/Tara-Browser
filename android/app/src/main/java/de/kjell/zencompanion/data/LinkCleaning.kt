@@ -237,10 +237,10 @@ internal class LinkCleaner(private val clock: () -> Long) {
     private fun host(url: String): String? = LinkCleaning.host(url)
 
     /**
-     * A document started at [url]. [last] stays for the site that sends the
+     * The document at [url] is in the page; one that failed to load never is. [last] stays for the site that sends the
      * reader straight back; only the way back to the link ends here.
      */
-    fun pageStarted(url: String) {
+    fun pageCommitted(url: String) {
         val last = last ?: return
         if (!sameAddress(url, last.cleaned)) leftCleanedPage = true
     }

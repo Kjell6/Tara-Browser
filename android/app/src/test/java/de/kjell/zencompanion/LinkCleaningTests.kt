@@ -108,9 +108,9 @@ class LinkCleaningTests {
     @Test
     fun aLaterVisitToTheCleanedPageDoesNotGoBackToTheOldLink() {
         assertEquals(clean, cleaner.cleaned(tracked, everywhere))
-        cleaner.pageStarted(clean)
-        cleaner.pageStarted("https://other.example/")
-        cleaner.pageStarted(clean)
+        cleaner.pageCommitted(clean)
+        cleaner.pageCommitted("https://other.example/")
+        cleaner.pageCommitted(clean)
         assertNull(cleaner.original(clean) { false })
     }
 

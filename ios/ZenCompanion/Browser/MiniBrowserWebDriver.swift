@@ -146,10 +146,10 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// scrolls away changes the colour at the top, but one read per pause is
     /// enough.
     private var colorReadPending = false
-    /// When the app's own banner handling last clicked a control on this page.
+    /// The last control the app's own banner handling clicked on this page.
     /// A confirm() that follows within `CookieBannerConfirm.window` belongs to
     /// that choice, not to the reader.
-    private var lastConsentClick: Date?
+    private var lastConsentClick: CookieBannerConfirm.Click?
 
     init(model: MiniBrowserModel) {
         self.model = model
@@ -181,9 +181,8 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
             if configuration.websiteDataStore !== store { configuration.websiteDataStore = store }
         }
         let driver = MiniBrowserWebDriver(model: model)
-        // Cookie banner clicks by the app's own handling: the page reports
-        // every control a script clicks, so a confirm() that follows can be
-        // answered without a dialog.
+        // Cookie banner clicks by the app's own handling, so a confirm() that
+        // follows can be answered without a dialog.
         configuration.userContentController.add(
             CookieBannerClickHandler(driver: driver),
             contentWorld: .page,
@@ -457,7 +456,12 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
             // answer it here, so the reader never sees a dialog they did not
             // cause. Any other confirm stays their question.
             let mode = ContentBlocker.shared.settings.cookieBannerMode
-            if CookieBannerConfirm.shouldAnswer(mode: mode, clickedAt: lastConsentClick, now: Date()) {
+            if CookieBannerConfirm.shouldAnswer(
+                mode: mode,
+                click: lastConsentClick,
+                origin: frame.securityOrigin.consentKey,
+                now: Date()
+            ) {
                 lastConsentClick = nil
                 completionHandler(true)
                 return
@@ -1066,10 +1070,14 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
     })()
     """
 
-    /// A control was clicked by a script on the page, which is how the app's
-    /// banner handling answers a banner.
-    func cookieBannerClicked() {
-        lastConsentClick = Date()
+    /// The app's banner handling clicked a control in a frame of `origin`.
+    func cookieBannerClicked(origin: String?) {
+        lastConsentClick = origin.map { CookieBannerConfirm.Click(at: Date(), origin: $0) }
+    }
+
+    /// The reader touched the page after that click: what follows is theirs.
+    func readerTookOverFromCookieBanner() {
+        lastConsentClick = nil
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
@@ -1272,7 +1280,14 @@ enum BrowserPageShow {
     }
 }
 
-/// The page reports a control that something other than a tap clicked.
+private extension WKSecurityOrigin {
+    /// Names the origin, or nil for a frame that has none of its own.
+    var consentKey: String? {
+        host.isEmpty ? nil : "\(`protocol`)://\(host):\(port)"
+    }
+}
+
+/// The page reports the app's own banner clicks: see `CookieBannerClicks`.
 final class CookieBannerClickHandler: NSObject, WKScriptMessageHandler {
     private weak var driver: MiniBrowserWebDriver?
 
@@ -1282,7 +1297,11 @@ final class CookieBannerClickHandler: NSObject, WKScriptMessageHandler {
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         MainActor.assumeIsolated {
-            driver?.cookieBannerClicked()
+            if (message.body as? [String: Any])?["type"] as? String == "click" {
+                driver?.cookieBannerClicked(origin: message.frameInfo.securityOrigin.consentKey)
+            } else {
+                driver?.readerTookOverFromCookieBanner()
+            }
         }
     }
 }

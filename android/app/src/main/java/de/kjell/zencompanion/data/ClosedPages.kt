@@ -180,8 +180,10 @@ object ClosedPages {
         hasPendingSave = false
         // Deleted here, not in a coroutine, so a reload right after cannot read
         // the list back.
-        file?.delete()
-        temporaryFile()?.delete()
+        synchronized(lock) {
+            file?.delete()
+            temporaryFile()?.delete()
+        }
     }
 
     /** Writes a waiting save right away. Nothing is waiting after [removeAll], so this cannot bring a removed list back. */
@@ -204,7 +206,8 @@ object ClosedPages {
         }
     }
 
-    private fun write() {
+    /** One at a time: the app going to the background writes too. */
+    private fun write(): Unit = synchronized(lock) {
         val target = file ?: return
         val temp = temporaryFile() ?: return
         val entries = _entries.value

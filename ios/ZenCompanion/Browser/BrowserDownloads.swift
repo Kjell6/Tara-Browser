@@ -623,8 +623,12 @@ final class BrowserDownloads: NSObject, WKDownloadDelegate, UIDocumentPickerDele
     /// reader returns to the app.
     private func presentNextPicker() {
         for (id, choice) in folderChoices {
-            guard choice.picker.presentingViewController == nil,
-                  ContinuousClock.now - choice.askedAt > Self.pickerGrace else { return }
+            guard choice.picker.presentingViewController == nil else { return }
+            guard ContinuousClock.now - choice.askedAt > Self.pickerGrace else {
+                // Too early to tell: the return to the app after this one looks again.
+                presentWhenActive()
+                return
+            }
             folderChoices[id] = nil
             guard FileManager.default.fileExists(atPath: choice.file.path) else { continue }
             waitingFiles.insert(

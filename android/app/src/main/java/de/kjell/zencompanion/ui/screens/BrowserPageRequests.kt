@@ -212,9 +212,12 @@ internal class BrowserPageRequests(
             BrowserDownloadCentre.remove(next.taskId)
         } else {
             // The reader chose the document, so its access outlives this run:
-            // the download list opens the file again after a restart.
-            runCatching {
-                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            // the download list opens the file again after a restart. A private
+            // page's file is not in that list.
+            if (!next.download.isPrivate) {
+                runCatching {
+                    context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
             }
             BrowserDownloadCentre.documentChosen(context, next.taskId, uri)
         }

@@ -74,8 +74,8 @@ import de.kjell.zencompanion.ui.browser.BrowserDownload
 import de.kjell.zencompanion.ui.browser.BrowserPrompt
 import de.kjell.zencompanion.ui.browser.ForceDarkScript
 import de.kjell.zencompanion.ui.browser.blockedResponse
-import de.kjell.zencompanion.ui.browser.COOKIE_BANNER_CLICK_BRIDGE
-import de.kjell.zencompanion.ui.browser.CookieBannerClickBridge
+import de.kjell.zencompanion.ui.browser.COOKIE_BANNER_CLICK_LISTENER
+import de.kjell.zencompanion.ui.browser.CookieBannerClicks
 import de.kjell.zencompanion.ui.browser.COSMETIC_SCRIPT
 import de.kjell.zencompanion.ui.browser.CosmeticBridge
 import de.kjell.zencompanion.ui.browser.MEDIA_BACKGROUND_SCRIPT
@@ -466,7 +466,7 @@ internal fun MiniBrowserWebView(
             // belong to it for handing the site to its app.
             var linkTapAt = 0L
             val popupWindows = PopupWindowBridge()
-            val cookieBannerClicks = CookieBannerClickBridge { SystemClock.uptimeMillis() }
+            val cookieBannerClicks = CookieBannerClicks { SystemClock.uptimeMillis() }
             // The window this WebView was made to show, if any. Read before the
             // WebView exists: its window starts loading the moment it is handed over.
             val popup = takePopup()
@@ -498,6 +498,7 @@ internal fun MiniBrowserWebView(
             val documentTookPage = { committedView: WebView?, committedUrl: String? ->
                 if (awaitingDocumentCommit) {
                     awaitingDocumentCommit = false
+                    committedUrl?.let(linkCleaner::pageCommitted)
                     (committedView as? PlaybackWebView)?.documentCommitted(committedUrl)
                     // The page's own certificate decides, not an SSL error that
                     // a reload (Chromium remembers the proceed) never raises.
@@ -601,7 +602,19 @@ internal fun MiniBrowserWebView(
                 // rules and the switches are current without swapping a script.
                 view.addJavascriptInterface(CosmeticBridge(blocker), COSMETIC_BRIDGE_NAME)
                 view.addJavascriptInterface(scrollBridge, SCROLL_BRIDGE_NAME)
-                view.addJavascriptInterface(cookieBannerClicks, COOKIE_BANNER_CLICK_BRIDGE)
+                if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+                    // Adding one name twice throws, and a popup window comes here twice.
+                    WebViewCompat.removeWebMessageListener(view, COOKIE_BANNER_CLICK_LISTENER)
+                    WebViewCompat.addWebMessageListener(
+                        view,
+                        COOKIE_BANNER_CLICK_LISTENER,
+                        setOf("*"),
+                    ) { _, message, sourceOrigin, _, _ ->
+                        if (message.type == WebMessageCompat.TYPE_STRING) {
+                            cookieBannerClicks.reported(message.data, sourceOrigin.toString())
+                        }
+                    }
+                }
                 if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
                     WebViewCompat.addDocumentStartJavaScript(view, POPUP_WINDOW_SCRIPT, setOf("*"))
                     WebViewCompat.addDocumentStartJavaScript(view, PAGE_FILE_NAMES_SCRIPT, setOf("*"))
@@ -738,7 +751,6 @@ internal fun MiniBrowserWebView(
                         cookieBannerClicks.forget()
                         // Back and forward can skip the main-frame request.
                         url?.let { blocker.pageStarted(it, isReload = false) }
-                        url?.let(linkCleaner::pageStarted)
                         // Leaving the page shown as the original: this document
                         // started with the script that skipped it, so run the
                         // current one now as well.
@@ -1141,7 +1153,7 @@ internal fun MiniBrowserWebView(
                         // made: answer it here, so the reader never sees a dialog
                         // they did not cause. Any other confirm stays theirs.
                         if (result != null &&
-                            cookieBannerClicks.answersConfirm(ContentBlocking.settings.value.cookieBannerMode)
+                            cookieBannerClicks.answersConfirm(ContentBlocking.settings.value.cookieBannerMode, url)
                         ) {
                             result.confirm()
                             return true

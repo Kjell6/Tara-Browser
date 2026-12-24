@@ -14,7 +14,6 @@ import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
 
 /**
  * The answer for a blocked request: the WebView turns a body it can't read
@@ -388,35 +387,50 @@ internal val COSMETIC_SCRIPT = """
     })()
 """.trimIndent()
 
-/** The name [CookieBannerClickBridge] has in the page. */
-internal const val COOKIE_BANNER_CLICK_BRIDGE = "ZenCookieBannerClick"
+/** The name [CookieBannerClicks] listens under in the page. */
+internal const val COOKIE_BANNER_CLICK_LISTENER = "ZenCookieBannerClick"
 
 /** How long after the app's click a page's confirm still belongs to it. */
 private const val COOKIE_BANNER_CONFIRM_MS = 5_000L
 
+/** `scheme://host:port` of an address, or null when it has no host. */
+private fun originKey(url: String?): String? {
+    val (scheme, authority) = ORIGIN.find(url.orEmpty().lowercase())?.destructured ?: return null
+    val host = authority.substringAfterLast('@').removeSuffix(if (scheme == "https") ":443" else ":80")
+    return if (host.isEmpty()) null else "$scheme://$host"
+}
+
+private val ORIGIN = Regex("^(https?)://([^/?#]+)")
+
 /**
- * The page reports a control clicked by a script, which is how the app's own
- * banner handling answers a banner. A reader's tap never reaches this report,
+ * The page reports a control the app's own banner handling clicked, and the
+ * reader's first touch after it. Clicks by the page's scripts are not reported,
  * so a `confirm()` that follows the app's choice within a few seconds can be
- * answered without a dialog while every other dialog stays the reader's.
+ * answered without a dialog while every other dialog stays the reader's. A
+ * frame can only ever answer for its own origin, which the WebView names.
  *
  * iOS port: `CookieBannerClicks` and `CookieBannerConfirm` in
  * `Browser/ContentBlocking/ContentBlocking.swift`.
  */
-internal class CookieBannerClickBridge(private val now: () -> Long) {
-    /** Set on the WebView's script thread, before the page can go on to ask. */
-    private val clickedAt = AtomicReference<Long?>(null)
+internal class CookieBannerClicks(private val now: () -> Long) {
+    private var clickedAt = 0L
+    private var origin: String? = null
 
-    @JavascriptInterface
-    fun clicked() = clickedAt.set(now())
+    fun reported(message: String?, sourceOrigin: String) {
+        clickedAt = now()
+        origin = if (message == "click") originKey(sourceOrigin) else null
+    }
 
-    fun forget() = clickedAt.set(null)
+    fun forget() {
+        origin = null
+    }
 
-    /** Whether the confirm open now is the app's to answer; each click answers one. */
-    fun answersConfirm(mode: CookieBannerMode): Boolean {
-        val clicked = clickedAt.get() ?: return false
-        if (mode == CookieBannerMode.OFF || now() - clicked !in 0..COOKIE_BANNER_CONFIRM_MS) return false
-        clickedAt.set(null)
+    /** Whether the confirm [url]'s frame opens now is the app's to answer; each click answers one. */
+    fun answersConfirm(mode: CookieBannerMode, url: String?): Boolean {
+        val clicked = origin ?: return false
+        if (mode == CookieBannerMode.OFF || clicked != originKey(url)) return false
+        if (now() - clickedAt !in 0..COOKIE_BANNER_CONFIRM_MS) return false
+        origin = null
         return true
     }
 }
@@ -445,20 +459,24 @@ internal fun consentScriptSource(
           if (skip.indexOf(host) !== -1) return;
           var taraCookieMode = "${if (mode == CookieBannerMode.ACCEPT) "accept" else "decline"}";
           try {
-            // A script click right after the reader's own tap or key belongs to
-            // the reader (a page's button that clicks something else), so its
-            // confirm stays theirs. Only clicks without any recent input count.
-            var lastInput = 0;
+            // The bundle passes this to every click it makes. The page's own scripts
+            // cannot, so only the app's banner answer is reported.
+            var taraClick = {};
+            var reported = false;
+            // The reader took over: a confirm that follows is theirs.
             ['pointerdown', 'touchstart', 'mousedown', 'keydown'].forEach(function (t) {
               window.addEventListener(t, function (ev) {
-                if (ev.isTrusted) lastInput = Date.now();
+                if (!ev.isTrusted || !reported) return;
+                reported = false;
+                try { $COOKIE_BANNER_CLICK_LISTENER.postMessage('input'); } catch (e) {}
               }, true);
             });
             var nativeClick = HTMLElement.prototype.click;
             HTMLElement.prototype.click = function () {
-              try {
-                if (Date.now() - lastInput > 1500) $COOKIE_BANNER_CLICK_BRIDGE.clicked();
-              } catch (e) {}
+              if (arguments[0] === taraClick) {
+                reported = true;
+                try { $COOKIE_BANNER_CLICK_LISTENER.postMessage('click'); } catch (e) {}
+              }
               return nativeClick.apply(this, arguments);
             };
           } catch (e) {}

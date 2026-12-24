@@ -136,7 +136,7 @@ object FaviconLoader {
                         if (fetched != null) {
                             synchronized(this) { if (!overtaken) memoryCache.put(key, fetched) }
                             failures.remove(key)
-                        } else {
+                        } else if (!overtaken) {
                             failures[key] = System.currentTimeMillis()
                         }
                         fetched
