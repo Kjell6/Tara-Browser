@@ -1,5 +1,7 @@
 package org.mozilla.geckoview
 
+import android.text.InputType
+import android.view.inputmethod.EditorInfo
 import org.mozilla.gecko.EventDispatcher
 import org.mozilla.gecko.util.GeckoBundle
 
@@ -24,6 +26,30 @@ internal fun GeckoSession.setRunning(running: Boolean) {
     eventDispatcher.dispatch("GeckoView:SetActive", GeckoBundle().apply { putBoolean("active", false) })
     flushSessionState()
 }
+
+/**
+ * A plain text field that says nothing about it starts with a capital letter,
+ * as in every Android browser but this engine's own. A field that asks for
+ * small letters keeps them, and so do addresses and passwords.
+ */
+internal fun GeckoSession.startWithCapital(field: EditorInfo) {
+    val plain = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_IME_MULTI_LINE or
+        InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT
+    val capitals = InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_CAP_WORDS or
+        InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+    if (field.inputType and plain != plain || field.inputType and capitals != 0) return
+    if (askedCapitals(textInput) == "") {
+        field.inputType = field.inputType or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+    }
+}
+
+/** The field's `autocapitalize`; empty where the page gives none. */
+private fun askedCapitals(input: SessionTextInput): String? = runCatching {
+    val editable = SessionTextInput::class.java.getDeclaredField("mEditable")
+        .apply { isAccessible = true }.get(input)
+    GeckoEditable::class.java.getDeclaredField("mIMEAutocapitalize")
+        .apply { isAccessible = true }.get(editable) as String
+}.getOrNull()
 
 /** How much of the page the keyboard covers, so a focused field stays in sight. */
 internal fun GeckoSession.keyboardCovers(height: Int) = onKeyboardHeight(height)

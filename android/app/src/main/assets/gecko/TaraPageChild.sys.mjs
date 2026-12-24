@@ -7,6 +7,11 @@
  * the page never gets to see.
  */
 
+const lazy = {};
+ChromeUtils.defineESModuleGetters(lazy, {
+  Suggestions: "resource://android/assets/gecko/TaraSuggestions.sys.mjs",
+});
+
 /** Script text -> its compiled form, or the promise of it. */
 const compiled = new Map();
 const CACHE = 24;
@@ -50,7 +55,16 @@ export class TaraPageChild extends JSWindowActorChild {
   handleEvent(event) {
     if (event.type === "DOMDocElementInserted") {
       this.documentStarted();
+      return;
     }
+    // Most pages have no such field, so nothing is made for them.
+    if (!this.suggestions) {
+      if (!event.composedTarget?.list) {
+        return;
+      }
+      this.suggestions = new lazy.Suggestions(this.contentWindow);
+    }
+    this.suggestions.handleEvent(event);
   }
 
   documentStarted() {

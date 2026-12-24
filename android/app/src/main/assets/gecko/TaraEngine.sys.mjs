@@ -415,7 +415,13 @@ export const TaraEngine = {
         parent: { esModuleURI: BASE + "TaraPageParent.sys.mjs" },
         child: {
           esModuleURI: BASE + "TaraPageChild.sys.mjs",
-          events: { DOMDocElementInserted: {} },
+          events: {
+            DOMDocElementInserted: {},
+            click: { createActor: false, mozSystemGroup: true },
+            input: { createActor: false, mozSystemGroup: true },
+            focusout: { createActor: false, mozSystemGroup: true },
+            pagehide: { createActor: false, mozSystemGroup: true },
+          },
         },
         allFrames: true,
         messageManagerGroups: ["browsers"],

@@ -22,10 +22,13 @@ import org.mozilla.gecko.EventDispatcher
 import org.mozilla.gecko.GeckoAppShell
 import org.mozilla.gecko.util.BundleEventListener
 import org.mozilla.gecko.util.GeckoBundle
+import org.mozilla.geckoview.AllowOrDeny
 import org.mozilla.geckoview.ContentBlocking
 import org.mozilla.geckoview.GeckoPreferenceController
 import org.mozilla.geckoview.GeckoRuntime
 import org.mozilla.geckoview.GeckoRuntimeSettings
+import org.mozilla.geckoview.GeckoResult
+import org.mozilla.geckoview.OrientationController
 import org.mozilla.geckoview.engineContextId
 
 /**
@@ -140,6 +143,23 @@ object Engine {
     private fun setPref(name: String, value: Int) {
         GeckoPreferenceController.setGeckoPref(name, value, GeckoPreferenceController.PREF_BRANCH_USER)
             .accept({ }, { Log.w(TAG, "Pref $name", it) })
+    }
+
+    /**
+     * Who turns the display when a page asks for an orientation; null is told
+     * once it lets go. Without anyone the page hears that it cannot.
+     */
+    fun onTurn(context: Context, turn: ((orientation: Int?) -> Unit)?) {
+        runtime(context).orientationController.delegate = turn?.let {
+            object : OrientationController.OrientationDelegate {
+                override fun onOrientationLock(aOrientation: Int): GeckoResult<AllowOrDeny> {
+                    turn(aOrientation)
+                    return GeckoResult.allow()
+                }
+
+                override fun onOrientationUnlock() = turn(null)
+            }
+        }
     }
 
     /** Passkeys on websites, for every page from its next load on. */

@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Rect
+import android.graphics.SurfaceTexture
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
@@ -11,6 +12,8 @@ import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
 import androidx.core.view.WindowInsetsCompat
 import java.security.cert.X509Certificate
 import java.util.WeakHashMap
@@ -32,6 +35,7 @@ import org.mozilla.geckoview.WebResponse
 import org.mozilla.geckoview.keyboardCovers
 import org.mozilla.geckoview.pageDispatcher
 import org.mozilla.geckoview.setRunning
+import org.mozilla.geckoview.startWithCapital
 
 /**
  * One web page: a view with an engine session of its own.
@@ -154,7 +158,10 @@ open class PageView(
         // A texture moves, scales and fades with the app's own layout; the
         // default surface sits behind the window and does none of it.
         setViewBackend(BACKEND_TEXTURE_VIEW)
-        texture(this)?.isOpaque = false
+        texture(this)?.let {
+            it.isOpaque = false
+            it.surfaceTextureListener = it.surfaceTextureListener?.let(::SurfaceNews)
+        }
         background = null
         page.pageDispatcher.registerUiThreadListener(listener, *EVENTS)
         page.navigationDelegate = Navigation()
@@ -691,6 +698,12 @@ open class PageView(
         page.setRunning(!resting && (windowVisibility == VISIBLE || keepsRunning()))
     }
 
+    override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? =
+        super.onCreateInputConnection(outAttrs)?.also {
+            page.startWithCapital(outAttrs)
+            outAttrs.initialCapsMode = it.getCursorCapsMode(outAttrs.inputType)
+        }
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         rootView.let { root ->
@@ -780,6 +793,22 @@ open class PageView(
             val picture = texture.getBitmap(width, maxOf(whole, height)) ?: return null
             if (whole > height) Bitmap.createBitmap(picture, 0, 0, width, height) else picture
         }.getOrNull()
+    }
+
+    /**
+     * GeckoView takes every picture that reaches the texture for a new surface
+     * and connects the page to it anew, while the main thread waits. Here it
+     * hears only of surfaces that did change, and a texture no page draws to
+     * any more gives its memory back at once.
+     */
+    private class SurfaceNews(private val engine: TextureView.SurfaceTextureListener) :
+        TextureView.SurfaceTextureListener by engine {
+        override fun onSurfaceTextureUpdated(surface: SurfaceTexture) = Unit
+
+        override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
+            engine.onSurfaceTextureDestroyed(surface)
+            return true
+        }
     }
 
     private fun texture(group: ViewGroup): TextureView? {

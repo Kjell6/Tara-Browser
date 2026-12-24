@@ -47,6 +47,7 @@ import de.kjell.zencompanion.data.SitePermissionChoice
 import de.kjell.zencompanion.data.SitePermissionDecision
 import de.kjell.zencompanion.data.SitePermissions
 import de.kjell.zencompanion.data.foldedSiteHost
+import de.kjell.zencompanion.engine.Engine
 import de.kjell.zencompanion.engine.PageView
 import de.kjell.zencompanion.engine.chosenFiles
 import de.kjell.zencompanion.ui.browser.BrowserDownload
@@ -518,9 +519,14 @@ internal class Fullscreen(
         bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         bars.hide(WindowInsetsCompat.Type.systemBars())
         activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+        // Players and games may hold the page to one side while it is up here.
+        Engine.onTurn(activity) { asked ->
+            activity.requestedOrientation = asked ?: ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+        }
     }
 
     fun close() {
+        Engine.onTurn(activity, null)
         page.move {
             frame.removeAllViews()
             page.putBack()
