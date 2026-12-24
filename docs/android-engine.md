@@ -33,7 +33,8 @@ These parts exist because GeckoView does something else than one would expect:
   autofill, so the app shows the list itself.
 - `MiniBrowserPageView.takes`: a page's start is reported before the app is asked
   about it; the protection against unwanted redirects must not count it as under way.
-- `PageActivities`: passkeys need the activity that is on screen, not the app.
+- `PageActivities`: the system windows of passkeys and security keys open over
+  whichever of the app's screens is in front.
 - `Engine.forgetOldScripts`: the engine keeps compiled scripts over an update.
 
 ## Raising the version
