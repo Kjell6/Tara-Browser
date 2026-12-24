@@ -6,6 +6,7 @@ import android.content.Context
 import android.os.Build
 import android.view.RoundedCorner
 import androidx.annotation.StringRes
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -58,6 +59,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -140,12 +142,15 @@ import de.kjell.zencompanion.ui.theme.LocalZenColors
 import de.kjell.zencompanion.ui.theme.NebelwaldBackground
 import de.kjell.zencompanion.ui.theme.PrivateInk
 import de.kjell.zencompanion.ui.theme.PrivatePageDark
+import de.kjell.zencompanion.ui.theme.MenuTouch
 import de.kjell.zencompanion.ui.theme.ZenMenu
 import de.kjell.zencompanion.ui.theme.ZenMenuGroup
 import de.kjell.zencompanion.ui.theme.ZenMenuGroupGap
 import de.kjell.zencompanion.ui.theme.ZenMenuItem
 import de.kjell.zencompanion.ui.theme.ZenMenuTiles
 import de.kjell.zencompanion.ui.theme.ZenTile
+import de.kjell.zencompanion.ui.theme.notesMenuTouch
+import de.kjell.zencompanion.ui.theme.rememberTouchMenuPositionProvider
 import de.kjell.zencompanion.ui.theme.zenMenuItemColors
 import de.kjell.zencompanion.util.Haptics
 import de.kjell.zencompanion.util.PageTitle
@@ -551,6 +556,8 @@ internal fun OpenPagesOverview(
      * they are gone. Only the cards; the fog they lie on stays as it is.
      */
     recede: () -> Float = { 0f },
+    /** A card's menu came up or went: the screen behind it is dimmed meanwhile. */
+    onMenuShown: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -790,6 +797,7 @@ internal fun OpenPagesOverview(
                     onShare = onShare,
                     onBookmark = onBookmark,
                     onSendToDevice = onSendToDevice,
+                    onMenuShown = onMenuShown,
                     onCloseTab = { pages.closeTab(it.id) },
                 )
             }
@@ -818,6 +826,7 @@ internal fun OpenPagesOverview(
                     onShare = onShare,
                     onBookmark = onBookmark,
                     onSendToDevice = onSendToDevice,
+                    onMenuShown = onMenuShown,
                 )
             }
             morph?.let { move ->
@@ -894,6 +903,7 @@ private fun OpenPagesDeck(
     onShare: (OpenPage) -> Unit,
     onBookmark: (OpenPage) -> Unit,
     onSendToDevice: (OpenPage) -> Unit,
+    onMenuShown: (Boolean) -> Unit,
 ) {
     val zen = LocalZenColors.current
     val context = LocalContext.current
@@ -920,6 +930,8 @@ private fun OpenPagesDeck(
     /** How far the other cards have closed the gap the lifted one will leave. */
     val gap = remember { DragValue(0f) }
     var menuCardId by remember { mutableStateOf<String?>(null) }
+    val menuTouch = remember { MenuTouch() }
+    ReportCardMenu(shown = openTabs.any { it.id == menuCardId }, onMenuShown)
 
     val open = openTabs.filter { it.id !in closed }
     val known = order.mapNotNull { id -> open.firstOrNull { it.id == id } }
@@ -1096,6 +1108,7 @@ private fun OpenPagesDeck(
             Modifier
                 .fillMaxSize()
                 .onPlaced { deckCoordinates = it }
+                .notesMenuTouch(menuTouch)
                 .then(
                     if (interactive) {
                         Modifier.pointerInput(deck.screen, deck.count) {
@@ -1148,6 +1161,7 @@ private fun OpenPagesDeck(
                                         // Held still: the card's menu.
                                         touchedIndex?.let {
                                             Haptics.perform(context, Haptics.Kind.SELECTION)
+                                            menuTouch.open()
                                             menuCardId = list[it].id
                                         }
                                         while (true) {
@@ -1363,7 +1377,11 @@ private fun OpenPagesDeck(
                         offset = { place() - deckFocus() },
                         reveal = reveal,
                         menuOpen = menuCardId == tab.id,
-                        onMenuOpen = { menuCardId = tab.id },
+                        menuTouch = menuTouch,
+                        onMenuOpen = {
+                            menuTouch.open()
+                            menuCardId = tab.id
+                        },
                         onMenuDismiss = { menuCardId = null },
                         onOpen = {
                             settleTarget = null
@@ -1491,6 +1509,7 @@ private fun OpenPagesGrid(
     onBookmark: (OpenPage) -> Unit,
     /** Opens the device list for a card's page. */
     onSendToDevice: (OpenPage) -> Unit,
+    onMenuShown: (Boolean) -> Unit,
     onCloseTab: (OpenTab) -> Unit,
 ) {
     val zen = LocalZenColors.current
@@ -1500,6 +1519,8 @@ private fun OpenPagesGrid(
     val drawer = LocalSpacesDrawer.current
     // The card whose menu is up, as in the deck.
     var menuCardId by remember { mutableStateOf<String?>(null) }
+    val menuTouch = remember { MenuTouch() }
+    ReportCardMenu(shown = openTabs.any { it.id == menuCardId }, onMenuShown)
     // Every tab keeps its cell, the one the page floats over too: the page
     // lands in it, and the cells around it must not move up to fill it.
     val cells = openTabs
@@ -1516,6 +1537,7 @@ private fun OpenPagesGrid(
         Modifier
             .fillMaxSize()
             .onGloballyPositioned { gridFrames.grid = it }
+            .notesMenuTouch(menuTouch)
             // A swipe to the left beside the cards pulls the spaces in. The
             // cards see the touch first and keep the swipes that start on them.
             .pointerInput(Unit) {
@@ -1617,7 +1639,11 @@ private fun OpenPagesGrid(
                         canPin = canPin,
                         pinsIntoFolders = pinsIntoFolders,
                         menuOpen = menuCardId == tab.id,
-                        onMenuOpen = { menuCardId = tab.id },
+                        menuTouch = menuTouch,
+                        onMenuOpen = {
+                            menuTouch.open()
+                            menuCardId = tab.id
+                        },
                         onMenuDismiss = { menuCardId = null },
                         onOpen = {
                             menuCardId = null
@@ -1784,6 +1810,7 @@ private fun GridPageCard(
     canPin: Boolean,
     pinsIntoFolders: Boolean,
     menuOpen: Boolean,
+    menuTouch: MenuTouch,
     onMenuOpen: () -> Unit,
     onMenuDismiss: () -> Unit,
     onOpen: () -> Unit,
@@ -1833,6 +1860,7 @@ private fun GridPageCard(
     // pulled in from beside the cards (see `OpenPagesGrid`).
     val scope = rememberCoroutineScope()
     val swipe = remember(tab.id) { DragValue(0f) }
+    val heldScale = heldCardScale(menuOpen)
     var thrown by remember(tab.id) { mutableStateOf(false) }
     val currentOnClose by rememberUpdatedState(onClose)
     val screenWidth = LocalView.current.width.toFloat().coerceAtLeast(1f)
@@ -1893,6 +1921,8 @@ private fun GridPageCard(
             }
             .graphicsLayer {
                 translationX = swipe.value
+                scaleX = heldScale.value
+                scaleY = heldScale.value
                 this.alpha = alpha() * (1f - min(0.7f, abs(swipe.value) / screenWidth))
             },
     ) {
@@ -1964,6 +1994,7 @@ private fun GridPageCard(
             }
             PageCardMenu(
                 expanded = menuOpen,
+                touch = menuTouch,
                 page = menuPage,
                 spaces = spaces,
                 canPin = canPin,
@@ -2102,6 +2133,7 @@ private fun OpenPageCard(
     offset: () -> Float,
     reveal: () -> Float,
     menuOpen: Boolean,
+    menuTouch: MenuTouch,
     onMenuOpen: () -> Unit,
     onMenuDismiss: () -> Unit,
     onOpen: () -> Unit,
@@ -2144,7 +2176,15 @@ private fun OpenPageCard(
         }
     }
 
-    Box(modifier.requiredSize(width, height)) {
+    val heldScale = heldCardScale(menuOpen)
+    Box(
+        modifier
+            .requiredSize(width, height)
+            .graphicsLayer {
+                scaleX = heldScale.value
+                scaleY = heldScale.value
+            },
+    ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -2236,6 +2276,7 @@ private fun OpenPageCard(
         )
         PageCardMenu(
             expanded = menuOpen,
+            touch = menuTouch,
             page = menuPage,
             spaces = spaces,
             canPin = canPin,
@@ -2447,6 +2488,27 @@ internal fun OpenPageShot(
 
 private enum class CardMenuRow { SEND, KEEP_OPEN }
 
+/** Tells the screen while a card's menu is up, and takes it back when the cards go. */
+@Composable
+private fun ReportCardMenu(shown: Boolean, onMenuShown: (Boolean) -> Unit) {
+    val current by rememberUpdatedState(onMenuShown)
+    DisposableEffect(shown) {
+        if (shown) current(true)
+        onDispose { if (shown) current(false) }
+    }
+}
+
+/** The held card steps back a little under its menu, as on iOS. */
+@Composable
+private fun heldCardScale(menuOpen: Boolean): State<Float> {
+    val reduceMotion = rememberReducedMotion()
+    return animateFloatAsState(
+        targetValue = if (menuOpen && !reduceMotion) 0.94f else 1f,
+        animationSpec = spring(dampingRatio = 0.8f, stiffness = springStiffness(0.35)),
+        label = "heldCard",
+    )
+}
+
 /** The card's "Send to Device", where the page menu would offer it too. */
 private fun sendToDevice(page: OpenPage, signedIn: Boolean, send: () -> Unit): (() -> Unit)? =
     send.takeIf {
@@ -2460,6 +2522,8 @@ private fun sendToDevice(page: OpenPage, signedIn: Boolean, send: () -> Unit): (
 @Composable
 private fun PageCardMenu(
     expanded: Boolean,
+    /** Where the finger was: the menu opens there. */
+    touch: MenuTouch,
     /** Null for a split: only the rows for the whole tab are left. */
     page: OpenPage?,
     spaces: List<ZenSpaces.ZenSpace>,
@@ -2480,13 +2544,18 @@ private fun PageCardMenu(
     // A locked private card keeps its page under the cover: no sheet for it.
     // (A popup's lock is its opener's; asking by the page's own id errs on hiding.)
     val locked = page?.privateProfile != null && lock.isLocked(page.id)
-    // Read once per opening: the switches live in the preferences.
-    val showsBookmark = remember(expanded, page?.url) {
-        expanded && page != null && SendToDeviceMenu.isWebAddress(page.url) &&
-            BookmarksSaving.effectiveSources(context).isNotEmpty()
-    } && !locked
-    var pinning by remember(expanded) { mutableStateOf(false) }
-    ZenMenu(expanded = expanded, onDismissRequest = onDismiss) {
+    ZenMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        positionProvider = rememberTouchMenuPositionProvider(touch, expanded),
+    ) {
+        // Remembered in the popup, which lives for one opening and its fade out:
+        // the menu goes looking as it did. The switches live in the preferences.
+        val showsBookmark = remember(page?.url) {
+            page != null && SendToDeviceMenu.isWebAddress(page.url) &&
+                BookmarksSaving.effectiveSources(context).isNotEmpty()
+        } && !locked
+        var pinning by remember { mutableStateOf(false) }
         if (pinning) {
             // One card per space: the space first, then its folders. The
             // indent sits in the label, so every row's highlight spans the card.
