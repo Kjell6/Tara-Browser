@@ -187,6 +187,10 @@ class PageSession(
     var reloadScroll: Int? = null
     /** The back and forward list while the page has no page view. */
     var history: String? = null
+    /** The address the page was at when [history] was taken. */
+    var historyUrl: String? = null
+    /** Decides whether the page loads again after its renderer ended. */
+    var recovery = RendererRecovery()
     /** A kept page's history file has been read into [history], or never needs to be. */
     var historyLoaded = false
     /** `window.open` waiting for this page's view. */
@@ -1168,12 +1172,36 @@ class BrowserPages(
      * The renderer of [session]'s page is gone. The view is still the session's
      * here, so the engine is looking at the document that just died: it ends
      * with it instead of waiting for it to come back.
+     *
+     * Pages can share a renderer, so this comes for each one it held. A page out
+     * of sight just goes to sleep and loads when it is shown. One on screen gets
+     * a fresh view with its history. False when the page keeps failing: the
+     * caller shows the error panel.
      */
-    fun rendererGone(session: PageSession) {
+    fun rendererGone(session: PageSession): Boolean {
         session.dismissPrompts()
         session.translation.reset()
+        // Without a renderer the view may refuse; what the page last saved
+        // stands in, with the address it has moved on to since on top.
+        saveHistory(session)
+        val address = session.viewModel.state.value.currentUrl
+        if (session.history != null && address.isNotEmpty() && session.historyUrl != address) {
+            session.wakeLoad = address
+        }
         session.pageView = null
+        if (session.id !in activeTabPageIds()) {
+            live.remove(session)
+            recent.remove(session)
+            return true
+        }
+        val recovers = session.recovery.shouldRecover()
+        if (!recovers) {
+            // The fresh view must not load the page that keeps failing.
+            session.history = null
+            session.wakeLoad = null
+        }
         session.pageViewGeneration++
+        return recovers
     }
 
     /**
@@ -1206,8 +1234,14 @@ class BrowserPages(
         sessions.values.forEach {
             it.viewModel.commitPendingPinSave()
             saveHistory(it)
+            it.recovery.appWentToBackground()
         }
         store.promote(::exit)
+    }
+
+    /** The app is on screen again: a renderer that ends now counts for its page. */
+    fun appCameBack() {
+        sessions.values.forEach { it.recovery.appCameBack() }
     }
 
     /** A page that stays is saved now: the app can end without saying so. */
@@ -1300,6 +1334,7 @@ class BrowserPages(
 
     private fun keepHistory(session: PageSession, history: String) {
         session.history = history
+        if (session.pageView != null) session.historyUrl = session.viewModel.state.value.currentUrl
         if (store.page(session.id)?.isKept == true) {
             val file = store.historyFile(session.id)
             writeKept(session.id, file) { writeHistory(file, history) }

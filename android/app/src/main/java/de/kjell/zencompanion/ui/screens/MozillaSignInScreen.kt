@@ -34,6 +34,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -398,6 +400,8 @@ fun MozillaSignInScreen(
     // read in composition.
     var errorRes by remember { mutableStateOf<Int?>(null) }
     var unverifiedHint by remember { mutableStateOf(false) }
+    // A renderer that ends takes its view with it; a new key builds a fresh one.
+    var viewGeneration by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val cancelText = stringResource(R.string.common_cancel)
@@ -463,78 +467,87 @@ fun MozillaSignInScreen(
         }
 
         Box(Modifier.weight(1f)) {
-            AndroidView(
-                factory = { context ->
-                    // Handshake secret of this one page: bridge messages must
-                    // carry it to be accepted by the native side.
-                    val bridgeNonce = UUID.randomUUID().toString()
-                    PageView(context, FxAWeb.DATA_CONTEXT).apply {
-                        layoutParams = ViewGroup.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                        )
-                        page.settings.userAgentOverride = FxAWeb.firefoxDesktopUA
-                        // Answers the page's `fxaccounts:fxa_status` WebChannel
-                        // request, so it is there before the page's own scripts.
-                        setStartScript(
-                            "sign-in",
-                            StartScript(
-                                FxAWeb.bridgeJS(FxAWeb.firefoxDesktopUA, bridgeNonce),
-                                listOf(FxAWeb.BRIDGE),
-                                topOnly = true,
-                            ),
-                        )
-                        setBridge(FxAWeb.BRIDGE) { _, args, isTop ->
-                            val json = args.optString(0)
-                            val body = runCatching { JSONObject(json) }.getOrNull() ?: return@setBridge
-                            // Silent drop: anything that did not come from the
-                            // injected bridge JS is hostile.
-                            if (!isTop || body.optString("znonce") != bridgeNonce) return@setBridge
-                            if (body.optString("command") == "zencompanion:unverified") {
-                                unverifiedHint = true
-                                return@setBridge
-                            }
-                            parseBridgeMessage(json)?.let { login ->
-                                unverifiedHint = false
-                                pending = login
-                                // Port of iOS behavior: the sheet closes itself
-                                // as soon as the WebChannel delivers the login —
-                                // no manual checkmark tap. The checkmark stays
-                                // as a fallback if the auto-finish fails.
-                                scope.launch { finish(login) }
-                            }
-                        }
-                        client = object : PageClient {
-                            override fun onNavigation(navigation: PageNavigation): Boolean {
-                                val target = Uri.parse(navigation.url)
-                                if (FxAWeb.isSocialAuth(target)) return true
-                                if (!navigation.isMainFrame) return false
-                                if (FxAWeb.isAuthOrigin(target)) return false
-                                // Off-host navigations must never load inside the
-                                // auth page; user-initiated ones go external.
-                                if (navigation.hasGesture) openURLExternally(context, target)
-                                return true
-                            }
-
-                            override fun onPageFinished(url: String) {
-                                // Replay and page-constant hiding only run on the
-                                // auth host; other pages get no bridge interaction.
-                                if (FxAWeb.isAuthOrigin(url)) {
-                                    evaluateJavascript(FxAWeb.replayJS(), listOf(FxAWeb.BRIDGE))
+            key(viewGeneration) {
+                AndroidView(
+                    factory = { context ->
+                        // Handshake secret of this one page: bridge messages must
+                        // carry it to be accepted by the native side.
+                        val bridgeNonce = UUID.randomUUID().toString()
+                        PageView(context, FxAWeb.DATA_CONTEXT).apply {
+                            layoutParams = ViewGroup.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                            )
+                            page.settings.userAgentOverride = FxAWeb.firefoxDesktopUA
+                            // Answers the page's `fxaccounts:fxa_status` WebChannel
+                            // request, so it is there before the page's own scripts.
+                            setStartScript(
+                                "sign-in",
+                                StartScript(
+                                    FxAWeb.bridgeJS(FxAWeb.firefoxDesktopUA, bridgeNonce),
+                                    listOf(FxAWeb.BRIDGE),
+                                    topOnly = true,
+                                ),
+                            )
+                            setBridge(FxAWeb.BRIDGE) { _, args, isTop ->
+                                val json = args.optString(0)
+                                val body = runCatching { JSONObject(json) }.getOrNull() ?: return@setBridge
+                                // Silent drop: anything that did not come from the
+                                // injected bridge JS is hostile.
+                                if (!isTop || body.optString("znonce") != bridgeNonce) return@setBridge
+                                if (body.optString("command") == "zencompanion:unverified") {
+                                    unverifiedHint = true
+                                    return@setBridge
+                                }
+                                parseBridgeMessage(json)?.let { login ->
+                                    unverifiedHint = false
+                                    pending = login
+                                    // Port of iOS behavior: the sheet closes itself
+                                    // as soon as the WebChannel delivers the login —
+                                    // no manual checkmark tap. The checkmark stays
+                                    // as a fallback if the auto-finish fails.
+                                    scope.launch { finish(login) }
                                 }
                             }
+                            client = object : PageClient {
+                                override fun onNavigation(navigation: PageNavigation): Boolean {
+                                    val target = Uri.parse(navigation.url)
+                                    if (FxAWeb.isSocialAuth(target)) return true
+                                    if (!navigation.isMainFrame) return false
+                                    if (FxAWeb.isAuthOrigin(target)) return false
+                                    // Off-host navigations must never load inside the
+                                    // auth page; user-initiated ones go external.
+                                    if (navigation.hasGesture) openURLExternally(context, target)
+                                    return true
+                                }
 
-                            override fun onLoadError(url: String, error: WebRequestError, certificate: X509Certificate?) {
-                                errorRes = R.string.error_network
+                                override fun onPageFinished(url: String) {
+                                    // Replay and page-constant hiding only run on the
+                                    // auth host; other pages get no bridge interaction.
+                                    if (FxAWeb.isAuthOrigin(url)) {
+                                        evaluateJavascript(FxAWeb.replayJS(), listOf(FxAWeb.BRIDGE))
+                                    }
+                                }
+
+                                // Reading the code in the mail app is enough for the
+                                // system to end the renderer. The sign-in page
+                                // starts over instead.
+                                override fun onCrashed(url: String?) {
+                                    viewGeneration++
+                                }
+
+                                override fun onLoadError(url: String, error: WebRequestError, certificate: X509Certificate?) {
+                                    errorRes = R.string.error_network
+                                }
                             }
+                            open()
+                            loadUrl(FxAWeb.loginURL)
                         }
-                        open()
-                        loadUrl(FxAWeb.loginURL)
-                    }
-                },
-                onRelease = PageView::destroy,
-                modifier = Modifier.fillMaxSize(),
-            )
+                    },
+                    onRelease = PageView::destroy,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
 
             if (finishing) {
                 // Non-blocking top pill (port of the iOS "finishing" capsule):

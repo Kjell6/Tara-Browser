@@ -850,6 +850,7 @@ struct MiniBrowserView: View {
                         // The upper half's pill lies right above the gap.
                         onPillDrag: splitLayout.map { $0.pane == .first && !$0.sideBySide } == true
                             ? { splitController.pillDrag = $0 } : nil,
+                        swipesPill: isFront,
                         expandsFromTap: expandingFromTap || expandingAfterPeek,
                         onToggleMenu: toggleMenu,
                         isAddressFocused: barAddressFocus,
@@ -924,6 +925,14 @@ struct MiniBrowserView: View {
     /// left with the swipe and comes in at its new place.
     private func activateSwiped(_ id: String) {
         let moves = barMoves(to: id)
+        // The pill stayed put for the swipe. A page whose own bar is open
+        // takes over with the pill, which then grows into that bar.
+        if barMinimized, let arriving = pages.page(id)?.model, !arriving.scrollHidesBar {
+            arriving.setScrollHidesBar(true)
+            DispatchQueue.main.async {
+                withAnimation(barMotion) { arriving.setScrollHidesBar(false) }
+            }
+        }
         pages.activate(id)
         guard moves else { return }
         barArrival = 0
@@ -1309,10 +1318,6 @@ struct MiniBrowserView: View {
             // larger by that scale, grow, and its pages would lay out anew.
             .ignoresSafeArea(edges: splitShowing ? .all : .bottom)
             .ignoresSafeArea(.keyboard)
-            // The pill sits right above the home indicator. As in Safari, a
-            // touch there goes to the pill first; the system's own gestures
-            // (going home, Siri on a tap) need the swipe again.
-            .defersSystemGestures(on: barMinimized ? .bottom : [])
             .modifier(DrawerAccessibility(drawer: spacesDrawer, shownWhenOpen: false))
             .presentationBackground(pages.active == nil ? Palette.background(scheme) : barBackground)
             .modifier(BrowserDialogPresenter(model: model))

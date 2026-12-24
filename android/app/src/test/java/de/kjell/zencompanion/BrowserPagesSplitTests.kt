@@ -11,6 +11,7 @@ import de.kjell.zencompanion.sync.ZenSpaces
 import de.kjell.zencompanion.ui.BrowserRepository
 import de.kjell.zencompanion.ui.browser.BrowserPages
 import de.kjell.zencompanion.ui.browser.PeekOrigin
+import de.kjell.zencompanion.ui.browser.RendererRecovery
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -40,6 +41,42 @@ class BrowserPagesSplitTests {
         val store = OpenPagesStore(dir, recordClosedPage = { _, _, _, _ -> })
         val pages = BrowserPages(SplitFakeAppContext(), store, SplitFakeBrowserRepository())
         return pages to store
+    }
+
+    @Test
+    fun aLostRendererBringsThePageOnScreenBackAndLetsTheOthersSleep() {
+        val (pages, _) = browser()
+        val hidden = pages.open(a, title = "A")
+        val shown = pages.open(b, title = "B")
+        shown.recovery = RendererRecovery { 0L }
+        val generation = shown.pageViewGeneration
+
+        assertTrue(pages.rendererGone(hidden))
+        assertTrue(pages.rendererGone(shown))
+
+        assertFalse(hidden in pages.live)
+        assertTrue(shown in pages.live)
+        assertEquals(generation + 1, shown.pageViewGeneration)
+        assertFalse("It died again right after it came back", pages.rendererGone(shown))
+        assertNull(shown.wakeLoad)
+    }
+
+    @Test
+    fun aRendererLostInTheBackgroundIsNeverThePagesFault() {
+        var now = 0L
+        val recovery = RendererRecovery { now }
+
+        assertTrue(recovery.shouldRecover())
+        now = 30_000L
+        assertFalse(recovery.shouldRecover())
+        recovery.appWentToBackground()
+        assertTrue(recovery.shouldRecover())
+        assertTrue("Ended twice in one absence", recovery.shouldRecover())
+        recovery.appCameBack()
+        assertTrue(recovery.shouldRecover())
+        assertFalse(recovery.shouldRecover())
+        now += RendererRecovery.WINDOW_MS
+        assertTrue(recovery.shouldRecover())
     }
 
     @Test

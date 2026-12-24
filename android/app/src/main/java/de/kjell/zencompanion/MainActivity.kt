@@ -527,6 +527,7 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
                     viewModel.reload()
                     viewModel.appCameToForeground()
                     pages.closeExpired()
+                    pages.appCameBack()
                 }
                 // Start and every return to the foreground: collect tabs other
                 // devices sent while the app was away (or just now).
