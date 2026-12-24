@@ -304,7 +304,7 @@ struct SettingsSheet: View {
                 title: "settings.desktop_sync",
                 systemImage: "laptopcomputer.and.iphone",
                 scheme: scheme,
-                subtitle: account.map { "settings.desktop_sync.connected \($0.browser.name)" }
+                subtitle: account.map { $0.isDemo ? "demo.account_name" : "settings.desktop_sync.connected \($0.browser.name)" }
                     ?? "settings.desktop_sync.subtitle"
             ) {
                 SettingsChevron(scheme: scheme)

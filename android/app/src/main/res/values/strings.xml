@@ -646,9 +646,9 @@
     <string name="desktop_sync_zen_subtitle">Sign in with your Mozilla account</string>
     <string name="desktop_sync_ardia_subtitle">Connect with your sync folder and recovery phrase</string>
     <string name="settings_desktop_sync_subtitle">Sync with the browser on your computer.</string>
-    <string name="settings_account_ardia">Connected through your sync folder</string>
+    <string name="settings_account_ardia">Connected via sync folder</string>
     <string name="settings_change_browser">Change Desktop Browser</string>
-    <string name="settings_change_browser_subtitle">Choose which browser on your computer to sync with</string>
+    <string name="settings_change_browser_subtitle">Choose the browser to sync with</string>
     <string name="desktop_sync_connected">Connected</string>
     <string name="desktop_sync_switch_note">%1$s stays connected until the other browser is set up.</string>
     <string name="settings_desktop_sync_connected">Connected with %1$s</string>

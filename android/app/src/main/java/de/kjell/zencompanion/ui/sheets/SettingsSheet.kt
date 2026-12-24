@@ -422,7 +422,7 @@ fun SettingsSheet(
 
             SettingsDefaultBrowserCard()
 
-            SettingsDesktopSyncEntry(onOpen = { page = SettingsPage.DESKTOP_SYNC })
+            SettingsDesktopSyncEntry(isDemo = isDemo, onOpen = { page = SettingsPage.DESKTOP_SYNC })
 
             ZenListGroup(modifier = Modifier.fillMaxWidth()) {
                 SettingsControlsPicker(
@@ -612,13 +612,18 @@ private fun SettingsDefaultBrowserCard() {
  * explains what it syncs. Signed out the page adds the sign-in entry.
  */
 @Composable
-private fun SettingsDesktopSyncEntry(onOpen: () -> Unit) {
+private fun SettingsDesktopSyncEntry(isDemo: Boolean, onOpen: () -> Unit) {
     ZenListGroup(modifier = Modifier.fillMaxWidth()) {
         ZenListItem(
             headline = stringResource(R.string.desktop_sync_title),
-            supportingText = LocalDesktopBrowser.current
-                ?.let { stringResource(R.string.settings_desktop_sync_connected, it.displayName) }
-                ?: stringResource(R.string.settings_desktop_sync_subtitle),
+            supportingText = when (val browser = LocalDesktopBrowser.current) {
+                null -> stringResource(R.string.settings_desktop_sync_subtitle)
+                else -> if (isDemo) {
+                    stringResource(R.string.demo_account_name)
+                } else {
+                    stringResource(R.string.settings_desktop_sync_connected, browser.displayName)
+                }
+            },
             onClick = onOpen,
             leadingContent = {
                 Icon(

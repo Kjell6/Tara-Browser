@@ -1948,7 +1948,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Connected through your sync folder"
+            "value": "Connected via sync folder"
           }
         }
       }
@@ -1981,7 +1981,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choose which browser on your computer to sync with"
+            "value": "Choose the browser to sync with"
           }
         }
       }
