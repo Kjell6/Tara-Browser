@@ -24,6 +24,18 @@ struct InstalledExtension: Codable, Identifiable, Equatable {
     var archiveID: UUID?
     indirect enum Recovery: Codable, Equatable { case previous(InstalledExtension) }
     var recovery: Recovery?
+
+    /// Restoring code must neither undo a revocation nor give the old package
+    /// any new access the user granted to its replacement.
+    func rollbackVersion() -> InstalledExtension? {
+        guard case .previous(var previous) = recovery else { return nil }
+        previous.isOn = isOn
+        previous.deniedSites = deniedSites
+        previous.laterPermissions.formIntersection(laterPermissions)
+        previous.laterSites.formIntersection(laterSites)
+        previous.heldVersion = version
+        return previous
+    }
 }
 
 /// A package that is downloaded and checked but not installed yet.
@@ -119,6 +131,7 @@ final class ExtensionCenter: NSObject {
 
     private(set) var installed: [InstalledExtension]
     private(set) var registryUnreadable = false
+    private(set) var unsavedPermissions = false
     /// Extensions WebKit refused to start, with nothing the reader can do.
     private(set) var failed: Set<String> = []
     private(set) var isCheckingForUpdates = false
@@ -241,12 +254,9 @@ final class ExtensionCenter: NSObject {
     /// Keep the previous archive across process termination. Only retire it
     /// after a successful load and a durable registry write.
     private func finishUpdate(_ entry: InstalledExtension, success: Bool) {
-        guard let index = currentIndex(entry), case .previous(var previous) = installed[index].recovery else { return }
+        guard let index = currentIndex(entry), let previous = installed[index].rollbackVersion() else { return }
         var active = installed[index]
         active.recovery = nil
-        previous.isOn = active.isOn
-        previous.deniedSites = active.deniedSites
-        previous.heldVersion = active.version
         var next = installed
         next[index] = success ? active : previous
         do { try persist(next) } catch {
@@ -528,10 +538,12 @@ final class ExtensionCenter: NSObject {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try JSONEncoder().encode(entries)
             .write(to: directory.appendingPathComponent("installed.json"), options: .atomic)
+        unsavedPermissions = false
     }
 
     private func save() {
         do { try persist(installed) } catch {
+            unsavedPermissions = true
             Self.log.error("Extensions not saved: \(error, privacy: .public)")
         }
     }

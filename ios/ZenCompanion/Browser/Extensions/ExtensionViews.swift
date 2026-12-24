@@ -463,6 +463,9 @@ struct ExtensionsSettingsPage: View {
             .buttonStyle(PressedButtonStyle())
             .groupedCard(scheme)
 
+            if center.unsavedPermissions {
+                Text("Permission changes couldn’t be saved and may be lost after restart. Check device storage and try again.")
+            }
             if center.registryUnreadable {
                 Text("Tara couldn’t read the installed extensions. They are inactive and the saved list won’t be overwritten.")
             }

@@ -9,6 +9,22 @@ import XCTest
 final class ExtensionTests: XCTestCase {
     private let darkReader = "eimadpbcbfnmbkopoojfekhnkhdbieeh"
 
+    func testRollbackKeepsOnlyOptionalAccessSharedByBothVersions() throws {
+        let old = InstalledExtension(
+            id: darkReader, name: "Probe", version: "1", permissions: [], sites: [],
+            laterPermissions: ["tabs", "cookies"], laterSites: ["old", "both"]
+        )
+        var update = old
+        update.recovery = .previous(old)
+        update.version = "2"
+        update.laterPermissions = ["tabs", "storage"]
+        update.laterSites = ["new", "both"]
+        let restored = try XCTUnwrap(update.rollbackVersion())
+        XCTAssertEqual(restored.laterPermissions, ["tabs"])
+        XCTAssertEqual(restored.laterSites, ["both"])
+        XCTAssertEqual(restored.heldVersion, "2")
+    }
+
     // MARK: - The store
 
     func testStorePagesNameTheirExtension() {
