@@ -1538,37 +1538,37 @@ struct OpenPagesOverview: View {
 
     // MARK: - Menu
 
-    /// Long press. Pin to space offers each space and, for a pin, its folders:
+    /// Long press. What saves or shares the page sits side by side on top, the
+    /// rest is a list below. Pin offers each space and, for a pin, its folders:
     /// the choice the browser's Pin offers.
     private func menu(for tab: OpenTab) -> UIMenu {
         let page = tab.primary
         // A locked private card gives nothing away, its address included, and
         // keeps its page under the cover: no share and no sheet for it.
         let isLocked = PrivateTabLock.shared.isLocked(page: page.model.privateLockID)
-        var share: [UIMenuElement] = []
-        var save: [UIMenuElement] = []
-        var keep: [UIMenuElement] = []
+        var top: [UIMenuElement] = []
+        var rows: [UIMenuElement] = []
 
         // These act on one page, and a split is two: its menu goes without them.
         if !tab.isSplit, let url = page.url {
+            if !spaces.isEmpty {
+                top.append(pinMenu(for: tab, page: page, url: url))
+            }
+            if page.model.canBookmarkPage, !BookmarksSaving.effectiveSources().isEmpty, !isLocked {
+                top.append(UIAction(
+                    title: String(localized: "bookmark.short"),
+                    image: UIImage(systemName: "bookmark")
+                ) { _ in beginBookmark(page) })
+            }
             if !isLocked {
-                share.append(UIAction(
+                top.append(UIAction(
                     title: String(localized: "browser.share"),
                     image: UIImage(systemName: "square.and.arrow.up")
                 ) { _ in page.model.presentShare(link: url) })
             }
-            if !spaces.isEmpty {
-                save.append(pinMenu(for: tab, page: page, url: url))
-            }
-            if page.model.canBookmarkPage, !BookmarksSaving.effectiveSources().isEmpty, !isLocked {
-                save.append(UIAction(
-                    title: String(localized: "bookmark.add"),
-                    image: UIImage(systemName: "bookmark")
-                ) { _ in beginBookmark(page) })
-            }
             if let onSendToDevice,
                SendToDeviceMenu.isVisible(signedIn: canSendToDevice, isPrivate: page.model.isPrivate, url: url) {
-                save.append(UIAction(
+                rows.append(UIAction(
                     title: String(localized: "send_tab.title"),
                     image: UIImage(systemName: "laptopcomputer.and.iphone")
                 ) { _ in onSendToDevice(url, page.model.pageTitle) })
@@ -1577,7 +1577,7 @@ struct OpenPagesOverview: View {
 
         if pages.offersKeepOpen(for: tab) {
             let staysOpen = tab.staysOpen
-            keep.append(UIAction(
+            rows.append(UIAction(
                 title: String(localized: "kept.keep_open"),
                 image: UIImage(named: "anchor"),
                 state: staysOpen ? .on : .off
@@ -1593,9 +1593,10 @@ struct OpenPagesOverview: View {
             attributes: .destructive
         ) { _ in closeByHand(tab) }
 
-        return UIMenu(children: [share, save, keep, [close]].filter { !$0.isEmpty }.map {
-            UIMenu(options: .displayInline, children: $0)
-        })
+        let topRow = UIMenu(options: .displayInline, children: top)
+        topRow.preferredElementSize = .medium
+        let list = [rows, [close]].map { UIMenu(options: .displayInline, children: $0) }
+        return UIMenu(children: ([topRow] + list).filter { !$0.children.isEmpty })
     }
 
     private func pinMenu(for tab: OpenTab, page: OpenPage, url: URL) -> UIMenu {
@@ -1605,8 +1606,8 @@ struct OpenPagesOverview: View {
         return UIMenu(
             // A save as a normal tab reads as one, as the browser's own Save does.
             title: saveKind == .normal
-                ? String(localized: "kept.save_to_space")
-                : String(localized: "kept.pin_to_space"),
+                ? String(localized: "browser.save_short")
+                : String(localized: "browser.pin_short"),
             image: UIImage(systemName: "pin"),
             children: spaces.map { space in
                 let whole = row(space.name, PinDestination(spaceId: space.id))
