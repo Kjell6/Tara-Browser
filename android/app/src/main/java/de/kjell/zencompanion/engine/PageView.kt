@@ -183,10 +183,13 @@ open class PageView(
 
     /** Opens the page, at once or as soon as the engine is up. */
     fun open() {
+        if (isDestroyed || opened || page.isOpen) return
+        // Opened at once, so the engine starts its processes while its part of
+        // the app is still loading. Only the first address waits for that part.
+        page.open(Engine.runtime(context))
         Engine.whenReady(context) {
             if (isDestroyed || opened) return@whenReady
             opened = true
-            page.open(Engine.runtime(context))
             sendScripts()
             sendLook()
             shown()
@@ -223,7 +226,13 @@ open class PageView(
 
     // Going places
 
-    open fun loadUrl(url: String) = onceOpen { page.load(GeckoSession.Loader().uri(url)) }
+    /** [settled]: the app has decided on the address, so its request leaves without asking (see [PageRequest]). */
+    protected fun load(url: String, settled: Boolean) = onceOpen {
+        if (settled) page.pageDispatcher.dispatch("Tara:Settled", GeckoBundle().apply { putString("url", url) })
+        page.load(GeckoSession.Loader().uri(url))
+    }
+
+    open fun loadUrl(url: String) = load(url, settled = false)
 
     fun reload() = onceOpen { page.reload() }
 
@@ -465,7 +474,14 @@ open class PageView(
             url = message.getString("url").orEmpty(),
             type = message.getString("type").orEmpty(),
             method = message.getString("method").orEmpty(),
+            isSettled = message.getBoolean("settled"),
         )
+        if (request.isSettled) {
+            // On its way already: only the page's own books follow, before
+            // anything the document asks for.
+            handler(request)
+            return
+        }
         PageWork.run {
             val answer = runCatching { handler(request) }.getOrDefault(RequestAnswer.Load)
             callback?.sendSuccess(

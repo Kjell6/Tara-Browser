@@ -583,12 +583,18 @@ internal fun MiniBrowserPageView(
                 return cleaned?.let { httpsUpgrade(it) ?: it } ?: httpsUpgrade(url)
             }
             val main = Handler(Looper.getMainLooper())
-            // Runs on a background thread for every request the page makes.
+            // Runs on a background thread for every request the page makes,
+            // and on the main thread for one that is settled already.
             pageView.onRequest = onRequest@{ request ->
                 val uri = Uri.parse(request.url)
                 if (BuildConfig.DEBUG) StoreScreenshots.standIn(request.url)?.let { return@onRequest RequestAnswer.StandIn(it) }
                 if (request.isMainFrame) {
                     blocker.shouldBlock(uri, isMainFrame = true, request.type)
+                    if (request.isSettled) {
+                        rewrites.clear()
+                        lastPost = null
+                        return@onRequest RequestAnswer.Load
+                    }
                     val target = CompletableFuture<String?>()
                     main.post {
                         val prepared = rewrites.containsKey(request.url)

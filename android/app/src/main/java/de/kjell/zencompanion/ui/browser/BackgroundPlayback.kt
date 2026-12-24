@@ -12,6 +12,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import de.kjell.zencompanion.BuildConfig
+import de.kjell.zencompanion.StoreScreenshots
 import de.kjell.zencompanion.data.ImageSearch
 import de.kjell.zencompanion.engine.PageView
 import org.json.JSONArray
@@ -687,6 +689,9 @@ internal class BrowserPageView(context: Context, dataContext: String?) : PageVie
             return
         }
         imageSearch = null
-        super.loadUrl(addressRewrite?.invoke(url) ?: url)
+        val address = addressRewrite?.invoke(url) ?: url
+        // Decided here, so the request need not wait for the main thread, which
+        // is busy putting the page on screen at that very moment.
+        load(address, settled = !(BuildConfig.DEBUG && StoreScreenshots.standIn(address) != null))
     }
 }

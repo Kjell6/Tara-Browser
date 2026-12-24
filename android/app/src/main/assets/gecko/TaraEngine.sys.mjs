@@ -245,6 +245,9 @@ class PageListener {
           callback?.onSuccess(true);
           break;
         }
+        case "Tara:Settled":
+          pages.get(window).settled = Services.io.newURI(data.url).specIgnoringRef;
+          break;
         case "Tara:Post":
           post(window, data);
           callback?.onSuccess(true);
@@ -269,6 +272,7 @@ function adopt(window) {
     "Tara:Scripts",
     "Tara:Evaluate",
     "Tara:Look",
+    "Tara:Settled",
     "Tara:Post",
   ]);
   watchWindows(window);
@@ -344,8 +348,25 @@ function onRequest(subject) {
     channel.channel = subject;
   }
   const window = channel.browserElement?.documentGlobal;
-  if (!window || !pages.get(window)?.filters) {
+  const page = pages.get(window);
+  if (!window || !page?.filters) {
     return;
+  }
+  // An address the app itself loads was decided before: it leaves at once,
+  // and the app only hears of it.
+  if (channel.type === "main_frame" && page.settled) {
+    const settled =
+      channel.method === "GET" && page.settled === subject.URI.specIgnoringRef;
+    page.settled = "";
+    if (settled) {
+      dispatcherOf(window).sendRequest("Tara:Request", {
+        url: channel.finalURL,
+        type: channel.type,
+        method: channel.method,
+        settled: true,
+      });
+      return;
+    }
   }
   channel.suspend("Tara");
   dispatcherOf(window)

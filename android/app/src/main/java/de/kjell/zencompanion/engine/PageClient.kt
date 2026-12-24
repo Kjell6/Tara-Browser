@@ -28,8 +28,12 @@ sealed interface RequestAnswer {
     data class StandIn(val url: String) : RequestAnswer
 }
 
-/** One request a page is about to make. [type] is the engine's name for its kind. */
-class PageRequest(val url: String, val type: String, val method: String) {
+/**
+ * One request a page is about to make. [type] is the engine's name for its kind.
+ * [isSettled]: the app itself loaded the address and had decided on it, so the
+ * request did not wait for an answer; it is only told, on the main thread.
+ */
+class PageRequest(val url: String, val type: String, val method: String, val isSettled: Boolean = false) {
     val isMainFrame: Boolean get() = type == "main_frame"
 }
 

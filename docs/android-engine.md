@@ -33,6 +33,9 @@ These parts exist because GeckoView does something else than one would expect:
   autofill, so the app shows the list itself.
 - `MiniBrowserPageView.takes`: a page's start is reported before the app is asked
   about it; the protection against unwanted redirects must not count it as under way.
+- `Tara:Settled`: the engine's messages reach the app only on its main thread, which
+  is busy for a moment while a tab comes on screen. An address the app itself loads
+  is decided before, so its request leaves without waiting for an answer.
 - `PageActivities`: the system windows of passkeys and security keys open over
   whichever of the app's screens is in front.
 - `Engine.forgetOldScripts`: the engine keeps compiled scripts over an update.
