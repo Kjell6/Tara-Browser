@@ -159,6 +159,21 @@ final class BrowserSessionCookiesTests: XCTestCase {
 
     // MARK: - Saving
 
+    func testAnUnchangedSnapshotIsNotSavedAgain() async throws {
+        let vault = MemoryVault()
+        let store = WKWebsiteDataStore.nonPersistent()
+        let session = BrowserSessionCookies(store: store, vault: vault)
+        await session.restore()
+        await put(try cookie(name: "login", value: "a"), in: store)
+        await session.checkpointNow()
+        let writes = vault.writes.count
+        await session.checkpointNow()
+        XCTAssertEqual(vault.writes.count, writes)
+        await put(try cookie(name: "login", value: "b"), in: store)
+        await session.checkpointNow()
+        XCTAssertEqual(try SessionCookieArchive.decode(XCTUnwrap(vault.data)).first?.value, "b")
+    }
+
     func testCheckpointReplacesTheSnapshotSoASignOutIsSaved() async throws {
         let vault = MemoryVault()
         let store = WKWebsiteDataStore.nonPersistent()

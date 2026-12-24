@@ -456,10 +456,12 @@ struct OpenPagesOverview: View {
     }
 
     private var visibleTabs: [OpenTab] {
+        // Asked for on every frame of a drag, so it takes one pass.
         let open = pages.tabs.filter { $0.id != excludedCardID }
-        let known = order.compactMap { id in open.first { $0.id == id } }
+        let byID = Dictionary(open.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let ordered = Set(order)
         // A popup or split can arrive while the deck is up; it is the newest.
-        return known + open.filter { !order.contains($0.id) }
+        return order.compactMap { byID[$0] } + open.filter { !ordered.contains($0.id) }
     }
 
     var body: some View {
@@ -882,29 +884,40 @@ struct OpenPagesOverview: View {
                 let closing = lifted != nil && index != lifted
                 let place = closing && index > lifted! ? CGFloat(index) - gap : CGFloat(index)
                 let deckFocus = closing ? focus + (closedFocus - focus) * gap : focus
-                OpenPageCard(
-                    tab: tab,
-                    store: pages,
-                    isCurrent: tab.contains(pages.activeID),
-                    hidesPicture: tab.id == hiddenCardID,
-                    isFrontCard: index == cards.count - 1,
-                    size: deck.cardSize,
-                    offset: place - deckFocus,
-                    reveal: reveal,
-                    isExpanding: tab.id == expandingCardID,
-                    expansion: tab.id == expandingCardID ? expansion : 0,
-                    splitLayout: splitLayout,
-                    onOpen: {
-                        guard !touch.hadTwoFingers else { return }
-                        // The deck parts around the card in the same move:
-                        // the cards on top of it run off, it never jumps in
-                        // front of them.
-                        withAnimation(PageDeckGeometry.openMotion) { focus = CGFloat(index) }
-                        onOpen(tab)
-                    },
-                    onClose: { closeByHand(tab) }
-                ) {
-                    menu(for: tab)
+                let isHeld = tab.id == liftedID || tab.id == hiddenCardID || tab.id == expandingCardID
+                // A stack, not a group: the card keeps its place, and the move it
+                // is in, when it goes from one to the other.
+                ZStack {
+                    if isHeld || DeckWindow.draws(offset: place - deckFocus) {
+                        OpenPageCard(
+                            tab: tab,
+                            store: pages,
+                            isCurrent: tab.contains(pages.activeID),
+                            hidesPicture: tab.id == hiddenCardID,
+                            isFrontCard: index == cards.count - 1,
+                            size: deck.cardSize,
+                            offset: place - deckFocus,
+                            reveal: reveal,
+                            isExpanding: tab.id == expandingCardID,
+                            expansion: tab.id == expandingCardID ? expansion : 0,
+                            splitLayout: splitLayout,
+                            onOpen: { openCard(tab, at: index) },
+                            onClose: { closeByHand(tab) }
+                        ) {
+                            menu(for: tab)
+                        }
+                        .transition(.identity)
+                    } else {
+                        FarPageCard(
+                            tab: tab,
+                            store: pages,
+                            isCurrent: tab.contains(pages.activeID),
+                            size: deck.cardSize,
+                            onOpen: { openCard(tab, at: index) },
+                            onClose: { closeByHand(tab) }
+                        )
+                        .transition(.identity)
+                    }
                 }
                 .modifier(DeckCardPlacement(
                     deck: deck,
@@ -922,6 +935,14 @@ struct OpenPagesOverview: View {
             }
         }
         .allowsHitTesting(reveal > 0.99)
+    }
+
+    private func openCard(_ tab: OpenTab, at index: Int) {
+        guard !touch.hadTwoFingers else { return }
+        // The deck parts around the card in the same move: the cards on top of
+        // it run off, it never jumps in front of them.
+        withAnimation(PageDeckGeometry.openMotion) { focus = CGFloat(index) }
+        onOpen(tab)
     }
 
     // MARK: - Grid
@@ -1705,6 +1726,65 @@ private let pictureCardsBehind: CGFloat = 6
 /// longest move (0.42 s) is over.
 private let pictureDropDelay: Duration = .milliseconds(600)
 
+/// The cards the deck draws. The others are off its edge or deep under its
+/// pile, and drawing a hundred of them, each with its shadow and menu, is what
+/// every frame of a swipe used to wait for.
+private enum DeckWindow {
+    /// `focus` jumps to where an animation ends. The longest move is about five
+    /// cards, so one that shows when it starts (up to 1.4 ahead, about 5 behind)
+    /// is still inside when it ends, and never goes while it can be seen.
+    static func draws(offset: CGFloat) -> Bool { offset > -12 && offset < 7 }
+}
+
+/// What a card tells VoiceOver, drawn or not.
+private struct PageCardAccessibility: ViewModifier {
+    let tab: OpenTab
+    let isCurrent: Bool
+    let isHidden: Bool
+    let onOpen: () -> Void
+    let onClose: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(isCurrent ? Text(verbatim: "\(tab.cardTitle), \(String(localized: "kept.current_page"))") : Text(verbatim: tab.cardTitle))
+            .accessibilityValue(tab.staysOpen ? Text("kept.kept_open") : Text(verbatim: ""))
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction(.default, onOpen)
+            .accessibilityAction(named: Text("kept.close_page")) { onClose() }
+            .accessibilityHidden(isHidden)
+    }
+}
+
+/// The place of a card the deck does not draw: nothing to see, but VoiceOver
+/// still finds the tab there.
+private struct FarPageCard: View {
+    let tab: OpenTab
+    let store: OpenPagesStore
+    let isCurrent: Bool
+    let size: CGSize
+    let onOpen: () -> Void
+    let onClose: () -> Void
+
+    @Environment(\.spacesDrawer) private var spacesDrawer
+
+    var body: some View {
+        Color.clear
+            .frame(width: size.width, height: size.height)
+            .modifier(PageCardAccessibility(
+                tab: tab, isCurrent: isCurrent, isHidden: spacesDrawer?.isOpen == true,
+                onOpen: onOpen, onClose: onClose
+            ))
+            .allowsHitTesting(false)
+            .task {
+                // The drawn card may have gone before it let go of its picture.
+                try? await Task.sleep(for: pictureDropDelay)
+                guard !Task.isCancelled else { return }
+                for page in tab.pages { store.dropShot(of: page) }
+            }
+    }
+}
+
 /// A card's long-press menu. The system lifts the view a menu belongs to and
 /// moves it until the menu fits beside it, which pushed a deck card down the
 /// screen. Here the menu belongs to a clear layer over the card, so the card
@@ -1899,13 +1979,10 @@ private struct OpenPageCard: View {
             .contentShape(shape)
             .modifier(StillCardMenu(menu: menu))
             .onTapGesture(perform: onOpen)
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel(isCurrent ? Text(verbatim: "\(tab.cardTitle), \(String(localized: "kept.current_page"))") : Text(verbatim: tab.cardTitle))
-            .accessibilityValue(tab.staysOpen ? Text("kept.kept_open") : Text(verbatim: ""))
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction(.default, onOpen)
-            .accessibilityAction(named: Text("kept.close_page")) { onClose() }
-            .accessibilityHidden(hidesPicture || spacesDrawer?.isOpen == true)
+            .modifier(PageCardAccessibility(
+                tab: tab, isCurrent: isCurrent, isHidden: hidesPicture || spacesDrawer?.isOpen == true,
+                onOpen: onOpen, onClose: onClose
+            ))
             .task(id: isNear) {
                 if isNear {
                     for page in tab.pages { await store.loadShot(of: page) }

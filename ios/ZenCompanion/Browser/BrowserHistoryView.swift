@@ -39,6 +39,8 @@ struct BrowserHistoryView: View {
 
     @ViewBuilder
     private var content: some View {
+        // Once per pass: it searches and groups the whole history.
+        let days = self.days
         if days.isEmpty {
             emptyState
         } else {

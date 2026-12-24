@@ -316,6 +316,21 @@ class ContentBlockingTests {
     }
 
     @Test
+    fun theWrittenChunksAreTheChunksOfTheSite() {
+        val lists = listOf(
+            "##.ad\nnews.example##.promo\nexcept.example#@#.ad\nexcept.example##.own",
+            "news.example##.promo",
+            "",
+        )
+        for (list in lists) {
+            val payload = CosmeticPayload(CosmeticFilters.parse(listOf(list)))
+            for (host in listOf(null, "", "news.example", "except.example", "other.example")) {
+                assertEquals("$list / $host", JSONArray(payload.chunksFor(host)).toString(), payload.chunksJSON(host))
+            }
+        }
+    }
+
+    @Test
     fun cosmeticCSSIsEmptyWhenASwitchOrTheSiteTurnsItOff() {
         val filters = CosmeticFilters.parse(listOf("##.ad-banner\nnews.example##.promo\n"))
         val payload = CosmeticPayload(filters)
