@@ -5,7 +5,7 @@ import Foundation
 /// they always agree.
 enum SendTabProviders {
     static func current() -> any SendTabProviding {
-        AccountStore.isDemo ? DemoSendTabProvider() : SendTabService.shared
+        AccountStore.isDemo ? DemoSendTabProvider() : DesktopSync.current.sendTab
     }
 }
 

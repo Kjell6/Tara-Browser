@@ -79,9 +79,9 @@ internal enum class OnboardingStep { WELCOME, SEARCH, PRIVACY, ARCHIVE, FORK, SP
  * The pages in order. The default browser comes late: its button can leave
  * the app, and by then the rest is chosen.
  */
-internal fun onboardingPath(usesZen: Boolean, offersDefaultBrowser: Boolean): List<OnboardingStep> = buildList {
+internal fun onboardingPath(usesDesktop: Boolean, offersDefaultBrowser: Boolean): List<OnboardingStep> = buildList {
     addAll(listOf(OnboardingStep.WELCOME, OnboardingStep.SEARCH, OnboardingStep.PRIVACY, OnboardingStep.ARCHIVE, OnboardingStep.FORK))
-    if (usesZen) add(OnboardingStep.SPACES)
+    if (usesDesktop) add(OnboardingStep.SPACES)
     if (offersDefaultBrowser) add(OnboardingStep.DEFAULT_BROWSER)
     add(OnboardingStep.START)
     add(OnboardingStep.MORE)
@@ -118,7 +118,7 @@ fun OnboardingFlow(
     var step by rememberSaveable { mutableStateOf(OnboardingStep.WELCOME) }
     var forward by remember { mutableStateOf(true) }
     var welcomeReady by rememberSaveable { mutableStateOf(false) }
-    var usesZen by rememberSaveable { mutableStateOf(false) }
+    var usesDesktop by rememberSaveable { mutableStateOf(false) }
     var signInTried by rememberSaveable { mutableStateOf(false) }
     var feature by rememberSaveable { mutableStateOf(OnboardingFeature.PEEK) }
 
@@ -131,7 +131,7 @@ fun OnboardingFlow(
     )
 
     val path = onboardingPath(
-        usesZen = usesZen,
+        usesDesktop = usesDesktop,
         offersDefaultBrowser = !isDefaultBrowser || step == OnboardingStep.DEFAULT_BROWSER,
     )
     val index = path.indexOf(step).coerceAtLeast(0)
@@ -303,7 +303,7 @@ fun OnboardingFlow(
                         text = stringResource(primary),
                         onClick = {
                             when (step) {
-                                OnboardingStep.FORK -> { usesZen = true; go(OnboardingStep.SPACES) }
+                                OnboardingStep.FORK -> { usesDesktop = true; go(OnboardingStep.SPACES) }
                                 OnboardingStep.SPACES ->
                                     if (isSignedIn) next() else { signInTried = true; onSignIn() }
                                 OnboardingStep.DEFAULT_BROWSER -> requestDefaultBrowser()
@@ -319,7 +319,7 @@ fun OnboardingFlow(
                             text = stringResource(secondary),
                             onClick = {
                                 if (step == OnboardingStep.FORK) {
-                                    usesZen = false
+                                    usesDesktop = false
                                     go(if (isDefaultBrowser) OnboardingStep.START else OnboardingStep.DEFAULT_BROWSER)
                                 } else next()
                             },

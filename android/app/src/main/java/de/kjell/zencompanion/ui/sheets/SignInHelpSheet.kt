@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.kjell.zencompanion.R
+import de.kjell.zencompanion.sync.DesktopBrowser
 import de.kjell.zencompanion.ui.theme.LocalZenColors
 
 /**
@@ -77,7 +78,7 @@ fun SignInHelpSheet(
                 }
             }
 
-            HelpBlock(body = stringResource(R.string.signin_help_why))
+            HelpBlock(title = DesktopBrowser.ZEN.displayName, body = stringResource(R.string.signin_help_why))
             HelpBlock(
                 title = stringResource(R.string.signin_help_how_title),
                 body = stringResource(R.string.signin_help_how),
@@ -97,6 +98,8 @@ fun SignInHelpSheet(
                     style = MaterialTheme.typography.titleSmall,
                 )
             }
+
+            HelpBlock(title = DesktopBrowser.ARDIA.displayName, body = stringResource(R.string.signin_help_ardia))
         }
     }
 }

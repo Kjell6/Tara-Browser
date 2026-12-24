@@ -57,20 +57,20 @@ class OnboardingTests {
         val late = listOf(OnboardingStep.DEFAULT_BROWSER, OnboardingStep.START, OnboardingStep.MORE)
         assertEquals(
             listOf(OnboardingStep.FORK) + late,
-            onboardingPath(usesZen = false, offersDefaultBrowser = true).takeLast(4),
+            onboardingPath(usesDesktop = false, offersDefaultBrowser = true).takeLast(4),
         )
         assertEquals(
             listOf(OnboardingStep.FORK, OnboardingStep.SPACES) + late,
-            onboardingPath(usesZen = true, offersDefaultBrowser = true).takeLast(5),
+            onboardingPath(usesDesktop = true, offersDefaultBrowser = true).takeLast(5),
         )
     }
 
     @Test
     fun theDefaultBrowserIsNotAskedForAgain() {
-        for (usesZen in listOf(false, true)) {
-            val pages = onboardingPath(usesZen, offersDefaultBrowser = false)
+        for (usesDesktop in listOf(false, true)) {
+            val pages = onboardingPath(usesDesktop, offersDefaultBrowser = false)
             assertFalse(OnboardingStep.DEFAULT_BROWSER in pages)
-            assertEquals(onboardingPath(usesZen, offersDefaultBrowser = true) - OnboardingStep.DEFAULT_BROWSER, pages)
+            assertEquals(onboardingPath(usesDesktop, offersDefaultBrowser = true) - OnboardingStep.DEFAULT_BROWSER, pages)
         }
     }
 

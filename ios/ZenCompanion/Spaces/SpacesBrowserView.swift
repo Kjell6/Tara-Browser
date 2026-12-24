@@ -1185,7 +1185,7 @@ struct SpacesBrowserView: View {
             VStack(spacing: 14) {
                 ProgressView()
                     .controlSize(.large)
-                Text("spaces.connecting")
+                Text(DesktopSyncText.connecting)
                     .zenFont(15, weight: .medium, design: .rounded)
                     .foregroundStyle(Palette.ink(scheme).opacity(0.6))
             }
@@ -1302,9 +1302,9 @@ struct SpacesBrowserView: View {
             .buttonStyle(PressedButtonStyle())
             .padding(.top, 4)
 
-            // The first screen names Zen, so it says up front that the app
-            // is not Zen's own.
-            Text("affiliation.disclaimer \(AppBrand.name)")
+            // The first screen leads to other browsers' syncs, so it says up
+            // front that the app is not one of theirs.
+            Text(DesktopSyncText.disclaimer)
                 .zenFont(12, design: .rounded)
                 .foregroundStyle(Palette.ink(scheme).opacity(0.4))
                 .fixedSize(horizontal: false, vertical: true)

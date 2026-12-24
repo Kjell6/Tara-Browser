@@ -139,17 +139,17 @@ struct LiveSpacesRepository: SpacesRepository {
 
     func cachedSnapshot() -> ZenSnapshot? { SpacesSyncService.cachedSnapshot() }
     func cache(_ snapshot: ZenSnapshot) { SpacesSyncService.cache(snapshot) }
-    func refresh() async throws -> ZenSnapshot { try await SpacesSyncService.refresh() }
+    func refresh() async throws -> ZenSnapshot { try await DesktopSync.current.refresh() }
     func deleteCachedSnapshot() { SpacesSyncService.deleteCachedSnapshot() }
-    func deleteTab(id: String) async throws { try await SpacesSyncService.deleteTab(id: id) }
+    func deleteTab(id: String) async throws { try await DesktopSync.current.deleteTab(id: id) }
     func renameTab(id: String, label: String) async throws {
-        try await SpacesSyncService.renameTab(id: id, label: label)
+        try await DesktopSync.current.renameTab(id: id, label: label)
     }
     func moveTab(id: String, toFolder folderId: String?, in spaceId: String) async throws {
-        try await SpacesSyncService.moveTab(id: id, toFolder: folderId, in: spaceId)
+        try await DesktopSync.current.moveTab(id: id, toFolder: folderId, in: spaceId)
     }
     func pinTab(id: String, in spaceId: String) async throws {
-        try await SpacesSyncService.pinTab(id: id, in: spaceId)
+        try await DesktopSync.current.pinTab(id: id, in: spaceId)
     }
 }
 
@@ -191,7 +191,7 @@ struct LivePinWriter: PinWriting {
         folderId: String?,
         kind: SaveKind
     ) async throws -> AddTabOutcome {
-        try await SpacesSyncService.addTab(
+        try await DesktopSync.current.addTab(
             url: url,
             title: title,
             to: spaceId,
@@ -317,14 +317,15 @@ struct LiveSessionSigningOut: SessionSigningOut {
         // reset must clear only this account's state, never a sign-in that
         // lands while the reset is queued.
         let departingSession = account().flatMap { account in
-            account.isDemo ? nil : SendTabProtocol.sessionHash(account.sessionTokenHex)
+            account.isDemo || account.browser != .zen ? nil : SendTabProtocol.sessionHash(account.sessionTokenHex)
         }
         endAccount()
         // Send Tab belongs to the account: its keys, index and inbox go too.
         // Reset only after the account is gone, so a registration still in
         // flight fails its account check instead of writing after the reset.
         // The device record itself goes away with the session destroy.
-        // A demo account never had Send Tab state, so its sign-out resets
+        // A demo account never had Send Tab state (and Ardia's is part of its
+        // local copy, which goes with the account), so its sign-out resets
         // nothing: an unscoped reset could land after a real account registered.
         if let departingSession {
             let reset = resetSendTab
@@ -351,9 +352,13 @@ struct LiveSessionSigningOut: SessionSigningOut {
             modifiedSince: Date.distantPast
         ) {}
         if let account = AccountStore.load(), !account.isDemo {
-            let transport = AccountStore.transport
-            Task.detached(priority: .utility) {
-                try? await FxAClient(transport: transport).destroySession(sessionToken: account.sessionTokenHex)
+            if let ardia = account.ardia {
+                Task.detached(priority: .utility) { await ArdiaEngine.shared.leave(ardia) }
+            } else {
+                let transport = AccountStore.transport
+                Task.detached(priority: .utility) {
+                    try? await FxAClient(transport: transport).destroySession(sessionToken: account.sessionTokenHex)
+                }
             }
         }
         AccountStore.clear()
@@ -409,7 +414,7 @@ struct LiveActivityLoader: ActivityLoading {
     nonisolated init() {}
 
     func load() async throws -> SyncedActivityService.Activity {
-        try await SyncedActivityService.load()
+        try await DesktopSync.current.activity()
     }
 }
 

@@ -2932,7 +2932,7 @@ final class MiniBrowserModel {
                     kind: kind
                 )
                 if outcome.fellBackToPinned {
-                    showPinNotice(String(localized: "share.saved.fallback_pinned"), duration: 6.0)
+                    showPinNotice(DesktopSyncText.savedPinnedInstead, duration: 6.0)
                 }
                 // Pinned, the page belongs to the space.
                 host?.pageWasPinned(self, url: pin.url)

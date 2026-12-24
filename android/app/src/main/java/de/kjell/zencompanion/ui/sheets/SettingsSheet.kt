@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Home
@@ -63,6 +64,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.kjell.zencompanion.R
+import de.kjell.zencompanion.sync.DesktopBrowser
+import de.kjell.zencompanion.ui.DesktopSyncText
+import de.kjell.zencompanion.ui.LocalDesktopBrowser
 import de.kjell.zencompanion.ui.components.appShortName
 import de.kjell.zencompanion.data.BookmarksSource
 import de.kjell.zencompanion.data.KeptPageLifetime
@@ -157,6 +161,7 @@ fun SettingsSheet(
     onOpenOnboarding: () -> Unit,
     onDone: () -> Unit,
 ) {
+    val isArdia = LocalDesktopBrowser.current == DesktopBrowser.ARDIA
     var showSignOutDialog by remember { mutableStateOf(false) }
     // Saved: a theme flip or a rotation recreates the activity, and the sheet
     // must come back on the page it was showing, not at its root.
@@ -173,7 +178,11 @@ fun SettingsSheet(
             title = {
                 Text(
                     text = stringResource(
-                        if (isDemo) R.string.demo_exit else R.string.settings_sign_out_dialog_title,
+                        when {
+                            isDemo -> R.string.demo_exit
+                            isArdia -> R.string.settings_disconnect_dialog_title
+                            else -> R.string.settings_sign_out_dialog_title
+                        },
                     ),
                     style = MaterialTheme.typography.headlineSmall,
                 )
@@ -183,7 +192,13 @@ fun SettingsSheet(
             } else {
                 {
                     Text(
-                        text = stringResource(R.string.settings_sign_out_dialog_message),
+                        text = stringResource(
+                            if (isArdia) {
+                                R.string.settings_disconnect_dialog_message
+                            } else {
+                                R.string.settings_sign_out_dialog_message
+                            },
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
@@ -198,7 +213,11 @@ fun SettingsSheet(
                 ) {
                     Text(
                         text = stringResource(
-                            if (isDemo) R.string.demo_exit else R.string.settings_sign_out_confirm,
+                            when {
+                                isDemo -> R.string.demo_exit
+                                isArdia -> R.string.home_disconnect
+                                else -> R.string.settings_sign_out_confirm
+                            },
                         ),
                         color = MaterialTheme.colorScheme.error,
                         fontWeight = FontWeight.SemiBold,
@@ -339,14 +358,14 @@ fun SettingsSheet(
                 )
                 return@ZenSheet
             }
-            SettingsPage.ZEN_SYNC -> {
+            SettingsPage.DESKTOP_SYNC -> {
                 SettingsSubpage(
                     scrollState = scrollStates.getValue(page),
-                    title = stringResource(R.string.settings_zen_sync),
+                    title = stringResource(R.string.desktop_sync_title),
                     onBack = { page = page.parent },
                     onDone = onDone,
                 ) {
-                    SettingsZenSyncBody(
+                    SettingsDesktopSyncBody(
                         signedIn = signedIn,
                         email = email,
                         isDemo = isDemo,
@@ -398,7 +417,7 @@ fun SettingsSheet(
 
             SettingsDefaultBrowserCard()
 
-            SettingsZenSyncEntry(onOpen = { page = SettingsPage.ZEN_SYNC })
+            SettingsDesktopSyncEntry(onOpen = { page = SettingsPage.DESKTOP_SYNC })
 
             ZenListGroup(modifier = Modifier.fillMaxWidth()) {
                 SettingsControlsPicker(
@@ -491,6 +510,7 @@ private fun SettingsAccountCard(
         return
     }
 
+    val browser = LocalDesktopBrowser.current
     // The button takes the card's height, whatever the card's lines make it.
     Row(
         modifier = Modifier
@@ -501,15 +521,17 @@ private fun SettingsAccountCard(
     ) {
         ZenListGroup(modifier = Modifier.weight(1f)) {
             ZenListItem(
-                headline = if (isDemo) {
-                    stringResource(R.string.demo_account_name)
-                } else {
-                    email.orEmpty()
+                // Zen has an address to show; an Ardia sync has no account
+                // behind it.
+                headline = when {
+                    isDemo -> stringResource(R.string.demo_account_name)
+                    browser == DesktopBrowser.ARDIA -> browser.displayName
+                    else -> email.orEmpty()
                 },
-                supportingText = if (isDemo) {
-                    stringResource(R.string.demo_account_caption)
-                } else {
-                    null
+                supportingText = when {
+                    isDemo -> stringResource(R.string.demo_account_caption)
+                    browser == DesktopBrowser.ZEN -> browser.displayName
+                    else -> null
                 },
                 leadingContent = {
                     Icon(
@@ -535,7 +557,11 @@ private fun SettingsAccountCard(
             Icon(
                 imageVector = Icons.AutoMirrored.Outlined.ExitToApp,
                 contentDescription = stringResource(
-                    if (isDemo) R.string.demo_exit else R.string.home_sign_out,
+                    when {
+                        isDemo -> R.string.demo_exit
+                        browser == DesktopBrowser.ARDIA -> R.string.home_disconnect
+                        else -> R.string.home_sign_out
+                    },
                 ),
                 modifier = Modifier.size(22.dp),
             )
@@ -579,19 +605,21 @@ private fun SettingsDefaultBrowserCard() {
 }
 
 /**
- * Zen Sync on the root: one row into the account page, with the line that
+ * Desktop Sync on the root: one row into the account page, with the line that
  * explains what it syncs. Signed out the page adds the sign-in entry.
  */
 @Composable
-private fun SettingsZenSyncEntry(onOpen: () -> Unit) {
+private fun SettingsDesktopSyncEntry(onOpen: () -> Unit) {
     ZenListGroup(modifier = Modifier.fillMaxWidth()) {
         ZenListItem(
-            headline = stringResource(R.string.settings_zen_sync),
-            supportingText = stringResource(R.string.settings_zen_sync_subtitle),
+            headline = stringResource(R.string.desktop_sync_title),
+            supportingText = LocalDesktopBrowser.current
+                ?.let { stringResource(R.string.settings_desktop_sync_connected, it.displayName) }
+                ?: stringResource(R.string.settings_desktop_sync_subtitle),
             onClick = onOpen,
             leadingContent = {
                 Icon(
-                    imageVector = Icons.Outlined.Person,
+                    imageVector = Icons.Outlined.Devices,
                     contentDescription = null,
                 )
             },
@@ -606,11 +634,11 @@ private fun SettingsZenSyncEntry(onOpen: () -> Unit) {
 }
 
 /**
- * The Zen Sync page: the account (or sign-in when signed out), the disclaimer
+ * The Desktop Sync page: the account (or sign-in when signed out), the disclaimer
  * straight under it, then the sync and spaces choices that need an account.
  */
 @Composable
-private fun SettingsZenSyncBody(
+private fun SettingsDesktopSyncBody(
     signedIn: Boolean,
     email: String?,
     isDemo: Boolean,
@@ -654,7 +682,7 @@ private fun SettingsZenSyncBody(
                 // One line on purpose: a touch smaller and heavier than body
                 // text, and it shrinks a little rather than wrap.
                 Text(
-                    text = stringResource(R.string.affiliation_disclaimer, appShortName()),
+                    text = DesktopSyncText.disclaimer(),
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -682,11 +710,14 @@ private fun SettingsZenSyncBody(
         // The Bookmarks page's Zen switch, and the Essentials page one tap
         // away; Back from there returns here.
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SettingsSectionLabel(stringResource(R.string.settings_from_zen_section))
+            SettingsSectionLabel(stringResource(
+                    R.string.settings_from_desktop_section,
+                    (LocalDesktopBrowser.current ?: DesktopBrowser.ZEN).displayName,
+                ))
 
             ZenListGroup {
                 ZenSwitchListItem(
-                    headline = stringResource(R.string.settings_bookmarks_zen),
+                    headline = DesktopSyncText.bookmarksTitle(),
                     supportingText = stringResource(R.string.settings_from_zen_bookmarks_subtitle),
                     icon = Icons.Outlined.BookmarkBorder,
                     checked = preferences.bookmarksZenEnabled,
@@ -803,7 +834,7 @@ private fun SettingsSaveKindCard(
 
         if (normalTabsCapability == ZenSpaces.NormalTabsCapability.DISABLED) {
             Text(
-                text = stringResource(R.string.settings_save_kind_normal_hint),
+                text = DesktopSyncText.normalTabsOff(),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp),
@@ -881,16 +912,16 @@ private fun SettingsLaunchDestinationRow(
 
 /** Which screen the sheet shows; [parent] is where Back leads. */
 private enum class SettingsPage {
-    MAIN, SEARCH, ESSENTIALS, BOOKMARKS, TABS, GLOBAL, PRIVACY, REGIONAL_FILTERS, ADD_ENGINE, ZEN_SYNC, LICENSES,
+    MAIN, SEARCH, ESSENTIALS, BOOKMARKS, TABS, GLOBAL, PRIVACY, REGIONAL_FILTERS, ADD_ENGINE, DESKTOP_SYNC, LICENSES,
 
-    /** The Essentials page opened from Zen Sync. */
+    /** The Essentials page opened from Desktop Sync. */
     ZEN_ESSENTIALS;
 
     val parent: SettingsPage
         get() = when (this) {
             ADD_ENGINE -> SEARCH
             REGIONAL_FILTERS -> PRIVACY
-            ZEN_ESSENTIALS -> ZEN_SYNC
+            ZEN_ESSENTIALS -> DESKTOP_SYNC
             else -> MAIN
         }
 }

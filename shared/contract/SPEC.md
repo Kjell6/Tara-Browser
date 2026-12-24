@@ -8,6 +8,8 @@ Tara Browser's Firefox Sync interoperability: the desktop `spaces` collection wi
 format (the collection Zen Browser writes), its PICL cryptography, Hawk request
 signing, and the Sync storage API subset both apps use. `ios/` and `android/`
 inherit this contract. Both implementations MUST satisfy every fixture.
+The sync with the Ardia browser has a contract of its own, `ardia/SPEC.md`, with
+fixtures in `fixtures/ardia/`.
 
 The key words MUST, MUST NOT, REQUIRED, SHALL, SHALL NOT, SHOULD, SHOULD NOT,
 RECOMMENDED, MAY, and OPTIONAL in this document are to be interpreted as described in

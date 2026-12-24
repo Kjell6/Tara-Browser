@@ -84,21 +84,21 @@ final class OnboardingPathTests: XCTestCase {
 
     func testDefaultBrowserPageComesAfterTheZenPagesAndBeforeTheStart() {
         XCTAssertEqual(
-            Page.path(usesZen: false, offersDefaultBrowser: true).suffix(4),
+            Page.path(usesDesktop: false, offersDefaultBrowser: true).suffix(4),
             [.fork, .defaultBrowser, .start, .more]
         )
         XCTAssertEqual(
-            Page.path(usesZen: true, offersDefaultBrowser: true).suffix(5),
+            Page.path(usesDesktop: true, offersDefaultBrowser: true).suffix(5),
             [.fork, .spaces, .defaultBrowser, .start, .more]
         )
     }
 
     func testTheDefaultBrowserIsNotAskedForAgain() {
         for usesZen in [false, true] {
-            let pages = Page.path(usesZen: usesZen, offersDefaultBrowser: false)
+            let pages = Page.path(usesDesktop: usesZen, offersDefaultBrowser: false)
             XCTAssertFalse(pages.contains(.defaultBrowser))
             XCTAssertEqual(
-                Page.path(usesZen: usesZen, offersDefaultBrowser: true).filter { $0 != .defaultBrowser },
+                Page.path(usesDesktop: usesZen, offersDefaultBrowser: true).filter { $0 != .defaultBrowser },
                 pages
             )
         }

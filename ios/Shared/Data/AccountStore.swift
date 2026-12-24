@@ -181,7 +181,7 @@ enum AccountStore {
 
     static func connect() async throws -> SyncClient {
         let started = currentGeneration
-        guard let account = load(), !account.isDemo else { throw SyncError.notSignedIn }
+        guard let account = load(), !account.isDemo, account.browser == .zen else { throw SyncError.notSignedIn }
         let kB = try FxACrypto.unhex(account.kBHex)
 
         if let creds = loadCreds(), creds.expiresAt > Date().addingTimeInterval(45) {

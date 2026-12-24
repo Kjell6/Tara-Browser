@@ -184,6 +184,18 @@ internal fun SettingsLicensesBody() {
             }
         },
     )
+
+    LicenseCard(
+        label = stringResource(R.string.licenses_ardia),
+        detail = stringResource(R.string.licenses_ardia_detail),
+        onClick = {
+            runCatching {
+                context.startActivity(
+                    Intent(Intent.ACTION_VIEW, Uri.parse(Legal.ardiaURL)),
+                )
+            }
+        },
+    )
 }
 
 @Composable

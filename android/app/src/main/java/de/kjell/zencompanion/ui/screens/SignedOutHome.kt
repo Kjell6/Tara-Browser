@@ -44,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import de.kjell.zencompanion.R
+import de.kjell.zencompanion.ui.DesktopSyncText
 import de.kjell.zencompanion.ui.components.appShortName
 import de.kjell.zencompanion.data.EssentialsColumns
 import de.kjell.zencompanion.ui.theme.LocalZenColors
@@ -260,10 +261,10 @@ private fun SignInPrompt(
             )
         }
 
-        // The first screen names Zen, so it says up front that the app is
-        // not Zen's own.
+        // The first screen leads to other browsers' syncs, so it says up front
+        // that the app is not one of theirs.
         Text(
-            text = stringResource(R.string.affiliation_disclaimer, appShortName()),
+            text = DesktopSyncText.disclaimer(),
             style = MaterialTheme.typography.labelSmall,
             color = zen.ink.copy(alpha = 0.4f),
             textAlign = TextAlign.Center,

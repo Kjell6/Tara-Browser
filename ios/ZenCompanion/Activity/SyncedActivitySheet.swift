@@ -89,7 +89,7 @@ struct SyncedActivitySheet: View {
                                 }
                             }
                         }
-                        footerText("activity.history.footer")
+                        footerText("\(DesktopSyncText.historyFooter)")
                     }
                 }
 

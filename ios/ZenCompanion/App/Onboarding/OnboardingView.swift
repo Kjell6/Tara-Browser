@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The first-run onboarding: a welcome, the browser's few big choices
-/// (search engine, blocking, tidying up tabs, where the app starts), the Zen
+/// (search engine, blocking, tidying up tabs, where the app starts), the desktop
 /// question with its sign-in, the default browser, and a tour of what else
 /// there is.
 ///
@@ -18,9 +18,9 @@ struct OnboardingView: View {
     /// The reader's own search engine when it is the saved choice: the search
     /// page offers it beside the built-in ones.
     let ownEngine: SearchEngine?
-    /// Signed in to the Zen account (the app's session).
+    /// Signed in to a desktop browser (the app's session).
     let isSignedIn: Bool
-    /// Opens the app's Mozilla sign-in sheet; nil in previews, where the
+    /// Opens the app's Desktop Sync sheet; nil in previews, where the
     /// sign-in is played along.
     let onSignIn: (() -> Void)?
     /// Opens the app's sign-in help.
@@ -56,9 +56,9 @@ struct OnboardingView: View {
 
         /// The pages in order. The default browser comes late: its button
         /// leaves the app, and by then the rest is chosen.
-        static func path(usesZen: Bool, offersDefaultBrowser: Bool) -> [Page] {
+        static func path(usesDesktop: Bool, offersDefaultBrowser: Bool) -> [Page] {
             [.welcome, .search, .privacy, .archive, .fork]
-                + (usesZen ? [.spaces] : [])
+                + (usesDesktop ? [.spaces] : [])
                 + (offersDefaultBrowser ? [.defaultBrowser] : [])
                 + [.start, .more]
         }
@@ -69,7 +69,7 @@ struct OnboardingView: View {
     @State private var forward = true
     /// The welcome intro has played: the button and dots may show.
     @State private var welcomeReady = false
-    @State private var usesZen = false
+    @State private var usesDesktop = false
     /// Played along in a preview, where there is no account to sign in to.
     @State private var playedSignIn = false
     /// Sign-in was opened once: the help link shows from then on.
@@ -84,16 +84,16 @@ struct OnboardingView: View {
     @State private var returnedFromSettings = false
 
     private var path: [Page] {
-        Page.path(usesZen: usesZen, offersDefaultBrowser: offersDefaultBrowser)
+        Page.path(usesDesktop: usesDesktop, offersDefaultBrowser: offersDefaultBrowser)
     }
 
-    /// Spaces need the Zen account.
+    /// Spaces need Desktop Sync.
     private var hasSpaces: Bool { isSignedIn || playedSignIn }
 
     private var index: Int { path.firstIndex(of: page) ?? 0 }
     private var compact: Bool { verticalSizeClass == .compact }
 
-    /// Pages that talk about Zen carry the disclaimer under their text.
+    /// Pages that talk about Desktop Sync carry the disclaimer under their text.
     private var showsDisclaimer: Bool {
         [.fork, .spaces].contains(page)
     }
@@ -180,8 +180,8 @@ struct OnboardingView: View {
         if index > 0 { go(path[index - 1]) }
     }
 
-    /// On to the next question: the Zen question first, then (past it) the
-    /// page after the Zen pages, and the last page from everywhere else.
+    /// On to the next question: the desktop question first, then (past it) the
+    /// page after its pages, and the last page from everywhere else.
     private func skip() {
         if let fork = path.firstIndex(of: .fork), index < fork {
             go(.fork)
@@ -259,7 +259,7 @@ struct OnboardingView: View {
 
     private func primaryAction() {
         if page == .fork {
-            usesZen = true
+            usesDesktop = true
             go(.spaces)
         } else if page == .spaces {
             if isSignedIn {
@@ -284,7 +284,7 @@ struct OnboardingView: View {
 
     private func secondaryAction() {
         if page == .fork {
-            usesZen = false
+            usesDesktop = false
             go(offersDefaultBrowser ? .defaultBrowser : .start)
         } else {
             next()

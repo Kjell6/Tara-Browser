@@ -14,4 +14,5 @@ object Legal {
     const val mplLicenseURL = "https://www.mozilla.org/MPL/2.0/"
     const val easylistLicenseURL = "https://easylist.to/pages/licence.html"
     const val autoconsentURL = "https://github.com/duckduckgo/autoconsent"
+    const val ardiaURL = "https://github.com/ardia-browser/ardia"
 }

@@ -29,6 +29,8 @@ import de.kjell.zencompanion.data.TabSortOrder
 import de.kjell.zencompanion.data.SnapshotCache
 import de.kjell.zencompanion.data.SpacesSyncCacheOps
 import de.kjell.zencompanion.favicon.FaviconLoader
+import de.kjell.zencompanion.sync.DesktopBrowser
+import de.kjell.zencompanion.sync.DesktopSync
 import de.kjell.zencompanion.sync.FxAClient
 import de.kjell.zencompanion.sync.FxACrypto
 import de.kjell.zencompanion.sync.BookmarksSyncService
@@ -39,6 +41,8 @@ import de.kjell.zencompanion.sync.SpacesSyncService
 import de.kjell.zencompanion.sync.SyncError
 import de.kjell.zencompanion.sync.SyncedActivityService
 import de.kjell.zencompanion.sync.ZenSpaces
+import de.kjell.zencompanion.sync.ardia.ArdiaSync
+import de.kjell.zencompanion.sync.ardia.ardia
 import de.kjell.zencompanion.ui.screens.FxAWeb
 import de.kjell.zencompanion.ui.screens.FxAWebLogin
 import de.kjell.zencompanion.ui.screens.sameTabUrl
@@ -124,7 +128,7 @@ internal class FxaLoginCompleter : LoginCompleter {
 /**
  * Sync/browser data owner for the app shell: spaces refresh, tab writes,
  * the cached snapshot and the persisted "last space" id. UI code never talks
- * to [SpacesSyncService] directly.
+ * to the sync services directly.
  */
 interface BrowserRepository {
     val cachedSnapshot: ZenSpaces.ZenSnapshot?
@@ -143,11 +147,19 @@ interface BrowserRepository {
     suspend fun moveTab(id: String, spaceId: String, folderId: String?)
     suspend fun pinTab(id: String, spaceId: String)
     fun isDemo(): Boolean
+
+    /** The browser the account syncs with. */
+    fun browser(): DesktopBrowser = DesktopBrowser.ZEN
+
     /** Global pinned/normal choice for newly saved tabs. */
     fun saveKind(): SaveKind
 }
 
 internal class AndroidBrowserRepository(private val context: Context) : BrowserRepository {
+    private val sync get() = DesktopSync.current(context)
+
+    override fun browser(): DesktopBrowser = DesktopSync.browser(context)
+
     override val cachedSnapshot: ZenSpaces.ZenSnapshot?
         get() = SnapshotCache.cachedSnapshotShared
 
@@ -155,7 +167,7 @@ internal class AndroidBrowserRepository(private val context: Context) : BrowserR
 
     override fun setLastSpaceId(id: String?) = SnapshotCache.setLastSpaceId(context, id)
 
-    override suspend fun refresh(): ZenSpaces.ZenSnapshot = SpacesSyncService.refresh(context)
+    override suspend fun refresh(): ZenSpaces.ZenSnapshot = sync.refresh()
 
     override suspend fun addTab(
         url: String,
@@ -165,23 +177,23 @@ internal class AndroidBrowserRepository(private val context: Context) : BrowserR
         kind: SaveKind,
     ): SpacesSyncService.AddTabOutcome =
         withContext(Dispatchers.IO) {
-            SpacesSyncService.addTab(context, url, title, spaceId, folderId, kind)
+            sync.addTab(url, title, spaceId, folderId, kind)
         }
 
     override suspend fun deleteTab(id: String) = withContext(Dispatchers.IO) {
-        SpacesSyncService.deleteTab(context, id)
+        sync.deleteTab(id)
     }
 
     override suspend fun renameTab(id: String, label: String) = withContext(Dispatchers.IO) {
-        SpacesSyncService.renameTab(context, id, label)
+        sync.renameTab(id, label)
     }
 
     override suspend fun moveTab(id: String, spaceId: String, folderId: String?) = withContext(Dispatchers.IO) {
-        SpacesSyncService.moveTab(context, id, spaceId, folderId)
+        sync.moveTab(id, spaceId, folderId)
     }
 
     override suspend fun pinTab(id: String, spaceId: String) = withContext(Dispatchers.IO) {
-        SpacesSyncService.pinTab(context, id, spaceId)
+        sync.pinTab(id, spaceId)
     }
 
     override fun isDemo(): Boolean = AccountStore.isDemo(context)
@@ -399,7 +411,7 @@ interface ActivityRepository {
 }
 
 internal class AndroidActivityRepository(private val context: Context) : ActivityRepository {
-    override suspend fun load(): SyncedActivityService.Activity = SyncedActivityService.load(context)
+    override suspend fun load(): SyncedActivityService.Activity = DesktopSync.current(context).activity()
 }
 
 /** Loading state of the synced-activity sheet. */
@@ -575,7 +587,7 @@ class AppViewModel(
         // An open bookmarks page must re-resolve its source: the account just
         // changed, so a stored "Zen" choice is live again.
         BookmarksSaving.notifyChanged()
-        // Best effort: publishing this device now means Zen lists it at once.
+        // Best effort: publishing this device now means the desktop lists it at once.
         if (!snapshot.isDemo) {
             viewModelScope.launch(Dispatchers.IO) {
                 runCatching { sendTabProvider.registerIfNeeded() }
@@ -640,7 +652,8 @@ class AppViewModel(
         // The session that is leaving, captured before the account goes: its
         // reset must clear only this account's state, never a sign-in that
         // lands while the reset is queued.
-        val departingSession = account?.let { sendTabSessionHash(it.sessionTokenHex) }
+        val departingSession = account?.takeIf { it.browser == DesktopBrowser.ZEN }
+            ?.let { sendTabSessionHash(it.sessionTokenHex) }
         // The account goes first: a registration that started before sign-out
         // either finishes before `reset()` takes the service mutex (and reset
         // clears its write) or fails its post-network account check.
@@ -673,7 +686,10 @@ class AppViewModel(
         if (account != null) {
             // Best effort, and not tied to this screen's lifetime.
             CoroutineScope(Dispatchers.IO).launch {
-                runCatching { revokeSession(account.sessionTokenHex) }
+                val ardia = account.ardia
+                runCatching {
+                    if (ardia != null) ArdiaSync.leave(appContext, ardia) else revokeSession(account.sessionTokenHex)
+                }
             }
         }
         AppEvents.emitSignedOut()

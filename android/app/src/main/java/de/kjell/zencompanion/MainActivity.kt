@@ -65,6 +65,8 @@ import de.kjell.zencompanion.ui.components.nonBrowserApp
 import de.kjell.zencompanion.ui.components.nonBrowserAppLabel
 import de.kjell.zencompanion.ui.components.openURLExternally
 import de.kjell.zencompanion.ui.components.openURLInApp
+import de.kjell.zencompanion.ui.LocalDesktopBrowser
+import de.kjell.zencompanion.ui.desktopsync.DesktopSyncSheet
 import de.kjell.zencompanion.ui.screens.DrawerMotion
 import de.kjell.zencompanion.ui.screens.BrowserLinkAction
 import de.kjell.zencompanion.ui.screens.DrawerBackHandle
@@ -154,7 +156,10 @@ class MainActivity : FragmentActivity() {
                 LaunchedEffect(Unit) { viewModel.bootstrap() }
                 if (BuildConfig.DEBUG) LaunchedEffect(Unit) { StoreScreenshots.run(applicationContext, viewModel) }
 
-                SpacesBrowserRoot(viewModel = viewModel)
+                val session by viewModel.session.collectAsState()
+                CompositionLocalProvider(LocalDesktopBrowser provides session?.browser) {
+                    SpacesBrowserRoot(viewModel = viewModel)
+                }
             }
         }
     }
@@ -286,6 +291,8 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
     }
 
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    // Saved: choosing Ardia's folder leaves the app, which may be gone after.
+    var showDesktopSync by rememberSaveable { mutableStateOf(false) }
     var showSignIn by remember { mutableStateOf(false) }
     var showSignInHelp by remember { mutableStateOf(false) }
     val sessionNotice by viewModel.sessionNotice.collectAsState()
@@ -723,7 +730,7 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
             state = browser,
             essentialsColumns = preferences.essentialsColumns,
             sessionNotice = sessionNotice,
-            onSignIn = { showSignIn = true },
+            onSignIn = { showDesktopSync = true },
             onOpenSignInHelp = { showSignInHelp = true },
             onEnterDemo = { viewModel.enterDemo() },
             onSelectSpace = { viewModel.selectSpace(it) },
@@ -831,7 +838,7 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
                 initial = onboardingStart,
                 customEngines = preferences.customSearchEngines,
                 isSignedIn = signedIn,
-                onSignIn = { showSignIn = true },
+                onSignIn = { showDesktopSync = true },
                 onSignInHelp = { showSignInHelp = true },
                 onOpenChangelog = { openURLExternally(context, Legal.changelogURL) },
                 onFinish = { choices ->
@@ -1065,6 +1072,17 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
                 showOnboarding = true
             },
             onDone = { showSettings = false },
+        )
+    }
+
+    if (showDesktopSync) {
+        DesktopSyncSheet(
+            onZen = {
+                showDesktopSync = false
+                showSignIn = true
+            },
+            onConnected = viewModel::completeSignIn,
+            onDismiss = { showDesktopSync = false },
         )
     }
 

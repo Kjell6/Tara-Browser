@@ -60,9 +60,9 @@ enum SendTabError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .notSignedIn:
-            "Sign in with your Firefox account to send tabs."
+            "Set up Desktop Sync to send tabs."
         case .noDevices:
-            "No other device is signed in to this Firefox account."
+            "No other device syncs with this one yet."
         case .deviceNeedsReconnect:
             "That device's keys can't be read. Open Firefox or Zen on it once, then try again."
         case .invalidURL:

@@ -115,7 +115,7 @@ struct ShareSheetView: View {
                     status(
                         title: String(localized: "share.saved.title"),
                         detail: model.savedAsPinnedFallback
-                            ? String(localized: "share.saved.fallback_pinned")
+                            ? DesktopSyncText.savedPinnedInstead
                             : String(localized: "share.saved.detail \(model.savedDestinationName)"),
                         systemImage: "checkmark",
                         action: nil,

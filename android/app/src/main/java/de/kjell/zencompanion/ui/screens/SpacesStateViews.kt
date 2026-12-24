@@ -39,14 +39,15 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import de.kjell.zencompanion.R
+import de.kjell.zencompanion.ui.DesktopSyncText
 import de.kjell.zencompanion.ui.theme.LocalZenColors
 import de.kjell.zencompanion.ui.theme.ZenLoadingIndicator
 import de.kjell.zencompanion.ui.theme.liftBorder
 import de.kjell.zencompanion.ui.theme.zenListItemColors
 
-/** Sync works but zero spaces: Zen Sync not enabled on desktop yet. */
+/** Sync works but zero spaces: not enabled on the desktop yet. [onSetup] opens the steps, where there are any. */
 @Composable
-internal fun ZeroSpacesHelp(loading: Boolean, onSetup: () -> Unit, onRetry: () -> Unit) {
+internal fun ZeroSpacesHelp(loading: Boolean, onSetup: (() -> Unit)?, onRetry: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -66,27 +67,29 @@ internal fun ZeroSpacesHelp(loading: Boolean, onSetup: () -> Unit, onRetry: () -
             color = MaterialTheme.colorScheme.onSurface,
         )
         Text(
-            text = stringResource(R.string.sync_zero_body),
+            text = DesktopSyncText.nothingArrived(),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
             lineHeight = MaterialTheme.typography.bodyMedium.lineHeight,
         )
-        Button(
-            onClick = onSetup,
-            shapes = ButtonDefaults.shapes(),
-            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.Sync,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = stringResource(R.string.sync_setup_open),
-                style = MaterialTheme.typography.labelLarge,
-            )
+        if (onSetup != null) {
+            Button(
+                onClick = onSetup,
+                shapes = ButtonDefaults.shapes(),
+                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Sync,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.sync_setup_open),
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
         }
         if (loading) {
             ZenLoadingIndicator(modifier = Modifier.size(24.dp))
@@ -182,7 +185,7 @@ internal fun StateArea(loading: Boolean, errorRes: Int?, onRetry: () -> Unit) { 
         ) {
             ZenLoadingIndicator(modifier = Modifier.size(36.dp))
             Text(
-                stringResource(R.string.spaces_connecting),
+                DesktopSyncText.connecting(),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

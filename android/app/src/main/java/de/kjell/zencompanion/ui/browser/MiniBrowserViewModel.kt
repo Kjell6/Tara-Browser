@@ -21,6 +21,7 @@ import de.kjell.zencompanion.sync.BookmarksReadOnlyException
 import de.kjell.zencompanion.sync.ZEN_BOOKMARKS_READ_ONLY_MESSAGE
 import de.kjell.zencompanion.sync.ZenSpaces
 import de.kjell.zencompanion.ui.BrowserRepository
+import de.kjell.zencompanion.ui.DesktopSyncText
 import de.kjell.zencompanion.ui.components.BookmarkDraft
 import de.kjell.zencompanion.ui.components.PinDestination
 import de.kjell.zencompanion.ui.screens.BrowserPageError
@@ -961,7 +962,7 @@ class MiniBrowserViewModel(
                     folderId = if (kind == SaveKind.NORMAL) null else target.folderId,
                     kind = kind,
                 )
-                if (outcome.fellBackToPinned) showNotice(Notice(R.string.save_fallback_normal_off))
+                if (outcome.fellBackToPinned) showNotice(Notice(DesktopSyncText.savedPinnedInstead(repository.browser())))
                 onPinned(urlToPin)
             } catch (e: CancellationException) {
                 throw e

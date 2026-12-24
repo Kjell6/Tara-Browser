@@ -59,11 +59,14 @@ object SendTabProviders {
         }
     }
 
+    /** Zen's Send Tab: the one real service of this process. */
+    internal fun zen(context: Context): SendTabProvider = real(context)
+
     fun create(context: Context): SendTabProvider {
         val app = context.applicationContext
         return object : SendTabProvider {
             private fun current(): SendTabProvider =
-                if (AccountStore.isDemo(app)) demo else real(app)
+                if (AccountStore.isDemo(app)) demo else DesktopSync.current(app).sendTab
 
             override suspend fun registerIfNeeded() = current().registerIfNeeded()
             override suspend fun devices(): List<SendTabDevice> = current().devices()

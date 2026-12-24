@@ -148,11 +148,11 @@ struct HomeView: View {
         .onReceive(NotificationCenter.default.publisher(for: .zenCompanionSessionInvalidated)) { _ in
             model.sessionExpired()
         }
-        .sheet(isPresented: $model.showMozilla, onDismiss: {
+        .sheet(isPresented: $model.showDesktopSync, onDismiss: {
             // However the sheet closed: if a session got stored, show it now.
             model.reloadIfSignedOut()
         }) {
-            MozillaSignInView { snap in
+            DesktopSyncSheet { snap in
                 model.completeSignIn(snap)
             }
             .presentationBackground(Palette.sheet(scheme))
@@ -171,7 +171,7 @@ private struct SignInHelpSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    helpBlock(bodyKey: "signin.help.why")
+                    helpBlock(titleKey: "Zen", bodyKey: "signin.help.why")
                     helpBlock(titleKey: "signin.help.how_title", bodyKey: "signin.help.how")
                     helpBlock(titleKey: "signin.help.hide_title", bodyKey: "signin.help.hide")
                     Button {
@@ -184,6 +184,7 @@ private struct SignInHelpSheet: View {
                     }
                     .buttonStyle(PressedButtonStyle())
                     .padding(.top, 4)
+                    helpBlock(titleKey: "Ardia", bodyKey: "signin.help.ardia")
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(24)

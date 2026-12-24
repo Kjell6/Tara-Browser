@@ -1,29 +1,54 @@
 import Foundation
 
+/// The desktop browser this app syncs with. There is one account at a time,
+/// so there is one of these at a time.
+enum DesktopBrowser: String, Codable, CaseIterable, Identifiable, Sendable {
+    case zen
+    case ardia
+
+    var id: String { rawValue }
+
+    /// The browser's own name, the same in every language.
+    var name: String {
+        switch self {
+        case .zen: "Zen"
+        case .ardia: "Ardia"
+        }
+    }
+}
+
 struct AccountSnapshot: Codable {
+    /// Zen: the Mozilla account's address. Empty for a sync without one.
     var email: String
     var uid: String
     var sessionTokenHex: String
     var kBHex: String
     /// Bundled sample data for App Review. Never sent to Mozilla.
     var isDemo: Bool
+    var browser: DesktopBrowser
+    /// Ardia: the 32 bytes behind the 24 words. Nil for Zen.
+    var ardiaEntropyHex: String?
 
     init(
         email: String,
         uid: String,
         sessionTokenHex: String,
         kBHex: String,
-        isDemo: Bool = false
+        isDemo: Bool = false,
+        browser: DesktopBrowser = .zen,
+        ardiaEntropyHex: String? = nil
     ) {
         self.email = email
         self.uid = uid
         self.sessionTokenHex = sessionTokenHex
         self.kBHex = kBHex
         self.isDemo = isDemo
+        self.browser = browser
+        self.ardiaEntropyHex = ardiaEntropyHex
     }
 
     private enum CodingKeys: String, CodingKey {
-        case email, uid, sessionTokenHex, kBHex, isDemo
+        case email, uid, sessionTokenHex, kBHex, isDemo, browser, ardiaEntropyHex
     }
 
     init(from decoder: Decoder) throws {
@@ -33,6 +58,9 @@ struct AccountSnapshot: Codable {
         sessionTokenHex = try c.decode(String.self, forKey: .sessionTokenHex)
         kBHex = try c.decode(String.self, forKey: .kBHex)
         isDemo = try c.decodeIfPresent(Bool.self, forKey: .isDemo) ?? false
+        // Accounts stored before there was a choice are Zen's.
+        browser = try c.decodeIfPresent(DesktopBrowser.self, forKey: .browser) ?? .zen
+        ardiaEntropyHex = try c.decodeIfPresent(String.self, forKey: .ardiaEntropyHex)
     }
 }
 

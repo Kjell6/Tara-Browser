@@ -3,7 +3,7 @@ import Translation
 
 // MARK: - Settings sheet
 
-/// The settings screen. Zen Sync sits above one group of browser controls;
+/// The settings screen. Desktop Sync sits above one group of browser controls;
 /// the browsing, feedback and about groups follow. Each group's rows either
 /// change in place or open a subpage, so the browser's many options stay one
 /// tap away without crowding the main screen.
@@ -17,7 +17,7 @@ struct SettingsSheet: View {
     /// Called right after the user picks the essentials-per-row count, so the
     /// start-page grid re-renders immediately instead of on dismissal.
     var onEssentialsColumnsChange: (EssentialsColumns) -> Void = { _ in }
-    /// Starts the Mozilla sign-in from the signed-out account row.
+    /// Starts setting up Desktop Sync from the signed-out account row.
     var onSignIn: () -> Void = {}
     /// The About row asked for the onboarding. The caller brings it up once
     /// this sheet is gone; it leaves every stored setting and flag alone.
@@ -64,7 +64,7 @@ struct SettingsSheet: View {
             ScrollView {
                 VStack(spacing: 20) {
                     defaultBrowserRow
-                    zenSyncRow
+                    desktopSyncRow
                     controlsCard
                     savedSection
                     browsingSection
@@ -100,7 +100,18 @@ struct SettingsSheet: View {
 
     // MARK: Account
 
-    /// Email and demo caption on a lift card.
+    /// Zen has an address to show; an Ardia sync has no account behind it.
+    private func accountName(_ account: AccountSnapshot) -> String {
+        if account.isDemo { return String(localized: "demo.account_name") }
+        return account.browser == .zen ? account.email : account.browser.name
+    }
+
+    private func signOutKey(_ account: AccountSnapshot?, demo: String, zen: String, ardia: String) -> LocalizedStringKey {
+        if account?.isDemo == true { return LocalizedStringKey(demo) }
+        return LocalizedStringKey(account?.browser == .ardia ? ardia : zen)
+    }
+
+    /// Email, browser and demo caption on a lift card.
     private func accountBadge(_ account: AccountSnapshot) -> some View {
         HStack(spacing: 12) {
             Image(systemName: "person.crop.circle")
@@ -108,13 +119,13 @@ struct SettingsSheet: View {
                 .foregroundStyle(Palette.ink(scheme).opacity(0.6))
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(account.isDemo ? String(localized: "demo.account_name") : account.email)
+                Text(accountName(account))
                     .zenFont(16, weight: .medium, design: .rounded)
                     .foregroundStyle(Palette.ink(scheme))
                     .lineLimit(2)
                     .minimumScaleFactor(0.8)
-                if account.isDemo {
-                    Text("demo.account_caption")
+                if account.isDemo || account.browser == .zen {
+                    Text(account.isDemo ? "demo.account_caption" : "Zen")
                         .zenFont(12, design: .rounded)
                         .foregroundStyle(Palette.ink(scheme).opacity(0.5))
                 }
@@ -128,8 +139,8 @@ struct SettingsSheet: View {
         .groupedCard(scheme)
     }
 
-    /// Signed out the account card is one row that starts the existing Mozilla
-    /// sign-in flow, where the email and sign-out would be.
+    /// Signed out the account card is one row that starts setting up Desktop
+    /// Sync, where the email and sign-out would be.
     private var signInCard: some View {
         Button {
             // The settings sheet has to be gone before the sign-in sheet can
@@ -179,7 +190,7 @@ struct SettingsSheet: View {
                 .groupedCard(scheme, fill: Color.red.opacity(scheme == .dark ? 0.15 : 0.08))
         }
         .buttonStyle(PressedButtonStyle())
-        .accessibilityLabel(Text(account.isDemo ? "demo.exit" : "home.sign_out"))
+        .accessibilityLabel(Text(signOutKey(account, demo: "demo.exit", zen: "home.sign_out", ardia: "home.disconnect")))
     }
 
     /// Email on the left, the destructive action as a compact card beside it.
@@ -252,19 +263,20 @@ struct SettingsSheet: View {
         }
     }
 
-    // MARK: Zen Sync
+    // MARK: Desktop Sync
 
     /// The account, its disclaimer and everything that syncs through it, one
     /// tap away from the root.
-    private var zenSyncRow: some View {
+    private var desktopSyncRow: some View {
         NavigationLink {
-            zenSyncPage
+            desktopSyncPage
         } label: {
             SettingsRow(
-                title: "settings.zen_sync",
-                systemImage: "person.crop.circle",
+                title: "settings.desktop_sync",
+                systemImage: "laptopcomputer.and.iphone",
                 scheme: scheme,
-                subtitle: "settings.zen_sync.subtitle"
+                subtitle: account.map { "settings.desktop_sync.connected \($0.browser.name)" }
+                    ?? "settings.desktop_sync.subtitle"
             ) {
                 SettingsChevron(scheme: scheme)
             }
@@ -284,7 +296,7 @@ struct SettingsSheet: View {
 
             // One line on purpose: a touch smaller and heavier than body text,
             // and it shrinks a little rather than wrap.
-            Text("affiliation.disclaimer \(AppBrand.name)")
+            Text(DesktopSyncText.disclaimer)
                 .zenFont(14, weight: .medium, design: .rounded)
                 .foregroundStyle(Palette.ink(scheme).opacity(0.75))
                 .lineLimit(1)
@@ -300,8 +312,8 @@ struct SettingsSheet: View {
     /// Signed out the page shows the existing sign-in entry where the account
     /// card sits; the synced rows stay away, so the account is the only thing
     /// to act on.
-    private var zenSyncPage: some View {
-        SettingsSubpage(title: "settings.zen_sync", scheme: scheme) {
+    private var desktopSyncPage: some View {
+        SettingsSubpage(title: "settings.desktop_sync", scheme: scheme) {
             VStack(alignment: .leading, spacing: 8) {
                 accountCard
                 disclaimerCard
@@ -314,7 +326,7 @@ struct SettingsSheet: View {
                             .groupedCard(scheme)
 
                         if normalTabsCapability == .disabled {
-                            Text("settings.save_kind.normal_disabled_caption")
+                            Text(DesktopSyncText.normalTabsOff)
                                 .zenFont(12, design: .rounded)
                                 .foregroundStyle(Palette.ink(scheme).opacity(0.45))
                                 .padding(.horizontal, 4)
@@ -324,10 +336,10 @@ struct SettingsSheet: View {
             }
 
             if access.isSignedIn {
-                SettingsSection(title: "settings.from_zen", scheme: scheme) {
+                SettingsSection(title: "settings.from_desktop \(account?.browser.name ?? "")", scheme: scheme) {
                     VStack(spacing: 0) {
                         SettingsToggleRow(
-                            title: "bookmarks.zen_title",
+                            title: "\(DesktopSyncText.bookmarksTitle)",
                             systemImage: "bookmark",
                             scheme: scheme,
                             subtitle: "settings.from_zen.bookmarks_subtitle",
@@ -401,17 +413,17 @@ struct SettingsSheet: View {
         // dialog collapsed to repeated the button's own label and drew no
         // Cancel, so this is a title, one destructive action and Cancel.
         .alert(
-            LocalizedStringKey(account?.isDemo == true ? "demo.exit.title" : "settings.sign_out.title"),
+            signOutKey(account, demo: "demo.exit.title", zen: "settings.sign_out.title", ardia: "settings.disconnect.title"),
             isPresented: $isShowingSignOutConfirm
         ) {
-            Button(LocalizedStringKey(account?.isDemo == true ? "demo.exit" : "home.sign_out"), role: .destructive) {
+            Button(signOutKey(account, demo: "demo.exit", zen: "home.sign_out", ardia: "home.disconnect"), role: .destructive) {
                 let model = model
                 onSignOutConfirmed { model.signOut() }
                 dismiss()
             }
             Button("common.cancel", role: .cancel) {}
         } message: {
-            Text(LocalizedStringKey(account?.isDemo == true ? "demo.exit.message" : "settings.sign_out.message"))
+            Text(signOutKey(account, demo: "demo.exit.message", zen: "settings.sign_out.message", ardia: "settings.disconnect.message"))
         }
     }
 
@@ -472,7 +484,7 @@ struct SettingsSheet: View {
 
     // MARK: Controls
 
-    /// The one group under Zen Sync: how the browser is laid out, what it
+    /// The one group under Desktop Sync: how the browser is laid out, what it
     /// opens to, and the Tabs page with its layout and archive choices.
     private var controlsCard: some View {
         VStack(spacing: 0) {
@@ -905,7 +917,7 @@ private struct EssentialsSettingsPage: View {
                         sourceCard
                         // Only while the essentials come from Zen.
                         if isSignedIn && source == .zen {
-                            footnote("affiliation.disclaimer \(AppBrand.name)")
+                            footnote("\(DesktopSyncText.disclaimer)")
                         }
                     }
                 }
@@ -957,7 +969,7 @@ private struct EssentialsSettingsPage: View {
         let tiles = store.previewTiles(source: source, snapshot: snapshot)
         return Group {
             if source == .zen, tiles.isEmpty {
-                Text("essentials.zen_empty")
+                Text("essentials.desktop_empty \(DesktopSync.browser.name)")
                     .zenFont(13, design: .rounded)
                     .foregroundStyle(Palette.ink(scheme).opacity(0.5))
                     .multilineTextAlignment(.center)
@@ -1004,7 +1016,7 @@ private struct EssentialsSettingsPage: View {
 
             SettingsHairline(scheme: scheme)
 
-            sourceRow(.zen, title: "essentials.source.zen", systemImage: "arrow.triangle.2.circlepath")
+            sourceRow(.zen, title: "\(DesktopSyncText.essentialsSource)", systemImage: "arrow.triangle.2.circlepath")
                 .disabled(!isSignedIn)
                 .opacity(isSignedIn ? 1 : 0.45)
 
@@ -1557,6 +1569,15 @@ private struct LicensesSettingsPage: View {
                     url: "https://github.com/duckduckgo/autoconsent"
                 )
             }
+
+            SettingsSection(title: "Ardia", scheme: scheme) {
+                licencesCard(
+                    title: "licenses.apache",
+                    subtitle: "licenses.ardia.detail",
+                    systemImage: "arrow.triangle.2.circlepath",
+                    url: "https://github.com/ardia-browser/ardia"
+                )
+            }
         }
     }
 
@@ -1658,10 +1679,10 @@ private struct BookmarksSettingsPage: View {
                     SettingsHairline(scheme: scheme)
 
                     SettingsToggleRow(
-                        title: "bookmarks.zen_title",
+                        title: "\(DesktopSyncText.bookmarksTitle)",
                         systemImage: "arrow.triangle.2.circlepath",
                         scheme: scheme,
-                        subtitle: "bookmarks.zen_subtitle",
+                        subtitle: "\(DesktopSyncText.bookmarksSubtitle)",
                         isOn: Binding(
                             get: { isSignedIn && model.bookmarksZenEnabled },
                             set: { model.bookmarksZenEnabled = $0 }
@@ -1675,10 +1696,10 @@ private struct BookmarksSettingsPage: View {
                         SettingsHairline(scheme: scheme)
 
                         SettingsToggleRow(
-                            title: "bookmarks.zen_toolbar_only_title",
+                            title: "\(DesktopSyncText.barOnlyTitle)",
                             systemImage: "menubar.rectangle",
                             scheme: scheme,
-                            subtitle: "bookmarks.zen_toolbar_only_subtitle",
+                            subtitle: "\(DesktopSyncText.barOnlySubtitle)",
                             isOn: $model.bookmarksZenToolbarOnly
                         )
                     }
@@ -1687,7 +1708,7 @@ private struct BookmarksSettingsPage: View {
 
                 // Only while Zen's bookmarks are actually in use.
                 if isSignedIn && model.bookmarksZenEnabled {
-                    note("affiliation.disclaimer \(AppBrand.name)")
+                    note("\(DesktopSyncText.disclaimer)")
                 }
             }
 

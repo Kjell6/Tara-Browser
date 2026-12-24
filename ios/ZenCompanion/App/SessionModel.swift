@@ -2,13 +2,13 @@ import Combine
 import Foundation
 import Observation
 
-/// Session owner for `HomeView`: signed-in account, Mozilla sign-in result
+/// Session owner for `HomeView`: signed-in account, Desktop Sync sign-in result
 /// handling, the hidden demo unlock and the sign-out reset.
 @MainActor
 @Observable
 final class SessionModel {
     var account: AccountSnapshot?
-    var showMozilla = false
+    var showDesktopSync = false
     var showSignInHelp = false
     /// Explains an automatic sign-out in the signed-out home's sign-in card
     /// (e.g. the Mozilla account password changed on another device).
@@ -88,7 +88,7 @@ final class SessionModel {
         sessionNotice = String(localized: "session.expired")
     }
 
-    /// Called after `MozillaSignInView` finished. Never enters the signed-in
+    /// Called after `DesktopSyncSheet` finished. Never enters the signed-in
     /// state when the secret could not be persisted securely: the message
     /// comes back instead, so the sign-in sheet can show it and stay open.
     /// Nil means the session is saved and the app is signed in.
@@ -98,9 +98,9 @@ final class SessionModel {
             try accounts.save(snapshot)
             account = snapshot
             sessionNotice = nil
-            // Best effort: registering now makes this phone show up in Zen and
-            // Firefox as a send target without waiting for the next launch.
-            Task { try? await SendTabService.shared.registerIfNeeded() }
+            // Best effort: registering now makes this phone show up on the
+            // desktop as a send target without waiting for the next launch.
+            Task { try? await SendTabProviders.current().registerIfNeeded() }
             return nil
         } catch {
             return error.zenUserMessage
@@ -154,7 +154,7 @@ final class SessionModel {
     }
 
     func presentSignIn() {
-        showMozilla = true
+        showDesktopSync = true
     }
 
     func presentSignInHelp() {

@@ -38,6 +38,15 @@ struct ZenMark: View {
 /// `data:image/svg+xml;base64,…` wrapping a one-node `<text>` SVG. Favicon
 /// payloads (non-static tabs) are plain `data:` image URLs.
 enum ZenIconDecoder {
+    /// The SF Symbol an Ardia icon names (`symbol:<name>`); nil for every
+    /// other icon, a plain dot for a symbol this system does not have.
+    static func symbolName(_ raw: String) -> String? {
+        let prefix = "symbol:"
+        guard raw.hasPrefix(prefix) else { return nil }
+        let name = String(raw.dropFirst(prefix.count))
+        return UIImage(systemName: name) == nil ? "circle.fill" : name
+    }
+
     /// The emoji inside a Zen emoji-as-SVG data URL, nil for every other icon.
     ///
     /// The picker writes `data:image/svg+xml;base64,…`. Live sidebar icons also
@@ -143,7 +152,13 @@ struct ZenIconView: View {
     var body: some View {
         if let icon = icon?.trimmingCharacters(in: .whitespacesAndNewlines), !icon.isEmpty {
             ZStack {
-                if let emoji = ZenIconDecoder.emoji(fromDataURL: icon) {
+                if let symbol = ZenIconDecoder.symbolName(icon) {
+                    Image(systemName: symbol)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .frame(width: size * 0.82, height: size * 0.82)
+                        .foregroundStyle(foreground ?? .primary)
+                } else if let emoji = ZenIconDecoder.emoji(fromDataURL: icon) {
                     Text(emoji)
                         .font(.system(size: size * 0.90))
                         .lineLimit(1)
@@ -241,7 +256,18 @@ enum SpaceMenuIcon {
         let color: UIColor = inkColor ?? (isDark ? .white : .black)
         
         if !clean.isEmpty {
-            if let asset = ZenIconView.assetName(for: clean), let img = UIImage(named: asset) {
+            if let symbol = ZenIconDecoder.symbolName(clean), let img = UIImage(systemName: symbol) {
+                return renderer.image { _ in
+                    let scale = min(17 / img.size.width, 17 / img.size.height)
+                    let side = CGSize(width: img.size.width * scale, height: img.size.height * scale)
+                    img.withTintColor(color).draw(in: CGRect(
+                        x: (size.width - side.width) / 2,
+                        y: (size.height - side.height) / 2,
+                        width: side.width,
+                        height: side.height
+                    ))
+                }.withRenderingMode(.alwaysOriginal)
+            } else if let asset = ZenIconView.assetName(for: clean), let img = UIImage(named: asset) {
                 return renderer.image { _ in
                     let targetRect = CGRect(x: 3.5, y: 3.5, width: 17, height: 17)
                     img.withTintColor(color).draw(in: targetRect)

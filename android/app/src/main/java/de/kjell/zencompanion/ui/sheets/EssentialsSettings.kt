@@ -1,5 +1,8 @@
 package de.kjell.zencompanion.ui.sheets
 
+import de.kjell.zencompanion.sync.DesktopBrowser
+import de.kjell.zencompanion.ui.DesktopSyncText
+import de.kjell.zencompanion.ui.LocalDesktopBrowser
 import de.kjell.zencompanion.ui.screens.SearchLayerPicture
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -163,7 +166,7 @@ internal fun SettingsEssentialsBody(
                         onClick = { SearchEssentialsStore.setSource(context, SearchEssentialsSource.CUSTOM) },
                     )
                     SourceRow(
-                        title = stringResource(R.string.essentials_source_zen),
+                        title = DesktopSyncText.essentialsSource(),
                         icon = Icons.Outlined.Sync,
                         selected = source == SearchEssentialsSource.ZEN,
                         enabled = signedIn,
@@ -179,7 +182,7 @@ internal fun SettingsEssentialsBody(
                 }
                 // Only while the essentials come from Zen.
                 if (signedIn && source == SearchEssentialsSource.ZEN) {
-                    Footnote(stringResource(R.string.affiliation_disclaimer, appShortName()))
+                    Footnote(DesktopSyncText.disclaimer())
                 }
             }
         }
@@ -203,7 +206,10 @@ private fun Preview(
     ZenListGroup {
         if (!editable && tiles.isEmpty()) {
             Text(
-                text = stringResource(R.string.essentials_zen_empty),
+                text = stringResource(
+                    R.string.essentials_desktop_empty,
+                    (LocalDesktopBrowser.current ?: DesktopBrowser.ZEN).displayName,
+                ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
