@@ -1,10 +1,9 @@
 package de.kjell.zencompanion.ui.browser
 
-import android.webkit.PermissionRequest
 import de.kjell.zencompanion.data.SitePermission
 
 /**
- * A page's question, answered exactly once. The WebView keeps a request open
+ * A page's question, answered exactly once. The engine keeps a request open
  * until it hears back, so [dismiss] answers for a page that goes away.
  */
 sealed class BrowserPrompt {
@@ -87,13 +86,8 @@ sealed class BrowserPrompt {
 internal fun pageAlreadyAsks(prompts: List<BrowserPrompt>, url: String): Boolean =
     prompts.any { it is BrowserPrompt.Download && it.url == url }
 
-/** The site kinds behind a WebView request. Anything else stays refused. */
-fun sitePermissionsFor(resources: Array<String>): List<SitePermission> = buildList {
-    if (PermissionRequest.RESOURCE_VIDEO_CAPTURE in resources) add(SitePermission.CAMERA)
-    if (PermissionRequest.RESOURCE_AUDIO_CAPTURE in resources) add(SitePermission.MICROPHONE)
+/** The site kinds behind a page's request for a camera or a microphone. */
+fun sitePermissionsFor(camera: Boolean, microphone: Boolean): List<SitePermission> = buildList {
+    if (camera) add(SitePermission.CAMERA)
+    if (microphone) add(SitePermission.MICROPHONE)
 }
-
-/** The resources a grant may name: only what the browser asked about. */
-fun grantableResources(resources: Array<String>): Array<String> = resources.filter {
-    it == PermissionRequest.RESOURCE_VIDEO_CAPTURE || it == PermissionRequest.RESOURCE_AUDIO_CAPTURE
-}.toTypedArray()

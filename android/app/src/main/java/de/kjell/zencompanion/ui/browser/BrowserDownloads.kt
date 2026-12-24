@@ -8,15 +8,15 @@ import android.net.Uri
 import android.os.Environment
 import android.provider.OpenableColumns
 import android.util.Base64
-import android.webkit.CookieManager
-import android.webkit.JavascriptInterface
 import android.webkit.MimeTypeMap
 import android.webkit.URLUtil
 import androidx.activity.result.contract.ActivityResultContract
 import de.kjell.zencompanion.data.BrowserDownloadHistory
 import de.kjell.zencompanion.data.BrowserDownloadRecord
 import de.kjell.zencompanion.data.DownloadOutcome
+import de.kjell.zencompanion.engine.Engine
 import java.io.File
+import java.io.InputStream
 import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URI
@@ -34,9 +34,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 
-/** What a page's download listener reports. */
+/** A file a page offers instead of a document. */
 data class BrowserDownload(
     val url: String,
     val userAgent: String?,
@@ -46,10 +47,20 @@ data class BrowserDownload(
     val referer: String?,
     /**
      * The jar of the page it came from; null for the phone's. A private page's
-     * sign-in lives in its own profile, and the file may need it.
+     * sign-in lives in its own, and the file may need it.
      */
-    val cookies: CookieManager? = null,
-)
+    val dataContext: String? = null,
+    /**
+     * The file itself, already on its way. Kept only where asking for its
+     * address again would not bring it: the answer to a form, or a file the
+     * page made. Whoever drops the download closes it ([discard]).
+     */
+    val body: InputStream? = null,
+) {
+    fun discard() {
+        runCatching { body?.close() }
+    }
+}
 
 /** A name that stays inside the Downloads folder, whatever the page suggested. */
 internal fun safeDownloadName(suggested: String?, fallback: String = "download"): String {
@@ -149,7 +160,7 @@ private const val MAX_DOWNLOAD_REDIRECTS = 8
 private const val PROBE_TIMEOUT_MS = 10_000
 
 /** Status and redirect of [url], asking with only that address's own cookies. */
-private fun probeDownload(url: String, userAgent: String?, cookies: CookieManager): Pair<Int, String?> {
+private fun probeDownload(url: String, userAgent: String?, dataContext: String?): Pair<Int, String?> {
     fun ask(method: String): Pair<Int, String?> {
         val connection = URL(url).openConnection() as HttpURLConnection
         try {
@@ -157,7 +168,7 @@ private fun probeDownload(url: String, userAgent: String?, cookies: CookieManage
             connection.instanceFollowRedirects = false
             connection.connectTimeout = PROBE_TIMEOUT_MS
             connection.readTimeout = PROBE_TIMEOUT_MS
-            cookies.getCookie(url)?.let { connection.setRequestProperty("Cookie", it) }
+            Engine.cookies(url, dataContext)?.let { connection.setRequestProperty("Cookie", it) }
             userAgent?.takeIf { it.isNotEmpty() }?.let { connection.setRequestProperty("User-Agent", it) }
             return connection.responseCode to connection.getHeaderField("Location")
         } finally {
@@ -457,6 +468,26 @@ internal object BrowserDownloadCentre {
         }
     }
 
+    /** A file already on its way ([BrowserDownload.body]) goes straight into the reader's document. */
+    fun saveBody(context: Context, download: BrowserDownload, body: InputStream, destination: Uri, id: Long) {
+        val app = context.applicationContext
+        val stopped = AtomicBoolean(false)
+        markDownloading(id)
+        setCancel(id) {
+            stopped.set(true)
+            // Ends a read that is waiting for the network.
+            scope.launch(Dispatchers.IO) { download.discard() }
+        }
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { copyToDocument(app, { body }, destination, stopped::get) }
+            when (result) {
+                CopyResult.SAVED -> saved(id)
+                CopyResult.CANCELLED -> remove(id)
+                CopyResult.FAILED -> fail(id, DownloadFailure.NETWORK)
+            }
+        }
+    }
+
     fun pageFileSaved(id: Long) = saved(id)
 
     fun pageFileFailed(id: Long, reason: DownloadFailure?) = fail(id, reason)
@@ -484,7 +515,7 @@ internal object BrowserDownloadCentre {
 
                 DownloadManager.STATUS_SUCCESSFUL -> {
                     val copied = withContext(Dispatchers.IO) {
-                        copyToDocument(context, queued.file, destination, stopped)
+                        copyToDocument(context, queued.file::inputStream, destination, stopped)
                     }
                     queued.file.parentFile?.delete()
                     queued.file.delete()
@@ -644,8 +675,7 @@ internal fun enqueueWebDownload(
     taskId: Long,
     fileName: String,
 ): QueuedDownload? = runCatching {
-    val cookies = download.cookies ?: CookieManager.getInstance()
-    val target = resolveDownloadUrl(download.url) { probeDownload(it, download.userAgent, cookies) }
+    val target = resolveDownloadUrl(download.url) { probeDownload(it, download.userAgent, download.dataContext) }
     // A folder of its own, so two files of the same name cannot overwrite
     // each other while they wait to be copied.
     val folder = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), taskId.toString())
@@ -658,7 +688,7 @@ internal fun enqueueWebDownload(
         .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
         .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, "$taskId/$fileName")
     download.mimeType?.takeIf { it.isNotEmpty() }?.let(request::setMimeType)
-    target?.let(cookies::getCookie)?.let { request.addRequestHeader("Cookie", it) }
+    target?.let { Engine.cookies(it, download.dataContext) }?.let { request.addRequestHeader("Cookie", it) }
     download.userAgent?.takeIf { it.isNotEmpty() }?.let { request.addRequestHeader("User-Agent", it) }
     // The policy again for where the file really comes from, so a secure page
     // whose file redirects to plain http sends no Referer at all.
@@ -676,13 +706,13 @@ internal enum class CopyResult { SAVED, FAILED, CANCELLED }
 private const val COPY_BUFFER_BYTES = 64 * 1024
 
 /**
- * Copies a finished file into the document the reader chose. The copy stops
+ * Copies a file into the document the reader chose. The copy stops
  * between two chunks once [cancelled] says so: a long file must not outlast the
  * reader's cancel.
  */
 internal fun copyToDocument(
     context: Context,
-    file: File,
+    source: () -> InputStream,
     destination: Uri,
     cancelled: () -> Boolean = { false },
 ): CopyResult {
@@ -695,7 +725,7 @@ internal fun copyToDocument(
     // The document is closed even when the staged file is already gone.
     val result = try {
         output.use { out ->
-            file.inputStream().use { input ->
+            source().use { input ->
                 val buffer = ByteArray(COPY_BUFFER_BYTES)
                 var result = CopyResult.SAVED
                 while (true) {
@@ -730,7 +760,7 @@ internal fun pageFileScript(url: String, token: String): String {
     val key = JSONObject.quote(token)
     return """
         (function () {
-          var api = window.$PAGE_FILE_BRIDGE;
+          var api = $PAGE_FILE_BRIDGE;
           var url = $address, token = $key;
           var name = '';
           var links = document.querySelectorAll('a[download]');
@@ -741,7 +771,7 @@ internal fun pageFileScript(url: String, token: String): String {
           fetch(url).then(function (response) {
             return response.blob();
           }).then(function (blob) {
-            if (!api.begin(token, name, blob.type)) return;
+            api.begin(token, name, blob.type);
             var at = 0;
             function next() {
               if (at >= blob.size) { api.end(token); return; }
@@ -835,7 +865,7 @@ internal class PageFileBridge(
     }
 
     /**
-     * The page left its document or its WebView: nothing it was still reading
+     * The page left its document or its page view: nothing it was still reading
      * is saved, and the capsule hears about each file.
      */
     fun closeAll() {
@@ -851,28 +881,14 @@ internal class PageFileBridge(
     }
 }
 
-/**
- * What the page itself calls: the file goes to the bridge of whoever shows the
- * page now, since a preview's page can move into the browser as it is.
- */
-internal class PageFileRelay(private val target: () -> PageFileBridge?) {
-    @JavascriptInterface
-    fun begin(token: String, name: String?, mimeType: String?): Boolean =
-        target()?.begin(token, name, mimeType) ?: false
-
-    @JavascriptInterface
-    fun chunk(token: String, base64: String) {
-        target()?.chunk(token, base64)
-    }
-
-    @JavascriptInterface
-    fun end(token: String) {
-        target()?.end(token)
-    }
-
-    @JavascriptInterface
-    fun fail(token: String) {
-        target()?.fail(token)
+/** What [pageFileScript] says from the page. */
+internal fun PageFileBridge.onPageCall(method: String, args: JSONArray) {
+    val token = args.optString(0)
+    when (method) {
+        "begin" -> begin(token, args.optString(1), args.optString(2))
+        "chunk" -> chunk(token, args.optString(1))
+        "end" -> end(token)
+        "fail" -> fail(token)
     }
 }
 

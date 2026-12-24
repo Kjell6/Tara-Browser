@@ -1,92 +1,86 @@
 package de.kjell.zencompanion
 
-import android.webkit.WebViewClient
 import de.kjell.zencompanion.ui.screens.BrowserErrorExit
 import de.kjell.zencompanion.ui.screens.BrowserPageError
 import de.kjell.zencompanion.ui.screens.browserErrorExit
-import de.kjell.zencompanion.ui.screens.isPageCertificateError
 import de.kjell.zencompanion.ui.screens.pageErrorFor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.mozilla.geckoview.WebRequestError
 
 class BrowserPageErrorTests {
     @Test
     fun aLookupFailureIsOfflineOnlyWithoutANetwork() {
-        // WebView reports both as ERR_NAME_NOT_RESOLVED (checked on the emulator).
-        val lookup = WebViewClient.ERROR_HOST_LOOKUP
-        assertEquals(BrowserPageError.HOST_NOT_FOUND, pageErrorFor(lookup, "net::ERR_NAME_NOT_RESOLVED", isOnline = true))
-        assertEquals(BrowserPageError.OFFLINE, pageErrorFor(lookup, "net::ERR_NAME_NOT_RESOLVED", isOnline = false))
+        val lookup = WebRequestError.ERROR_UNKNOWN_HOST
+        assertEquals(BrowserPageError.HOST_NOT_FOUND, pageErrorFor(lookup, isOnline = true))
+        assertEquals(BrowserPageError.OFFLINE, pageErrorFor(lookup, isOnline = false))
     }
 
     @Test
     fun connectionFailuresMapToNotRespondingOrOffline() {
-        for (code in listOf(WebViewClient.ERROR_CONNECT, WebViewClient.ERROR_TIMEOUT)) {
-            assertEquals(BrowserPageError.NOT_RESPONDING, pageErrorFor(code, null, isOnline = true))
-            assertEquals(BrowserPageError.OFFLINE, pageErrorFor(code, null, isOnline = false))
+        for (code in listOf(WebRequestError.ERROR_CONNECTION_REFUSED, WebRequestError.ERROR_NET_TIMEOUT)) {
+            assertEquals(BrowserPageError.NOT_RESPONDING, pageErrorFor(code, isOnline = true))
+            assertEquals(BrowserPageError.OFFLINE, pageErrorFor(code, isOnline = false))
         }
         assertEquals(
             BrowserPageError.OFFLINE,
-            pageErrorFor(WebViewClient.ERROR_UNKNOWN, "net::ERR_INTERNET_DISCONNECTED", isOnline = true),
+            pageErrorFor(WebRequestError.ERROR_OFFLINE, isOnline = true),
         )
     }
 
     @Test
     fun aFailedHandshakeIsInsecure() {
-        assertEquals(BrowserPageError.INSECURE, pageErrorFor(WebViewClient.ERROR_FAILED_SSL_HANDSHAKE, null, isOnline = true))
+        assertEquals(BrowserPageError.INSECURE, pageErrorFor(WebRequestError.ERROR_SECURITY_SSL, isOnline = true))
     }
 
     @Test
     fun anUpgradedLoadWithoutHttpsHasItsOwnPanel() {
         for (code in listOf(
-            WebViewClient.ERROR_CONNECT,
-            WebViewClient.ERROR_TIMEOUT,
-            WebViewClient.ERROR_FAILED_SSL_HANDSHAKE,
+            WebRequestError.ERROR_CONNECTION_REFUSED,
+            WebRequestError.ERROR_NET_TIMEOUT,
+            WebRequestError.ERROR_SECURITY_SSL,
         )) {
             assertEquals(
                 BrowserPageError.HTTPS_UNAVAILABLE,
-                pageErrorFor(code, null, isOnline = true, upgraded = true),
+                pageErrorFor(code, isOnline = true, upgraded = true),
             )
         }
     }
 
     @Test
     fun anUpgradedLoadKeepsTheUsualPanelForEverythingElse() {
-        val lookup = WebViewClient.ERROR_HOST_LOOKUP
+        val lookup = WebRequestError.ERROR_UNKNOWN_HOST
         assertEquals(
             BrowserPageError.HOST_NOT_FOUND,
-            pageErrorFor(lookup, "net::ERR_NAME_NOT_RESOLVED", isOnline = true, upgraded = true),
+            pageErrorFor(lookup, isOnline = true, upgraded = true),
         )
         assertEquals(
             BrowserPageError.OFFLINE,
-            pageErrorFor(WebViewClient.ERROR_CONNECT, null, isOnline = false, upgraded = true),
+            pageErrorFor(WebRequestError.ERROR_CONNECTION_REFUSED, isOnline = false, upgraded = true),
         )
         assertEquals(
             BrowserPageError.OFFLINE,
-            pageErrorFor(WebViewClient.ERROR_UNKNOWN, "net::ERR_INTERNET_DISCONNECTED", isOnline = true, upgraded = true),
+            pageErrorFor(WebRequestError.ERROR_OFFLINE, isOnline = true, upgraded = true),
         )
-        assertNull(pageErrorFor(WebViewClient.ERROR_FILE_NOT_FOUND, null, isOnline = true, upgraded = true))
     }
 
     @Test
-    fun otherFailuresKeepWebViewsOwnPage() {
-        assertNull(pageErrorFor(WebViewClient.ERROR_UNSUPPORTED_SCHEME, null, isOnline = true))
-        assertNull(pageErrorFor(WebViewClient.ERROR_FILE_NOT_FOUND, null, isOnline = false))
+    fun anAddressForAnotherAppHasNoPanel() {
+        assertNull(pageErrorFor(WebRequestError.ERROR_UNKNOWN_PROTOCOL, isOnline = true))
     }
 
     @Test
-    fun onlyThePagesOwnCertificateErrorShowsThePanel() {
-        val page = "https://expired.badssl.com/"
-        assertTrue(isPageCertificateError(page, listOf("https://example.com/", page)))
-        assertTrue(isPageCertificateError("https://expired.badssl.com", listOf(page)))
-        assertFalse(isPageCertificateError("https://cdn.example/img.png", listOf(page, null)))
+    fun everyOtherFailureHasAPanelBecauseTheEngineShowsNone() {
+        assertEquals(BrowserPageError.NOT_RESPONDING, pageErrorFor(WebRequestError.ERROR_CORRUPTED_CONTENT, isOnline = true))
+        assertEquals(BrowserPageError.INSECURE, pageErrorFor(WebRequestError.ERROR_SAFEBROWSING_PHISHING_URI, isOnline = true))
     }
 
     @Test
     fun goBackShowsThePageUnderneathWhenTheLoadNeverReplacedIt() {
-        // A cancelled certificate error leaves the WebView on the previous page.
+        // A cancelled certificate error leaves the page on the previous page.
         val failed = "https://expired.badssl.com/"
         assertEquals(BrowserErrorExit.REVEAL, browserErrorExit("https://example.com/", failed, canGoBack = true))
         assertEquals(BrowserErrorExit.GO_BACK, browserErrorExit(failed, failed, canGoBack = true))

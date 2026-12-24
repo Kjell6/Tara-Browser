@@ -378,7 +378,7 @@ internal fun MiniBrowserBar(
     onSubmitAddress: (String) -> Unit,
     /**
      * Whether the new page opens private; null where that is no choice (the
-     * page has an address, or the WebView has a single profile).
+     * page has an address).
      */
     isPrivate: Boolean? = null,
     onTogglePrivate: () -> Unit = {},
@@ -439,7 +439,7 @@ internal fun MiniBrowserBar(
     onAdsTrackersChange: (Boolean) -> Unit,
     /** The page's translation, as the menu shows it. */
     translation: PageTranslationState,
-    /** False when this WebView can't talk to the page script at all. */
+    /** False when this page view can't talk to the page script at all. */
     canTranslatePage: Boolean,
     onTranslateRow: () -> Unit,
     /** The site's new translation rule, for the page that is open. */

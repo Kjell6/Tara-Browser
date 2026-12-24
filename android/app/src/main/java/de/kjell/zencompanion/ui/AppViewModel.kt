@@ -650,7 +650,7 @@ class AppViewModel(
         // signing out of Mozilla leaves the websites' own logins alone. The one
         // web session that has to go is the sign-in page's own: the next
         // sign-in must not reuse it.
-        runCatching { FxAWeb.wipeWebSession() }
+        runCatching { FxAWeb.wipeWebSession(appContext) }
         preferencesRepository.setSyncSetupHintDismissed(false)
         _browser.value = BrowserState()
         _activity.value = ActivityState()

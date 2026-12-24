@@ -509,7 +509,7 @@ object ContentBlocking {
         resourceType: BlockResourceType? = null,
         requestUrl: String? = null,
     ): BlockCategory? {
-        // Asked on a WebView network thread, never the main one.
+        // Asked on a background thread, never the main one.
         if (launchLoad.count > 0 && (settings.ads || settings.trackers)) {
             launchLoad.await(LAUNCH_LOAD_WAIT_SECONDS, TimeUnit.SECONDS)
         }

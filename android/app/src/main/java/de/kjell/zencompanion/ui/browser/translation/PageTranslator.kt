@@ -988,7 +988,7 @@ class PageTranslator(
     // MARK: - Undo
 
     /**
-     * Puts the page's own text back. The WebView runs its script calls in the
+     * Puts the page's own text back. The page view runs its script calls in the
      * order they were issued, and the script ends the old run in its undo, so
      * a read or a run asked for afterwards always happens after it: nothing is
      * queued here, and an undo cannot overtake a newer translation.

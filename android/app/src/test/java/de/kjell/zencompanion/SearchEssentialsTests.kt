@@ -114,7 +114,7 @@ class SearchEssentialsTests {
 
     @Test
     fun addressesJavaUriRefusesStillMatch() {
-        // A WebView leaves | in a query unescaped; an underscore host has no
+        // A page view leaves | in a query unescaped; an underscore host has no
         // java.net.URI host. Neither may collapse into another site's key.
         assertEquals("fonts.example.com/css?family=a|b", SearchEssentialsStore.matchKey("https://fonts.example.com/css?family=a|b"))
         assertFalse(SearchEssentialsStore.matchKey("https://a_b.example.com/") == SearchEssentialsStore.matchKey("https://c_d.other.org/"))

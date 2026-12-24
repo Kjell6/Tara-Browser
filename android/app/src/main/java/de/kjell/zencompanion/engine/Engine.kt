@@ -1,0 +1,215 @@
+package de.kjell.zencompanion.engine
+
+import android.content.Context
+import androidx.core.content.edit
+import java.io.File
+import android.os.Handler
+import android.os.Looper
+import android.util.Base64
+import android.util.Log
+import android.view.ViewConfiguration
+import de.kjell.zencompanion.BuildConfig
+import de.kjell.zencompanion.data.BrowserSettings
+import java.security.MessageDigest
+import java.security.cert.CertificateFactory
+import java.security.cert.X509Certificate
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
+import org.mozilla.gecko.EventDispatcher
+import org.mozilla.gecko.util.BundleEventListener
+import org.mozilla.gecko.util.GeckoBundle
+import org.mozilla.geckoview.ContentBlocking
+import org.mozilla.geckoview.GeckoPreferenceController
+import org.mozilla.geckoview.GeckoRuntime
+import org.mozilla.geckoview.GeckoRuntimeSettings
+import org.mozilla.geckoview.engineContextId
+
+/**
+ * The browser engine, one for the whole app: Firefox's Gecko.
+ *
+ * The app's own part of it, `assets/gecko`, is a built-in extension that gives
+ * pages their scripts and asks the app about every request. No page opens
+ * before it is in place ([whenReady]), or the first one would load without it.
+ * Main thread only.
+ */
+object Engine {
+    private const val TAG = "TaraEngine"
+    private const val PREFS = "engine"
+    private const val KEY_SCRIPTS_FROM = "scripts_from"
+    private const val EXTENSION = "resource://android/assets/gecko/"
+    private const val EXTENSION_ID = "engine@tara-browser"
+
+    /** An engine part that never reports back must not keep pages shut. */
+    private const val READY_TIMEOUT_MS = 30_000L
+
+    private const val COOKIE_TIMEOUT_MS = 5_000L
+
+    private val main = Handler(Looper.getMainLooper())
+    private var runtime: GeckoRuntime? = null
+    private var ready = false
+    private val waiting = ArrayDeque<() -> Unit>()
+
+    /** Scripts the engine's own part is not there to take yet; it would lose them. */
+    private val unsentCode = ArrayList<GeckoBundle>()
+    private val sentCode = HashSet<String>()
+
+    /** The running engine; the first call starts it. */
+    fun runtime(context: Context): GeckoRuntime = runtime ?: start(context.applicationContext)
+
+    /** Runs [block] once pages can load: at once, or as soon as the engine is up. */
+    fun whenReady(context: Context, block: () -> Unit) {
+        runtime(context)
+        if (ready) block() else waiting += block
+    }
+
+    /**
+     * The engine keeps its scripts compiled from one start to the next, the
+     * app's own among them, and only looks again when it is itself a new
+     * version. After an update of the app they are read afresh.
+     */
+    private fun forgetOldScripts(context: Context) {
+        val updated = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (prefs.getLong(KEY_SCRIPTS_FROM, 0) == updated) return
+        File(context.filesDir, "mozilla").listFiles()?.forEach { File(it, "startupCache").deleteRecursively() }
+        prefs.edit { putLong(KEY_SCRIPTS_FROM, updated) }
+    }
+
+    private fun start(context: Context): GeckoRuntime {
+        forgetOldScripts(context)
+        val settings = GeckoRuntimeSettings.Builder()
+            .aboutConfigEnabled(false)
+            // The app reads a page's manifest itself, and only when asked to.
+            .webManifest(false)
+            .consoleOutput(BuildConfig.DEBUG)
+            .remoteDebuggingEnabled(BuildConfig.DEBUG)
+            // The app's own dialogs and the system's password manager do this.
+            .loginAutofillEnabled(false)
+            .contentBlocking(
+                ContentBlocking.Settings.Builder()
+                    // The app has a blocker of its own, with its own switches.
+                    .antiTracking(ContentBlocking.AntiTracking.NONE)
+                    // Logins set up on one site often read their cookie from another.
+                    .cookieBehavior(ContentBlocking.CookieBehavior.ACCEPT_ALL)
+                    .safeBrowsing(ContentBlocking.SafeBrowsing.DEFAULT)
+                    .build(),
+            )
+            .build()
+        val started = GeckoRuntime.create(context, settings)
+        runtime = started
+        EventDispatcher.getInstance().registerUiThreadListener(
+            BundleEventListener { _, _, _ -> WebViewCookies.move(context) { becameReady() } },
+            "Tara:Ready",
+        )
+        // Which windows a page may open is the app's to say (see PopupBlocking).
+        setPref("dom.disable_open_during_load", false)
+        // Questions to Mozilla about the network the app has no use for.
+        setPref("network.captive-portal-service.enabled", false)
+        setPref("network.connectivity-service.enabled", false)
+        // A long press answers as soon as everywhere else on the phone.
+        setPref("ui.click_hold_context_menus.delay", ViewConfiguration.getLongPressTimeout())
+        setPasskeys(BrowserSettings.getBrowserPasskeys(context))
+        started.webExtensionController.ensureBuiltIn(EXTENSION, EXTENSION_ID).accept(
+            { },
+            { error -> Log.e(TAG, "The engine's extension did not start", error) },
+        )
+        main.postDelayed({ becameReady() }, READY_TIMEOUT_MS)
+        return started
+    }
+
+    private fun becameReady() {
+        if (ready) return
+        ready = true
+        unsentCode.forEach(::sendCode)
+        unsentCode.clear()
+        while (waiting.isNotEmpty()) waiting.removeFirst().invoke()
+    }
+
+    fun setPref(name: String, value: Boolean) {
+        GeckoPreferenceController.setGeckoPref(name, value, GeckoPreferenceController.PREF_BRANCH_USER)
+            .accept({ }, { Log.w(TAG, "Pref $name", it) })
+    }
+
+    private fun setPref(name: String, value: Int) {
+        GeckoPreferenceController.setGeckoPref(name, value, GeckoPreferenceController.PREF_BRANCH_USER)
+            .accept({ }, { Log.w(TAG, "Pref $name", it) })
+    }
+
+    /** Passkeys on websites, for every page from its next load on. */
+    fun setPasskeys(on: Boolean) = setPref("security.webauth.webauthn", on)
+
+    /** Follows the switch in Settings while the engine runs; it reads it itself as it starts. */
+    fun passkeysChanged(on: Boolean) {
+        if (runtime != null) setPasskeys(on)
+    }
+
+    // Certificates
+
+    /**
+     * From now on [url]'s site loads with exactly [certificate], in the jar
+     * [dataContext]. Answers once the engine knows.
+     */
+    fun trustCertificate(url: String, dataContext: String?, certificate: X509Certificate, done: () -> Unit) {
+        val message = GeckoBundle().apply {
+            putString("url", url)
+            putString("contextId", engineContextId(dataContext))
+            putString("certificate", Base64.encodeToString(certificate.encoded, Base64.NO_WRAP))
+        }
+        EventDispatcher.getInstance().queryVoid("Tara:TrustCertificate", message).accept({ done() }, { })
+    }
+
+    /** The certificate [url]'s site was last turned away for. */
+    fun refusedCertificate(url: String, answer: (X509Certificate?) -> Unit) {
+        val message = GeckoBundle().apply { putString("url", url) }
+        EventDispatcher.getInstance().queryString("Tara:RefusedCertificate", message).accept({ encoded ->
+            answer(
+                runCatching {
+                    CertificateFactory.getInstance("X.509")
+                        .generateCertificate(Base64.decode(encoded, Base64.DEFAULT).inputStream()) as X509Certificate
+                }.getOrNull(),
+            )
+        }, { answer(null) })
+    }
+
+    /** The app's own store answers every certificate question again. */
+    fun forgetCertificates() {
+        if (runtime != null) EventDispatcher.getInstance().dispatch("Tara:ForgetCertificates", GeckoBundle())
+    }
+
+    // Website data
+
+    /** The `Cookie` header [url] would get from a page in [dataContext]. Blocks; never on the main thread. */
+    fun cookies(url: String, dataContext: String? = null): String? {
+        check(Looper.myLooper() != Looper.getMainLooper())
+        val answer = CompletableFuture<String?>()
+        main.post {
+            if (runtime == null) {
+                answer.complete(null)
+                return@post
+            }
+            val message = GeckoBundle().apply {
+                putString("url", url)
+                putString("contextId", engineContextId(dataContext))
+            }
+            EventDispatcher.getInstance().queryString("Tara:Cookies", message)
+                .accept({ answer.complete(it) }, { answer.complete(null) })
+        }
+        return runCatching { answer.get(COOKIE_TIMEOUT_MS, TimeUnit.MILLISECONDS) }.getOrNull()?.takeIf { it.isNotEmpty() }
+    }
+
+    /** Makes a script known to every page and answers the key pages name it by. */
+    internal fun keyOf(code: String): String {
+        val key = MessageDigest.getInstance("SHA-256").digest(code.toByteArray())
+            .take(12).joinToString("") { "%02x".format(it) }
+        if (sentCode.add(key)) {
+            val message = GeckoBundle().apply {
+                putString("key", key)
+                putString("code", code)
+            }
+            if (ready) sendCode(message) else unsentCode += message
+        }
+        return key
+    }
+
+    private fun sendCode(message: GeckoBundle) = EventDispatcher.getInstance().dispatch("Tara:Code", message)
+}

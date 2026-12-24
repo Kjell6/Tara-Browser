@@ -34,7 +34,7 @@ class PlaybackFramesTests {
     }
 
     @Test
-    fun aReleasedWebViewTakesItsFramesWithIt() {
+    fun aReleasedPageTakesItsFramesWithIt() {
         val frames = PlaybackFrames<String>()
         frames.update(top, "frame-a", playing = true, video = true)
         frames.update(child, "frame-b", playing = true, video = false)

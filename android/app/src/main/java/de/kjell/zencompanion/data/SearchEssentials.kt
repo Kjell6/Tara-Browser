@@ -299,7 +299,7 @@ object SearchEssentialsStore {
      */
     fun matchKey(raw: String): String {
         // By hand rather than through java.net.URI, which refuses characters
-        // a WebView leaves unescaped (| { } in a query) and has no host for
+        // a browser leaves unescaped (| { } in a query) and has no host for
         // names with an underscore.
         val rest = raw.substringAfter("://", raw).substringBefore('#')
         val authorityEnd = rest.indexOfAny(charArrayOf('/', '?')).let { if (it < 0) rest.length else it }

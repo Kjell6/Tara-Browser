@@ -290,8 +290,8 @@ class MiniBrowserViewModel(
     private var readerRequest = 0
 
     /**
-     * Live `document.title` from the WebView. The screen installs this.
-     * WebView's own title callback is often the URL.
+     * Live `document.title` from the page view. The screen installs this.
+     * The page's own title callback is often the URL.
      */
     var documentTitle: suspend () -> String? = { null }
 
@@ -573,8 +573,8 @@ class MiniBrowserViewModel(
     }
 
     /**
-     * A link the WebView must not load and nobody else can take. The page stays
-     * as it is: the WebView's own error page would leave nothing to go back to.
+     * A link the page view must not load and nobody else can take. The page stays
+     * as it is: an empty page would leave nothing to go back to.
      */
     fun onLinkUnavailable() {
         clearLoading()
@@ -583,7 +583,7 @@ class MiniBrowserViewModel(
 
     /**
      * A load that never finishes must not leave the bar in its "stop" state:
-     * a failed navigation gets no `onPageFinished` on some WebView versions.
+     * a failed navigation does not always get an `onPageFinished`.
      */
     private fun clearLoading() {
         _state.update { it.copy(isLoading = false, progress = 0f) }
@@ -631,7 +631,7 @@ class MiniBrowserViewModel(
     }
 
     fun onCurrentTitleChange(title: String) {
-        // WebView's own error page has a title of its own.
+        // A failed page has a title of its own.
         if (_state.value.pageError != null) return
         val usable = PageTitle.usable(title, effectiveUrl()) ?: return
         _state.update { it.copy(currentTitle = usable) }
@@ -800,7 +800,7 @@ class MiniBrowserViewModel(
     }
 
     /** Back precedence: menus → address focus → web history → dismiss. */
-    fun onBackPressed(webViewCanGoBack: Boolean): BackAction = when {
+    fun onBackPressed(pageCanGoBack: Boolean): BackAction = when {
         _state.value.isFolderMenuOpen -> {
             _state.update { it.copy(isFolderMenuOpen = false) }
             startBannerDismissTimer(1000L)
@@ -823,7 +823,7 @@ class MiniBrowserViewModel(
             }
             BackAction.ClearAddressFocus
         }
-        webViewCanGoBack -> BackAction.GoBack
+        pageCanGoBack -> BackAction.GoBack
         else -> {
             commitPendingPinSave()
             BackAction.Dismiss

@@ -31,7 +31,7 @@ data class OpenPage(
     /** The address saved from this page into a space. */
     val pinnedUrl: String? = null,
     /**
-     * The WebView profile of a private page: no history, and website data of
+     * The cookie jar of a private page: no history, and website data of
      * its own that no other page sees. Null for a normal page. A private page
      * stays like any other.
      */
@@ -228,7 +228,7 @@ object KeptPagesPolicy {
  * Kept pages live under [dir] as one JSON file plus a picture and a history
  * file per page. They belong to the phone and not to the account, so signing
  * out keeps them. The app's backup rules leave them out.
- * The store knows nothing about WebViews; `BrowserPages` holds those.
+ * The store knows nothing about page views; `BrowserPages` holds those.
  */
 class OpenPagesStore(
     private val dir: File,
@@ -262,7 +262,7 @@ class OpenPagesStore(
 
     val isSettingUpSplit: Boolean get() = _pendingSplitFirstId.value != null
 
-    /** Told about every page that ended, so its WebView can go too. */
+    /** Told about every page that ended, so its page view can go too. */
     var onPageRemoved: (String) -> Unit = {}
 
     fun page(id: String): OpenPage? = _pages.value.firstOrNull { it.id == id }

@@ -1,8 +1,6 @@
 package de.kjell.zencompanion.ui.browser
 
 import android.net.Uri
-import android.webkit.JavascriptInterface
-import android.webkit.WebResourceResponse
 import de.kjell.zencompanion.data.BlockCategory
 import de.kjell.zencompanion.data.BlockResourceType
 import de.kjell.zencompanion.data.ContentBlocking
@@ -10,29 +8,12 @@ import de.kjell.zencompanion.data.ContentBlockingSettings
 import de.kjell.zencompanion.data.LinkCleaner
 import de.kjell.zencompanion.data.CookieBannerMode
 import de.kjell.zencompanion.data.blockingSiteKey
-import java.io.IOException
-import java.io.InputStream
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * The answer for a blocked request: the WebView turns a body it can't read
- * into a network error, so the page's `fetch` fails and its `onerror` runs,
- * the same as Safari's content blocker on iOS. An empty 200 would look like a
- * request that worked, and pages (and blocker tests) would count it as loaded.
- */
-internal fun blockedResponse(): WebResourceResponse =
-    WebResourceResponse("text/plain", "utf-8", UnreadableBody)
-
-private object UnreadableBody : InputStream() {
-    override fun available(): Int = throw IOException("blocked")
-    override fun read(): Int = throw IOException("blocked")
-    override fun read(b: ByteArray, off: Int, len: Int): Int = throw IOException("blocked")
-}
-
-/**
- * Blocking for one quick-browser WebView. The WebView asks it about every
- * request on a background thread, so the page it is on and the switches are
+ * Blocking for one page. It is asked about every request on a background
+ * thread, so the page it is on and the switches are
  * kept in volatile fields rather than read from Compose state.
  */
 class PageBlocker(
@@ -76,12 +57,12 @@ class PageBlocker(
         onBlockedCountChange(current, 0)
     }
 
-    /** True when the request should get an empty response instead. */
-    fun shouldBlock(
-        url: Uri,
-        isMainFrame: Boolean,
-        headers: Map<String, String> = emptyMap(),
-    ): Boolean {
+    /**
+     * True when the request should fail as if it had no network, which runs the
+     * page's own `onerror` like Safari's content blocker on iOS. [type] is the
+     * engine's name for its kind.
+     */
+    fun shouldBlock(url: Uri, isMainFrame: Boolean, type: String): Boolean {
         if (isMainFrame) {
             pageStarted(url.toString())
             return false
@@ -92,7 +73,7 @@ class PageBlocker(
         val host = url.host ?: return false
         val document = documents.get()
         val urlString = url.toString()
-        val resourceType = BlockResourceType.infer(urlString, headers)
+        val resourceType = BlockResourceType.of(type)
         ContentBlocking.blockedCategory(host, pageHost, settings, resourceType, urlString) ?: return false
         // A request from the previous document is still blocked, not counted.
         if (document == documents.get() && blocked.add(urlString)) onBlockedCountChange(document, blocked.size)
@@ -136,15 +117,6 @@ class PageBlocker(
     }
 }
 
-/** The page's element-hiding rules, asked by [COSMETIC_SCRIPT] per document. */
-internal class CosmeticBridge(private val blocker: PageBlocker) {
-    @JavascriptInterface
-    fun css(host: String?): String = blocker.cosmeticCSS(host)
-
-    @JavascriptInterface
-    fun runtime(host: String?): String = blocker.cosmeticRuntime(host)
-}
-
 /**
  * Builds one stylesheet per document from the ad list's element rules and
  * inserts each chunk on its own, so a selector the browser rejects costs its
@@ -183,7 +155,7 @@ internal val COSMETIC_SCRIPT = """
         }
         // A page that allows only its own styles (`style-src 'self'`) blocks an
         // inline <style>, but not a stylesheet the app builds. False when the
-        // WebView cannot build one.
+        // engine cannot build one.
         function adopted(chunks) {
           try {
             if (typeof CSSStyleSheet !== 'function' || !document.adoptedStyleSheets) return false;

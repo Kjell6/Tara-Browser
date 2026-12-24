@@ -15,7 +15,7 @@ import org.json.JSONObject
  * order and how much is outstanding. Native only reads the page once, hands
  * back translated strings and runs the menu's state.
  *
- * The parts that touch a WebView or ML Kit live in their own files; this one is
+ * The parts that touch a page view or ML Kit live in their own files; this one is
  * plain Kotlin, so the protocol and the state machine can be tested on the JVM.
  */
 

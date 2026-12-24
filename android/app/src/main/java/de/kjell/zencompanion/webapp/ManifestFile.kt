@@ -1,6 +1,6 @@
 package de.kjell.zencompanion.webapp
 
-import android.webkit.CookieManager
+import de.kjell.zencompanion.engine.Engine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -22,7 +22,7 @@ internal suspend fun loadManifest(pageUrl: String, facts: PageFacts): ManifestFi
     val url = facts.manifestUrl ?: return null
     return withinDeadline(MANIFEST_DEADLINE_MS) {
         download(url, cookies = { hop ->
-            if (facts.manifestCredentials && sameOrigin(hop, pageUrl)) CookieManager.getInstance().getCookie(hop) else null
+            if (facts.manifestCredentials && sameOrigin(hop, pageUrl)) Engine.cookies(hop) else null
         })
     }
 }

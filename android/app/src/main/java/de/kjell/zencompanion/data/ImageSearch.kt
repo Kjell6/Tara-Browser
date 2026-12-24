@@ -2,6 +2,7 @@ package de.kjell.zencompanion.data
 
 import android.content.Context
 import java.util.Base64
+import java.util.UUID
 
 /**
  * The search engines that take a picture instead of words. The others have no
@@ -42,39 +43,19 @@ enum class ImageSearchEngine(
 class ImageSearch(val engine: ImageSearchEngine, private val jpeg: ByteArray) {
     val url: String get() = engine.uploadUrl
 
-    /**
-     * A page that sends the picture as soon as it is read. WebView's `postUrl`
-     * only sends plain form fields, never a file.
-     */
-    fun formPage(): String {
-        val picture = Base64.getEncoder().encodeToString(jpeg)
-        val field = when (engine) {
-            ImageSearchEngine.GOOGLE -> """
-                const bytes = Uint8Array.from(atob(picture), c => c.charCodeAt(0));
-                const files = new DataTransfer();
-                files.items.add(new File([bytes], 'image.jpg', { type: 'image/jpeg' }));
-                field.type = 'file';
-                field.name = 'encoded_image';
-                field.files = files.files;
-            """
+    private val boundary = "----TaraImageSearch" + UUID.randomUUID().toString().replace("-", "")
+
+    val contentType: String get() = "multipart/form-data; boundary=$boundary"
+
+    /** What a browser sends for the engine's own form: the picture in the one field it reads. */
+    fun body(): ByteArray {
+        val (disposition, content) = when (engine) {
+            ImageSearchEngine.GOOGLE ->
+                "form-data; name=\"encoded_image\"; filename=\"image.jpg\"\r\nContent-Type: image/jpeg" to jpeg
             // Bing's page sends the picture as base64 text.
-            ImageSearchEngine.BING -> """
-                field.type = 'hidden';
-                field.name = 'imageBin';
-                field.value = picture;
-            """
-        }.trimIndent()
-        return """
-            <!DOCTYPE html><meta charset="utf-8"><meta name="color-scheme" content="light dark">
-            <form id="search" method="post" enctype="multipart/form-data" action="${url.replace("&", "&amp;")}" hidden></form>
-            <script>
-            const picture = '$picture';
-            const field = document.createElement('input');
-        """.trimIndent() + "\n" + field + "\n" + """
-            const form = document.getElementById('search');
-            form.append(field);
-            form.submit();
-            </script>
-        """.trimIndent()
+            ImageSearchEngine.BING -> "form-data; name=\"imageBin\"" to Base64.getEncoder().encode(jpeg)
+        }
+        return "--$boundary\r\nContent-Disposition: $disposition\r\n\r\n".toByteArray() +
+            content + "\r\n--$boundary--\r\n".toByteArray()
     }
 }

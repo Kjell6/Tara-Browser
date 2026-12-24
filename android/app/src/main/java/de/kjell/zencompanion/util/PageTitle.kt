@@ -6,7 +6,7 @@ import java.net.URI
 /**
  * Port of `PageTitle.swift`. The name stored for a pinned or shared page.
  *
- * Share intents and WebView often report the URL as the title. A browser tab
+ * Share intents and pages often report the URL as the title. A browser tab
  * shows `document.title`, so a string that is only the address is not a title.
  */
 internal object PageTitle {

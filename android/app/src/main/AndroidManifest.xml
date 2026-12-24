@@ -11,7 +11,7 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
-    <!-- Passkeys in browser mode: WebView asks the password manager on behalf of the
+    <!-- Passkeys in browser mode: the browser engine asks the password manager on behalf of the
          page's site. Normal protection, granted at install (Android 14+). -->
     <uses-permission android:name="android.permission.CREDENTIAL_MANAGER_SET_ORIGIN" />
     <!-- Keeps a page's sound and a fullscreen video running when the reader leaves

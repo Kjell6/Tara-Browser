@@ -1,7 +1,7 @@
 /* Source: scripts/page-translation in the Z-Sync repository.
    Do not edit this copy. */
 /*
- * Shared page translation script for Z-Sync.
+ * Shared page translation script for Tara Browser.
  *
  * Collects sentence-level text and attribute values from a web page, writes
  * translations back in place, restores the originals, and decides on its own
@@ -2123,8 +2123,9 @@
         webkit.messageHandlers.zTranslate.postMessage(message);
         return;
       }
-      if (window.zTranslate && typeof window.zTranslate.postMessage === "function") {
-        window.zTranslate.postMessage(JSON.stringify(message));
+      // Android runs this file as a function that is handed the bridge.
+      if (typeof zTranslate === "object" && typeof zTranslate.postMessage === "function") {
+        zTranslate.postMessage(JSON.stringify(message));
       }
     } catch (error) {
       // No bridge on this page; nothing to report to.

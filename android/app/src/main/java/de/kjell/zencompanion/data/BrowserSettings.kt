@@ -1,6 +1,7 @@
 package de.kjell.zencompanion.data
 
 import android.content.Context
+import de.kjell.zencompanion.engine.Engine
 
 /**
  * How a tab captured by the share target or the mini browser is saved into
@@ -334,8 +335,7 @@ object BrowserSettings {
 
     /**
      * Whether pages may use passkeys through the phone's password manager; off
-     * when never chosen. Read when a page's WebView is created, so a change
-     * reaches pages opened afterwards.
+     * when never chosen. A change reaches every page with its next load.
      */
     fun getBrowserPasskeys(context: Context): Boolean =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -346,6 +346,7 @@ object BrowserSettings {
             .edit()
             .putBoolean(KEY_BROWSER_PASSKEYS, enabled)
             .apply()
+        Engine.passkeysChanged(enabled)
     }
 
     /**

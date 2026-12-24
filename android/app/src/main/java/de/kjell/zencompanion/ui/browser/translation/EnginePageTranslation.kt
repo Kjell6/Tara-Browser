@@ -2,8 +2,8 @@ package de.kjell.zencompanion.ui.browser.translation
 
 import android.content.Context
 import android.os.SystemClock
-import android.webkit.WebView
 import de.kjell.zencompanion.data.SiteTranslationRule
+import de.kjell.zencompanion.engine.PageView
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -13,6 +13,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
+
+/** The page script's `zTranslate`, through which it asks for text. */
+internal const val TRANSLATION_BRIDGE_NAME = "zTranslate"
 
 /** How long one script call may take before the page is taken for gone. */
 private const val ScriptTimeoutMs = 5_000L
@@ -73,14 +76,11 @@ internal class PageTitleReports(private val onPageTitle: (String) -> Unit) {
  * already there, so a page translated twice after "Show original" keeps its own
  * ids. Page text is written in as JSON that the script parses, never as code.
  */
-class WebViewPageTranslationScripting(
-    private val webView: () -> WebView?,
+class EnginePageTranslationScripting(
+    private val pageView: () -> PageView?,
     private val source: () -> String?,
     /**
-     * The page's title as it stands after a write or an undo. The page script
-     * sets `document.title`, and `WebChromeClient` only reports a title while
-     * the document loads, so the bar would otherwise keep the title the page
-     * had before it was translated. Nil when nothing changed.
+     * The page's title as it stands after a write or an undo, for the bar.
      */
     onPageTitle: (String) -> Unit = {},
 ) : PageTranslationScripting {
@@ -91,7 +91,7 @@ class WebViewPageTranslationScripting(
     override suspend fun prepare(): PageTranslationPrepared {
         val view = view("No page to translate.")
         val script = source() ?: throw IllegalStateException("The page translation script is missing.")
-        view.evaluate(script)
+        view.evaluate(script, bridges = listOf(TRANSLATION_BRIDGE_NAME))
         val json = view.evaluateJson("window.__zTranslate.prepare()")
             ?: throw IllegalStateException("The page did not answer.")
         return parsePageTranslationPrepared(json)
@@ -114,7 +114,7 @@ class WebViewPageTranslationScripting(
         items: List<Pair<Int, String?>>,
     ): Int {
         if (items.isEmpty()) return 0
-        val view = webView() ?: return 0
+        val view = pageView() ?: return 0
         val payload = JSONArray().apply {
             items.forEach { (index, text) ->
                 put(JSONArray().put(index).put(text ?: JSONObject.NULL))
@@ -147,7 +147,7 @@ class WebViewPageTranslationScripting(
      * script: both answer 0 and leave their run lazy.
      */
     override suspend fun eager(): Int {
-        val view = webView() ?: return 0
+        val view = pageView() ?: return 0
         val raw = view.evaluate(
             "window.__zTranslate && window.__zTranslate.eager ? window.__zTranslate.eager() : 0",
         ) ?: return 0
@@ -174,10 +174,9 @@ class WebViewPageTranslationScripting(
 
     /**
      * Reads the title the script just wrote. `document.title` answers in the
-     * same round trip that wrote it, where the WebView's own title callback
-     * never comes once the document has finished loading.
+     * same round trip that wrote it.
      */
-    private suspend fun reportTitle(view: WebView) {
+    private suspend fun reportTitle(view: PageView) {
         val since = titles.generation
         val raw = view.evaluate("document.title") ?: return
         val title = runCatching { JSONTokener(raw).nextValue() as? String }.getOrNull() ?: return
@@ -186,23 +185,24 @@ class WebViewPageTranslationScripting(
 
     override fun documentChanged() = titles.documentChanged()
 
-    private fun view(missing: String): WebView =
-        webView() ?: throw IllegalStateException(missing)
+    private fun view(missing: String): PageView =
+        pageView() ?: throw IllegalStateException(missing)
 
     /**
      * Runs [script] in the page and returns its answer, or null when it did not
      * come within [timeoutMs]. Null [timeoutMs] waits for as long as the page
      * takes; the call is then only cut off with its run.
      */
-    private suspend fun WebView.evaluate(script: String, timeoutMs: Long? = ScriptTimeoutMs): String? {
+    private suspend fun PageView.evaluate(
+        script: String,
+        timeoutMs: Long? = ScriptTimeoutMs,
+        bridges: List<String> = emptyList(),
+    ): String? {
         val call: suspend () -> String? = {
             withContext(Dispatchers.Main.immediate) {
                 suspendCancellableCoroutine { continuation ->
-                    post {
-                        if (!continuation.isActive) return@post
-                        evaluateJavascript(script) { value ->
-                            if (continuation.isActive) continuation.resume(value)
-                        }
+                    evaluateJavascript(script, bridges) { value ->
+                        if (continuation.isActive) continuation.resume(value)
                     }
                 }
             }
@@ -216,7 +216,7 @@ class WebViewPageTranslationScripting(
      * a page that answers something else is not taken for a page that did not
      * answer at all.
      */
-    private suspend fun WebView.evaluateJson(call: String): String? {
+    private suspend fun PageView.evaluateJson(call: String): String? {
         val raw = evaluate("JSON.stringify($call)") ?: return null
         return JSONTokener(raw).nextValue() as? String
     }
@@ -234,7 +234,7 @@ class PageTranslationFactory(private val context: Context) {
 
     fun translator(
         scope: CoroutineScope,
-        webView: () -> WebView?,
+        pageView: () -> PageView?,
         onPageTitle: (String) -> Unit = {},
         isActive: () -> Boolean = { true },
         isVisible: () -> Boolean = { true },
@@ -245,7 +245,7 @@ class PageTranslationFactory(private val context: Context) {
     ): PageTranslator =
         PageTranslator(
             scope = scope,
-            scripting = WebViewPageTranslationScripting(webView, { PageTranslationScript.load(context) }, onPageTitle),
+            scripting = EnginePageTranslationScripting(pageView, { PageTranslationScript.load(context) }, onPageTitle),
             translatorFor = mlKit::translator,
             packs = mlKit.packs,
             detecting = mlKit.detecting,

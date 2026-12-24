@@ -1,0 +1,446 @@
+/**
+ * The browser process's side of the app's pages: which scripts a page gets,
+ * what they say back, which requests load, and what a page's window asked for.
+ * The Kotlin side is `engine/PageView.kt` and `engine/Engine.kt`.
+ *
+ * Every GeckoSession has a chrome window of its own with an event dispatcher
+ * that reaches its Java object. Everything about one page goes through that.
+ */
+import { EventDispatcher } from "resource://gre/modules/Messaging.sys.mjs";
+import { GeckoViewPermissionProcessParent } from "resource:///actors/GeckoViewPermissionProcessParent.sys.mjs";
+
+const ACTOR = "TaraPage";
+const BASE = "resource://android/assets/gecko/";
+
+/** Chrome window -> { scripts, filters, zoom, scheme } of the page in it. */
+const pages = new WeakMap();
+
+const shared = () => Services.ppmm.sharedData;
+
+function browserOf(window) {
+  return window.browser || window.document.querySelector("browser");
+}
+
+function dispatcherOf(window) {
+  return window?.WindowEventDispatcher;
+}
+
+/** Hands a page's script list to the processes its documents run in. */
+function publish(window) {
+  const page = pages.get(window);
+  const id = browserOf(window)?.browsingContext?.browserId;
+  if (!page || !id) {
+    return;
+  }
+  if (page.publishedId && page.publishedId !== id) {
+    shared().delete(`tara:page:${page.publishedId}`);
+  }
+  page.publishedId = id;
+  shared().set(`tara:page:${id}`, {
+    scripts: page.scripts,
+  });
+  shared().flush();
+}
+
+/** The page's zoom and light or dark look, which belong to its document's place. */
+function applyLook(window) {
+  const page = pages.get(window);
+  const context = browserOf(window)?.browsingContext;
+  if (!page || !context) {
+    return;
+  }
+  if (page.zoom && context.fullZoom !== page.zoom) {
+    context.fullZoom = page.zoom;
+  }
+  if (page.scheme && context.prefersColorSchemeOverride !== page.scheme) {
+    context.prefersColorSchemeOverride = page.scheme;
+  }
+}
+
+/** Sends a finished form with the page, as if its own site had. */
+function post(window, { url, type, body }) {
+  const bytes = Cc["@mozilla.org/io/string-input-stream;1"].createInstance(
+    Ci.nsIStringInputStream
+  );
+  bytes.setByteStringData(atob(body));
+  const data = Cc["@mozilla.org/network/mime-input-stream;1"].createInstance(
+    Ci.nsIMIMEInputStream
+  );
+  data.addHeader("Content-Type", type);
+  data.setData(bytes);
+  browserOf(window).browsingContext.loadURI(Services.io.newURI(url), {
+    triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
+    postData: data,
+  });
+}
+
+/** The `Cookie` header the engine would send to an address, from one jar. */
+function cookiesFor({ url, contextId }) {
+  const uri = Services.io.newURI(url);
+  const now = Date.now();
+  const attributes = contextId ? { geckoViewSessionContextId: contextId } : {};
+  return Services.cookies
+    .getCookiesFromHost(uri.host, attributes)
+    .filter(cookie => {
+      const domain = cookie.host.startsWith(".")
+        ? uri.host === cookie.host.slice(1) || uri.host.endsWith(cookie.host)
+        : uri.host === cookie.host;
+      const path = uri.filePath;
+      const under =
+        path === cookie.path ||
+        (path.startsWith(cookie.path) &&
+          (cookie.path.endsWith("/") || path[cookie.path.length] === "/"));
+      return (
+        domain &&
+        under &&
+        (!cookie.isSecure || uri.schemeIs("https")) &&
+        (cookie.isSession || cookie.expiry > now)
+      );
+    })
+    .map(cookie => `${cookie.name}=${cookie.value}`)
+    .join("; ");
+}
+
+/** The longest the engine keeps any cookie. */
+const LASTING_MS = 400 * 24 * 60 * 60 * 1000;
+
+function setCookie(cookie, expiry, attributes = {}) {
+  Services.cookies.add(
+    cookie.host,
+    cookie.path,
+    cookie.name,
+    cookie.value,
+    cookie.isSecure,
+    cookie.isHttpOnly,
+    /* only for this run */ false,
+    Services.cookies.maybeCapExpiry(expiry),
+    attributes,
+    cookie.sameSite,
+    cookie.isSecure ? Ci.nsICookie.SCHEME_HTTPS : Ci.nsICookie.SCHEME_UNSET,
+    /* partitioned */ false
+  );
+}
+
+/**
+ * A cookie "until the browser closes" stays: on a phone the app is closed all
+ * day long without anyone doing it, and each time would be a logout. Private
+ * pages have jars of their own, which go with them.
+ */
+function onCookie(subject) {
+  const change = subject?.QueryInterface?.(Ci.nsICookieNotification);
+  if (
+    change?.action !== Ci.nsICookieNotification.COOKIE_ADDED &&
+    change?.action !== Ci.nsICookieNotification.COOKIE_CHANGED
+  ) {
+    return;
+  }
+  const cookie = change.cookie;
+  const attributes = cookie?.originAttributes;
+  if (
+    !cookie?.isSession ||
+    cookie.isPartitioned ||
+    attributes.geckoViewSessionContextId ||
+    attributes.partitionKey ||
+    attributes.privateBrowsingId
+  ) {
+    return;
+  }
+  setCookie(cookie, Date.now() + LASTING_MS, attributes);
+}
+
+/** Takes over what the browser before this one remembered. */
+function addCookies({ cookies }) {
+  for (const cookie of cookies || []) {
+    try {
+      setCookie(
+        { ...cookie, sameSite: cookie.sameSite < 0 ? Ci.nsICookie.SAMESITE_UNSET : cookie.sameSite },
+        cookie.expiry || Date.now() + LASTING_MS
+      );
+    } catch (e) {
+      // One the engine finds malformed is no reason to lose the others.
+    }
+  }
+}
+
+const overrides = () =>
+  Cc["@mozilla.org/security/certoverride;1"].getService(
+    Ci.nsICertOverrideService
+  );
+
+/** Site -> the certificate its last failed connection showed; the engine keeps it to itself. */
+const refused = new Map();
+
+function onStop(subject) {
+  if (!(subject instanceof Ci.nsIHttpChannel) || Components.isSuccessCode(subject.status)) {
+    return;
+  }
+  const certificate = subject.securityInfo?.serverCert;
+  if (!certificate) {
+    return;
+  }
+  refused.delete(subject.URI.prePath);
+  refused.set(subject.URI.prePath, certificate.getBase64DERString());
+  if (refused.size > 20) {
+    refused.delete(refused.keys().next().value);
+  }
+}
+
+/** Lets one site through with the very certificate the reader accepted. */
+function trustCertificate({ url, contextId, certificate }) {
+  const uri = Services.io.newURI(url);
+  const cert = Cc["@mozilla.org/security/x509certdb;1"]
+    .getService(Ci.nsIX509CertDB)
+    .constructX509FromBase64(certificate);
+  overrides().rememberValidityOverride(
+    uri.asciiHost,
+    uri.port,
+    contextId ? { geckoViewSessionContextId: contextId } : {},
+    cert,
+    /* until the app ends */ true
+  );
+}
+
+function mainActor(window) {
+  const global = browserOf(window)?.browsingContext?.currentWindowGlobal;
+  return global?.getActor(ACTOR);
+}
+
+/** One session's window: what the app asks of it. */
+class PageListener {
+  constructor(window) {
+    this.window = window;
+  }
+
+  async onEvent(event, data, callback) {
+    const { window } = this;
+    try {
+      switch (event) {
+        case "Tara:Scripts": {
+          const page = pages.get(window);
+          page.scripts = data.scripts || [];
+          page.filters = !!data.filters;
+          publish(window);
+          callback?.onSuccess(true);
+          break;
+        }
+        case "Tara:Evaluate": {
+          const actor = mainActor(window);
+          if (!actor) {
+            callback?.onSuccess(null);
+            return;
+          }
+          callback?.onSuccess(
+            await actor.sendQuery("Evaluate", {
+              code: data.code,
+              bridges: data.bridges || [],
+            })
+          );
+          break;
+        }
+        case "Tara:Look": {
+          const page = pages.get(window);
+          page.zoom = data.zoom;
+          page.scheme = data.scheme;
+          applyLook(window);
+          callback?.onSuccess(true);
+          break;
+        }
+        case "Tara:Post":
+          post(window, data);
+          callback?.onSuccess(true);
+          break;
+      }
+    } catch (e) {
+      // A document that goes away mid-question has no answer to give.
+      if (event !== "Tara:Evaluate") {
+        console.error("Tara:", event, e);
+      }
+      callback?.onSuccess(null);
+    }
+  }
+}
+
+function adopt(window) {
+  if (pages.has(window)) {
+    return;
+  }
+  pages.set(window, { scripts: [], filters: false, zoom: 0, scheme: "" });
+  dispatcherOf(window).registerListener(new PageListener(window), [
+    "Tara:Scripts",
+    "Tara:Evaluate",
+    "Tara:Look",
+    "Tara:Post",
+  ]);
+  watchWindows(window);
+  // The page moved to another process: its place there starts out plain.
+  window.addEventListener("DidChangeBrowserRemoteness", () => {
+    publish(window);
+    applyLook(window);
+  }, true);
+  window.addEventListener(
+    "unload",
+    () => {
+      const id = pages.get(window)?.publishedId;
+      if (id) {
+        shared().delete(`tara:page:${id}`);
+      }
+      pages.delete(window);
+    },
+    { once: true }
+  );
+}
+
+/**
+ * A window a page asks for reaches the app with its address alone. Whether the
+ * reader's tap opened it is said here, just before.
+ */
+function watchWindows(window) {
+  const target = window.browserDOMWindow;
+  if (!target) {
+    return;
+  }
+  const report = (uri, info) => {
+    dispatcherOf(window).sendRequest("Tara:WindowAsked", {
+      uri: uri ? uri.displaySpec : "",
+      gesture: !!info?.hasValidUserGestureActivation,
+    });
+  };
+  // The engine's own object cannot be changed, so one of ours stands before it.
+  window.browserDOMWindow = {
+    QueryInterface: ChromeUtils.generateQI(["nsIBrowserDOMWindow"]),
+    createContentWindow(uri, info, where, ...rest) {
+      report(uri, info);
+      return target.createContentWindow(uri, info, where, ...rest);
+    },
+    openURI(uri, info, where, ...rest) {
+      report(uri, info);
+      return target.openURI(uri, info, where, ...rest);
+    },
+    createContentWindowInFrame(uri, params, where, ...rest) {
+      report(uri, params?.openWindowInfo);
+      return target.createContentWindowInFrame(uri, params, where, ...rest);
+    },
+    openURIInFrame(uri, params, where, ...rest) {
+      report(uri, params?.openWindowInfo);
+      return target.openURIInFrame(uri, params, where, ...rest);
+    },
+    canClose: () => target.canClose(),
+  };
+}
+
+/** Every request a page makes, asked of the app before it leaves. */
+function onRequest(subject) {
+  if (!(subject instanceof Ci.nsIHttpChannel)) {
+    return;
+  }
+  const channel = ChannelWrapper.get(subject);
+  // After a redirect the wrapper still speaks for the request before it.
+  if (channel.channel !== subject) {
+    channel.channel = subject;
+  }
+  const window = channel.browserElement?.documentGlobal;
+  if (!window || !pages.get(window)?.filters) {
+    return;
+  }
+  channel.suspend("Tara");
+  dispatcherOf(window)
+    .sendRequestForResult("Tara:Request", {
+      url: channel.finalURL,
+      type: channel.type,
+      method: channel.method,
+    })
+    .then(
+      answer => {
+        // Before it goes on, or the request would still leave.
+        try {
+          if (answer === "block") {
+            channel.cancel(
+              Cr.NS_ERROR_ABORT,
+              Ci.nsILoadInfo.BLOCKING_REASON_EXTENSION_WEBREQUEST
+            );
+          } else if (answer?.startsWith("stand-in ")) {
+            channel.channel.transparentRedirectTo(
+              Services.io.newURI(answer.slice("stand-in ".length))
+            );
+          } else if (answer) {
+            channel.redirectTo(Services.io.newURI(answer));
+          }
+        } finally {
+          channel.resume();
+        }
+      },
+      () => channel.resume()
+    )
+    .catch(e => console.error("Tara: request", e));
+}
+
+/**
+ * The app keeps every site's answer itself, private pages apart, and asks
+ * again when it changes. An answer the engine remembered would outlive that.
+ */
+function onPermission(subject, topic, change) {
+  const permission = subject?.QueryInterface?.(Ci.nsIPermission);
+  if (change === "added" && ASKED_BY_APP.has(permission?.type)) {
+    Services.perms.removePermission(permission);
+  }
+}
+const ASKED_BY_APP = new Set(["geolocation", "desktop-notification"]);
+
+const COMMANDS = {
+  /** A script's text, once for all pages; a page's list names it by its key. */
+  "Tara:Code"({ key, code }) {
+    shared().set(`tara:code:${key}`, code);
+    shared().flush();
+  },
+  "Tara:Cookies": cookiesFor,
+  "Tara:AddCookies": addCookies,
+  "Tara:RefusedCertificate": ({ url }) => refused.get(Services.io.newURI(url).prePath),
+  "Tara:TrustCertificate": trustCertificate,
+  "Tara:ForgetCertificates": () => overrides().clearAllOverrides(),
+};
+
+export const TaraEngine = {
+  started: false,
+
+  start() {
+    if (!this.started) {
+      this.started = true;
+      ChromeUtils.registerWindowActor(ACTOR, {
+        parent: { esModuleURI: BASE + "TaraPageParent.sys.mjs" },
+        child: {
+          esModuleURI: BASE + "TaraPageChild.sys.mjs",
+          events: { DOMDocElementInserted: {} },
+        },
+        allFrames: true,
+        messageManagerGroups: ["browsers"],
+        safeForUntrustedWebProcess: true,
+      });
+      EventDispatcher.instance.registerListener(this, Object.keys(COMMANDS));
+      Services.obs.addObserver(onPermission, "perm-changed");
+      // The engine would ask the system for the camera before anyone asked the
+      // reader about the site, and on whichever page opened last. The app asks
+      // both in its own order once the site's question comes.
+      GeckoViewPermissionProcessParent.prototype.askDevicePermission =
+        async () => {};
+      Services.obs.addObserver(adopt, "geckoview-window-created");
+      for (const window of Services.wm.getEnumerator("navigator:geckoview")) {
+        adopt(window);
+      }
+      Services.obs.addObserver(onRequest, "http-on-modify-request");
+      Services.obs.addObserver(onStop, "http-on-stop-request");
+      Services.obs.addObserver(onCookie, "cookie-changed");
+    }
+    EventDispatcher.instance.sendRequest("Tara:Ready", {});
+  },
+
+  onEvent(event, data, callback) {
+    try {
+      // Not inside the call: without a callback it would never be worked out.
+      const answer = COMMANDS[event](data || {}) ?? null;
+      callback?.onSuccess(answer);
+    } catch (e) {
+      console.error("Tara:", event, e);
+      callback?.onError(String(e));
+    }
+  },
+};

@@ -7,6 +7,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import de.kjell.zencompanion.engine.Engine
 import android.util.Rational
 import androidx.activity.compose.BackHandler
 import androidx.fragment.app.FragmentActivity
@@ -131,6 +132,9 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         StoreScreenshots.prepare(applicationContext, intent)
+        // It gets ready on threads of its own while the app draws its first
+        // screen, so the first page need not wait for it.
+        Engine.runtime(applicationContext)
         PrivateTabLock.load(applicationContext)
         appViewModel = ViewModelProvider(this, AppViewModel.Factory(applicationContext))
             .get(AppViewModel::class.java)
@@ -534,11 +538,6 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
                         // The browser is never left now: a pin still waiting to
                         // save goes through even if the process ends here.
                         pages.saveStayingPages()
-                        // The system may end the app while it is away. A
-                        // sign-in a page made after it finished loading (a
-                        // cookie set by script) would otherwise wait for the
-                        // web view's own write and could be lost.
-                        android.webkit.CookieManager.getInstance().flush()
                     }
                 else -> Unit
             }
@@ -890,7 +889,7 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
                         // The preview becomes a page of its own beside this
                         // one. The page loads the link again, so it takes the
                         // preview's spot along, as Open here does.
-                        val previewView = peek.webView
+                        val previewView = peek.pageView
                         peekScope.launch {
                             val handover = previewView?.let { ScrollHandover.anchor(it) }
                             // Another preview may have come up meanwhile: this
@@ -924,7 +923,7 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
                         // so nothing seems to reload.
                         // Where the reader is in the preview, asked before
                         // anything moves: the page opens there, not at the top.
-                        val previewView = peek.webView
+                        val previewView = peek.pageView
                         val anchor = previewView?.let { view ->
                             peekScope.async { ScrollHandover.anchor(view) }
                         }
@@ -945,7 +944,7 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
                                 if (pages.peek !== cover) return@launch
                                 // The page takes the preview's spot before the
                                 // card lets go, so the dissolve shows no jump.
-                                val view = opener.webView
+                                val view = opener.pageView
                                 val handOver = handover != null && view != null &&
                                     opener.viewModel.state.value.pageError == null
                                 if (handOver) ScrollHandover.apply(view!!, handover!!)
@@ -956,7 +955,7 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
                                 // Once the page has finished and late content
                                 // laid out, settle once more, unless the reader
                                 // has scrolled on since.
-                                val setY = view!!.scrollY
+                                val setY = view!!.pageScrollY
                                 val waitStart = android.os.SystemClock.elapsedRealtime()
                                 while (opener.viewModel.state.value.isLoading &&
                                     android.os.SystemClock.elapsedRealtime() - waitStart < 8000
@@ -964,7 +963,7 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
                                     delay(50)
                                 }
                                 delay(150)
-                                if (opener.webView === view && view.scrollY == setY &&
+                                if (opener.pageView === view && view.pageScrollY == setY &&
                                     opener.viewModel.state.value.pageError == null
                                 ) {
                                     ScrollHandover.apply(view, handover!!)
@@ -1198,7 +1197,7 @@ private suspend fun carryReadingSpot(
     while (android.os.SystemClock.elapsedRealtime() - start < 8000) {
         val state = page.viewModel.state.value
         if (state.pageError != null) return
-        if (page.webView != null && !state.isLoading && state.progress > 0.7f) {
+        if (page.pageView != null && !state.isLoading && state.progress > 0.7f) {
             ready = true
             break
         }
@@ -1207,12 +1206,12 @@ private suspend fun carryReadingSpot(
     // A page that never settled gets no late jump.
     if (!ready) return
     delay(150)
-    val view = page.webView ?: return
+    val view = page.pageView ?: return
     // The reader followed a link meanwhile: the spot belongs to the page
     // before it. A redirect leaves no entry to go back to.
     if (view.canGoBack()) return
     val state = page.viewModel.state.value
-    if (onScreen() && view.scrollY == 0 && state.pageError == null && !state.isLoading) {
+    if (onScreen() && view.pageScrollY == 0 && state.pageError == null && !state.isLoading) {
         ScrollHandover.apply(view, handover)
     }
 }

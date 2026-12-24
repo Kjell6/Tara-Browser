@@ -1,6 +1,5 @@
 package de.kjell.zencompanion
 
-import android.webkit.PermissionRequest
 import de.kjell.zencompanion.data.SitePermission
 import de.kjell.zencompanion.data.SitePermissionChoice
 import de.kjell.zencompanion.data.SitePermissionDecision
@@ -11,7 +10,6 @@ import de.kjell.zencompanion.data.sitePermissionDecision
 import de.kjell.zencompanion.ui.browser.BrowserDownload
 import de.kjell.zencompanion.ui.browser.BrowserPrompt
 import de.kjell.zencompanion.ui.browser.announcedDownloadName
-import de.kjell.zencompanion.ui.browser.grantableResources
 import de.kjell.zencompanion.ui.browser.isPageLocalDownload
 import de.kjell.zencompanion.ui.browser.isWebDownload
 import de.kjell.zencompanion.ui.browser.nameWithExtension
@@ -23,7 +21,6 @@ import de.kjell.zencompanion.ui.browser.safeDownloadName
 import de.kjell.zencompanion.ui.browser.sitePermissionsFor
 import de.kjell.zencompanion.ui.screens.systemAccessGranted
 import de.kjell.zencompanion.ui.screens.waitingAnswer
-import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -147,18 +144,12 @@ class BrowserPageRequestsTests {
     }
 
     @Test
-    fun onlyCameraAndMicrophoneCanBeGranted() {
-        val resources = arrayOf(
-            PermissionRequest.RESOURCE_VIDEO_CAPTURE,
-            PermissionRequest.RESOURCE_AUDIO_CAPTURE,
-            PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID,
+    fun aPageIsAskedAboutExactlyWhatItWants() {
+        assertEquals(
+            listOf(SitePermission.CAMERA, SitePermission.MICROPHONE),
+            sitePermissionsFor(camera = true, microphone = true),
         )
-        assertEquals(listOf(SitePermission.CAMERA, SitePermission.MICROPHONE), sitePermissionsFor(resources))
-        assertArrayEquals(
-            arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE, PermissionRequest.RESOURCE_AUDIO_CAPTURE),
-            grantableResources(resources),
-        )
-        assertTrue(sitePermissionsFor(arrayOf(PermissionRequest.RESOURCE_MIDI_SYSEX)).isEmpty())
+        assertEquals(listOf(SitePermission.MICROPHONE), sitePermissionsFor(camera = false, microphone = true))
     }
 
     @Test

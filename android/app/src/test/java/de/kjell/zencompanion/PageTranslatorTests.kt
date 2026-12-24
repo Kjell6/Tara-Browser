@@ -39,7 +39,7 @@ import org.junit.Test
 
 /**
  * The translation state machine on its own: a fake page script, a fake engine,
- * fake language packs and a fake detector. The WebView and ML Kit sit behind
+ * fake language packs and a fake detector. The page view and ML Kit sit behind
  * the interfaces, so nothing of either is needed here.
  */
 @OptIn(ExperimentalCoroutinesApi::class)

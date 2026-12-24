@@ -127,7 +127,7 @@ private fun performSplitHaptic(context: android.content.Context, kind: SplitHapt
  * them. It fills its parent and knows nothing of the browser.
  *
  * Panes are keyed by [firstId]/[secondId] so that a swap moves each pane's
- * content (a live WebView) to its new side without recreating it. While the
+ * content (a live page view) to its new side without recreating it. While the
  * handle is dragged [SplitPaneParams.contentSize] stays at the page's stable
  * layout size and changes only once on release; the pane itself is clipped to
  * the moving frame.

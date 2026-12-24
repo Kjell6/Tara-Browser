@@ -32,50 +32,18 @@ enum class BlockResourceType(val mask: Int) {
             else -> null
         }
 
-        /**
-         * Infers the request's resource type from WebView headers and URL path
-         * extension. Returns null when the type cannot be determined.
-         */
-        fun infer(url: String, headers: Map<String, String>): BlockResourceType? {
-            var dest: String? = null
-            var accept: String? = null
-            for ((k, v) in headers) {
-                when {
-                    k.equals("Sec-Fetch-Dest", ignoreCase = true) -> dest = v.lowercase()
-                    k.equals("Accept", ignoreCase = true) -> accept = v.lowercase()
-                }
-            }
-            when (dest) {
-                "script", "worker", "sharedworker", "serviceworker" -> return SCRIPT
-                "image" -> return IMAGE
-                "style" -> return STYLESHEET
-                "iframe", "frame", "fencedframe" -> return SUBDOCUMENT
-                "audio", "video", "track" -> return MEDIA
-                "font" -> return FONT
-                "empty" -> return XMLHTTPREQUEST
-                "object", "embed" -> return OTHER
-            }
-            if (accept != null) {
-                when {
-                    accept.startsWith("text/css") -> return STYLESHEET
-                    accept.startsWith("image/") -> return IMAGE
-                    accept.startsWith("text/html") -> return SUBDOCUMENT
-                    accept.startsWith("font/") || "application/font" in accept -> return FONT
-                    accept.startsWith("audio/") || accept.startsWith("video/") -> return MEDIA
-                }
-            }
-            val path = url.substringBefore('?').substringBefore('#')
-            val dot = path.lastIndexOf('.')
-            if (dot > path.lastIndexOf('/')) {
-                when (path.substring(dot + 1).lowercase()) {
-                    "js", "mjs" -> return SCRIPT
-                    "css" -> return STYLESHEET
-                    "png", "jpg", "jpeg", "gif", "webp", "svg", "ico", "avif" -> return IMAGE
-                    "woff", "woff2", "ttf", "otf", "eot" -> return FONT
-                    "mp4", "webm", "m3u8", "mp3", "ogg" -> return MEDIA
-                }
-            }
-            return null
+        /** The type behind the engine's own name for a request's kind; null when it says nothing. */
+        fun of(engineType: String): BlockResourceType? = when (engineType) {
+            "script" -> SCRIPT
+            "image", "imageset" -> IMAGE
+            "stylesheet" -> STYLESHEET
+            "xmlhttprequest", "json" -> XMLHTTPREQUEST
+            "sub_frame" -> SUBDOCUMENT
+            "media" -> MEDIA
+            "font" -> FONT
+            "ping", "beacon", "csp_report" -> PING
+            "object", "object_subrequest", "websocket" -> OTHER
+            else -> null
         }
     }
 }

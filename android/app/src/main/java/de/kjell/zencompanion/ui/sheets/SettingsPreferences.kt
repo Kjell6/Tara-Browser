@@ -81,7 +81,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.webkit.WebViewFeature
 import com.google.mlkit.nl.translate.TranslateLanguage
 import de.kjell.zencompanion.R
 import de.kjell.zencompanion.ui.components.appShortName
@@ -447,10 +446,6 @@ internal fun SettingsGlobalBody(
 ) {
     val context = LocalContext.current
     var confirmClearData by remember { mutableStateOf(false) }
-    // A WebView that cannot hear the page script has nothing to translate.
-    val canTranslate = remember {
-        WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
-    }
     if (confirmClearData) {
         AlertDialog(
             onDismissRequest = { confirmClearData = false },
@@ -512,13 +507,9 @@ internal fun SettingsGlobalBody(
             }
         }
 
-        // Offered only where the page script can be heard; elsewhere the rows
-        // would name a thing no page can do.
-        if (canTranslate) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SettingsSectionLabel(stringResource(R.string.settings_translation))
-                SettingsTranslationBody()
-            }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SettingsSectionLabel(stringResource(R.string.settings_translation))
+            SettingsTranslationBody()
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
