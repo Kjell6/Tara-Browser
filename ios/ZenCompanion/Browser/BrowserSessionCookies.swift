@@ -132,6 +132,19 @@ enum SessionCookieArchive {
     static func key(_ cookie: HTTPCookie) -> String {
         "\(cookie.domain)\n\(cookie.path)\n\(cookie.name)"
     }
+
+    /// Everything of the cookies a site could tell apart, in an order of its
+    /// own: equal for two snapshots that would restore the same.
+    static func contents(_ cookies: [HTTPCookie]) -> Set<[String]> {
+        Set(cookies.map { cookie in
+            [
+                key(cookie), cookie.value, String(cookie.version),
+                String(cookie.isSecure), String(cookie.isHTTPOnly),
+                cookie.sameSitePolicy?.rawValue ?? "",
+                cookie.portList?.map(\.stringValue).joined(separator: ",") ?? "",
+            ]
+        })
+    }
 }
 
 /// Carries the default store's session cookies across a launch: they are put
@@ -188,6 +201,8 @@ final class BrowserSessionCookies: NSObject, WKHTTPCookieStoreObserver {
     /// Bumped by `clear()`: a checkpoint that started before it drops its result.
     private var revision = 0
     private var checkpointRun = 0
+    /// What the vault holds as far as this run wrote it; nil when unknown.
+    private var saved: Set<[String]>?
 
     init(store: WKWebsiteDataStore, vault: BrowserSessionCookieVault) {
         self.store = store
@@ -224,9 +239,7 @@ final class BrowserSessionCookies: NSObject, WKHTTPCookieStoreObserver {
                 let presentKeys = Set(present.map(SessionCookieArchive.key))
                 // A cookie WebKit already has is newer than the checkpoint and
                 // stays: replaying the old value would undo a sign-out.
-                for cookie in saved where !presentKeys.contains(SessionCookieArchive.key(cookie)) {
-                    await store.httpCookieStore.put(cookie)
-                }
+                await store.httpCookieStore.put(saved.filter { !presentKeys.contains(SessionCookieArchive.key($0)) })
             }
         } catch {
             Self.log.error("Session cookie restore unavailable: \(String(describing: error), privacy: .public)")
@@ -281,6 +294,11 @@ final class BrowserSessionCookies: NSObject, WKHTTPCookieStoreObserver {
         // sign-out to save over the fresh start that follows it.
         guard requested == revision, !isClearing else { return }
         let session = cookies.filter(\.isSessionOnly)
+        // Most changes are to cookies with an expiry, which WebKit keeps
+        // itself: the Keychain is only asked when a kept one is different.
+        let contents = SessionCookieArchive.contents(session)
+        guard contents != saved else { return }
+        saved = nil
         do {
             if session.isEmpty {
                 try vault.delete()
@@ -289,6 +307,7 @@ final class BrowserSessionCookies: NSObject, WKHTTPCookieStoreObserver {
                 // reader out must disappear from the backup as well.
                 try vault.write(try SessionCookieArchive.encode(session))
             }
+            saved = contents
         } catch {
             Self.log.error("Session cookie checkpoint unavailable: \(String(describing: error), privacy: .public)")
         }
@@ -304,6 +323,7 @@ final class BrowserSessionCookies: NSObject, WKHTTPCookieStoreObserver {
         scheduledCheckpoint = nil
         if let restoreTask { await restoreTask.value }
         if let checkpointTask { await checkpointTask.value }
+        saved = nil
         do {
             try vault.delete()
         } catch {
@@ -325,9 +345,18 @@ extension WKHTTPCookieStore {
         }
     }
 
-    fileprivate func put(_ cookie: HTTPCookie) async {
+    /// All of them asked for at once: the first page waits for this, and one
+    /// round trip after the other adds up.
+    fileprivate func put(_ cookies: [HTTPCookie]) async {
+        guard !cookies.isEmpty else { return }
         await withCheckedContinuation { continuation in
-            setCookie(cookie) { continuation.resume() }
+            var left = cookies.count
+            for cookie in cookies {
+                setCookie(cookie) {
+                    left -= 1
+                    if left == 0 { continuation.resume() }
+                }
+            }
         }
     }
 }
