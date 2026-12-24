@@ -100,7 +100,10 @@ enum BrowserGeolocation {
           if (!watches[id]) return;
           request(options).then(function (reply) {
             if (!watches[id]) return;
-            if (deliver(reply, success, error)) setTimeout(tick, WATCH_INTERVAL_MS);
+            // No position right now (a tunnel, a lift) is told to the page, and
+            // the watch goes on; only a refusal ends it.
+            var refused = !reply || reply.code === 1;
+            if (deliver(reply, success, error) || !refused) setTimeout(tick, WATCH_INTERVAL_MS);
             else delete watches[id];
           }, function () {
             if (!watches[id]) return;

@@ -443,9 +443,18 @@ final class ContentBlocker {
     /// that finishes late cannot replace newer rules or clean them up.
     @ObservationIgnored private var loadGeneration = 0
     @ObservationIgnored private var foregroundObserver: NSObjectProtocol?
+    @ObservationIgnored private let openPages = NSHashTable<MiniBrowserModel>.weakObjects()
 
     init(preferences: PreferencesStoring = AppServices.preferences) {
         self.preferences = preferences
+    }
+
+    /// A page that has its web view, told when the lists change.
+    func follow(_ page: MiniBrowserModel) { openPages.add(page) }
+
+    /// A page opened while the lists were still loading got none of them.
+    private func tellOpenPages() {
+        for page in openPages.allObjects { page.blockingListsDidLoad() }
     }
 
     func start() {
@@ -536,6 +545,7 @@ final class ContentBlocker {
         }
         // `loadLists` may have finished first; its lists are newer.
         if ruleLists.isEmpty { ruleLists = restored }
+        tellOpenPages()
         // Checked after the look-up: a load may publish while it runs.
         // Rules from a list that is no longer selected stay unused.
         // The sources' first line names the stylesheet they describe. Without
@@ -559,6 +569,7 @@ final class ContentBlocker {
            stillSelected() {
             cosmeticRuleList = ruleList
             cosmeticSources = sources
+            tellOpenPages()
         }
     }
 
@@ -768,6 +779,7 @@ final class ContentBlocker {
             preferences.remove(Keys.compiledCosmeticSources, scope: .standard)
         }
         needsCompile = compileFailed
+        tellOpenPages()
         // Old versions go only once the new ones are in use, so a failed
         // compile leaves the previous rules active and on disk.
         var keeping = Set(ruleLists.values.flatMap { $0.compactMap(\.identifier) })

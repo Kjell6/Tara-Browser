@@ -1,7 +1,6 @@
 package de.kjell.zencompanion.util
 
 import org.json.JSONArray
-import java.net.URI
 
 /**
  * Port of `PageTitle.swift`. The name stored for a pinned or shared page.
@@ -100,7 +99,7 @@ internal object PageTitle {
     }
 
     private fun isAbsoluteHttp(value: String): Boolean {
-        val uri = runCatching { URI(value) }.getOrNull() ?: return false
+        val uri = webUri(value) ?: return false
         val scheme = uri.scheme?.lowercase() ?: return false
         return (scheme == "http" || scheme == "https") && !uri.host.isNullOrEmpty()
     }
@@ -118,23 +117,25 @@ internal object PageTitle {
 
     private fun host(url: String?): String? {
         if (url.isNullOrBlank()) return null
-        return runCatching { URI(url.trim()).host }.getOrNull()
+        return webUri(url)?.host
             ?.lowercase()
             ?.takeIf { it.isNotEmpty() }
     }
 
     private fun identity(raw: String): String? {
-        val uri = runCatching { URI(raw.trim()) }.getOrNull() ?: return null
+        val uri = webUri(raw) ?: return null
         val scheme = uri.scheme?.lowercase() ?: return null
         if (scheme != "http" && scheme != "https") return null
         var host = uri.host?.lowercase()?.takeIf { it.isNotEmpty() } ?: return null
         if (host.startsWith("www.")) host = host.removePrefix("www.")
+        // Another port is another server; the scheme's own one goes unsaid.
+        val port = uri.port.takeIf { it != -1 && it != (if (scheme == "https") 443 else 80) }?.let { ":$it" }.orEmpty()
         val path = when (val value = uri.path.orEmpty()) {
             "", "/" -> ""
             else -> value.trimEnd('/').lowercase()
         }
         val query = uri.rawQuery?.takeIf { it.isNotEmpty() }?.let { "?$it" }.orEmpty()
-        return host + path + query
+        return host + port + path + query
     }
 
     private fun socialTitle(html: String): String? {

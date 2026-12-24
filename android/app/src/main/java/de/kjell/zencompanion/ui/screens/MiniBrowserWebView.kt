@@ -74,6 +74,8 @@ import de.kjell.zencompanion.ui.browser.BrowserDownload
 import de.kjell.zencompanion.ui.browser.BrowserPrompt
 import de.kjell.zencompanion.ui.browser.ForceDarkScript
 import de.kjell.zencompanion.ui.browser.blockedResponse
+import de.kjell.zencompanion.ui.browser.COOKIE_BANNER_CLICK_BRIDGE
+import de.kjell.zencompanion.ui.browser.CookieBannerClickBridge
 import de.kjell.zencompanion.ui.browser.COSMETIC_SCRIPT
 import de.kjell.zencompanion.ui.browser.CosmeticBridge
 import de.kjell.zencompanion.ui.browser.MEDIA_BACKGROUND_SCRIPT
@@ -84,6 +86,7 @@ import de.kjell.zencompanion.ui.browser.PlaybackWebView
 import de.kjell.zencompanion.ui.browser.POPUP_WINDOW_SCRIPT
 import de.kjell.zencompanion.ui.browser.PageBlocker
 import de.kjell.zencompanion.ui.browser.PAGE_FILE_BRIDGE
+import de.kjell.zencompanion.ui.browser.PAGE_FILE_NAMES_SCRIPT
 import de.kjell.zencompanion.ui.browser.PageFileRelay
 import de.kjell.zencompanion.ui.browser.PopupBlocking
 import de.kjell.zencompanion.ui.browser.PopupWindowBridge
@@ -101,6 +104,7 @@ import de.kjell.zencompanion.ui.theme.LocalZenColors
 import de.kjell.zencompanion.util.PageTitle
 import java.io.ByteArrayInputStream
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * A page's WebView with everything that belongs to it, so that it can move to
@@ -434,7 +438,9 @@ internal fun MiniBrowserWebView(
             }
             // The page a tapped link is loading. A certificate error reports only
             // its own address, and the WebView may still show the previous page.
-            var mainFrameRequest: String? = null
+            // Also set as a request starts, off the main thread: a submitted form
+            // never comes past `shouldOverrideUrlLoading`.
+            val mainFrameRequest = AtomicReference<String?>(null)
             // HTTPS-only mode: the https:// address loaded in place of an
             // http:// one. A load that fails on it says the site has no HTTPS
             // rather than that it is down.
@@ -460,6 +466,7 @@ internal fun MiniBrowserWebView(
             // belong to it for handing the site to its app.
             var linkTapAt = 0L
             val popupWindows = PopupWindowBridge()
+            val cookieBannerClicks = CookieBannerClickBridge { SystemClock.uptimeMillis() }
             // The window this WebView was made to show, if any. Read before the
             // WebView exists: its window starts loading the moment it is handed over.
             val popup = takePopup()
@@ -594,15 +601,23 @@ internal fun MiniBrowserWebView(
                 // rules and the switches are current without swapping a script.
                 view.addJavascriptInterface(CosmeticBridge(blocker), COSMETIC_BRIDGE_NAME)
                 view.addJavascriptInterface(scrollBridge, SCROLL_BRIDGE_NAME)
+                view.addJavascriptInterface(cookieBannerClicks, COOKIE_BANNER_CLICK_BRIDGE)
                 if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
                     WebViewCompat.addDocumentStartJavaScript(view, POPUP_WINDOW_SCRIPT, setOf("*"))
+                    WebViewCompat.addDocumentStartJavaScript(view, PAGE_FILE_NAMES_SCRIPT, setOf("*"))
                     WebViewCompat.addDocumentStartJavaScript(view, COSMETIC_SCRIPT, setOf("*"))
                 }
             }
             // A link to another app, chosen by a tap. Mail, dialer and messages
             // go at once; every other scheme is named and confirmed first.
             fun openAppNow(uri: Uri) {
-                if (!openURLExternally(ctx, uri)) linkUnavailable()
+                val opened = openURLExternally(ctx, uri) { fallback ->
+                    // The app is missing and the link names a page instead: that
+                    // page belongs in this tab, not in another browser.
+                    AppLoadClock.mark(webView)
+                    webView.loadUrl(fallback)
+                }
+                if (!opened) linkUnavailable()
             }
             fun askForApp(uri: Uri) {
                 externalAppRequested(externalAppLabel(ctx, uri)) { openAppNow(uri) }
@@ -719,8 +734,11 @@ internal fun MiniBrowserWebView(
                         mainFrameFailed = false
                         // A new document cannot still be reading the old one's file.
                         requests.closePageFiles()
+                        // A click from the page before this document is gone.
+                        cookieBannerClicks.forget()
                         // Back and forward can skip the main-frame request.
                         url?.let { blocker.pageStarted(it, isReload = false) }
+                        url?.let(linkCleaner::pageStarted)
                         // Leaving the page shown as the original: this document
                         // started with the script that skipped it, so run the
                         // current one now as well.
@@ -811,6 +829,7 @@ internal fun MiniBrowserWebView(
                     // Runs on a WebView thread for every request the page makes.
                     override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
                         request ?: return null
+                        if (request.isForMainFrame) mainFrameRequest.set(request.url.toString())
                         // A private page without its profile gets nothing,
                         // asked before the cache or the network could answer.
                         if (!canLoad) return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
@@ -907,7 +926,7 @@ internal fun MiniBrowserWebView(
                             }
                         }
                         url ?: return
-                        if (isPageCertificateError(url, listOf(view?.url, mainFrameRequest))) {
+                        if (isPageCertificateError(url, listOf(view?.url, mainFrameRequest.get()))) {
                             // Only the page's own certificate ends its load; a
                             // failed image or script leaves it loading.
                             navigationInFlight = false
@@ -987,7 +1006,7 @@ internal fun MiniBrowserWebView(
 
                     override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                         if (view == null || request == null) return false
-                        if (request.isForMainFrame) mainFrameRequest = request.url.toString()
+                        if (request.isForMainFrame) mainFrameRequest.set(request.url.toString())
                         val action = browserLinkAction(
                             scheme = request.url.scheme,
                             hasGesture = request.hasGesture(),
@@ -1092,6 +1111,8 @@ internal fun MiniBrowserWebView(
                             mimeType,
                             referer = downloadReferrer(this.url, url),
                             cookies = if (isPrivate) PrivateBrowsing.cookies(this) else null,
+                            pageUrl = this.url,
+                            isPrivate = isPrivate,
                         ),
                     )
                 }
@@ -1116,6 +1137,15 @@ internal fun MiniBrowserWebView(
                         message: String?,
                         result: JsResult?,
                     ): Boolean {
+                        // The page is confirming the banner choice the app just
+                        // made: answer it here, so the reader never sees a dialog
+                        // they did not cause. Any other confirm stays theirs.
+                        if (result != null &&
+                            cookieBannerClicks.answersConfirm(ContentBlocking.settings.value.cookieBannerMode)
+                        ) {
+                            result.confirm()
+                            return true
+                        }
                         if (!answerJavaScriptDialogsInline) return super.onJsConfirm(view, url, message, result)
                         result?.cancel()
                         return true
@@ -1173,17 +1203,28 @@ internal fun MiniBrowserWebView(
                             // link's is the image source: its href is asked
                             // for.
                             WebView.HitTestResult.SRC_ANCHOR_TYPE -> hit.extra?.trim()?.takeIf { it.isNotEmpty() }
-                            WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> focusedNodeHref(view)
+                            WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE,
+                            // A phone, mail or map link is a type of its own,
+                            // and its `extra` leaves the scheme out.
+                            WebView.HitTestResult.PHONE_TYPE,
+                            WebView.HitTestResult.EMAIL_TYPE,
+                            WebView.HitTestResult.GEO_TYPE,
+                            -> focusedNodeHref(view)
                             else -> null
                         }
                         // A tapped link is a window the reader asked for, but
                         // only when the window is that very link: a script that
                         // rides a tap to another address is a popup. A typed
                         // `target=_blank` anchor makes no report, so it opens.
-                        val tapped = isUserGesture && (
-                            hit.type == WebView.HitTestResult.SRC_ANCHOR_TYPE ||
-                                hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
-                            )
+                        val tapped = isUserGesture && when (hit.type) {
+                            WebView.HitTestResult.SRC_ANCHOR_TYPE,
+                            WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE,
+                            WebView.HitTestResult.PHONE_TYPE,
+                            WebView.HitTestResult.EMAIL_TYPE,
+                            WebView.HitTestResult.GEO_TYPE,
+                            -> true
+                            else -> false
+                        }
                         val linkTapped = tapped && PopupBlocking.tapOpens(report?.url, anchor)
                         // A page's own window is not refused for having no
                         // tap: the same-site, sized and blank rules keep it, and
@@ -1210,17 +1251,18 @@ internal fun MiniBrowserWebView(
                         // A popup aimed at another app's scheme goes to that app,
                         // never into a window we cannot render. A mail, dialer or
                         // messages scheme goes at once; anything else is confirmed.
-                        if (tapped && hit.type == WebView.HitTestResult.SRC_ANCHOR_TYPE) {
-                            val extra = hit.extra?.trim().orEmpty()
-                            if (extra.isNotEmpty() && !loadsInWebView(extra)) {
-                                val uri = Uri.parse(extra)
+                        if (tapped && anchor != null) {
+                            if (!loadsInWebView(anchor)) {
+                                val uri = Uri.parse(anchor)
                                 val ask = BrowserSettings.askBeforeOpeningApps(ctx)
                                 when (browserLinkAction(uri.scheme, hasGesture = true, isMainFrame = true, askBeforeApps = ask)) {
                                     BrowserLinkAction.OPEN_NOW -> openAppNow(uri)
                                     BrowserLinkAction.ASK -> askForApp(uri)
                                     else -> Unit
                                 }
-                                return true
+                                // No window opens. Promising one without answering
+                                // would hand this one to the page's next popup.
+                                return false
                             }
                         }
                         // A tapped `target=_blank` link to an app's site goes to

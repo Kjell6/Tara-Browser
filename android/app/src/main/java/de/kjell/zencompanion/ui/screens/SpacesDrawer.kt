@@ -123,11 +123,12 @@ object DrawerMotion {
     ): Boolean = overscrollPx >= closeDistancePx || closingVelocityPx >= flickVelocityPx
 
     /** Where the drawer stands with the finger this far from where it rested. */
-    fun progress(restingOpen: Boolean, translationPx: Float, travelPx: Float): Float {
-        if (travelPx <= 0f) return if (restingOpen) 1f else 0f
-        val start = if (restingOpen) 1f else 0f
-        return (start + translationPx / travelPx).coerceIn(0f, 1f)
-    }
+    fun progress(restingOpen: Boolean, translationPx: Float, travelPx: Float): Float =
+        progress(if (restingOpen) 1f else 0f, translationPx, travelPx)
+
+    /** The same for a finger that took over with the drawer at [start], half way when it caught a glide. */
+    fun progress(start: Float, translationPx: Float, travelPx: Float): Float =
+        if (travelPx <= 0f) start else (start + translationPx / travelPx).coerceIn(0f, 1f)
 
     /** Whether the drawer comes to rest open once the finger lets go. */
     fun settlesOpen(restingOpen: Boolean, progress: Float, velocityPx: Float, flickVelocityPx: Float): Boolean {
@@ -161,6 +162,9 @@ class SpacesDrawerState internal constructor(
 ) {
     /** Where a release would take the drawer right now, while a finger moves it. */
     private var releaseOpens: Boolean? = null
+
+    /** Where the drawer stood when the finger took over: half way when it caught a glide. */
+    private var trackingStart = 0f
 
     /**
      * Where the drawer stands, 0 closed to 1 open. A finger writes it in the
@@ -200,11 +204,14 @@ class SpacesDrawerState internal constructor(
     /** Reduced motion: a short ease instead of the spring. */
     var reduceMotion: Boolean = false
 
-    /** The finger is [translationPx] from where the drawer rested, positive toward open. */
+    /** The finger is [translationPx] from where it took the drawer, positive toward open. */
     fun track(translationPx: Float) {
-        if (!isTracking) releaseOpens = isOpen
+        if (!isTracking) {
+            releaseOpens = isOpen
+            trackingStart = progress
+        }
         isTracking = true
-        val target = DrawerMotion.progress(isOpen, translationPx, travelPx)
+        val target = DrawerMotion.progress(trackingStart, translationPx, travelPx)
         val opens = DrawerMotion.settlesOpen(isOpen, target, 0f, flickVelocityPx)
         if (opens != releaseOpens) {
             releaseOpens = opens

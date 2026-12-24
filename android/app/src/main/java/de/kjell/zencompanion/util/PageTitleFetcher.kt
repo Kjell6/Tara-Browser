@@ -17,6 +17,8 @@ internal suspend fun fetchRemotePageTitle(url: String): String? =
 internal object PageTitleFetcher {
     private const val BYTE_LIMIT = 65_536
     private const val TIMEOUT_MS = 4_000
+    /** For the whole fetch: [TIMEOUT_MS] starts over with every read. iOS: 6 s too. */
+    private const val DEADLINE_MS = 6_000L
     private const val MAX_REDIRECTS = 5
 
     /** A browser UA: many sites omit `<title>` for clients that do not look like a browser. */
@@ -25,6 +27,7 @@ internal object PageTitleFetcher {
 
     fun fetch(rawUrl: String): String? {
         var current = rawUrl.trim()
+        val end = System.nanoTime() + DEADLINE_MS * 1_000_000
         repeat(MAX_REDIRECTS) {
             val uri = runCatching { URI(current) }.getOrNull() ?: return null
             val scheme = uri.scheme?.lowercase()
@@ -54,7 +57,8 @@ internal object PageTitleFetcher {
                     val chunk = ByteArray(8_192)
                     while (buffer.size() < BYTE_LIMIT) {
                         val read = stream.read(chunk)
-                        if (read < 0) break
+                        // A title may be in what came so far.
+                        if (read < 0 || System.nanoTime() > end) break
                         buffer.write(chunk, 0, minOf(read, BYTE_LIMIT - buffer.size()))
                     }
                     buffer.toByteArray()

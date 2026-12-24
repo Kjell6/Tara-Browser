@@ -14,6 +14,8 @@ import de.kjell.zencompanion.data.blockingCategory
 import de.kjell.zencompanion.data.blockingSiteKey
 import de.kjell.zencompanion.data.cosmeticCSS
 import de.kjell.zencompanion.ui.browser.COSMETIC_SCRIPT
+import de.kjell.zencompanion.ui.browser.COOKIE_BANNER_CLICK_BRIDGE
+import de.kjell.zencompanion.ui.browser.CookieBannerClickBridge
 import de.kjell.zencompanion.ui.browser.consentScriptSource
 import org.json.JSONArray
 import java.io.File
@@ -176,6 +178,29 @@ class ContentBlockingTests {
         assertTrue(script.contains("""var skip = ["a.example","b.example","xy"];"""))
         assertTrue(script.contains("BUNDLE();"))
         assertTrue(script.trim().endsWith("})();"))
+    }
+
+    @Test
+    fun aConfirmIsAnsweredOnlyJustAfterTheAppsClick() {
+        var now = 100_000L
+        val clicks = CookieBannerClickBridge { now }
+        assertFalse(clicks.answersConfirm(CookieBannerMode.DECLINE))
+
+        clicks.clicked()
+        assertFalse(clicks.answersConfirm(CookieBannerMode.OFF))
+        now += 5_000
+        assertTrue(clicks.answersConfirm(CookieBannerMode.DECLINE))
+        // One click answers one confirm.
+        assertFalse(clicks.answersConfirm(CookieBannerMode.DECLINE))
+
+        clicks.clicked()
+        now += 5_001
+        assertFalse(clicks.answersConfirm(CookieBannerMode.ACCEPT))
+
+        clicks.clicked()
+        clicks.forget()
+        assertFalse(clicks.answersConfirm(CookieBannerMode.ACCEPT))
+        assertTrue(consentScriptSource("", emptySet()).contains("$COOKIE_BANNER_CLICK_BRIDGE.clicked()"))
     }
 
     @Test

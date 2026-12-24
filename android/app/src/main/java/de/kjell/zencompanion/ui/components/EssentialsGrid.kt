@@ -23,6 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -76,15 +77,19 @@ fun EssentialsGrid(
     ) {
         for (row in rows) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Keyed, so an open menu or rename dialog stays with its tab when
+                // a refresh changes the grid.
                 for (tab in row) {
-                    Box(Modifier.weight(1f)) {
-                        EssentialTile(
-                            tab = tab,
-                            onOpenUrl = onOpenUrl,
-                            onRename = { label -> onRenameTab(tab.id, label) },
-                            tileLift = tileLift,
-                            tileDark = tileDark,
-                        )
+                    key(tab.id) {
+                        Box(Modifier.weight(1f)) {
+                            EssentialTile(
+                                tab = tab,
+                                onOpenUrl = onOpenUrl,
+                                onRename = { label -> onRenameTab(tab.id, label) },
+                                tileLift = tileLift,
+                                tileDark = tileDark,
+                            )
+                        }
                     }
                 }
             }

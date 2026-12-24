@@ -106,7 +106,8 @@ final class WidgetPublisher {
     /// Zen's own line icons come as black shapes; an emoji keeps its colours.
     private static func tintsIcon(_ essential: SearchEssential) -> Bool {
         guard let tab = essential.tab, tab.hasStaticIcon == true, let icon = tab.icon else { return false }
-        return ZenIconView.assetName(for: icon) != nil
+        // Any text has a name; only Zen's own icons have a picture under it.
+        return ZenIconView.assetName(for: icon).flatMap { UIImage(named: $0) } != nil
     }
 
     /// Named after the picture itself, so a file the widgets still show is

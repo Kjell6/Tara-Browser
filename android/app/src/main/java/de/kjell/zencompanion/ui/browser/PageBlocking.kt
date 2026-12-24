@@ -14,6 +14,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * The answer for a blocked request: the WebView turns a body it can't read
@@ -387,6 +388,39 @@ internal val COSMETIC_SCRIPT = """
     })()
 """.trimIndent()
 
+/** The name [CookieBannerClickBridge] has in the page. */
+internal const val COOKIE_BANNER_CLICK_BRIDGE = "ZenCookieBannerClick"
+
+/** How long after the app's click a page's confirm still belongs to it. */
+private const val COOKIE_BANNER_CONFIRM_MS = 5_000L
+
+/**
+ * The page reports a control clicked by a script, which is how the app's own
+ * banner handling answers a banner. A reader's tap never reaches this report,
+ * so a `confirm()` that follows the app's choice within a few seconds can be
+ * answered without a dialog while every other dialog stays the reader's.
+ *
+ * iOS port: `CookieBannerClicks` and `CookieBannerConfirm` in
+ * `Browser/ContentBlocking/ContentBlocking.swift`.
+ */
+internal class CookieBannerClickBridge(private val now: () -> Long) {
+    /** Set on the WebView's script thread, before the page can go on to ask. */
+    private val clickedAt = AtomicReference<Long?>(null)
+
+    @JavascriptInterface
+    fun clicked() = clickedAt.set(now())
+
+    fun forget() = clickedAt.set(null)
+
+    /** Whether the confirm open now is the app's to answer; each click answers one. */
+    fun answersConfirm(mode: CookieBannerMode): Boolean {
+        val clicked = clickedAt.get() ?: return false
+        if (mode == CookieBannerMode.OFF || now() - clicked !in 0..COOKIE_BANNER_CONFIRM_MS) return false
+        clickedAt.set(null)
+        return true
+    }
+}
+
 /**
  * Wraps the autoconsent bundle so it does nothing on the sites in [skip]. The
  * check uses the top page's host, which frames read from `ancestorOrigins`.
@@ -410,5 +444,23 @@ internal fun consentScriptSource(
           host = host.toLowerCase().replace(/^www\./, '');
           if (skip.indexOf(host) !== -1) return;
           var taraCookieMode = "${if (mode == CookieBannerMode.ACCEPT) "accept" else "decline"}";
+          try {
+            // A script click right after the reader's own tap or key belongs to
+            // the reader (a page's button that clicks something else), so its
+            // confirm stays theirs. Only clicks without any recent input count.
+            var lastInput = 0;
+            ['pointerdown', 'touchstart', 'mousedown', 'keydown'].forEach(function (t) {
+              window.addEventListener(t, function (ev) {
+                if (ev.isTrusted) lastInput = Date.now();
+              }, true);
+            });
+            var nativeClick = HTMLElement.prototype.click;
+            HTMLElement.prototype.click = function () {
+              try {
+                if (Date.now() - lastInput > 1500) $COOKIE_BANNER_CLICK_BRIDGE.clicked();
+              } catch (e) {}
+              return nativeClick.apply(this, arguments);
+            };
+          } catch (e) {}
     """.trimIndent() + "\n" + bundle + "\n})();"
 }

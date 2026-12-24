@@ -693,7 +693,9 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
             webView.load(URLRequest(url: secure))
             return
         }
-        if navigationAction.targetFrame?.isMainFrame ?? true,
+        // Not for a link that opens a window: that one has no frame yet, and its
+        // site's lists are the new page's, not this one's.
+        if navigationAction.targetFrame?.isMainFrame == true,
            let url = navigationAction.request.url,
            BrowserNavigationPolicy.loadsInWebView(url) {
             // Before the page starts loading, so its first requests already
@@ -1099,6 +1101,7 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
         // itself before this belongs to the document that is gone.
         lastRouteURL = webView.url
         startOver(for: webView.url)
+        if let url = webView.url { MainActor.assumeIsolated { model?.linkCleanerPageDidCommit(url) } }
         // This document's own trust names the certificate its connection used:
         // not secure when that is the one the reader accepted. Read here, so a
         // reload served from the cached TLS session - with no challenge to

@@ -355,13 +355,14 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
     // able to change where the app launches.
     val openPages by pages.store.pages.collectAsState()
     val incomingLink by viewModel.incomingLink.collectAsState()
+    val widgetLink by viewModel.widgetLink.collectAsState()
     // "Open app to" is where the app already is on the first frame, instead of
     // coming in after the start: the spaces open, or the page is showing. A
     // link from another app is the page this launch is for, so it keeps the
     // usual way in. A launch into the onboarding opens nothing until it is
     // done, so no keyboard comes up over it.
     val launchedIntoOnboarding = remember { showOnboarding }
-    val launchDeferred = incomingLink != null || showSettings || launchedIntoOnboarding
+    val launchDeferred = incomingLink != null || widgetLink != null || showSettings || launchedIntoOnboarding
     val launchDestination = remember { preferences.launchDestination }
     // A new tab with the field focused.
     val launchIntoSearch = !launchDeferred &&
@@ -561,8 +562,9 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
         }
         launchesAfterOnboarding = false
         // Leave the settings or activity sheet where the user left it. A link
-        // from another app is the tab this launch is for.
-        if (incomingLink == null && !showSettings) {
+        // from another app is the tab this launch is for, and a widget's tap
+        // says itself where it leads.
+        if (incomingLink == null && widgetLink == null && !showSettings) {
             when (destination) {
                 // A new tab with the address field focused and the keyboard
                 // up: the browser opened it on its first frame. Only when it
@@ -603,7 +605,6 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
     // A tap on a home-screen widget, acted on once the spaces screen is up.
     // Each lands where the same action in the app leads (iOS `takeWidgetLink`).
     var overviewRequests by remember { mutableIntStateOf(0) }
-    val widgetLink by viewModel.widgetLink.collectAsState()
     LaunchedEffect(widgetLink, showOnboarding) {
         val link = widgetLink ?: return@LaunchedEffect
         if (showOnboarding) return@LaunchedEffect

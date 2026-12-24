@@ -832,6 +832,8 @@ final class MiniBrowserModel {
     /// Reported addresses looked at for this document, counted or not.
     @ObservationIgnored private var checkedResources = 0
     @ObservationIgnored private var appliedBlocking: BlockingConfiguration?
+    /// The site `appliedBlocking` was made for.
+    @ObservationIgnored private var appliedBlockingHost: String?
     /// Whether the scripts on the web view include the desktop viewport.
     @ObservationIgnored private var appliedDesktopViewport = false
     /// The force-dark script on the web view, by whether it darkens; nil
@@ -1046,6 +1048,7 @@ final class MiniBrowserModel {
     func adopt(_ webView: WKWebView, driver: MiniBrowserWebDriver) {
         self.webView = webView
         self.driver = driver
+        blocker.follow(self)
         translationScript.webView = webView
         applyWebpagePreferences()
         applyForceDarkStyle()
@@ -1294,6 +1297,10 @@ final class MiniBrowserModel {
 
     /// The cleaned link was blocked as a redirect, not loaded.
     func cleanedLinkBlocked() { linkCleaner.forget() }
+
+    /// A document came in: a cleaned link belongs to the page it led to only
+    /// until another one takes its place.
+    func linkCleanerPageDidCommit(_ url: URL) { linkCleaner.pageStarted(url.absoluteString) }
 
     /// Link cleaning follows tracker blocking: off in Settings, for the page
     /// the reader is on, for a host the link leads to, or while the page shows
@@ -2547,8 +2554,16 @@ final class MiniBrowserModel {
         webView?.reload()
     }
 
+    /// The filter lists finished loading after this page began: what it asks
+    /// for from now on is blocked, instead of nothing until the next page.
+    func blockingListsDidLoad() {
+        guard appliedBlocking != nil else { return }
+        applyBlocking(host: appliedBlockingHost)
+    }
+
     private func applyBlocking(host: String?) {
         guard let controller = webView?.configuration.userContentController else { return }
+        appliedBlockingHost = host
         let configuration = blocker.configuration(host: host, original: originalPage != nil)
         // The force-dark script follows the setting, its schedule and the
         // page's privacy, so a change of any of them re-applies every script.
@@ -2782,11 +2797,14 @@ final class MiniBrowserModel {
         let store = sitePermissions
         // The site asked: Site Settings offers these kinds from now on,
         // whatever the answer turns out to be.
-        store.markAsked(for: kinds, host: host)
+        // A preview asks nobody, so it leaves no trace of a question either.
+        if !isPreview { store.markAsked(for: kinds, host: host) }
         switch store.decision(for: kinds, host: host) {
         case .grant:
             completion(allowedBySystem(kinds, host: host))
         case .deny:
+            completion(false)
+        case .ask where isPreview:
             completion(false)
         case .ask:
             let answer = DialogAnswer<Bool?>(fallback: nil) { [weak self] allowed in
@@ -2923,6 +2941,25 @@ final class MiniBrowserModel {
                 pinnedURL = nil
                 showPinNotice("\(String(localized: "browser.pin_failed")) \(error.zenUserMessage)", duration: 6.0)
             }
+        }
+    }
+
+    /// The app goes to the background: a pin still waiting is saved now, and
+    /// the system is asked for the time that takes.
+    func commitPinBeforeSuspension() {
+        guard hasPendingPinSave else { return }
+        commitPendingPinSave()
+        guard let save = pinSaveTask else { return }
+        var assertion = UIBackgroundTaskIdentifier.invalid
+        let end = {
+            guard assertion != .invalid else { return }
+            UIApplication.shared.endBackgroundTask(assertion)
+            assertion = .invalid
+        }
+        assertion = UIApplication.shared.beginBackgroundTask(withName: "Pin") { end() }
+        Task {
+            await save.value
+            end()
         }
     }
 
