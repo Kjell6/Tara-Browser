@@ -333,6 +333,11 @@ function onRequest(subject) {
   if (!(subject instanceof Ci.nsIHttpChannel)) {
     return;
   }
+  // A page with a jar of its own is a private one, or the sign-in: what it
+  // loads stays in memory, for the jar's end does not reach the disk cache.
+  if (subject.loadInfo?.originAttributes.geckoViewSessionContextId) {
+    subject.loadFlags |= Ci.nsIRequest.INHIBIT_PERSISTENT_CACHING;
+  }
   const channel = ChannelWrapper.get(subject);
   // After a redirect the wrapper still speaks for the request before it.
   if (channel.channel !== subject) {
@@ -345,7 +350,8 @@ function onRequest(subject) {
   channel.suspend("Tara");
   dispatcherOf(window)
     .sendRequestForResult("Tara:Request", {
-      url: channel.finalURL,
+      // The lists speak of a web socket's address as they do of any other.
+      url: channel.finalURL.replace(/^ws/, "http"),
       type: channel.type,
       method: channel.method,
     })

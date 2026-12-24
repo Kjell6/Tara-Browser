@@ -7,6 +7,7 @@ import de.kjell.zencompanion.engine.Engine
 import de.kjell.zencompanion.engine.PageClient
 import de.kjell.zencompanion.engine.PageNavigation
 import de.kjell.zencompanion.engine.PageView
+import de.kjell.zencompanion.engine.PendingWindow
 import de.kjell.zencompanion.engine.StartScript
 import java.security.cert.X509Certificate
 import org.mozilla.geckoview.WebRequestError
@@ -521,6 +522,16 @@ fun MozillaSignInScreen(
                                     return true
                                 }
 
+                                // A link that wants a window of its own, such as
+                                // the terms: the reader's browser has it.
+                                override fun onNewWindow(window: PendingWindow): Boolean {
+                                    val target = window.url?.let(Uri::parse)
+                                    if (target != null && window.hasGesture && !FxAWeb.isSocialAuth(target)) {
+                                        openURLExternally(context, target)
+                                    }
+                                    return false
+                                }
+
                                 override fun onPageFinished(url: String) {
                                     // Replay and page-constant hiding only run on the
                                     // auth host; other pages get no bridge interaction.
@@ -537,7 +548,7 @@ fun MozillaSignInScreen(
                                 }
 
                                 override fun onLoadError(url: String, error: WebRequestError, certificate: X509Certificate?) {
-                                    errorRes = R.string.error_network
+                                    errorRes = R.string.mozilla_sign_in_load_failed
                                 }
                             }
                             open()

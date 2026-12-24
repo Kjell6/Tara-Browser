@@ -1,8 +1,11 @@
 package de.kjell.zencompanion.engine
 
+import android.app.Application
 import android.content.Context
 import androidx.core.content.edit
 import java.io.File
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
@@ -16,6 +19,7 @@ import java.security.cert.X509Certificate
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import org.mozilla.gecko.EventDispatcher
+import org.mozilla.gecko.GeckoAppShell
 import org.mozilla.gecko.util.BundleEventListener
 import org.mozilla.gecko.util.GeckoBundle
 import org.mozilla.geckoview.ContentBlocking
@@ -97,6 +101,9 @@ object Engine {
             .build()
         val started = GeckoRuntime.create(context, settings)
         runtime = started
+        val activities = PageActivities(context as Application)
+        started.activityDelegate = activities
+        GeckoAppShell.setApplicationContext(activities.context)
         EventDispatcher.getInstance().registerUiThreadListener(
             BundleEventListener { _, _, _ -> WebViewCookies.move(context) { becameReady() } },
             "Tara:Ready",
@@ -141,6 +148,26 @@ object Engine {
     /** Follows the switch in Settings while the engine runs; it reads it itself as it starts. */
     fun passkeysChanged(on: Boolean) {
         if (runtime != null) setPasskeys(on)
+    }
+
+    /**
+     * A site often asks whether the phone can keep passkeys before it offers
+     * any. The engine puts that to Google Play services, which turn away a
+     * browser Google has not approved yet, although the reader's password
+     * manager would do it. Android's own answer counts instead. Null while
+     * passkeys are off, and before Android 14, where only Google's is there.
+     */
+    fun passkeyScript(context: Context): StartScript? {
+        val managed = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+            context.packageManager.hasSystemFeature(PackageManager.FEATURE_CREDENTIALS)
+        if (!managed || !BrowserSettings.getBrowserPasskeys(context)) return null
+        return StartScript(
+            """
+            if (window.PublicKeyCredential) {
+              PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable = async () => true;
+            }
+            """.trimIndent(),
+        )
     }
 
     // Certificates

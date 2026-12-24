@@ -19,6 +19,8 @@ import org.mozilla.gecko.util.GeckoBundle
 internal object WebViewCookies {
     private const val TAG = "WebViewCookies"
 
+    private const val MAX_TRIES = 3L
+
     /** Chromium counts microseconds from 1601. */
     private const val EPOCH_MS = 11_644_473_600_000L
 
@@ -28,12 +30,15 @@ internal object WebViewCookies {
         if (!store.isDirectory) return done()
         val main = Handler(Looper.getMainLooper())
         thread(name = "webview-cookies") {
-            val cookies = listOf("Default/Cookies", "Cookies").map { File(store, it) }
-                .firstOrNull { it.isFile }
-                ?.let { file ->
-                    runCatching { read(file) }.onFailure { Log.w(TAG, "Unreadable", it) }.getOrNull()
-                }
-                .orEmpty()
+            val file = listOf("Default/Cookies", "Cookies").map { File(store, it) }.firstOrNull { it.isFile }
+            val read = runCatching { file?.let(::read).orEmpty() }.onFailure { Log.w(TAG, "Unreadable", it) }
+            // The next start tries again, but not for ever.
+            val tries = File(store, "tries")
+            if (read.isFailure && runCatching { tries.appendText("x"); tries.length() }.getOrDefault(MAX_TRIES) < MAX_TRIES) {
+                main.post(done)
+                return@thread
+            }
+            val cookies = read.getOrDefault(emptyList())
             main.post {
                 val message = GeckoBundle().apply { putBundleArray("cookies", cookies) }
                 EventDispatcher.getInstance().queryVoid("Tara:AddCookies", message).accept(

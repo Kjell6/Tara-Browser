@@ -27,29 +27,37 @@ object PrivateBrowsing {
     /** Jars that may hold data: the stayed pages' from the start, and each one adopted since. */
     private val known = mutableSetOf<String>()
 
-    /** What earlier runs left behind without a page is looked for once. */
-    private var orphansChecked = false
-
     /** A jar for a new private page, used by no other. */
     fun newProfile(): String = PREFIX + UUID.randomUUID()
 
     /**
      * The pages were read back as the app starts: their jars keep their
-     * sign-ins. Only noted: the engine is not woken for it before a page needs it.
+     * sign-ins.
      */
     fun startUp(profiles: Set<String>) {
         known += profiles
+    }
+
+    /**
+     * Once per start, after [startUp]: what earlier runs left behind without a
+     * page goes for good. Jars deleted while the app ran are among them: it may
+     * have ended before the engine was through with one, so each is cleared
+     * once more here.
+     */
+    fun sweep(context: Context) {
+        val app = context.applicationContext
+        Engine.whenReady(app) {
+            val left = used(app) - known
+            left.forEach(Engine.runtime(app).storageController::clearDataForSessionContext)
+            if (left.isNotEmpty()) remember(app, used(app) - left)
+        }
     }
 
     /** A page is about to use [profile]. Written down first: the app can end without saying so. */
     fun adopt(context: Context, profile: String) {
         known += profile
         val used = used(context)
-        if (!orphansChecked) {
-            orphansChecked = true
-            (used - known).forEach { delete(context, it) }
-        }
-        if (profile !in used) remember(context, used(context) + profile)
+        if (profile !in used) remember(context, used + profile)
     }
 
     /** Every jar no open page uses any more goes, with all it held. */
@@ -61,19 +69,18 @@ object PrivateBrowsing {
     }
 
     private fun delete(context: Context, profile: String) {
-        val used = used(context)
-        // Taken up again in the meantime, or never used at all.
-        if (profile in known || profile !in used) return
+        // Taken up again in the meantime, or never used at all. Its name stays
+        // written down for the next start (see [sweep]).
+        if (profile in known || profile !in used(context)) return
         Engine.whenReady(context) {
             Engine.runtime(context).storageController.clearDataForSessionContext(profile)
         }
-        remember(context, used - profile)
     }
 
     private fun used(context: Context): Set<String> =
         prefs(context).getStringSet(KEY_USED, null).orEmpty().toSet()
 
-    private fun remember(context: Context, used: Set<String>) = prefs(context).edit { putStringSet(KEY_USED, used) }
+    private fun remember(context: Context, used: Set<String>) = prefs(context).edit(commit = true) { putStringSet(KEY_USED, used) }
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 }

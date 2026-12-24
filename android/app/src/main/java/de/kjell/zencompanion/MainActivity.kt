@@ -55,6 +55,7 @@ import de.kjell.zencompanion.ui.AppViewModel
 import de.kjell.zencompanion.ui.browser.AppOffer
 import de.kjell.zencompanion.ui.browser.BrowserDefaults
 import de.kjell.zencompanion.ui.browser.BrowserPages
+import de.kjell.zencompanion.ui.browser.PrivateBrowsing
 import de.kjell.zencompanion.ui.browser.BackgroundPlayback
 import de.kjell.zencompanion.ui.browser.PeekOrigin
 import de.kjell.zencompanion.ui.browser.PictureInPicture
@@ -338,6 +339,7 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
         }
     }
     val pages = remember { BrowserPages.shared(context, viewModel.browserRepository) }
+    LaunchedEffect(Unit) { PrivateBrowsing.sweep(context) }
     // The Settings zoom and desktop default for every page opened from now on.
     // Keyed, so they are written only when they change, and in a LaunchedEffect
     // rather than in composition. BrowserPages seeds each new page with the

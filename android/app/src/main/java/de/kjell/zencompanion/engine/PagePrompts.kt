@@ -11,6 +11,7 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.text.InputType
 import android.text.format.DateFormat
+import android.view.ContextThemeWrapper
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
@@ -50,7 +51,16 @@ class PagePrompts(
     /** Opens the phone's file screen; false when it cannot. */
     private val chooseFiles: (intent: Intent, done: (List<Uri>) -> Unit) -> Boolean,
 ) : PromptDelegate {
-    private val context: Context get() = view.context
+    /** Light on a light page, dark on a dark one: the app's own theme is a dark one in both modes. */
+    private val context: Context
+        get() = ContextThemeWrapper(
+            view.context,
+            if (view.isDark) {
+                android.R.style.Theme_DeviceDefault_NoActionBar
+            } else {
+                android.R.style.Theme_DeviceDefault_Light_NoActionBar
+            },
+        )
 
     /** The page went away or answers itself: a dialog still open goes with it. */
     private fun show(

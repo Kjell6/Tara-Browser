@@ -64,7 +64,6 @@ import de.kjell.zencompanion.ui.browser.BrowserPageView
 import de.kjell.zencompanion.ui.browser.POPUP_WINDOW_SCRIPT
 import de.kjell.zencompanion.ui.browser.PageBlocker
 import de.kjell.zencompanion.ui.browser.PAGE_FILE_BRIDGE
-import de.kjell.zencompanion.ui.browser.onPageCall
 import de.kjell.zencompanion.ui.browser.PopupBlocking
 import de.kjell.zencompanion.ui.browser.PopupWindowBridge
 import de.kjell.zencompanion.ui.browser.PopupWindowDecision
@@ -512,6 +511,7 @@ internal fun MiniBrowserPageView(
             }
             pageView.setStartScript("popup", StartScript(POPUP_WINDOW_SCRIPT, listOf(POPUP_BRIDGE_NAME)))
             pageView.setStartScript("cosmetics", StartScript(COSMETIC_SCRIPT, listOf(COSMETIC_BRIDGE_NAME)))
+            pageView.setStartScript("passkeys", Engine.passkeyScript(ctx))
             pageView.setStartScript("media", StartScript(MEDIA_BACKGROUND_SCRIPT, listOf(MEDIA_BRIDGE_NAME)))
             pageView.setStartScript(
                 "scroll",

@@ -390,8 +390,10 @@ internal object BackgroundPlayback {
             rests.remove(view)?.let { main.removeCallbacks(it) }
             if (fullscreenOwner === view) fullscreenOwner = null
             updatePictureInPicture()
+            heldPages = heldPages - view
             if (!frames.anyPlaying()) {
                 main.removeCallbacks(stop)
+                SoundFocus.settle()
                 stopService()
             } else {
                 refresh()
@@ -415,6 +417,7 @@ internal object BackgroundPlayback {
             titles.clear()
             privatePages.clear()
             updatePictureInPicture()
+            SoundFocus.settle()
             stopService()
         }
     }

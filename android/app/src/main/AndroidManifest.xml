@@ -14,6 +14,9 @@
     <!-- Passkeys in browser mode: the browser engine asks the password manager on behalf of the
          page's site. Normal protection, granted at install (Android 14+). -->
     <uses-permission android:name="android.permission.CREDENTIAL_MANAGER_SET_ORIGIN" />
+    <!-- The engine looks whether the password manager has a passkey for the site
+         before it asks; without this the app ends right there. -->
+    <uses-permission android:name="android.permission.CREDENTIAL_MANAGER_QUERY_CANDIDATE_CREDENTIALS" />
     <!-- Keeps a page's sound and a fullscreen video running when the reader leaves
          the app. A foreground service may run without POST_NOTIFICATIONS; the
          notification is simply not shown then. -->

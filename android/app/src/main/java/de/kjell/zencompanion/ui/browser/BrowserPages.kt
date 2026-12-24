@@ -1334,7 +1334,8 @@ class BrowserPages(
 
     private fun keepHistory(session: PageSession, history: String) {
         session.history = history
-        if (session.pageView != null) session.historyUrl = session.viewModel.state.value.currentUrl
+        // The engine reports the list a moment after the page has moved on.
+        if (session.pageView != null) session.historyUrl = PageView.addressIn(history)
         if (store.page(session.id)?.isKept == true) {
             val file = store.historyFile(session.id)
             writeKept(session.id, file) { writeHistory(file, history) }

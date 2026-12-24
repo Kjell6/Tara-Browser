@@ -86,6 +86,7 @@
     <string name="error_auth">Couldn\'t sign in to your Mozilla account. Try again in a moment.</string>
     <string name="error_session_expired">Your Mozilla account sign-in ended. Open Tara Browser and sign in again.</string>
     <string name="error_crypto">Your sync data couldn\'t be decrypted. Sign out and back in to refresh your keys.</string>
+    <string name="mozilla_sign_in_load_failed">Couldn’t load Mozilla’s sign-in page. Check your connection and try again.</string>
     <string name="error_network">Network problem while contacting Mozilla sync.</string>
     <string name="home_refresh_failed">Couldn\'t refresh. Tap to try again.</string>
     <string name="home_delete_failed">Couldn\'t delete this tab.</string>

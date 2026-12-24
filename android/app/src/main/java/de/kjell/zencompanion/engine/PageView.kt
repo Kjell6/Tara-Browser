@@ -130,6 +130,26 @@ open class PageView(
     private val listener = BundleEventListener { event, message, callback -> onEngineEvent(event, message, callback) }
     private var window: View? = null
 
+    private val place = IntArray(2)
+    private val lastPlace = IntArray(2)
+
+    /**
+     * The engine places what stands on the page by where the view is on screen:
+     * the bar over selected text, the boxes TalkBack reads out, the display's
+     * cutout. It looks that up itself only for a surface behind the window, so
+     * it is told here, once the view rests.
+     */
+    private val tellPlace = Runnable { if (isAttachedToWindow) gatherTransparentRegion(null) }
+    private val followPlace = ViewTreeObserver.OnPreDrawListener {
+        getLocationOnScreen(place)
+        if (!place.contentEquals(lastPlace)) {
+            place.copyInto(lastPlace)
+            main.removeCallbacks(tellPlace)
+            main.postDelayed(tellPlace, PLACE_MS)
+        }
+        true
+    }
+
     init {
         // A texture moves, scales and fades with the app's own layout; the
         // default surface sits behind the window and does none of it.
@@ -279,6 +299,9 @@ open class PageView(
         scheme = wanted
         if (opened) sendLook()
     }
+
+    /** Whether pages are told to show their dark side. */
+    val isDark: Boolean get() = scheme == "dark"
 
     private fun sendLook() = page.pageDispatcher.dispatch(
         "Tara:Look",
@@ -546,8 +569,14 @@ open class PageView(
             awaitingDocument = false
             val failed = uri ?: url.orEmpty()
             if (error.code == WebRequestError.ERROR_SECURITY_BAD_CERT) {
-                // The error itself comes without the certificate it is about.
-                Engine.refusedCertificate(failed) { if (!isDestroyed) client.onLoadError(failed, error, it) }
+                // The error itself comes without the certificate it is about. Until
+                // that is here the load has not ended, or it would pass for a good one.
+                loading = false
+                Engine.refusedCertificate(failed) {
+                    if (isDestroyed || loading) return@refusedCertificate
+                    client.onLoadError(failed, error, it)
+                    if (!loading) client.onPageFinished(failed)
+                }
             } else {
                 client.onLoadError(failed, error, null)
             }
@@ -669,11 +698,13 @@ open class PageView(
             pagesIn.getOrPut(root) { LinkedHashSet() } += this
             listenForKeyboard(root)
         }
+        viewTreeObserver.addOnPreDrawListener(followPlace)
         // A new surface wakes a page by itself, a resting one too.
         if (resting) main.postDelayed({ if (resting) updateActive() }, SURFACE_MS)
     }
 
     override fun onDetachedFromWindow() {
+        viewTreeObserver.removeOnPreDrawListener(followPlace)
         super.onDetachedFromWindow()
         val root = window ?: return
         window = null
@@ -815,6 +846,7 @@ open class PageView(
         val visitedLinks = HashSet<String>()
         private const val COMMIT_WAIT_MS = 150L
         private const val SURFACE_MS = 300L
+        private const val PLACE_MS = 100L
 
         /** Longer than two frames lie apart, shorter than anyone waits. */
         private const val SETTLE_MS = 120L
@@ -856,6 +888,9 @@ open class PageView(
             json.remove("formdata")
             return GeckoSession.SessionState.fromString(json.toString())
         }
+
+        /** The address a saved list is at. */
+        fun addressIn(saved: String): String? = readState(saved)?.let { it[it.currentIndex].uri }
 
         private fun isBlank(list: GeckoSession.SessionState): Boolean =
             list.getOrNull(list.currentIndex)?.uri.let { it.isNullOrEmpty() || it == BLANK }

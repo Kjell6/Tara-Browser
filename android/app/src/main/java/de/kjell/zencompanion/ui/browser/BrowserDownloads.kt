@@ -479,7 +479,9 @@ internal object BrowserDownloadCentre {
             scope.launch(Dispatchers.IO) { download.discard() }
         }
         scope.launch {
-            val result = withContext(Dispatchers.IO) { copyToDocument(app, { body }, destination, stopped::get) }
+            val result = withContext(Dispatchers.IO) {
+                copyToDocument(app, { body }, destination, stopped::get).also { download.discard() }
+            }
             when (result) {
                 CopyResult.SAVED -> saved(id)
                 CopyResult.CANCELLED -> remove(id)
@@ -734,7 +736,11 @@ internal fun copyToDocument(
                         break
                     }
                     val read = input.read(buffer)
-                    if (read < 0) break
+                    if (read < 0) {
+                        // A cancel closes the source, which can read as its end.
+                        if (cancelled()) result = CopyResult.CANCELLED
+                        break
+                    }
                     out.write(buffer, 0, read)
                 }
                 out.flush()
@@ -809,6 +815,22 @@ internal class PageFileBridge(
 ) {
     private class Pending(val uri: Uri, val taskId: Long)
 
+    /** The pieces are written one after the other, away from the screen's thread. */
+    private val writer = Dispatchers.IO.limitedParallelism(1)
+
+    /** What [pageFileScript] says from the page. */
+    fun onPageCall(method: String, args: JSONArray) {
+        scope.launch(writer) {
+            val token = args.optString(0)
+            when (method) {
+                "begin" -> begin(token, args.optString(1), args.optString(2))
+                "chunk" -> chunk(token, args.optString(1))
+                "end" -> end(token)
+                "fail" -> fail(token)
+            }
+        }
+    }
+
     private val expected = HashMap<String, Pending>()
     private val open = HashMap<String, Pair<PageFile, Long>>()
 
@@ -878,17 +900,6 @@ internal class PageFileBridge(
         val current = synchronized(this) { open.remove(token) } ?: return
         val kept = current.first.finish(saved)
         if (tell) onFinished(current.second, kept, if (kept) null else DownloadFailure.SAVE)
-    }
-}
-
-/** What [pageFileScript] says from the page. */
-internal fun PageFileBridge.onPageCall(method: String, args: JSONArray) {
-    val token = args.optString(0)
-    when (method) {
-        "begin" -> begin(token, args.optString(1), args.optString(2))
-        "chunk" -> chunk(token, args.optString(1))
-        "end" -> end(token)
-        "fail" -> fail(token)
     }
 }
 

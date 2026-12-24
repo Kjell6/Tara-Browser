@@ -70,8 +70,16 @@ android {
         }
         release {
             // The engine is native code, about 90 MB for each kind of processor:
-            // only the ones phones have.
-            ndk { abiFilters += providers.gradleProperty("abi").orNull?.split(',') ?: listOf("arm64-v8a", "armeabi-v7a") }
+            // only the ones phones have. Google Play hands each device its own
+            // part, so its bundle also carries the one for Chromebooks.
+            ndk {
+                abiFilters += providers.gradleProperty("abi").orNull?.split(',')
+                    ?: listOfNotNull(
+                        "arm64-v8a",
+                        "armeabi-v7a",
+                        "x86_64".takeUnless { providers.gradleProperty("packedEngine").isPresent },
+                    )
+            }
             // AGP 9.3+: R8 shrinking, optimization, and obfuscation, plus
             // resource shrinking. Default Android keep rules are included.
             // Play requires each DEX score at or above 25% once DEX exceeds 10 MB.
