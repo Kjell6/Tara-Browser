@@ -213,6 +213,83 @@ final class ExtensionTests: XCTestCase {
         XCTAssertTrue(center.activeTab === firstTab)
     }
 
+    // MARK: - Standalone userscripts
+
+    func testUnsafeOrUnsupportedScriptInputsAreRejected() throws {
+        for rule in ["@grant GM_xmlhttpRequest", "@require https://example.com/a.js", "@exclude /private/",
+                     "@match https://*.example.com:123/*", "@run-at context-menu", "@resource foo https://example.com"] {
+            let code = "// ==UserScript==\n// @match *://*/*\n// \(rule)\n// ==/UserScript==\nvoid 0"
+            XCTAssertThrowsError(try UserScript(source: code).validate(), rule)
+        }
+        XCTAssertThrowsError(try UserScript(source: "void 0").validate())
+        XCTAssertThrowsError(try UserScript(source: "void 0", site: "*").validate())
+        XCTAssertThrowsError(try UserScript(source: "if (", site: "example.com").validate())
+        XCTAssertThrowsError(try UserScript(source: "// ==UserScript==\nvoid 0", site: "example.com").validate())
+        XCTAssertThrowsError(try UserScript(source: String(repeating: " ", count: UserScript.maxBytes + 1)).validate())
+        let raw = UserScript(source: "throw new Error()", site: "Example.com")
+        try raw.validate()
+        XCTAssertEqual(try raw.scope().matches, ["*://example.com/*"])
+    }
+
+    func testSavedUserscriptMatchesFinalDocumentAndSkipsPrivateTabs() async throws {
+        let file = directory.appendingPathComponent("scripts.json")
+        var item = UserScript(source: """
+        // ==UserScript==
+        // @name Mark docs
+        // @match https://*.example.com/docs/*
+        // @exclude https://*.example.com/docs/private*
+        // @grant none
+        // ==/UserScript==
+        document.title = 'changed'
+        """)
+        try UserScriptStore(file: file).save(item)
+        let store = UserScriptStore(file: file)
+        XCTAssertEqual(try store.scripts.first?.scope().title, "Mark docs")
+        let pages = makePages()
+        let model = pages.open(url: nil).model
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        store.apply(to: config.userContentController, for: model)
+        XCTAssertEqual(config.userContentController.userScripts.count, 1)
+        let view = WKWebView(frame: .zero, configuration: config)
+        for (address, expected) in [
+            ("https://example.com/docs/a", "changed"),
+            ("https://sub.example.com/docs/private?a=1", "original"),
+            ("https://notexample.com/docs/a", "original"),
+            ("https://example.com/other", "original"),
+            ("http://example.com/docs/a", "original"),
+            ("https://sub.example.com/docs/b", "changed"),
+        ] {
+            view.loadSimulatedRequest(URLRequest(url: try XCTUnwrap(URL(string: address))),
+                                      responseHTML: "<title>original</title>")
+            try await waitUntil { !view.isLoading && view.url?.absoluteString == address }
+            let title = try await view.evaluateJavaScript("document.title") as? String
+            XCTAssertEqual(title, expected, address)
+        }
+        let hidden = pages.open(url: nil).model
+        hidden.setPrivate(true)
+        let privateController = WKUserContentController()
+        store.apply(to: privateController, for: hidden)
+        XCTAssertTrue(privateController.userScripts.isEmpty)
+        item.enabled = false
+        try store.save(item)
+        let disabled = WKUserContentController()
+        UserScriptStore(file: file).apply(to: disabled, for: model)
+        XCTAssertTrue(disabled.userScripts.isEmpty)
+        try store.remove(item.id)
+        XCTAssertTrue(UserScriptStore(file: file).scripts.isEmpty)
+    }
+
+    func testUnreadableScriptsAreNotOverwritten() throws {
+        let file = directory.appendingPathComponent("scripts.json")
+        let bytes = Data("invalid".utf8)
+        try bytes.write(to: file)
+        let store = UserScriptStore(file: file)
+        XCTAssertTrue(store.unreadable)
+        XCTAssertThrowsError(try store.save(UserScript(source: "void 0", site: "example.com")))
+        XCTAssertEqual(try Data(contentsOf: file), bytes)
+    }
+
     // MARK: - Helpers
 
     private lazy var directory: URL = {

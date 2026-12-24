@@ -2559,6 +2559,11 @@ final class MiniBrowserModel {
         webView?.reload()
     }
 
+    func userScriptsDidChange() {
+        appliedBlocking = nil
+        applyBlocking(host: blockingHost)
+    }
+
     private func applyBlocking(host: String?) {
         guard let controller = webView?.configuration.userContentController else { return }
         let configuration = blocker.configuration(host: host, original: originalPage != nil)
@@ -2576,6 +2581,7 @@ final class MiniBrowserModel {
         BrowserGeolocation.addScript(to: controller)
         BrowserPageShow.addScript(to: controller)
         BackgroundPlayback.addScript(to: controller)
+        UserScriptStore.shared.apply(to: controller, for: self)
         controller.addUserScript(WKUserScript(
             source: BlockedResourceReport.script,
             injectionTime: .atDocumentStart,

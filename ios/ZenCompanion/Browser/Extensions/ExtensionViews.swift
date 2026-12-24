@@ -432,6 +432,16 @@ struct ExtensionsSettingsPage: View {
 
     var body: some View {
         SettingsSubpage(title: "Extensions", scheme: scheme) {
+            NavigationLink {
+                UserScriptsPage(scheme: scheme)
+            } label: {
+                SettingsRow(title: "Userscripts", systemImage: "chevron.left.forwardslash.chevron.right", scheme: scheme) {
+                    SettingsChevron(scheme: scheme)
+                }
+            }
+            .buttonStyle(PressedButtonStyle())
+            .groupedCard(scheme)
+
             if !center.installed.isEmpty {
                 VStack(spacing: 0) {
                     ForEach(center.installed) { entry in

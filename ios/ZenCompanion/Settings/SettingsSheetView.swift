@@ -621,9 +621,8 @@ struct SettingsSheet: View {
                 }
                 .buttonStyle(PressedButtonStyle())
 
+                SettingsHairline(scheme: scheme)
                 if #available(iOS 18.4, *) {
-                    SettingsHairline(scheme: scheme)
-
                     NavigationLink {
                         ExtensionsSettingsPage(scheme: scheme)
                     } label: {
@@ -631,6 +630,15 @@ struct SettingsSheet: View {
                             title: "Extensions", systemImage: "puzzlepiece.extension", scheme: scheme,
                             subtitle: "Experimental"
                         ) {
+                            SettingsChevron(scheme: scheme)
+                        }
+                    }
+                    .buttonStyle(PressedButtonStyle())
+                } else {
+                    NavigationLink {
+                        UserScriptsPage(scheme: scheme)
+                    } label: {
+                        SettingsRow(title: "Userscripts", systemImage: "chevron.left.forwardslash.chevron.right", scheme: scheme) {
                             SettingsChevron(scheme: scheme)
                         }
                     }

@@ -13,6 +13,8 @@
 		CB195FC0D577F4E577C11B7E /* ExtensionPackage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0868D125F40439910FFA1EA5 /* ExtensionPackage.swift */; };
 		D7457F60BB35BA228E5129B4 /* ExtensionAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = 627529C695BB839767845369 /* ExtensionAccess.swift */; };
 		E3B0C884D7A039C0B2E09A95 /* ExtensionViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A01D4212AE5B16C664BA3A1 /* ExtensionViews.swift */; };
+		2E0BBF6E2B8E411D9B6171CA /* UserScriptViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 633BD2741BB7477C9F0F2577 /* UserScriptViews.swift */; };
+		9111A5CB272A435B89B1E8E7 /* UserScripts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9EA7E0EE4021448CB01DA9E3 /* UserScripts.swift */; };
 		0001575C4A2E93C6536545C1 /* SearchEssentialsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF14E70D8B856D05B071E0DC /* SearchEssentialsTests.swift */; };
 		0014697E0293D12EAE8CE5A9 /* Nebelwald.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E8C03FE7BFC349ECA40EC1B /* Nebelwald.swift */; };
 		009B48D6F134D4D072BDE24E /* AppIconChoice.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6D0C4FAAAA6DD24F7F78790 /* AppIconChoice.swift */; };
@@ -514,6 +516,8 @@
 		6A7259B61B3E842AB3DDB9B2 /* ExtensionTabs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtensionTabs.swift; sourceTree = "<group>"; };
 		7F4EDAEFC67A6122366DCE90 /* ExtensionCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtensionCenter.swift; sourceTree = "<group>"; };
 		8A01D4212AE5B16C664BA3A1 /* ExtensionViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtensionViews.swift; sourceTree = "<group>"; };
+		633BD2741BB7477C9F0F2577 /* UserScriptViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserScriptViews.swift; sourceTree = "<group>"; };
+		9EA7E0EE4021448CB01DA9E3 /* UserScripts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserScripts.swift; sourceTree = "<group>"; };
 		9AC00724986CBDB4DE211BFD /* ExtensionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtensionTests.swift; sourceTree = "<group>"; };
 		000382D0A6923C670C285088 /* SendTabInbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SendTabInbox.swift; sourceTree = "<group>"; };
 		0347AEAE49EFA23FC7EA9781 /* wire-meta-global-write-gate.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "wire-meta-global-write-gate.json"; sourceTree = "<group>"; };
@@ -849,6 +853,8 @@
 				0868D125F40439910FFA1EA5 /* ExtensionPackage.swift */,
 				6A7259B61B3E842AB3DDB9B2 /* ExtensionTabs.swift */,
 				8A01D4212AE5B16C664BA3A1 /* ExtensionViews.swift */,
+				633BD2741BB7477C9F0F2577 /* UserScriptViews.swift */,
+				9EA7E0EE4021448CB01DA9E3 /* UserScripts.swift */,
 			);
 			path = Extensions;
 			sourceTree = "<group>";
@@ -1820,6 +1826,8 @@
 				CB195FC0D577F4E577C11B7E /* ExtensionPackage.swift in Sources */,
 				AFE795739695E13733A813CA /* ExtensionTabs.swift in Sources */,
 				E3B0C884D7A039C0B2E09A95 /* ExtensionViews.swift in Sources */,
+				2E0BBF6E2B8E411D9B6171CA /* UserScriptViews.swift in Sources */,
+				9111A5CB272A435B89B1E8E7 /* UserScripts.swift in Sources */,
 				7CA92F63A850939C64756259 /* FaviconDiscovery.swift in Sources */,
 				83E68893A873F42FB75B283D /* FaviconLoader.swift in Sources */,
 				4DB362A4286CC6A7F6B01FEE /* FaviconView.swift in Sources */,
