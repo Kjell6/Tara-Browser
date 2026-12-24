@@ -1309,6 +1309,18 @@ final class MiniBrowserModelTests: XCTestCase {
         throw CancellationError()
     }
 
+    func testFirstNavigationHonorsOriginReload() {
+        let url = URL(string: "https://page.example/")!
+        for fromOrigin in [true, false] {
+            let (model, _) = makeModel(initialURL: url)
+            let view = FakeWebView(frame: .zero, configuration: WKWebViewConfiguration())
+            model.webView = view
+            model.startLoading(view, history: nil, fromOrigin: fromOrigin)
+            XCTAssertEqual(view.loaded, [url])
+            XCTAssertEqual(view.lastCachePolicy, fromOrigin ? .reloadIgnoringLocalAndRemoteCacheData : .useProtocolCachePolicy)
+        }
+    }
+
     func testCrashKeepsThePageAddressAndReloadsIt() {
         let (model, _) = makeModel(initialURL: nil)
         let webView = FakeWebView(frame: .zero, configuration: WKWebViewConfiguration())
@@ -1879,6 +1891,7 @@ private final class FakeWebView: WKWebView {
     var stubbedCanGoBack = false
     var stubbedIsLoading = false
     private(set) var loaded: [URL] = []
+    private(set) var lastCachePolicy: URLRequest.CachePolicy?
     private(set) var wentBack = 0
     private(set) var reloads = 0
 
@@ -1887,6 +1900,7 @@ private final class FakeWebView: WKWebView {
     override var isLoading: Bool { stubbedIsLoading }
 
     override func load(_ request: URLRequest) -> WKNavigation? {
+        lastCachePolicy = request.cachePolicy
         if let url = request.url { loaded.append(url) }
         return nil
     }

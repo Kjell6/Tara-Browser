@@ -16,6 +16,9 @@ enum ExtensionStore {
     /// The extension a store page shows, or nil on any other page.
     static func extensionID(on page: URL?) -> String? {
         guard let page, page.scheme?.lowercased() == "https", let host = page.host?.lowercased() else { return nil }
+        guard page.user == nil, page.password == nil, page.port == nil || page.port == 443 else { return nil }
+        let path = page.path(percentEncoded: true)
+        guard !path.contains("//"), !path.lowercased().contains("%2f") else { return nil }
         let parts = page.pathComponents.filter { $0 != "/" }
         let isDetail = switch host {
         case "chromewebstore.google.com": parts.first == "detail"

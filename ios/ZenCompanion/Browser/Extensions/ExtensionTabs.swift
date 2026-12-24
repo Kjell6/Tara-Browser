@@ -61,9 +61,14 @@ final class ExtensionTab: NSObject, WKWebExtensionTab {
         fromOrigin: Bool, for context: WKWebExtensionContext, completionHandler: @escaping ((any Error)?) -> Void
     ) {
         guard let model else { return completionHandler(URLError(.cancelled)) }
-        if model.webView == nil, let page { pages?.wakeForExtension(page) }
-        guard model.webView != nil else { return completionHandler(URLError(.cannotLoadFromNetwork)) }
-        if fromOrigin { model.hardReload() } else { model.reload() }
+        if model.webView == nil {
+            guard let page, let pages else { return completionHandler(URLError(.cancelled)) }
+            pages.wakeForExtension(page, fromOrigin: fromOrigin)
+        } else if fromOrigin {
+            model.hardReload()
+        } else {
+            model.reload()
+        }
         completionHandler(nil)
     }
 

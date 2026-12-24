@@ -44,6 +44,9 @@ final class ExtensionTests: XCTestCase {
         for page in [
             "https://chromewebstore.google.com/detail/\(darkReader)/invalid",
             "https://chromewebstore.google.com/detail/extra/slug/\(darkReader)",
+            "https://chromewebstore.google.com:8443/detail/\(darkReader)",
+            "https://chromewebstore.google.com/detail/slug%2Fextra/\(darkReader)",
+            "https://chromewebstore.google.com/detail//\(darkReader)",
             "https://chromewebstore.google.com/category/extensions",
             "https://chromewebstore.google.com.example.org/detail/x/\(darkReader)",
             "http://chromewebstore.google.com/detail/x/\(darkReader)",
@@ -422,6 +425,33 @@ final class ExtensionTests: XCTestCase {
         try center.setOn(false, darkReader)
         XCTAssertFalse(center.unsavedChanges)
         XCTAssertNil(center.installed.first?.retiredArchiveIDs)
+    }
+
+    @available(iOS 18.4, *)
+    func testAccessChangeCannotConfirmAnotherArchiveDuringUpdate() async throws {
+        let center = makeCenter()
+        let site = "*://*.example/*"
+        let first = try file(zip(["manifest.json": """
+            {"manifest_version":3,"name":"No background","version":"1.0","host_permissions":["\(site)"]}
+            """]))
+        try center.install(await center.candidate(for: darkReader, archive: first))
+        try await waitUntil { center.isReady(self.darkReader) }
+        let original = try XCTUnwrap(center.installed.first?.archiveID)
+        let update = try await center.candidate(for: darkReader, archive: chromeExtension(version: "2.0"))
+        try center.install(update)
+        // No suspension between staging, revocation and damage to the
+        // replacement. Its asynchronous archive read has not started yet.
+        try center.setAccess(false, to: site, for: darkReader)
+        let staged = try XCTUnwrap(center.installed.first)
+        XCTAssertNotNil(staged.recovery)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: directory.appendingPathComponent(original.uuidString + ".zip").path))
+        let replacement = try XCTUnwrap(staged.archiveID)
+        try FileManager.default.removeItem(at: directory.appendingPathComponent(replacement.uuidString + ".zip"))
+        try await waitUntil { center.installed.first?.archiveID == original && center.isReady(self.darkReader) }
+        XCTAssertEqual(center.context(of: darkReader)?.webExtension.version, "1.0")
+        XCTAssertEqual(makeCenter().installed.first?.allowedSites, [])
+        let pattern = try WKWebExtension.MatchPattern(string: site)
+        XCTAssertEqual(center.context(of: darkReader)?.permissionStatus(for: pattern), .deniedExplicitly)
     }
 
     @available(iOS 18.4, *)

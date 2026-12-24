@@ -196,7 +196,7 @@ final class ExtensionCenter: NSObject {
     /// The tabs extensions were last told about.
     @ObservationIgnored private(set) var tabs: [ExtensionTab] = []
     @ObservationIgnored private(set) var activeTab: ExtensionTab?
-    @ObservationIgnored private var contexts: [String: WKWebExtensionContext] = [:]
+    @ObservationIgnored private var contexts: [String: (context: WKWebExtensionContext, archiveID: UUID?)] = [:]
     @ObservationIgnored private var starting: Task<Void, Never>?
     @ObservationIgnored private(set) var hasStarted = false
     /// Extensions whose background script is still being loaded.
@@ -275,19 +275,24 @@ final class ExtensionCenter: NSObject {
 
     var enabled: [InstalledExtension] { installed.filter { $0.isOn && !failed.contains($0.id) } }
 
-    func context(of id: String) -> WKWebExtensionContext? { contexts[id] }
+    func context(of id: String) -> WKWebExtensionContext? { contexts[id]?.context }
+
+    private func runningContext(for entry: InstalledExtension) -> WKWebExtensionContext? {
+        guard let running = contexts[entry.id], running.archiveID == entry.archiveID else { return nil }
+        return running.context
+    }
 
     func isReady(_ id: String) -> Bool {
         contexts[id] != nil && !startingBackgrounds.contains(id)
     }
 
     func icon(of id: String, size: CGFloat) -> UIImage? {
-        contexts[id]?.webExtension.icon(for: CGSize(width: size, height: size))
+        context(of: id)?.webExtension.icon(for: CGSize(width: size, height: size))
     }
 
     /// What WebKit reports the running extension cannot do here.
     func problems(of id: String) -> [String] {
-        guard let context = contexts[id] else { return [] }
+        guard let context = context(of: id) else { return [] }
         var seen = Set<String>()
         return (context.webExtension.errors + context.errors)
             .map(\.localizedDescription)
@@ -326,6 +331,7 @@ final class ExtensionCenter: NSObject {
     /// after a successful load and a durable registry write.
     private func finishUpdate(_ entry: InstalledExtension, success: Bool, restart: Bool = true) {
         guard let index = currentIndex(entry), installed[index].pendingRemoval != true, let previous = installed[index].rollbackVersion() else { return }
+        guard !success || runningContext(for: entry) != nil else { return }
         var active = installed[index]
         active.recovery = nil
         active.failedUpdateVersion = nil
@@ -382,7 +388,7 @@ final class ExtensionCenter: NSObject {
             context.setPermissionStatus(.deniedExplicitly, for: pattern)
         }
         try controller.load(context)
-        contexts[entry.id] = context
+        contexts[entry.id] = (context, entry.archiveID)
         for name in [WKWebExtensionContext.grantedPermissionsWereRemovedNotification,
                      WKWebExtensionContext.grantedPermissionMatchPatternsWereRemovedNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(grantsRemoved(_:)), name: name, object: context)
@@ -392,7 +398,7 @@ final class ExtensionCenter: NSObject {
             startingBackgrounds.insert(entry.id)
             context.loadBackgroundContent { [weak self, weak context] error in
                 Task { @MainActor in
-                    guard let self, let context, self.contexts[entry.id] === context else { return }
+                    guard let self, let context, self.runningContext(for: entry) === context else { return }
                     self.startingBackgrounds.remove(entry.id)
                     if let error {
                         Self.log.error("Background of \(entry.id) failed: \(error)")
@@ -419,7 +425,7 @@ final class ExtensionCenter: NSObject {
     /// Keep patterns explicitly switched off in Tara available for re-enabling.
     @objc private func grantsRemoved(_ notification: Notification) {
         guard let context = notification.object as? WKWebExtensionContext,
-              contexts[context.uniqueIdentifier] === context else { return }
+              contexts[context.uniqueIdentifier]?.context === context else { return }
         remember(context) { entry in
             if notification.name == WKWebExtensionContext.grantedPermissionsWereRemovedNotification {
                 entry.laterPermissions.formIntersection(context.grantedPermissions.keys.map(\.rawValue))
@@ -432,7 +438,7 @@ final class ExtensionCenter: NSObject {
 
     private func unload(_ id: String) {
         startingBackgrounds.remove(id)
-        guard let context = contexts.removeValue(forKey: id) else { return }
+        guard let context = contexts.removeValue(forKey: id)?.context else { return }
         NotificationCenter.default.removeObserver(self, name: nil, object: context)
         try? controller.unload(context)
         actionChanges += 1
@@ -535,6 +541,9 @@ final class ExtensionCenter: NSObject {
         if hadNone { pages?.remakeWebViews() }
         guard entry.isOn else { return }
         if entry.recovery != nil {
+            // The durable registry now describes the replacement. No old
+            // context may receive its grants while the archive opens.
+            unload(entry.id)
             Task { [weak self] in
                 try? await Task.sleep(for: .seconds(15))
                 // The archive ID and recovery guard also reject late callbacks.
@@ -546,7 +555,7 @@ final class ExtensionCenter: NSObject {
             // The first startup may already have loaded this archive. An
             // installation that arrived during startup still needs loading.
             guard currentIndex(entry) != nil, !failed.contains(entry.id) || entry.recovery != nil,
-                  contexts[entry.id]?.webExtension.version != entry.version else { return }
+                  runningContext(for: entry) == nil else { return }
             await load(entry)
         }
     }
@@ -558,7 +567,7 @@ final class ExtensionCenter: NSObject {
         while let index = currentIndex(staged), installed[index].isOn, .now < deadline {
             if installed[index].recovery == nil {
                 if failed.contains(staged.id) { return false }
-                if isReady(staged.id), contexts[staged.id]?.webExtension.version == staged.version {
+                if isReady(staged.id), runningContext(for: staged) != nil {
                     return !unsavedChanges
                 }
             }
@@ -593,7 +602,7 @@ final class ExtensionCenter: NSObject {
         // WebKit can leave registered content scripts active after live
         // permission changes. Build a fresh context with the saved grants
         // before any further navigation can use this extension.
-        guard let webExtension = contexts[id]?.webExtension else { return }
+        guard let webExtension = runningContext(for: next[index])?.webExtension else { return }
         do {
             try load(webExtension, for: next[index])
         } catch {
@@ -857,12 +866,12 @@ final class ExtensionCenter: NSObject {
 
     // MARK: - Running an action
 
-    func action(of id: String) -> WKWebExtension.Action? { contexts[id]?.action(for: activeTab) }
+    func action(of id: String) -> WKWebExtension.Action? { context(of: id)?.action(for: activeTab) }
 
     /// A tap on the extension's button: its popup comes up, or it does what
     /// it does without one.
     func perform(_ id: String) {
-        guard let context = contexts[id] else { return }
+        guard let context = context(of: id) else { return }
         if context.action(for: activeTab)?.presentsPopup != true { sheet = nil }
         context.performAction(for: activeTab)
     }
@@ -870,11 +879,11 @@ final class ExtensionCenter: NSObject {
     func hasOptions(_ id: String) -> Bool {
         // Read, so the row comes once the extension has started.
         _ = actionChanges
-        return contexts[id]?.optionsPageURL != nil
+        return context(of: id)?.optionsPageURL != nil
     }
 
     func optionsPage(of id: String) -> ExtensionPage? {
-        guard let context = contexts[id], let url = context.optionsPageURL else { return nil }
+        guard let context = context(of: id), let url = context.optionsPageURL else { return nil }
         return ExtensionPage(url: url, context: context, center: self)
     }
 
@@ -1017,7 +1026,7 @@ extension ExtensionCenter: WKWebExtensionControllerDelegate {
             message: wanted.joined(separator: "\n"),
             yes: "Allow", no: "Don't Allow"
         ) { [weak self, weak context] allowed in
-            guard let context, self?.contexts[context.uniqueIdentifier] === context else { return answer(false) }
+            guard let context, self?.contexts[context.uniqueIdentifier]?.context === context else { return answer(false) }
             answer(allowed)
         }
     }

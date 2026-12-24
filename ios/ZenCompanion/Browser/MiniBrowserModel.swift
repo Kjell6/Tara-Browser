@@ -1105,7 +1105,7 @@ final class MiniBrowserModel {
     /// [onScreen] says whether this is the tab in front: a page woken beside
     /// the one on screen is out of sight from its first document, so an
     /// automatic translation waits for the reader to look at it.
-    func wake(history: Any? = nil, onScreen: Bool = true) {
+    func wake(history: Any? = nil, onScreen: Bool = true, fromOrigin: Bool = false) {
         guard webView == nil else { return }
         // The appearance may have changed while the page slept.
         deviceIsDark = Self.deviceAppearanceIsDark
@@ -1123,12 +1123,12 @@ final class MiniBrowserModel {
         // site answering a missing session cookie signs the reader out for
         // good. A private page has its own store and is never carried over.
         guard !isPrivate else {
-            startLoading(view, history: history)
+            startLoading(view, history: history, fromOrigin: fromOrigin)
             return
         }
         let cookies = BrowserSessionCookies.shared
         guard !cookies.hasRestored || BrowserExtensions.isStarting else {
-            startLoading(view, history: history)
+            startLoading(view, history: history, fromOrigin: fromOrigin)
             return
         }
         Task { @MainActor [weak self] in
@@ -1141,17 +1141,19 @@ final class MiniBrowserModel {
             // An address the reader submitted while waiting has already
             // started; the old page must not replace it.
             guard view.url == nil, !view.isLoading else { return }
-            self.startLoading(view, history: history)
+            self.startLoading(view, history: history, fromOrigin: fromOrigin)
         }
     }
 
     /// The first navigation of a woken page: its saved history when there is
     /// one, its address otherwise.
-    private func startLoading(_ view: WKWebView, history: Any?) {
+    func startLoading(_ view: WKWebView, history: Any?, fromOrigin: Bool) {
         if let history {
             view.interactionState = history
-        } else if let url = pageURL {
-            load(url: url)
+            if !fromOrigin || view.reloadFromOrigin() != nil { return }
+        }
+        if let url = pageURL {
+            load(url: url, fromOrigin: fromOrigin)
         }
     }
 
@@ -1223,7 +1225,9 @@ final class MiniBrowserModel {
         lastRecordedVisit = BrowserHistoryStore.address(of: pageURL)
     }
 
-    func load(url: URL) {
+    func load(url: URL) { load(url: url, fromOrigin: false) }
+
+    private func load(url: URL, fromOrigin: Bool) {
         // A typed or synced mailto:/tel: is an explicit request to leave the
         // browser; the page navigation policy only lets taps through.
         guard BrowserNavigationPolicy.loadsInWebView(url) else {
@@ -1238,7 +1242,8 @@ final class MiniBrowserModel {
         }
         // Another address takes the page: the picture is not sent again.
         imageSearch = nil
-        webView?.load(URLRequest(url: url))
+        let policy: URLRequest.CachePolicy = fromOrigin ? .reloadIgnoringLocalAndRemoteCacheData : .useProtocolCachePolicy
+        webView?.load(URLRequest(url: url, cachePolicy: policy))
     }
 
     /// The picture to post when the page opens its engine's upload address.
