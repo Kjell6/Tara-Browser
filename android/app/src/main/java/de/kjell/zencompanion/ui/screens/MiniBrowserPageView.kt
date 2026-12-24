@@ -1247,6 +1247,8 @@ internal val PAGE_COLOR_SCRIPT = """
             return null;
         }
         if (!document.body) return null;
+        // The engine's own page around a picture: its ground is a pattern without a colour.
+        if (document.contentType.indexOf('image/') === 0) return 'rgb(34, 34, 34)';
         var w = window.innerWidth;
         var xs = [w * 0.1, w * 0.5, w * 0.9];
         var seen = {};

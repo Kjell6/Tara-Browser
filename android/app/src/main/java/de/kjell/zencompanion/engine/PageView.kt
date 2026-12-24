@@ -644,8 +644,10 @@ open class PageView(
     private inner class Content : GeckoSession.ContentDelegate {
         override fun onTitleChange(session: GeckoSession, title: String?) {
             if (!sawDocument || title == null) return
-            this@PageView.title = title
-            client.onTitle(title)
+            // A picture's own page adds how far it is shrunk.
+            val plain = title.replace(SCALED, "")
+            this@PageView.title = plain
+            client.onTitle(plain)
         }
 
         override fun onFirstContentfulPaint(session: GeckoSession) {
@@ -906,6 +908,7 @@ open class PageView(
         private const val SURFACE_MS = 300L
         private const val PLACE_MS = 100L
         private const val PAINT_MS = 2_000L
+        private val SCALED = Regex(""" — Scaled \(\d+%\)$""")
 
         /** Longer than two frames lie apart, shorter than anyone waits. */
         private const val SETTLE_MS = 120L
