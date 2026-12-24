@@ -40,7 +40,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Anchor
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Check
@@ -145,6 +144,8 @@ import de.kjell.zencompanion.ui.theme.ZenMenu
 import de.kjell.zencompanion.ui.theme.ZenMenuGroup
 import de.kjell.zencompanion.ui.theme.ZenMenuGroupGap
 import de.kjell.zencompanion.ui.theme.ZenMenuItem
+import de.kjell.zencompanion.ui.theme.ZenMenuTiles
+import de.kjell.zencompanion.ui.theme.ZenTile
 import de.kjell.zencompanion.ui.theme.zenMenuItemColors
 import de.kjell.zencompanion.util.Haptics
 import de.kjell.zencompanion.util.PageTitle
@@ -2444,7 +2445,7 @@ internal fun OpenPageShot(
     }
 }
 
-private enum class CardMenuRow { SHARE, PIN, BOOKMARK, SEND, KEEP_OPEN }
+private enum class CardMenuRow { SEND, KEEP_OPEN }
 
 /** The card's "Send to Device", where the page menu would offer it too. */
 private fun sendToDevice(page: OpenPage, signedIn: Boolean, send: () -> Unit): (() -> Unit)? =
@@ -2452,7 +2453,10 @@ private fun sendToDevice(page: OpenPage, signedIn: Boolean, send: () -> Unit): (
         SendToDeviceMenu.isVisible(signedIn = signedIn, isPrivate = page.privateProfile != null, url = page.url)
     }
 
-/** Long press. Pin to space offers each space and, for a pin, its folders. */
+/**
+ * Long press. What saves or shares the page sits side by side on top, the rest
+ * is a list below. Pin offers each space and, for a pin, its folders.
+ */
 @Composable
 private fun PageCardMenu(
     expanded: Boolean,
@@ -2528,55 +2532,42 @@ private fun PageCardMenu(
         }
         val hasUrl = !page?.url.isNullOrEmpty()
         val showsPin = hasUrl && canPin
-        // Each row only where it can act, and no group without a row.
-        val groups = listOf(
-            listOfNotNull(CardMenuRow.SHARE.takeIf { hasUrl && !locked }),
-            listOfNotNull(
-                CardMenuRow.PIN.takeIf { showsPin },
-                CardMenuRow.BOOKMARK.takeIf { hasUrl && showsBookmark },
-                CardMenuRow.SEND.takeIf { hasUrl && onSendToDevice != null },
-            ),
-            listOfNotNull(CardMenuRow.KEEP_OPEN.takeIf { keepOpen != null }),
-        ).filter { it.isNotEmpty() }
-        groups.forEachIndexed { groupIndex, rows ->
-            ZenMenuGroup(index = groupIndex, count = groups.size + 1) {
+        // Each action only where it can act, and no group without one.
+        val tiles = buildList {
+            if (showsPin) {
+                add(
+                    ZenTile(
+                        icon = Icons.Outlined.PushPin,
+                        // Folders only for a pin: otherwise the save lands as a normal tab.
+                        label = stringResource(
+                            if (pinsIntoFolders) R.string.browser_pin_short else R.string.browser_save_short,
+                        ),
+                        onClick = { pinning = true },
+                        enabled = spaces.isNotEmpty(),
+                    ),
+                )
+            }
+            if (hasUrl && showsBookmark) {
+                add(ZenTile(Icons.Outlined.BookmarkBorder, stringResource(R.string.bookmark_short), onBookmark))
+            }
+            if (hasUrl && !locked) {
+                add(ZenTile(Icons.Outlined.Share, stringResource(R.string.browser_share), onShare))
+            }
+        }
+        val rows = listOfNotNull(
+            CardMenuRow.SEND.takeIf { hasUrl && onSendToDevice != null },
+            CardMenuRow.KEEP_OPEN.takeIf { keepOpen != null },
+        )
+        val rowsIndex = if (tiles.isEmpty()) 0 else 1
+        val closeIndex = rowsIndex + if (rows.isEmpty()) 0 else 1
+        if (tiles.isNotEmpty()) {
+            ZenMenuGroup(index = 0, count = closeIndex + 1) { ZenMenuTiles(tiles) }
+            ZenMenuGroupGap()
+        }
+        if (rows.isNotEmpty()) {
+            ZenMenuGroup(index = rowsIndex, count = closeIndex + 1) {
                 rows.forEachIndexed { index, row ->
                     when (row) {
-                        CardMenuRow.PIN -> ZenMenuItem(
-                            // Folders only for a pin: otherwise the save lands as a normal tab.
-                            text = {
-                                Text(
-                                    stringResource(
-                                        if (pinsIntoFolders) R.string.kept_pin_to_space else R.string.kept_save_to_space,
-                                    ),
-                                )
-                            },
-                            onClick = { pinning = true },
-                            index = index,
-                            count = rows.size,
-                            enabled = spaces.isNotEmpty(),
-                            leadingIcon = { Icon(Icons.Outlined.PushPin, contentDescription = null) },
-                            trailingContent = {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                                    contentDescription = null,
-                                )
-                            },
-                        )
-                        CardMenuRow.BOOKMARK -> ZenMenuItem(
-                            text = { Text(stringResource(R.string.bookmark_add_to)) },
-                            onClick = onBookmark,
-                            index = index,
-                            count = rows.size,
-                            leadingIcon = { Icon(Icons.Outlined.BookmarkBorder, contentDescription = null) },
-                        )
-                        CardMenuRow.SHARE -> ZenMenuItem(
-                            text = { Text(stringResource(R.string.browser_share)) },
-                            onClick = onShare,
-                            index = index,
-                            count = rows.size,
-                            leadingIcon = { Icon(Icons.Outlined.Share, contentDescription = null) },
-                        )
                         CardMenuRow.SEND -> ZenMenuItem(
                             text = { Text(stringResource(R.string.send_tab_title)) },
                             onClick = { onSendToDevice?.invoke() },
@@ -2601,7 +2592,7 @@ private fun PageCardMenu(
             }
             ZenMenuGroupGap()
         }
-        ZenMenuGroup(index = groups.size, count = groups.size + 1) {
+        ZenMenuGroup(index = closeIndex, count = closeIndex + 1) {
             ZenMenuItem(
                 text = {
                     Text(
