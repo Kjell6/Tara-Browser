@@ -173,7 +173,7 @@ internal fun SettingsExtensionBody(id: String, onGone: () -> Unit) {
     LaunchedEffect(installed, extension) { if (installed != null && extension == null) onGone() }
     if (extension == null) return
     val free = id !in busy
-    var asksToRemove by remember { mutableStateOf(false) }
+    var asksToRemove by remember(id) { mutableStateOf(false) }
 
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp),

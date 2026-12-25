@@ -76,13 +76,18 @@ an extension. Private tabs are, once:
   while such a page or its popup is open. One the reader starts does not.
 - Extensions open tabs, some right after being added. As with any new tab, the page
   used longest ago goes to sleep beyond four; an upload there ends.
+- A download from a private tab that is running at the first installation and has to ask
+  the server again does so without the old sign-in, and can fail. Going on with the old
+  one would show its requests to the extension.
 
 ## Next to the app's own blocker
 
 `TaraEngine.onRequest` holds a request while the app decides. It suspends the
 request itself, not the engine's `ChannelWrapper`: that one is shared with
 extensions' `webRequest`, and whoever resumed it first would have let the request go
-before the other's answer. What an extension loads for itself is not blocked.
+before the other's answer. What an extension loads is neither blocked nor cleaned of
+tracking parameters by the app: not for its own pages, and not from its script inside a
+website either. A website's own requests stay under the app's blocker.
 
 ## Userscripts
 

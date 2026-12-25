@@ -582,7 +582,15 @@ object Extensions {
             val isNew = _installed.value.orEmpty().none { it.id == extension.id }
             needsApproval(extension.id, false)
             refresh()
-            if (isNew) _news.value = ExtensionNews.Added(extension.id, extension.metaData.name ?: extension.id)
+            if (!isNew) return
+            scope.launch {
+                // Its settings are one tap away from the news, so the list has to know it by then.
+                do {
+                    val current = listing
+                    current?.join()
+                } while (listing !== current)
+                _news.value = ExtensionNews.Added(extension.id, extension.metaData.name ?: extension.id)
+            }
         }
 
         override fun onInstallationFailed(extension: WebExtension?, exception: WebExtension.InstallException) {
@@ -721,7 +729,10 @@ object Extensions {
         // A clock set back must not stop updates for good.
         if (now - prefs.getLong(KEY_CHECKED_AT, 0) in 0 until CHECK_EVERY_MS) return
         prefs.edit { putLong(KEY_CHECKED_AT, now) }
-        scope.launch { on.forEach { update(it, asks = false, quiet = true) } }
+        scope.launch {
+            // Looked at again for each: a page may have been opened during the one before.
+            on.forEach { if (!isInUse(it)) update(it, asks = false, quiet = true) }
+        }
     }
 
     private fun isInUse(extension: Extension) = _popup.value?.id == extension.id ||

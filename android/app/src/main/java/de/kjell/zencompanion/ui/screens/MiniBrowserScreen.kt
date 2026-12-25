@@ -4210,7 +4210,7 @@ private fun BrowserPageScreen(
                         },
                         onPrint = { pageView?.printPage() },
                         onOpenDownloads = onOpenDownloads,
-                        onOpenExtensions = onOpenExtensions.takeIf { runsExtensions && !session.isPrivate },
+                        onOpenExtensions = onOpenExtensions.takeIf { runsExtensions && !pages.frontTabIsPrivate() },
                         onPin = {
                             Haptics.perform(context, Haptics.Kind.CONFIRM)
                             viewModel.triggerPinBanner()
