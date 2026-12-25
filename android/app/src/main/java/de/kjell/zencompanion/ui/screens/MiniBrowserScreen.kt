@@ -232,11 +232,9 @@ import de.kjell.zencompanion.ui.browser.downloadPercent
 import de.kjell.zencompanion.ui.browser.downloadReferrer
 import de.kjell.zencompanion.ui.browser.downloadSummary
 import de.kjell.zencompanion.data.ClosedPages
-import de.kjell.zencompanion.ui.browser.translation.PageTranslationMessage
 import de.kjell.zencompanion.ui.browser.translation.PageTranslationState
 import de.kjell.zencompanion.ui.browser.translation.PageTranslationTrigger
 import de.kjell.zencompanion.ui.browser.translation.SiteRuleAction
-import de.kjell.zencompanion.ui.browser.translation.parsePageTranslationMessage
 import de.kjell.zencompanion.ui.browser.translation.showTranslationFailure
 import de.kjell.zencompanion.ui.browser.translation.siteRuleAction
 import de.kjell.zencompanion.ui.browser.translation.translationLanguageName
@@ -5085,15 +5083,8 @@ private fun PageStack(
                                     takeWakeLoad = { session.wakeLoad.also { session.wakeLoad = null } },
                                     onPageViewCreated = { view ->
                                         session.pageView = view
-                                        // A title the page script writes after the load
-                                        // reaches the bar the same way a load-time one does.
-                                        session.onLateTitle = { title ->
-                                            viewModel.onCurrentTitleChange(title)
-                                            pages.pageTitleChanged(session)
-                                        }
                                     },
                                     onPageViewReleased = { view ->
-                                        session.onLateTitle = null
                                         pages.pageViewReleased(session, view)
                                     },
                                     onOpenPopup = { window, appOffer ->
@@ -5209,35 +5200,6 @@ private fun PageStack(
                                     blockingReload = session.blockingReload,
                                     forceDark = forceDark,
                                     forceDarkSchedule = forceDarkSchedule,
-                                    // The page script's work: texts to translate, the end
-                                    // of the first paint, or a new address inside the same
-                                    // document. Only a live run takes them, and only once
-                                    // the payload checks out.
-                                    onTranslationMessage = { message ->
-                                        when (val parsed = parsePageTranslationMessage(message)) {
-                                            is PageTranslationMessage.Translate -> session.translation.translateRequest(
-                                                parsed.run,
-                                                parsed.request,
-                                                parsed.texts,
-                                            )
-                                            is PageTranslationMessage.Ready -> session.translation.translationReady(
-                                                parsed.run,
-                                                parsed.translated,
-                                                parsed.failed,
-                                            )
-                                            is PageTranslationMessage.Route -> {
-                                                // The rule is read for the address the view
-                                                // really shows, never the one page code put
-                                                // in its message.
-                                                val currentUrl = session.pageView?.url
-                                                session.translation.routeChanged(
-                                                    currentUrl?.let { autoTranslationTrigger(context, session, it) },
-                                                    allowDownloadPrompt = pageVisible && pages.active === session,
-                                                )
-                                            }
-                                            null -> Unit
-                                        }
-                                    },
                                     // A finished document may be translated on its own; a
                                     // route inside it may tell the translator to look again.
                                     // A page the reader is not looking at waits until its

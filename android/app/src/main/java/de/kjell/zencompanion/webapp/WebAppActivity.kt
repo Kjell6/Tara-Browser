@@ -73,7 +73,7 @@ import de.kjell.zencompanion.ui.browser.BrowserDownload
 import de.kjell.zencompanion.ui.browser.MiniBrowserViewModel
 import de.kjell.zencompanion.ui.browser.PageSession
 import de.kjell.zencompanion.ui.browser.downloadReferrer
-import de.kjell.zencompanion.ui.browser.translation.PageTranslationFactory
+import de.kjell.zencompanion.ui.browser.translation.GeckoPageTranslation
 import de.kjell.zencompanion.ui.screens.BrowserActionNoticeBanner
 import de.kjell.zencompanion.ui.screens.BrowserErrorExit
 import de.kjell.zencompanion.ui.screens.BrowserErrorPanel
@@ -204,7 +204,7 @@ internal class WebAppPage(context: Context, startUrl: String) : ViewModel() {
             ).pageZoom,
         ),
         startUrl = startUrl,
-        translationFactory = PageTranslationFactory(context),
+        translationFactory = GeckoPageTranslation(context),
         translationScope = viewModelScope,
     )
 }

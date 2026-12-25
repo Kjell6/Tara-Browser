@@ -10,6 +10,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -51,7 +52,7 @@ internal enum class ClearPeriod(@StringRes val label: Int) {
 }
 
 /**
- * The archive's bin: a menu of periods, each cleared by the tap on it. Older
+ * The history's bin: a menu of periods, each cleared by the tap on it. Older
  * sign-ins survive every period but the last, so only that one asks first.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -65,6 +66,7 @@ internal fun ClearDataButton() {
             Icon(
                 imageVector = Icons.Outlined.DeleteOutline,
                 contentDescription = stringResource(R.string.clear_data_title),
+                tint = MaterialTheme.colorScheme.error,
             )
         }
         ZenMenu(expanded = choosing, onDismissRequest = { choosing = false }) {

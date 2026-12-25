@@ -42,7 +42,6 @@ const BRIDGES = {
   ZenPopup: ["opening", "tapped"],
   ZenPageFile: ["begin", "chunk", "end", "fail"],
   TaraMedia: ["onMediaState"],
-  zTranslate: ["postMessage"],
   ZenCookieBannerClick: ["postMessage"],
   AndroidBridge: ["fxa"],
 };

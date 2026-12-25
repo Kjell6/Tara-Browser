@@ -1,12 +1,13 @@
 /*
- * Shared page translation script for Tara Browser.
+ * Page translation script for Tara Browser on iOS. On Android the browser
+ * engine translates whole pages itself.
  *
  * Collects sentence-level text and attribute values from a web page, writes
  * translations back in place, restores the originals, and decides on its own
  * what to translate, in which order and how much at once. Native only
  * translates the text it is handed.
  *
- * Runs in an isolated WKContentWorld on iOS and in the page world on Android.
+ * Runs in an isolated WKContentWorld.
  * Plain ES2019, no dependencies. Evaluating it twice keeps one instance.
  *
  * All state lives in this closure. Nothing is stored on window (except the
@@ -2119,11 +2120,6 @@
         typeof webkit.messageHandlers.zTranslate.postMessage === "function"
       ) {
         webkit.messageHandlers.zTranslate.postMessage(message);
-        return;
-      }
-      // Android runs this file as a function that is handed the bridge.
-      if (typeof zTranslate === "object" && typeof zTranslate.postMessage === "function") {
-        zTranslate.postMessage(JSON.stringify(message));
       }
     } catch (error) {
       // No bridge on this page; nothing to report to.

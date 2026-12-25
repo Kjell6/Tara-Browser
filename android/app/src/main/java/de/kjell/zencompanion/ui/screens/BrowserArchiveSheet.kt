@@ -86,8 +86,9 @@ internal fun BrowserArchiveSheet(
                                 contentDescription = stringResource(R.string.archive_history),
                             )
                         }
+                    } else {
+                        ClearDataButton()
                     }
-                    ClearDataButton()
                 },
             )
 

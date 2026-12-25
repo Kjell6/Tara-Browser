@@ -75,7 +75,6 @@ import de.kjell.zencompanion.ui.browser.PrivateBrowsing
 import de.kjell.zencompanion.ui.browser.downloadReferrer
 import de.kjell.zencompanion.ui.browser.isWebDownload
 import de.kjell.zencompanion.ui.browser.sitePermissionsFor
-import de.kjell.zencompanion.ui.browser.translation.TRANSLATION_BRIDGE_NAME
 import de.kjell.zencompanion.ui.components.externalAppLabel
 import de.kjell.zencompanion.ui.components.nonBrowserApp
 import de.kjell.zencompanion.ui.components.nonBrowserAppLabel
@@ -163,7 +162,6 @@ internal class MovablePageView {
     lateinit var onPullRefresh: () -> Unit
     lateinit var onPageViewReleased: (PageView) -> Unit
     var onTouchDown: (() -> Unit)? = null
-    lateinit var onTranslationMessage: (String) -> Unit
     lateinit var onDocumentLoaded: (String) -> Unit
     lateinit var onRouteChange: (String) -> Unit
     lateinit var onSiteThemeColorChange: (Color?) -> Unit
@@ -279,8 +277,6 @@ internal fun MiniBrowserPageView(
     onFindResult: (active: Int, total: Int) -> Unit,
     /** Decides which requests get an empty answer, and counts them. */
     blocker: PageBlocker,
-    /** One message from the page translation script, as it posted it. */
-    onTranslationMessage: (String) -> Unit = {},
     /** The autoconsent bundle; the script around it follows the switches. */
     consentBundle: String?,
     /** Passed so a change recomposes; the current value is read from [ContentBlocking]. */
@@ -328,7 +324,6 @@ internal fun MiniBrowserPageView(
     holder.onPullRefresh = onPullRefresh
     holder.onPageViewReleased = onPageViewReleased
     holder.onTouchDown = onTouchDown
-    holder.onTranslationMessage = onTranslationMessage
     holder.onDocumentLoaded = onDocumentLoaded
     holder.onRouteChange = onRouteChange
     holder.onSiteThemeColorChange = onSiteThemeColorChange
@@ -362,7 +357,6 @@ internal fun MiniBrowserPageView(
     val pullRefresh by holder::onPullRefresh
     val pageViewReleased by holder::onPageViewReleased
     val touchDown by holder::onTouchDown
-    val translationMessage by holder::onTranslationMessage
     val documentLoaded by holder::onDocumentLoaded
     val routeChange by holder::onRouteChange
     val onSiteThemeColorChange by holder::onSiteThemeColorChange
@@ -498,12 +492,6 @@ internal fun MiniBrowserPageView(
             // it still has sound (see BackgroundPlayback).
             val media = MediaBridge(ctx.applicationContext, pageView, isPrivate) { holder.privateLockId }
             pageView.setBridge(MEDIA_BRIDGE_NAME) { _, args, _, _ -> media.onMediaState(args) }
-            // The page translation script asks for text here. Only the main
-            // frame speaks for the page, and only while it has a run: the
-            // translator drops anything else.
-            pageView.setBridge(TRANSLATION_BRIDGE_NAME) { _, args, isTop, _ ->
-                if (isTop) translationMessage(args.optString(0))
-            }
             // What the banner script clicks, so that the page's question about it
             // is answered as well.
             val cookieBannerClicks = CookieBannerClicks { SystemClock.uptimeMillis() }

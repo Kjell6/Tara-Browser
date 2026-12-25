@@ -1,11 +1,21 @@
 package de.kjell.zencompanion.ui.browser.translation
 
 import android.content.Context
+import de.kjell.zencompanion.data.SiteTranslationRule
 import de.kjell.zencompanion.engine.Engine
+import de.kjell.zencompanion.engine.PageView
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
 import org.mozilla.gecko.util.GeckoBundle
 
+/** How long the engine may take to answer: to name a language it may have to fetch its list of models first. */
+private const val LANGUAGE_MS = 30_000L
+
+/** How long the first translated text may take, the engine's start included. */
+private const val TRANSLATE_MS = 60_000L
+
 /**
- * The engine's own translation, the one Firefox has: models run on the phone
+ * The engine's own page translation, the one Firefox has: models run on the phone
  * and come from Mozilla when the reader agrees to the download. A model reads
  * one language and writes another, one of the two always English; any other
  * pair goes through English and needs two. Nothing here sends page text
@@ -14,7 +24,7 @@ import org.mozilla.gecko.util.GeckoBundle
 class GeckoPageTranslation(context: Context) {
     private val app = context.applicationContext
 
-    val packs: LanguagePacks = object : LanguagePacks {
+    private val packs: LanguagePacks = object : LanguagePacks {
         override suspend fun missingBytes(source: String, target: String): Long =
             Engine.ask(app, "Tara:TranslationMissing", pair(source, target))?.toLongOrNull()
                 ?: error("The engine named no size.")
@@ -24,25 +34,56 @@ class GeckoPageTranslation(context: Context) {
         }
     }
 
-    val detecting: LanguageDetecting = object : LanguageDetecting {
-        override suspend fun detect(sample: String): String? {
-            if (sample.isBlank()) return null
-            return Engine.ask(app, "Tara:Language", GeckoBundle().apply { putString("text", sample) })
+    private fun supports(language: String): Boolean = translationLanguageCode(language) in LANGUAGES
+
+    /** One page's translation. */
+    private inner class Page(private val view: () -> PageView?) : TranslatingPage {
+        private suspend fun ask(
+            event: String,
+            message: GeckoBundle = GeckoBundle(),
+            withinMs: Long = LANGUAGE_MS,
+        ): String = withTimeoutOrNull(withinMs) { view()?.ask(event, message) }
+            ?: error("The page did not answer.")
+
+        override suspend fun language(): String? =
+            ask("Tara:PageLanguage").ifEmpty { null }
+
+        override suspend fun translate(source: String, target: String) {
+            ask("Tara:TranslatePage", pair(source, target), TRANSLATE_MS)
         }
+
+        override suspend fun isTranslated(): Boolean = ask("Tara:PageTranslated").toBoolean()
+
+        override suspend fun translateAll() {
+            ask("Tara:TranslateAll")
+        }
+
+        override suspend fun showOriginal(): Boolean = ask("Tara:ShowOriginal").toBoolean()
     }
 
-    fun supports(language: String): Boolean = translationLanguageCode(language) in LANGUAGES
+    /** One for every page, so a pair of packs is asked about once per run. */
+    private val automaticDownloads = TranslationDownloadPrompts()
 
-    /** A translator for one language pair. The engine keeps its models a while and lets them go itself. */
-    fun translator(source: String, target: String): PageTextTranslating = object : PageTextTranslating {
-        override suspend fun translate(text: String): String = MarkedText.translate(text) { part, html ->
-            val message = pair(source, target).apply {
-                putString("text", part)
-                putBoolean("html", html)
-            }
-            Engine.ask(app, "Tara:Translate", message) ?: error("The engine did not translate.")
-        }
-    }
+    fun translator(
+        scope: CoroutineScope,
+        view: () -> PageView?,
+        isActive: () -> Boolean,
+        isVisible: () -> Boolean,
+        currentSiteRule: () -> SiteTranslationRule,
+        siteHost: () -> String?,
+        isFinding: () -> Boolean,
+    ): PageTranslator = PageTranslator(
+        scope = scope,
+        page = Page(view),
+        packs = packs,
+        supportsLanguage = ::supports,
+        isActive = isActive,
+        isVisible = isVisible,
+        currentSiteRule = currentSiteRule,
+        siteHost = siteHost,
+        isFinding = isFinding,
+        automaticDownloads = automaticDownloads,
+    )
 
     private fun pair(source: String, target: String) = GeckoBundle().apply {
         putString("source", modelName(source))
