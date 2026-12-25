@@ -71,4 +71,6 @@ raising it, check on a device, in a release build,
 9. HTTPS-only mode: `http://neverssl.com` asks, a local address does not,
 10. a website's notification, and the tap on it,
 11. the bin in the Archive, "Today": a cookie from before the period stays,
-12. `adb logcat -s GeckoConsole` shows no error from `Tara*.sys.mjs`.
+12. an extension from the store: added, its popup, off and on, not in a private tab, removed
+    (see [android-extensions.md](android-extensions.md)),
+13. `adb logcat -s GeckoConsole` shows no error from `Tara*.sys.mjs`.

@@ -17,6 +17,7 @@ Tara Browser ("the app") is an independent mobile app. It lets you view the spac
 - While you type in the mini-browser address field, that text is sent to the **suggestion service of the search engine you chose** (DuckDuckGo, Google, Ecosia, Brave, or Bing). An engine you added yourself has no suggestion service, so nothing is sent until you submit. Tara Browser does not run a suggestion server.
 - **Page translation runs on your device.** iPhone uses Apple's Translation, Android uses the translation of Mozilla Firefox, which is part of the browser engine. Only the language packs are downloaded from Apple or Mozilla; the page's text stays on the phone (see section 5.7).
 - The mini-browser's ad and tracker lists are **checked once a day** with the **EasyList project** and the other list projects named in section 5.4. The check names the copy the app already holds, so a new copy is downloaded only when the list changed; on first use it asks for the full list. The browser engine (the system web view on iPhone, Mozilla’s Gecko inside the app on Android) checks pages against a list of unsafe sites (see sections 5.4 and 5.5).
+- **Extensions you add on Android** come from Mozilla’s store. They can read, change and send data from the pages you allow them. See section 5.9.
 - All remaining data stays **on your device**: Keychain / Android Keystore and local app storage.
 - Signing out removes the account's local data — the stored credentials, the cached preview data, the cached website icons, the cached Zen bookmark tree, and the Send Tab keys with the tabs received — and clears the Mozilla sign-in page's own web session. It also asks Mozilla's server to end the session; if the phone is offline, that request fails and the local sign-out still completes. The mini-browser's open pages, history, website data and site permissions belong to the device, not to the account, and stay until you remove them or delete the app.
 
@@ -32,7 +33,7 @@ The app contains:
 - **No social plug-ins**
 - **No developer-operated endpoints** of any kind
 
-Nothing about you is transmitted to, stored by, or visible to the developer. Data that leaves the device goes only to the recipients named in sections 5 and 6: Mozilla (sync, and on Android the browser engine's security data and the translation models); the websites whose tabs you sync, the websites you open in the mini-browser and the other hosts their pages load from; Google (its public favicon service); Apple (the translation language packs on iPhone, and the payment when you leave a tip on iPhone); the EasyList project, Peter Lowe, AdGuard, GitHub (for HaGeZi's, uBlock Origin's and, when it is on, RU AdList's list) and, for regional lists that are on, eyeo (Adblock Plus) for the daily list downloads; and, while you type a search, the suggestion endpoint of the search engine you selected.
+Nothing about you is transmitted to, stored by, or visible to the developer. Data that leaves the device goes only to the recipients named in sections 5 and 6: Mozilla (sync, and on Android the browser engine's security data, the translation models and the extensions you add); the websites whose tabs you sync, the websites you open in the mini-browser and the other hosts their pages load from; Google (its public favicon service); Apple (the translation language packs on iPhone, and the payment when you leave a tip on iPhone); the EasyList project, Peter Lowe, AdGuard, GitHub (for HaGeZi's, uBlock Origin's and, when it is on, RU AdList's list) and, for regional lists that are on, eyeo (Adblock Plus) for the daily list downloads; and, while you type a search, the suggestion endpoint of the search engine you selected. An extension you add on Android can contact services its maker chose (section 5.9).
 
 The app also shows the store's own review prompt: StoreKit on iPhone and Google Play In-App Review on Android. The store shows it and decides when; nothing about it reaches the developer.
 
@@ -211,6 +212,17 @@ On iOS 18 and later you can leave an optional one-time tip, as often as you like
 - That you have tipped is stored on your device, so the icons stay unlocked; the app can also find earlier tips in your Apple purchase history, for example on a new iPhone. Your chosen icon is kept by iOS. A refunded tip does not lock the icons again on that device, but it is not restored on a new iPhone or after reinstalling.
 
 **Legal basis:** performance of a contract — Art. 6(1)(b) GDPR.
+
+### 5.9 Extensions (Android)
+
+Extensions are off until you add one. They are made by other people, not by the developer of Tara Browser, and come from Mozilla’s store, Firefox Add-ons.
+
+- **Mozilla.** Opening the store loads Mozilla’s website. Adding an extension downloads it from there. While extensions are added, the browser engine asks Mozilla about new versions and their store entries. Such a request carries the extension’s identifier and version, the engine’s version and your IP address. It also fetches Mozilla’s list of blocked extensions, which it compares on your phone. Tara Browser looks for updates at most once a day; you can turn that off in Settings › Extensions.
+- **The extensions themselves.** Depending on the access you allow, an extension can read and change the pages you open, including what you type there, and send data to services its maker chose. Before you add one, Tara Browser shows what it asks for and what data its maker says it collects. The maker’s own privacy terms apply. Removing an extension cannot call back what it already sent.
+- **On this device.** Extensions, their settings and what you allowed them stay in the app’s storage, outside of device backups and of your Mozilla account. Removing an extension deletes what it saved.
+- **Private tabs.** Extensions never run there.
+
+- **Legal basis:** Art. 6(1)(b) GDPR — an extension is added, updated and run because you asked for it.
 
 ---
 
