@@ -142,35 +142,6 @@ struct SettingsSheet: View {
         .padding(.vertical, 4)
     }
 
-    /// What has arrived from the computer. Gone until something has.
-    @ViewBuilder
-    private var syncedCounts: some View {
-        if !snapshot.spaces.isEmpty {
-            HStack(alignment: .top, spacing: 8) {
-                syncedCount(snapshot.spaces.count, "settings.spaces")
-                syncedCount(snapshot.tabCount, "settings.tabs")
-                syncedCount(snapshot.essentialCount, "essentials.title")
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 14)
-            .groupedCard(scheme)
-        }
-    }
-
-    private func syncedCount(_ count: Int, _ label: LocalizedStringKey) -> some View {
-        VStack(spacing: 2) {
-            Text(count, format: .number)
-                .zenFont(23, weight: .bold, design: .rounded)
-            Text(label)
-                .zenFont(14, weight: .medium, design: .rounded)
-                .minimumScaleFactor(0.7)
-        }
-        .lineLimit(1)
-        .foregroundStyle(Palette.ink(scheme))
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .combine)
-    }
-
     /// Signed out the account card is one row that starts setting up Desktop
     /// Sync, where the email and sign-out would be.
     private var signInCard: some View {
@@ -225,13 +196,11 @@ struct SettingsSheet: View {
         .groupedCard(scheme)
     }
 
-    /// The account, what it brought and what can be done with it. Signed out
-    /// all of it makes way for the sign-in row.
+    /// The connected browser and its account; signed out the sign-in row.
     private var accountSection: some View {
         VStack(spacing: 16) {
             if let account {
                 browserHeader(account)
-                syncedCounts
             } else {
                 signInCard
             }
@@ -254,7 +223,6 @@ struct SettingsSheet: View {
                     in: RoundedRectangle(cornerRadius: 14, style: .continuous)
                 )
             }
-            if let account { signOutRow(account) }
         }
     }
 
@@ -401,6 +369,8 @@ struct SettingsSheet: View {
                     .groupedCard(scheme)
                 }
             }
+
+            if let account { signOutRow(account) }
 
             disclaimerFooter
         }

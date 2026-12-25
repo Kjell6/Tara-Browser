@@ -49,7 +49,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import de.kjell.zencompanion.R
 import de.kjell.zencompanion.sync.DesktopBrowser
@@ -355,7 +354,6 @@ fun SettingsSheet(
                         isDemo = isDemo,
                         preferences = preferences,
                         normalTabsCapability = normalTabsCapability,
-                        snapshot = snapshot,
                         onSignIn = onSignIn,
                         onSignOut = { showSignOutDialog = true },
                         onSetSaveKind = onSetSaveKind,
@@ -522,46 +520,6 @@ private fun SettingsBrowserHeader(browser: DesktopBrowser, email: String?, isDem
     }
 }
 
-/** What has arrived from the computer. Gone until something has. */
-@Composable
-private fun SettingsSyncedCounts(snapshot: ZenSpaces.ZenSnapshot) {
-    if (snapshot.spaces.isEmpty()) return
-    ZenListGroup {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 14.dp),
-        ) {
-            listOf(
-                snapshot.spaces.size to R.string.settings_spaces_section,
-                snapshot.tabCount to R.string.settings_tabs,
-                snapshot.essentialCount to R.string.essentials_title,
-            ).forEach { (count, label) ->
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier
-                        .weight(1f)
-                        .semantics(mergeDescendants = true) {},
-                ) {
-                    Text(
-                        text = count.toString(),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                    )
-                    Text(
-                        text = stringResource(label),
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
-    }
-}
-
 /** Leaving the browser. The way to another one: signed out, all of them are on offer again. */
 @Composable
 private fun SettingsSignOutRow(
@@ -661,8 +619,8 @@ private fun SettingsDesktopSyncEntry(isDemo: Boolean, onOpen: () -> Unit) {
 }
 
 /**
- * The Desktop Sync page: the browser with what it brought and its actions (or
- * sign-in when signed out), the choices that need an account, the disclaimer.
+ * The Desktop Sync page: the browser and its account (or sign-in when signed
+ * out), the choices that need an account, signing out, the disclaimer.
  */
 @Composable
 private fun SettingsDesktopSyncBody(
@@ -671,7 +629,6 @@ private fun SettingsDesktopSyncBody(
     isDemo: Boolean,
     preferences: PreferencesState,
     normalTabsCapability: ZenSpaces.NormalTabsCapability,
-    snapshot: ZenSpaces.ZenSnapshot,
     onSignIn: () -> Unit,
     onSignOut: () -> Unit,
     onSetSaveKind: (SaveKind) -> Unit,
@@ -684,12 +641,6 @@ private fun SettingsDesktopSyncBody(
     if (signedIn) {
         val browser = LocalDesktopBrowser.current ?: DesktopBrowser.ZEN
         SettingsBrowserHeader(browser = browser, email = email, isDemo = isDemo)
-        SettingsSyncedCounts(snapshot)
-        SettingsSignOutRow(
-            browser = browser,
-            isDemo = isDemo,
-            onSignOut = onSignOut,
-        )
     } else {
         SettingsSignInCard(onSignIn = onSignIn)
     }
@@ -758,6 +709,14 @@ private fun SettingsDesktopSyncBody(
                 )
             }
         }
+    }
+
+    if (signedIn) {
+        SettingsSignOutRow(
+            browser = LocalDesktopBrowser.current ?: DesktopBrowser.ZEN,
+            isDemo = isDemo,
+            onSignOut = onSignOut,
+        )
     }
 
     // The not-affiliated note, a quiet line at the end of the page.

@@ -350,9 +350,7 @@ object ZenSpaces {
         val subfolders: List<ZenFolder>? = null,
         /** Live-folder provider metadata (SPEC §3.5.1). Null for a plain folder. */
         val live: ZenLiveFolder? = null,
-    ) {
-        val tabCount: Int get() = tabs.size + subfolders.orEmpty().sumOf { it.tabCount }
-    }
+    )
 
     data class ZenSplit(
         val id: String,
@@ -362,14 +360,6 @@ object ZenSpaces {
 
     sealed class ZenItem {
         abstract val id: String
-
-        /** Tabs in this entry: a folder counts everything nested in it. */
-        val tabCount: Int
-            get() = when (this) {
-                is Tab -> 1
-                is Folder -> folder.tabCount
-                is Split -> split.tabs.size
-            }
 
         data class Tab(val tab: ZenTab) : ZenItem() {
             override val id: String get() = tab.id
@@ -429,12 +419,6 @@ object ZenSpaces {
         val hasSyncedTabs: Boolean
             get() = spaces.any { it.pinned.isNotEmpty() || it.tabs.isNotEmpty() } ||
                 essentials.values.any { it.isNotEmpty() }
-
-        /** Pinned and normal tabs of every space; essentials count on their own. */
-        val tabCount: Int
-            get() = spaces.sumOf { space -> (space.pinned + space.tabs).sumOf { it.tabCount } }
-
-        val essentialCount: Int get() = essentials.values.sumOf { it.size }
 
         // MARK: Essentials grouping
 
