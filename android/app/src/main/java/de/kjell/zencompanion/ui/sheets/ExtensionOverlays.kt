@@ -196,7 +196,7 @@ private fun ExtensionPopupSheet(popup: ExtensionPopup) {
                         }
                     },
                     onRelease = {
-                        popup.drop()
+                        Extensions.popupReleased(popup)
                         it.destroy()
                     },
                     modifier = Modifier.fillMaxSize(),

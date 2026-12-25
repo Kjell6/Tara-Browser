@@ -1018,7 +1018,7 @@ internal fun MiniBrowserPageView(
                 setGround(ground)
                 setDesktopSite(desktopSite)
                 onPageViewCreated(this)
-                val loadTarget = initialUrl?.takeIf(Extensions::isExtensionPage) ?: formatBrowserInput(initialUrl ?: "")
+                val loadTarget = formatBrowserInput(initialUrl ?: "")
                 if (popup != null) {
                     open(popup)
                 } else {

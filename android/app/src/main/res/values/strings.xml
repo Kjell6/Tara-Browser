@@ -720,6 +720,7 @@
     <string name="extension_off_restricted">Restricted by Mozilla</string>
     <string name="extension_off_unsigned">Not signed by Mozilla</string>
     <string name="extension_off_incompatible">Doesn’t work with this version of Tara Browser</string>
+    <string name="extension_permission_active_tab">Read and change the page you use it on</string>
     <string name="extension_permission_bookmarks">Read and change bookmarks</string>
     <string name="extension_permission_browser_settings">Read and change browser settings</string>
     <string name="extension_permission_browsing_data">Clear browsing data</string>

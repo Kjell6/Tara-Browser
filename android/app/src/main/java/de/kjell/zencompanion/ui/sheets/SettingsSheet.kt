@@ -48,6 +48,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -173,6 +174,15 @@ fun SettingsSheet(
         )
     }
     var extensionId by rememberSaveable { mutableStateOf(startsAtExtension.orEmpty()) }
+    // Asked for another one while the sheet is up: "Settings" once it was added.
+    var openedFor by rememberSaveable { mutableStateOf(startsAtExtension) }
+    LaunchedEffect(startsAtExtension) {
+        if (startsAtExtension == openedFor) return@LaunchedEffect
+        openedFor = startsAtExtension
+        if (startsAtExtension == null) return@LaunchedEffect
+        extensionId = startsAtExtension
+        page = if (startsAtExtension.isEmpty()) SettingsPage.EXTENSIONS else SettingsPage.EXTENSION
+    }
     // Kept here, not inside each page: a page leaves the composition when
     // another opens, and Back must find it where it was left.
     val scrollStates = SettingsPage.entries.associateWith { rememberScrollState() }

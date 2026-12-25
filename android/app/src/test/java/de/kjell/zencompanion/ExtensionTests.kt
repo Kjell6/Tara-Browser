@@ -8,6 +8,7 @@ import de.kjell.zencompanion.engine.Extensions
 import de.kjell.zencompanion.engine.SiteAccess
 import de.kjell.zencompanion.engine.orNull
 import de.kjell.zencompanion.ui.screens.isWebScheme
+import de.kjell.zencompanion.ui.screens.formatBrowserInput
 import de.kjell.zencompanion.ui.screens.incomingWebLink
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.awaitCancellation
@@ -16,7 +17,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -87,22 +87,31 @@ class ExtensionTests {
     }
 
     @Test
+    fun `an IPv6 host stays whole, with a port or without`() {
+        for (pattern in listOf("https://[::1]/*", "https://[::1]:8443/*")) {
+            assertEquals(listOf(SiteAccess.Site("[::1]", withSubdomains = false)), SiteAccess.of(listOf(pattern)).sites)
+        }
+    }
+
+    private fun assertWords(what: String, text: Int?) = assertTrue(what, text != null && text != 0)
+
+    @Test
     fun `what Mozilla blocked cannot be switched on again`() {
         assertTrue(Extension.canTurnOn(DisabledFlags.USER))
         assertNull(Extension.offReason(DisabledFlags.USER))
         // Restricted, not blocked: the reader may still decide for it.
         assertTrue(Extension.canTurnOn(DisabledFlags.USER or DisabledFlags.SOFT_BLOCKLIST))
-        assertNotNull(Extension.offReason(DisabledFlags.SOFT_BLOCKLIST))
+        assertWords("restricted", Extension.offReason(DisabledFlags.SOFT_BLOCKLIST))
         for (flag in listOf(DisabledFlags.BLOCKLIST, DisabledFlags.SIGNATURE, DisabledFlags.APP_VERSION)) {
             assertFalse(Extension.canTurnOn(DisabledFlags.USER or flag))
-            assertNotNull(Extension.offReason(DisabledFlags.USER or flag))
+            assertWords("flag $flag", Extension.offReason(DisabledFlags.USER or flag))
         }
     }
 
     @Test
     fun `permissions worth a question have words`() {
-        for (permission in listOf("tabs", "webNavigation", "clipboardRead", "userScripts", "proxy", "nativeMessaging")) {
-            assertNotNull(permission, ExtensionPermissions.textOf(permission))
+        for (permission in listOf("activeTab", "tabs", "webNavigation", "clipboardRead", "userScripts", "proxy", "nativeMessaging")) {
+            assertWords(permission, ExtensionPermissions.textOf(permission))
         }
         assertNull(ExtensionPermissions.textOf("storage"))
     }
@@ -110,6 +119,7 @@ class ExtensionTests {
     @Test
     fun `an extension's page loads in a tab but no other app can ask for one`() {
         assertTrue(isWebScheme("moz-extension"))
+        assertEquals("moz-extension://1/options.html", formatBrowserInput("moz-extension://1/options.html"))
         assertTrue(Extensions.isExtensionPage("moz-extension://1/options.html"))
         assertFalse(Extensions.isExtensionPage("https://example.com/?u=moz-extension://1/"))
         assertNull(

@@ -30,6 +30,7 @@ data class SiteAccess(val everySite: Boolean, val sites: List<Site>) {
             if (scheme !in setOf("*", "http", "https", "ws", "wss")) return ""
             val host = pattern.substringAfter("://").substringBefore('/').lowercase()
             // A port belongs to the address, not to what the reader has to know.
+            if (host.startsWith("[")) return host.substringBefore(']') + "]"
             return host.substringBeforeLast(':').ifEmpty { host }
         }
     }
@@ -38,6 +39,7 @@ data class SiteAccess(val everySite: Boolean, val sites: List<Site>) {
 /** What an extension may do besides reaching websites, in the reader's words. */
 object ExtensionPermissions {
     private val TEXTS = mapOf(
+        "activeTab" to R.string.extension_permission_active_tab,
         "bookmarks" to R.string.extension_permission_bookmarks,
         "browserSettings" to R.string.extension_permission_browser_settings,
         "browsingData" to R.string.extension_permission_browsing_data,

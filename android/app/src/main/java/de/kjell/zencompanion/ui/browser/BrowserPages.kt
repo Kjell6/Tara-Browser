@@ -992,20 +992,25 @@ class BrowserPages(
 
         override fun open(window: PendingWindow, active: Boolean) {
             val toFront = active && !frontTabIsPrivate()
-            this@BrowserPages.open(null, popup = window, activates = toFront)
+            // The only tab there is is the one in front: pages load only with one there.
+            this@BrowserPages.open(null, popup = window, activates = toFront || store.activeId.value == null)
             if (toFront) onBrowserWanted?.invoke()
         }
 
-        override fun openPage(url: String) {
-            this@BrowserPages.open(url)
-            onBrowserWanted?.invoke()
+        override fun openPage(url: String, byReader: Boolean) {
+            val toFront = byReader || !frontTabIsPrivate()
+            this@BrowserPages.open(url, activates = toFront)
+            if (toFront) onBrowserWanted?.invoke()
         }
 
         override fun update(page: PageView, loads: Boolean, toFront: Boolean) {
             val session = sessionOf(page) ?: return
             // Its doing, not a redirect the page tried on its own.
             if (loads) AppLoadClock.mark(page)
-            if (toFront && !frontTabIsPrivate()) activate(session.id)
+            if (toFront && !frontTabIsPrivate()) {
+                activate(session.id)
+                onBrowserWanted?.invoke()
+            }
         }
 
         override fun close(page: PageView): Boolean {

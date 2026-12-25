@@ -160,8 +160,11 @@ interface ExtensionTabs {
     fun update(page: PageView, loads: Boolean, toFront: Boolean)
     fun close(page: PageView): Boolean
 
-    /** A page of an extension, or one about it, in a normal tab of its own. */
-    fun openPage(url: String)
+    /**
+     * A page of an extension, or one about it, in a normal tab of its own. When
+     * the extension asks for it, it does not come in front of a private tab.
+     */
+    fun openPage(url: String, byReader: Boolean = true)
 
     /** Every tab with a page of an extension that is gone, sleeping ones too. */
     fun closePagesOf(baseUrl: String)
@@ -236,6 +239,12 @@ object Extensions {
     /** Private pages whose session extensions could reach, still open or about to be. */
     private val exposed: MutableSet<PageView> = Collections.newSetFromMap(WeakHashMap())
 
+    /** The same for a window that was only opened to learn its address. */
+    private val exposedWindows = HashSet<GeckoSession>()
+
+    /** Allowed by the reader, and not yet seen in the engine's list nor failed. */
+    private val approved = HashSet<String>()
+
     private var front: PageView? = null
     private val browserActions = HashMap<String, WebExtension.Action>()
     private val pageActions = HashMap<String, WebExtension.Action>()
@@ -269,7 +278,6 @@ object Extensions {
                 refresh()
                 // Not the end of that one listing: an extension getting ready starts another in its place.
                 _installed.filterNotNull().first()
-                forgetApartIfUnused()
                 updateIfDue()
             }
         }
@@ -300,23 +308,30 @@ object Extensions {
         exposed += page
     }
 
+    internal fun watchExposed(window: GeckoSession) {
+        exposedWindows += window
+    }
+
+    internal fun windowClosed(window: GeckoSession) {
+        exposedWindows -= window
+    }
+
     /** From here on no extension reaches a private page. False when one would not let go in time. */
     private suspend fun keepPrivateApart(): Boolean {
         if (!rememberApart(true)) return false
         apart = true
         if (exposed.any(::isReachable)) tabs?.renewPrivatePages()
         return withTimeoutOrNull(APART_TIMEOUT_MS) {
-            while (exposed.any(::isReachable)) delay(50)
+            while (exposed.any(::isReachable) || exposedWindows.isNotEmpty()) {
+                // One the engine has yet to open is waited for, or it would open afterwards.
+                exposedWindows.filter { it.isOpen }.forEach {
+                    it.close()
+                    exposedWindows -= it
+                }
+                delay(50)
+            }
             true
         } == true
-    }
-
-    /**
-     * From the next start on private tabs keep their sign-ins again. Only when
-     * the engine has said that there is no extension: not knowing is no reason.
-     */
-    private fun forgetApartIfUnused() {
-        if (_installed.value?.isEmpty() == true && remembersApart()) rememberApart(false)
     }
 
     private fun isReachable(page: PageView) = !page.isDestroyed || page.page.isOpen
@@ -331,6 +346,10 @@ object Extensions {
             val own = all.filter { !it.isBuiltIn }
             // The note was lost, the extensions were not.
             if (own.isNotEmpty() && (apart != true || !remembersApart())) scope.launch { keepPrivateApart() }
+            approved -= own.map { it.id }.toSet()
+            // From the next start on private tabs keep their sign-ins again. Only
+            // the engine's own word counts, and not while one is on its way.
+            if (own.isEmpty() && approved.isEmpty() && remembersApart()) rememberApart(false)
             own.forEach(::connect)
             _installed.value = own.map { Extension(it, iconOf(it)) }.sortedBy { it.name.lowercase() }
             val ids = own.map { it.id }.toSet()
@@ -383,15 +402,15 @@ object Extensions {
 
     /**
      * Tells extensions which tab is in front. With a private one there, none
-     * is: they keep to the normal tab the reader was on last.
+     * changes: they keep to the normal tab the reader was on last.
      */
     fun frontChanged() {
-        val now = tabs?.front()?.takeIf { it.dataContext == null && !it.isDestroyed }
+        val now = tabs?.front()?.takeIf { it.dataContext == null && !it.isDestroyed } ?: return
         if (now === front) return
         val controller = controller ?: return
         front?.takeIf { it.page.isOpen }?.let { controller.setTabActive(it.page, false) }
         front = now
-        now?.onceOpen { if (front === now) controller.setTabActive(now.page, true) }
+        now.onceOpen { if (front === now) controller.setTabActive(now.page, true) }
         _actionsVersion.update { it + 1 }
     }
 
@@ -447,11 +466,13 @@ object Extensions {
                     reply(false)
                 } else {
                     scope.launch {
+                        approved += extension.id
                         if (keepPrivateApart()) {
                             reply(true)
                         } else {
+                            approved -= extension.id
                             refuse(ExtensionFailure.PRIVATE_TABS)
-                            forgetApartIfUnused()
+                            refresh()
                         }
                     }
                 }
@@ -527,8 +548,8 @@ object Extensions {
         }
 
         override fun onInstallationFailed(extension: WebExtension?, exception: WebExtension.InstallException) {
-            forgetApartIfUnused()
             val id = extension?.id ?: exception.extensionId
+            if (id != null && approved.remove(id)) refresh()
             // An update says so where it was started.
             if (id != null && _updates.value[id] == ExtensionUpdate.CHECKING) return
             val why = ExtensionFailure.of(exception.code) ?: return
@@ -741,6 +762,12 @@ object Extensions {
         }
     }
 
+    /** The view of [popup] is gone, with what the engine showed in it. */
+    internal fun popupReleased(popup: ExtensionPopup) {
+        popup.drop()
+        if (_popup.value === popup) _popup.value = null
+    }
+
     fun closePopup(id: String? = null) {
         val open = _popup.value ?: return
         if (id != null && open.id != id) return
@@ -765,7 +792,7 @@ object Extensions {
 
         override fun onOpenOptionsPage(source: WebExtension) {
             closePopup(source.id)
-            source.metaData.optionsPageUrl?.let { tabs?.openPage(it) }
+            source.metaData.optionsPageUrl?.let { tabs?.openPage(it, byReader = false) }
         }
     }
 
