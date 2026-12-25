@@ -212,7 +212,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Removes history, closed tabs, cookies and site data. All time also removes site permissions and signs you out of every website. Open pages and your Zen data stay."
+            "value": "Removes history, closed tabs, cookies and site data."
           }
         }
       }
