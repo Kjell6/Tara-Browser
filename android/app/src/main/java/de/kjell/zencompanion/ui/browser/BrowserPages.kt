@@ -19,6 +19,7 @@ import de.kjell.zencompanion.data.BrowserHistory
 import de.kjell.zencompanion.data.ClosedPages
 import de.kjell.zencompanion.data.BrowserSettings
 import de.kjell.zencompanion.engine.PageView
+import de.kjell.zencompanion.engine.WebViewHistory
 import de.kjell.zencompanion.engine.PendingWindow
 import de.kjell.zencompanion.data.InMemorySiteTranslationRules
 import de.kjell.zencompanion.data.KeptPageLifetime
@@ -1651,10 +1652,11 @@ class BrowserPages(
             }
         }
 
-        /** A file the engine cannot read, as an older app's, just reopens the page at its address. */
+        /** A file neither this app nor one before it wrote just reopens the page at its address. */
         private fun readHistory(file: File): String? {
             if (!file.exists()) return null
-            return runCatching { file.readText() }.getOrNull()
+            val saved = runCatching { file.readBytes() }.getOrNull() ?: return null
+            return WebViewHistory.convert(saved) ?: String(saved)
         }
     }
 }
