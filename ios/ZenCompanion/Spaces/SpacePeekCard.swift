@@ -664,12 +664,10 @@ private struct SpacePeekCard: View {
             BrowserBookmarkSheet(draft: draft, model: peek, scheme: scheme)
         }
         .sheet(item: $sendTarget) { target in
-            SendToDeviceSheet(
-                provider: SendTabProviders.current(),
-                url: target.url,
-                title: target.title
-            ) {
-                sendTarget = nil
+            if let provider = SendTabProviders.current() {
+                SendToDeviceSheet(provider: provider, url: target.url, title: target.title) {
+                    sendTarget = nil
+                }
             }
         }
     }

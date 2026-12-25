@@ -4,7 +4,7 @@ import Foundation
 /// service, or demo mode's fake one. Both processes read the same account, so
 /// they always agree.
 enum SendTabProviders {
-    static func current() -> any SendTabProviding {
+    static func current() -> (any SendTabProviding)? {
         AccountStore.isDemo ? DemoSendTabProvider() : DesktopSync.current.sendTab
     }
 }

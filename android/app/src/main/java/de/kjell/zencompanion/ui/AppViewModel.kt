@@ -36,13 +36,10 @@ import de.kjell.zencompanion.sync.FxACrypto
 import de.kjell.zencompanion.sync.BookmarksSyncService
 import de.kjell.zencompanion.sync.SendTabProvider
 import de.kjell.zencompanion.sync.SendTabProviders
-import de.kjell.zencompanion.sync.sendTabSessionHash
 import de.kjell.zencompanion.sync.SpacesSyncService
 import de.kjell.zencompanion.sync.SyncError
 import de.kjell.zencompanion.sync.SyncedActivityService
 import de.kjell.zencompanion.sync.ZenSpaces
-import de.kjell.zencompanion.sync.ardia.ArdiaSync
-import de.kjell.zencompanion.sync.ardia.ardia
 import de.kjell.zencompanion.ui.screens.FxAWeb
 import de.kjell.zencompanion.ui.screens.FxAWebLogin
 import de.kjell.zencompanion.ui.screens.sameTabUrl
@@ -423,9 +420,9 @@ class AppViewModel(
     internal val browserRepository: BrowserRepository = AndroidBrowserRepository(appContext),
     private val preferencesRepository: PreferencesRepository = AndroidPreferencesRepository(appContext),
     private val activityRepository: ActivityRepository = AndroidActivityRepository(appContext),
-    /** Ends the FxA session on the server at sign-out; replaceable in tests. */
-    private val revokeSession: suspend (String) -> Unit = { token ->
-        FxAClient(transport = AccountStore.authTransport).destroySession(token)
+    /** Ends the sign-in with its desktop browser at sign-out; replaceable in tests. */
+    private val endSignIn: (AccountStore.AccountSnapshot) -> suspend () -> Unit = {
+        DesktopSync.provider(appContext, it.browser).end(it)
     },
     /** Wall clock for the repeated review prompt; replaceable in tests. */
     private val now: () -> Long = System::currentTimeMillis,
@@ -660,23 +657,17 @@ class AppViewModel(
         reloadJob?.cancel()
         activityJob?.cancel()
         sendTabJob?.cancel()
-        val account = AccountStore.load(appContext)?.takeUnless { it.isDemo }
-        // The session that is leaving, captured before the account goes: its
-        // reset must clear only this account's state, never a sign-in that
-        // lands while the reset is queued.
-        val departingSession = account?.takeIf { it.browser.usesMozillaAccount }
-            ?.let { sendTabSessionHash(it.sessionTokenHex) }
+        // The account that is leaving, read before it goes. A demo account
+        // never had anything with a desktop browser, so nothing ends there.
+        val departing = AccountStore.load(appContext)?.takeUnless { it.isDemo }
         // The account goes first: a registration that started before sign-out
-        // either finishes before `reset()` takes the service mutex (and reset
-        // clears its write) or fails its post-network account check.
+        // then fails its post-network account check instead of writing after
+        // the cleanup.
         AccountStore.clear(appContext)
-        // Send Tab's local state belongs to the account that is leaving. A
-        // demo account never had any, so its sign-out resets nothing: an
-        // unscoped reset could land after a real account registered.
-        if (departingSession != null) {
-            CoroutineScope(Dispatchers.IO).launch {
-                runCatching { sendTabProvider.reset(departingSession) }
-            }
+        if (departing != null) {
+            val finish = endSignIn(departing)
+            // Best effort, and not tied to this screen's lifetime.
+            CoroutineScope(Dispatchers.IO).launch { runCatching { finish() } }
         }
         SnapshotCache.deleteCachedSnapshot(appContext)
         SnapshotCache.invalidateMemory()
@@ -695,16 +686,6 @@ class AppViewModel(
         _activity.value = ActivityState()
         _launchPending.value = null
         _sessionNotice.value = null
-        if (account != null) {
-            val ardia = account.ardia
-            if (ardia != null) ArdiaSync.markEnded(appContext, ardia)
-            // Best effort, and not tied to this screen's lifetime.
-            CoroutineScope(Dispatchers.IO).launch {
-                runCatching {
-                    if (ardia != null) ArdiaSync.leave(appContext, ardia) else revokeSession(account.sessionTokenHex)
-                }
-            }
-        }
     }
 
     /**

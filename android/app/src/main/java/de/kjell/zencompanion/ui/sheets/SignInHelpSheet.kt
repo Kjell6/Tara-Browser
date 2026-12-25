@@ -78,29 +78,38 @@ fun SignInHelpSheet(
                 }
             }
 
-            HelpBlock(title = DesktopBrowser.ZEN.displayName, body = stringResource(R.string.signin_help_why))
-            HelpBlock(
-                title = stringResource(R.string.signin_help_how_title),
-                body = stringResource(R.string.signin_help_how),
-            )
-            HelpBlock(
-                title = stringResource(R.string.signin_help_hide_title),
-                body = stringResource(R.string.signin_help_hide),
-            )
-            HelpBlock(
-                title = stringResource(R.string.signin_help_passkey_title),
-                body = stringResource(R.string.signin_help_passkey),
-            )
-
-            TextButton(onClick = onOpenMozilla, shapes = ButtonDefaults.shapes()) {
-                Text(
-                    text = stringResource(R.string.signin_help_open_mozilla),
-                    style = MaterialTheme.typography.titleSmall,
-                )
+            DesktopBrowser.entries.forEach { browser ->
+                when (browser) {
+                    DesktopBrowser.ZEN -> ZenHelp(onOpenMozilla)
+                    DesktopBrowser.ARDIA ->
+                        HelpBlock(title = browser.displayName, body = stringResource(R.string.signin_help_ardia))
+                }
             }
-
-            HelpBlock(title = DesktopBrowser.ARDIA.displayName, body = stringResource(R.string.signin_help_ardia))
         }
+    }
+}
+
+@Composable
+private fun ZenHelp(onOpenMozilla: () -> Unit) {
+    HelpBlock(title = DesktopBrowser.ZEN.displayName, body = stringResource(R.string.signin_help_why))
+    HelpBlock(
+        title = stringResource(R.string.signin_help_how_title),
+        body = stringResource(R.string.signin_help_how),
+    )
+    HelpBlock(
+        title = stringResource(R.string.signin_help_hide_title),
+        body = stringResource(R.string.signin_help_hide),
+    )
+    HelpBlock(
+        title = stringResource(R.string.signin_help_passkey_title),
+        body = stringResource(R.string.signin_help_passkey),
+    )
+
+    TextButton(onClick = onOpenMozilla, shapes = ButtonDefaults.shapes()) {
+        Text(
+            text = stringResource(R.string.signin_help_open_mozilla),
+            style = MaterialTheme.typography.titleSmall,
+        )
     }
 }
 

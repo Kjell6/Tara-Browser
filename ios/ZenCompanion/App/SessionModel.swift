@@ -106,7 +106,7 @@ final class SessionModel {
             sessionNotice = nil
             // Best effort: registering now makes this phone show up on the
             // desktop as a send target without waiting for the next launch.
-            Task { try? await SendTabProviders.current().registerIfNeeded() }
+            Task { try? await SendTabProviders.current()?.registerIfNeeded() }
             return nil
         } catch {
             return error.zenUserMessage

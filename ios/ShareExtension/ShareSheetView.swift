@@ -451,17 +451,15 @@ struct ShareSheetView: View {
                 .disabled(!model.canBookmark)
             }
 
-            Button {
-                guard let url = model.url else { return }
-                deviceModel = SendToDeviceModel(
-                    provider: SendTabProviders.current(),
-                    url: url,
-                    title: model.pageTitle
-                )
-            } label: {
-                Label("send_tab.title", systemImage: "laptopcomputer.and.iphone")
+            if let provider = SendTabProviders.current() {
+                Button {
+                    guard let url = model.url else { return }
+                    deviceModel = SendToDeviceModel(provider: provider, url: url, title: model.pageTitle)
+                } label: {
+                    Label("send_tab.title", systemImage: "laptopcomputer.and.iphone")
+                }
+                .disabled(model.phase == .saving || model.phase == .bookmarkSaving)
             }
-            .disabled(model.phase == .saving || model.phase == .bookmarkSaving)
         } label: {
             Image(systemName: "ellipsis")
                 .font(.system(size: 18, weight: .semibold))

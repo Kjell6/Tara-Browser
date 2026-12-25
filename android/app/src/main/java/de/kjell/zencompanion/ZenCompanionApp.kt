@@ -14,7 +14,7 @@ import de.kjell.zencompanion.data.SitePermissions
 import de.kjell.zencompanion.data.SiteTranslationRulesStore
 import de.kjell.zencompanion.data.SnapshotCache
 import de.kjell.zencompanion.favicon.FaviconLoader
-import de.kjell.zencompanion.sync.ardia.ArdiaSync
+import de.kjell.zencompanion.sync.DesktopSync
 import de.kjell.zencompanion.ui.browser.BrowserDownloadCentre
 import kotlin.concurrent.thread
 
@@ -35,7 +35,7 @@ class ZenCompanionApp : Application() {
         BrowserDownloadHistory.start(this)
         BrowserDownloadCentre.init(this)
         ImageSearchPictures.clearLeftovers(this)
-        ArdiaSync.clearLeftovers(this)
+        DesktopSync.clearLeftovers(this)
     }
 
     /**

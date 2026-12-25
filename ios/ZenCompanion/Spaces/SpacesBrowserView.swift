@@ -784,11 +784,11 @@ struct SpacesBrowserView: View {
     /// The browser is the drawer's card here, always up: the newest arrival
     /// becomes its page, brought back over the spaces.
     private func receiveSendTabs() async {
-        guard isSignedIn, !isDemo, !isCovered else { return }
+        guard isSignedIn, !isDemo, !isCovered, let provider = SendTabProviders.current() else { return }
         // The save capability follows the account before a page is opened, so
         // an arrival is kept the same way a tapped tab is.
         prepareOpenPages()
-        let opened = await SendTabInbox.shared.receive(pages: openPages, provider: SendTabProviders.current())
+        let opened = await SendTabInbox.shared.receive(pages: openPages, provider: provider)
         guard opened > 0, openPages.active != nil else { return }
         // A sheet would cover the page, like every other way into the browser.
         // What's New comes only once and stays: the page waits under it.

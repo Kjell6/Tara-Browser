@@ -6,6 +6,10 @@ import de.kjell.zencompanion.R
 import de.kjell.zencompanion.data.AccountStore
 import de.kjell.zencompanion.data.SaveKind
 import de.kjell.zencompanion.sync.ardia.ArdiaSyncProvider
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 
 /**
  * The desktop browser this app syncs with. There is one account at a time, so
@@ -43,6 +47,16 @@ enum class DesktopBrowser(
         get() = when (this) {
             ZEN -> true
             ARDIA -> false
+        }
+
+    /**
+     * Has a list of devices a page can be sent to, and that send pages here.
+     * Without one, "Send to Device" is nowhere in the app.
+     */
+    val sendsTabs: Boolean
+        get() = when (this) {
+            ZEN -> true
+            ARDIA -> true
         }
 
     /** Whether a normal (unpinned) tab can get a name of its own. */
@@ -99,16 +113,37 @@ interface DesktopSyncProvider {
 
     suspend fun activity(): SyncedActivityService.Activity
 
-    val sendTab: SendTabProvider
+    /**
+     * The browser's own way to send a page to another device; null where
+     * [DesktopBrowser.sendsTabs] is false.
+     */
+    val sendTab: SendTabProvider?
+
+    /**
+     * Ends a sign-in the app has just forgotten. What must hold even if the
+     * app is closed now happens at once; the rest is the returned work.
+     */
+    fun end(account: AccountStore.AccountSnapshot): suspend () -> Unit
+
+    /** At launch: finishes what an [end] before could not. */
+    suspend fun clearLeftovers() = Unit
 }
 
 object DesktopSync {
     /** The browser the signed-in account belongs to; Zen while signed out and for the demo account. */
     fun browser(context: Context): DesktopBrowser = AccountStore.load(context)?.browser ?: DesktopBrowser.ZEN
 
-    fun current(context: Context): DesktopSyncProvider = when (browser(context)) {
+    fun current(context: Context): DesktopSyncProvider = provider(context, browser(context))
+
+    fun provider(context: Context, browser: DesktopBrowser): DesktopSyncProvider = when (browser) {
         DesktopBrowser.ZEN -> ZenSyncProvider(context.applicationContext ?: context)
         DesktopBrowser.ARDIA -> ArdiaSyncProvider(context.applicationContext ?: context)
+    }
+
+    fun clearLeftovers(context: Context) {
+        CoroutineScope(Dispatchers.IO).launch {
+            DesktopBrowser.entries.forEach { runCatching { provider(context, it).clearLeftovers() } }
+        }
     }
 }
 
@@ -143,5 +178,19 @@ class ZenSyncProvider(private val context: Context) : DesktopSyncProvider {
 
     override suspend fun activity() = SyncedActivityService.load(context)
 
-    override val sendTab: SendTabProvider get() = SendTabProviders.zen(context)
+    override val sendTab: SendTabProvider? get() = SendTabProviders.zen(context)
+
+    /**
+     * The session ends on Mozilla's server, which removes this device from the
+     * account. Send Tab's keys, index and inbox go for this session only,
+     * never for a sign-in that lands meanwhile.
+     */
+    override fun end(account: AccountStore.AccountSnapshot): suspend () -> Unit = {
+        coroutineScope {
+            launch { runCatching { SendTabProviders.zen(context).reset(sendTabSessionHash(account.sessionTokenHex)) } }
+            launch {
+                runCatching { FxAClient(transport = AccountStore.authTransport).destroySession(account.sessionTokenHex) }
+            }
+        }
+    }
 }

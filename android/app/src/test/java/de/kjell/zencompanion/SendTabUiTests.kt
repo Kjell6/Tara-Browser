@@ -1,5 +1,6 @@
 package de.kjell.zencompanion
 
+import de.kjell.zencompanion.sync.DesktopBrowser
 import de.kjell.zencompanion.sync.ReceivedTab
 import de.kjell.zencompanion.sync.SendTabDevice
 import de.kjell.zencompanion.sync.SendTabException
@@ -118,11 +119,11 @@ class SendTabUiTests {
 
     @Test
     fun menuRowHidesSignedOutPrivateAndNonHttp() {
-        assertTrue(SendToDeviceMenu.isVisible(signedIn = true, isPrivate = false, url = "https://example.com/"))
-        assertFalse(SendToDeviceMenu.isVisible(signedIn = false, isPrivate = false, url = "https://example.com/"))
-        assertFalse(SendToDeviceMenu.isVisible(signedIn = true, isPrivate = true, url = "https://example.com/"))
-        assertFalse(SendToDeviceMenu.isVisible(signedIn = true, isPrivate = false, url = "about:blank"))
-        assertFalse(SendToDeviceMenu.isVisible(signedIn = true, isPrivate = false, url = null))
+        assertTrue(SendToDeviceMenu.isVisible(signedIn = true, isPrivate = false, url = "https://example.com/", browser = DesktopBrowser.ZEN))
+        assertFalse(SendToDeviceMenu.isVisible(signedIn = false, isPrivate = false, url = "https://example.com/", browser = DesktopBrowser.ZEN))
+        assertFalse(SendToDeviceMenu.isVisible(signedIn = true, isPrivate = true, url = "https://example.com/", browser = DesktopBrowser.ZEN))
+        assertFalse(SendToDeviceMenu.isVisible(signedIn = true, isPrivate = false, url = "about:blank", browser = DesktopBrowser.ZEN))
+        assertFalse(SendToDeviceMenu.isVisible(signedIn = true, isPrivate = false, url = null, browser = DesktopBrowser.ZEN))
     }
 
     @Test

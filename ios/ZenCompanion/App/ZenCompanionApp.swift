@@ -43,7 +43,7 @@ struct ZenCompanionApp: App {
                         await BrowserSessionCookies.shared.restore()
                     }
                     .task { SupporterStore.shared.start() }
-                    .task { await ArdiaEngine.shared.clearLeftovers() }
+                    .task { await DesktopSync.clearLeftovers() }
                     #if DEBUG
                     .task { await StoreScreenshots.run() }
                     .task { await UITestSupport.run() }

@@ -36,6 +36,9 @@ follow. Screens never talk to a browser's sync directly, only to
 provider and setup page; the compiler then names every place that needs an
 answer. So no `if browser == ...` in a screen: add a property to
 `DesktopBrowser` or a text to `DesktopSyncText`, with every browser listed.
+A feature a browser may lack ("Send to Device") is such a property, and the
+screens hide it where the answer is no. Signing out and cleaning up belong to
+the provider (`end`, `clearLeftovers`), not to the app's sign-out code.
 
 ## Test label
 

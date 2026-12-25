@@ -295,8 +295,8 @@ struct LiveSessionSigningOut: SessionSigningOut {
     private let notifications: NotificationCenter
     /// The account that is signing out, read before it goes.
     private let account: @MainActor () -> AccountSnapshot?
-    /// Clears Send Tab for the departing session; a test watches it instead.
-    private let resetSendTab: @Sendable (String) async -> Void
+    /// Ends the sign-in with its desktop browser; a test watches it instead.
+    private let endSignIn: @MainActor (AccountSnapshot) -> @Sendable () async -> Void
 
     nonisolated init(
         pages: @escaping @MainActor () -> OpenPagesStore = { .shared },
@@ -304,12 +304,12 @@ struct LiveSessionSigningOut: SessionSigningOut {
         endAccount: @escaping @MainActor () -> Void = { LiveSessionSigningOut.endAccount() },
         notifications: NotificationCenter = .default,
         account: @escaping @MainActor () -> AccountSnapshot? = { AccountStore.load() },
-        resetSendTab: @escaping @Sendable (String) async -> Void = { session in
-            await SendTabService.shared.reset(session: session)
+        endSignIn: @escaping @MainActor (AccountSnapshot) -> @Sendable () async -> Void = {
+            DesktopSync.provider(for: $0.browser).end($0)
         }
     ) {
         self.account = account
-        self.resetSendTab = resetSendTab
+        self.endSignIn = endSignIn
         self.pages = pages
         self.history = history
         self.endAccount = endAccount
@@ -317,23 +317,15 @@ struct LiveSessionSigningOut: SessionSigningOut {
     }
 
     func signOut(announces: Bool) {
-        // The session that is leaving, captured before the account goes: its
-        // reset must clear only this account's state, never a sign-in that
-        // lands while the reset is queued.
-        let departingSession = account().flatMap { account in
-            account.isDemo || !account.browser.usesMozillaAccount ? nil : SendTabProtocol.sessionHash(account.sessionTokenHex)
-        }
+        // The account that is leaving, read before it goes. A demo account
+        // never had anything with a desktop browser, so nothing ends there.
+        let departing = account().flatMap { $0.isDemo ? nil : $0 }
         endAccount()
-        // Send Tab belongs to the account: its keys, index and inbox go too.
-        // Reset only after the account is gone, so a registration still in
-        // flight fails its account check instead of writing after the reset.
-        // The device record itself goes away with the session destroy.
-        // A demo account never had Send Tab state (and Ardia's is part of its
-        // local copy, which goes with the account), so its sign-out resets
-        // nothing: an unscoped reset could land after a real account registered.
-        if let departingSession {
-            let reset = resetSendTab
-            Task { await reset(departingSession) }
+        // Only once the account is gone: a registration still in flight fails
+        // its account check instead of writing after the cleanup.
+        if let departing {
+            let finish = endSignIn(departing)
+            Task.detached(priority: .utility) { await finish() }
         }
         // The browser's pages and history stay; they are written down now so
         // nothing of them waits on a save that may not come.
@@ -355,17 +347,6 @@ struct LiveSessionSigningOut: SessionSigningOut {
             ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
             modifiedSince: Date.distantPast
         ) {}
-        if let account = AccountStore.load(), !account.isDemo {
-            if let ardia = account.ardia {
-                ArdiaStorage(uid: ardia.uid).markEnded()
-                Task.detached(priority: .utility) { await ArdiaEngine.shared.leave(ardia) }
-            } else {
-                let transport = AccountStore.transport
-                Task.detached(priority: .utility) {
-                    try? await FxAClient(transport: transport).destroySession(sessionToken: account.sessionTokenHex)
-                }
-            }
-        }
         AccountStore.clear()
         FaviconLoader.shared.removeAll()
         SpacesSyncService.deleteCachedSnapshot()

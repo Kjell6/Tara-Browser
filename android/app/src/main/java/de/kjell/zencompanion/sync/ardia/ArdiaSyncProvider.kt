@@ -73,11 +73,8 @@ object ArdiaSync {
         ArdiaStorage(context.applicationContext.noBackupFilesDir, account.uid).markEnded()
 
     /** Finishes at launch what a sign-out could not. */
-    fun clearLeftovers(context: Context) {
-        CoroutineScope(Dispatchers.IO).launch {
-            engine(context).clearLeftovers().forEach { giveBackAccess(context, Uri.parse(it)) }
-        }
-    }
+    suspend fun clearLeftovers(context: Context) =
+        engine(context).clearLeftovers().forEach { giveBackAccess(context, Uri.parse(it)) }
 }
 
 /** Ardia, through its encrypted sync folder. Port of `ArdiaSyncProvider.swift`. */
@@ -189,7 +186,18 @@ class ArdiaSyncProvider(private val context: Context) : DesktopSyncProvider {
         }
     }
 
-    override val sendTab: SendTabProvider get() = ArdiaSendTabProvider(context)
+    override val sendTab: SendTabProvider? get() = ArdiaSendTabProvider(context)
+
+    // MARK: The end of a sign-in
+
+    /** Off the desktop's device list, and the local copy goes. */
+    override fun end(account: AccountStore.AccountSnapshot): suspend () -> Unit {
+        val ardia = account.ardia ?: return {}
+        ArdiaSync.markEnded(context, ardia)
+        return { ArdiaSync.leave(context, ardia) }
+    }
+
+    override suspend fun clearLeftovers() = ArdiaSync.clearLeftovers(context)
 
     private companion object {
         const val MOST_HISTORY = 400

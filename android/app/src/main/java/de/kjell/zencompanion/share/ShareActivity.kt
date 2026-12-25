@@ -44,7 +44,9 @@ class ShareActivity : ComponentActivity() {
                 )
                 val state by viewModel.state.collectAsState()
                 val browser = remember { AccountStore.load(applicationContext)?.browser }
-                val sendTabProvider = remember { SendTabProviders.create(applicationContext) }
+                val sendTabProvider = remember {
+                    if (browser?.sendsTabs == false) null else SendTabProviders.create(applicationContext)
+                }
 
                 LaunchedEffect(viewModel) {
                     viewModel.events.collect { event ->

@@ -31,13 +31,24 @@ protocol DesktopSyncProvider: Sendable {
 
     func activity() async throws -> SyncedActivityService.Activity
 
-    var sendTab: any SendTabProviding { get }
+    /// The browser's own way to send a page to another device; nil where
+    /// `DesktopBrowser.sendsTabs` is false.
+    var sendTab: (any SendTabProviding)? { get }
+
+    /// Ends a sign-in the app has just forgotten. What must hold even if the
+    /// app is closed now happens at once; the rest is the returned work.
+    func end(_ account: AccountSnapshot) -> @Sendable () async -> Void
+
+    /// At launch: finishes what an `end` before could not.
+    func clearLeftovers() async
 }
 
 extension DesktopSyncProvider {
     func deleteBookmark(id: String) async throws {
         try await deleteBookmark(id: id, expectedBmkUri: nil)
     }
+
+    func clearLeftovers() async {}
 }
 
 enum DesktopSync {
@@ -45,11 +56,17 @@ enum DesktopSync {
     /// for the demo account.
     static var browser: DesktopBrowser { AccountStore.load()?.browser ?? .zen }
 
-    static var current: any DesktopSyncProvider {
+    static var current: any DesktopSyncProvider { provider(for: browser) }
+
+    static func provider(for browser: DesktopBrowser) -> any DesktopSyncProvider {
         switch browser {
         case .zen: ZenSyncProvider()
         case .ardia: ArdiaSyncProvider()
         }
+    }
+
+    static func clearLeftovers() async {
+        for browser in DesktopBrowser.allCases { await provider(for: browser).clearLeftovers() }
     }
 }
 
@@ -107,5 +124,18 @@ struct ZenSyncProvider: DesktopSyncProvider {
 
     func activity() async throws -> SyncedActivityService.Activity { try await SyncedActivityService.load() }
 
-    var sendTab: any SendTabProviding { SendTabService.shared }
+    var sendTab: (any SendTabProviding)? { SendTabService.shared }
+
+    /// The session ends on Mozilla's server, which removes this device from
+    /// the account. Send Tab's keys, index and inbox go for this session only,
+    /// never for a sign-in that lands meanwhile.
+    func end(_ account: AccountSnapshot) -> @Sendable () async -> Void {
+        let transport = AccountStore.transport
+        let token = account.sessionTokenHex
+        return {
+            async let reset: Void = SendTabService.shared.reset(session: SendTabProtocol.sessionHash(token))
+            try? await FxAClient(transport: transport).destroySession(sessionToken: token)
+            await reset
+        }
+    }
 }

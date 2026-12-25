@@ -171,20 +171,7 @@ private struct SignInHelpSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    helpBlock(titleKey: "Zen", bodyKey: "signin.help.why")
-                    helpBlock(titleKey: "signin.help.how_title", bodyKey: "signin.help.how")
-                    helpBlock(titleKey: "signin.help.hide_title", bodyKey: "signin.help.hide")
-                    Button {
-                        if let url = URL(string: "https://accounts.firefox.com") {
-                            ExternalBrowser.open(url)
-                        }
-                    } label: {
-                        Text("signin.help.open_mozilla")
-                            .zenFont(16, weight: .medium, design: .rounded)
-                    }
-                    .buttonStyle(PressedButtonStyle())
-                    .padding(.top, 4)
-                    helpBlock(titleKey: "Ardia", bodyKey: "signin.help.ardia")
+                    ForEach(DesktopBrowser.allCases) { help(for: $0) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(24)
@@ -202,6 +189,28 @@ private struct SignInHelpSheet: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+    }
+
+    @ViewBuilder
+    private func help(for browser: DesktopBrowser) -> some View {
+        switch browser {
+        case .zen:
+            helpBlock(titleKey: "\(browser.name)", bodyKey: "signin.help.why")
+            helpBlock(titleKey: "signin.help.how_title", bodyKey: "signin.help.how")
+            helpBlock(titleKey: "signin.help.hide_title", bodyKey: "signin.help.hide")
+            Button {
+                if let url = URL(string: "https://accounts.firefox.com") {
+                    ExternalBrowser.open(url)
+                }
+            } label: {
+                Text("signin.help.open_mozilla")
+                    .zenFont(16, weight: .medium, design: .rounded)
+            }
+            .buttonStyle(PressedButtonStyle())
+            .padding(.top, 4)
+        case .ardia:
+            helpBlock(titleKey: "\(browser.name)", bodyKey: "signin.help.ardia")
+        }
     }
 
     private func helpBlock(titleKey: LocalizedStringKey? = nil, bodyKey: LocalizedStringKey) -> some View {

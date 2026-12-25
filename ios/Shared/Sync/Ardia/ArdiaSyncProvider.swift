@@ -236,7 +236,18 @@ struct ArdiaSyncProvider: DesktopSyncProvider {
 
     // MARK: Send Tab
 
-    var sendTab: any SendTabProviding { ArdiaSendTabProvider(engine: engine, isExtension: isExtension) }
+    var sendTab: (any SendTabProviding)? { ArdiaSendTabProvider(engine: engine, isExtension: isExtension) }
+
+    // MARK: The end of a sign-in
+
+    /// Off the desktop's device list, and the local copy goes.
+    func end(_ account: AccountSnapshot) -> @Sendable () async -> Void {
+        guard let ardia = account.ardia else { return {} }
+        ArdiaStorage(uid: ardia.uid).markEnded()
+        return { [engine] in await engine.leave(ardia) }
+    }
+
+    func clearLeftovers() async { await engine.clearLeftovers() }
 }
 
 /// Send Tab over the sync folder: a tab for another device is a record that

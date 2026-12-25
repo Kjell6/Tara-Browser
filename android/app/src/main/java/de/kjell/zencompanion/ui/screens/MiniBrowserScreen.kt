@@ -2,6 +2,7 @@ package de.kjell.zencompanion.ui.screens
 
 import androidx.compose.material3.FilledTonalIconButton
 import de.kjell.zencompanion.BuildConfig
+import de.kjell.zencompanion.ui.LocalDesktopBrowser
 import de.kjell.zencompanion.ui.browser.rememberImageSearchPicker
 import de.kjell.zencompanion.ui.browser.PlaybackWebView
 import de.kjell.zencompanion.ui.browser.ImageSearchOutcome
@@ -4068,6 +4069,7 @@ private fun BrowserPageScreen(
                             signedIn = signedIn,
                             isPrivate = session.isPrivate,
                             url = effectiveUrl,
+                            browser = LocalDesktopBrowser.current,
                         ),
                         onSendToDevice = {
                             Haptics.perform(context, Haptics.Kind.SELECTION)

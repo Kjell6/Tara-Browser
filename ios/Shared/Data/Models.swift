@@ -45,6 +45,15 @@ enum DesktopBrowser: String, Codable, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    /// Has a list of devices a page can be sent to, and that send pages here.
+    /// Without one, "Send to Device" is nowhere in the app.
+    var sendsTabs: Bool {
+        switch self {
+        case .zen: true
+        case .ardia: true
+        }
+    }
+
     /// Whether a normal (unpinned) tab can get a name of its own.
     var renamesNormalTabs: Bool {
         switch self {
