@@ -56,33 +56,30 @@ enum BrowserWebsiteData {
     }
 }
 
-/// The history's bin, in the warning colour: a menu of periods, each cleared by the tap on it. Older
-/// sign-ins survive every period but the last, so only that one asks first.
+/// The history's bin, in the warning colour. The system dialog it opens is both
+/// the question and the choice: a tap on a period clears it.
 struct ClearDataButton: View {
-    @State private var confirmsAll = false
+    @State private var asks = false
 
     var body: some View {
-        Menu {
-            ForEach(ClearPeriod.allCases) { period in
-                Button(period.title) {
-                    if let since = period.since() {
-                        BrowserWebsiteData.clear(since: since)
-                    } else {
-                        confirmsAll = true
-                    }
-                }
-            }
-        } label: {
+        Button { asks = true } label: {
             Image(systemName: "trash")
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(.red)
         }
         .accessibilityLabel(Text("clear_data.title"))
-        .alert("clear_data.all.title", isPresented: $confirmsAll) {
-            Button("clear_data.confirm", role: .destructive) { BrowserWebsiteData.clearAll() }
-            Button("common.cancel", role: .cancel) {}
+        .confirmationDialog("clear_data.question", isPresented: $asks, titleVisibility: .visible) {
+            ForEach(ClearPeriod.allCases) { period in
+                Button(period.title, role: .destructive) {
+                    if let since = period.since() {
+                        BrowserWebsiteData.clear(since: since)
+                    } else {
+                        BrowserWebsiteData.clearAll()
+                    }
+                }
+            }
         } message: {
-            Text("clear_data.all.message")
+            Text("clear_data.message")
         }
     }
 }

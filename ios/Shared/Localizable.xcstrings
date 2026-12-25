@@ -197,42 +197,32 @@
         }
       }
     },
-    "clear_data.all.message": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Removes all history, closed tabs, cookies, site data and site permissions. You will be signed out of websites. Open pages and your Zen data stay."
-          }
-        }
-      }
-    },
-    "clear_data.all.title": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Clear all browsing data?"
-          }
-        }
-      }
-    },
-    "clear_data.confirm": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Clear"
-          }
-        }
-      }
-    },
     "clear_data.hour": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Last hour"
+          }
+        }
+      }
+    },
+    "clear_data.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Removes history, closed tabs, cookies and site data. All time also removes site permissions and signs you out of every website. Open pages and your Zen data stay."
+          }
+        }
+      }
+    },
+    "clear_data.question": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear browsing data?"
           }
         }
       }
