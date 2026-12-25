@@ -4,7 +4,7 @@ Tested on December 25, 2026 using iOS and iPadOS 27 simulators. Results describe
 
 ## Store and menu
 
-On the iPhone simulator, the store pages offered Add to Tara for SponsorBlock from Firefox Add-ons and Dark Reader from the Chrome Web Store. The permission sheet listed SponsorBlock’s specific hosts and Dark Reader’s all-sites access. Both were installed together. SponsorBlock opened its welcome page. The Extensions page in More retained the address row and Back returned to the main menu. Dark Reader opened its popup and SponsorBlock opened its options. The latter uses a wide desktop layout. Settings showed both extensions enabled, both store links, local userscripts and the enabled daily check. Check for updates reported that both extensions were current.
+On the iPhone simulator, the store pages offered Add to Tara for SponsorBlock from Firefox Add-ons and Dark Reader from the Chrome Web Store. The permission sheet listed SponsorBlock’s specific hosts and Dark Reader’s all-sites access. Both were installed together. SponsorBlock opened its welcome page. The Extensions page in More retained the address row and Back returned to the main menu. Dark Reader opened its popup and SponsorBlock opened its options. The latter uses a wide desktop layout. Settings showed both extensions enabled, both store links and local userscripts. The revised screen puts userscripts below the stores and uses a refresh button beside Installed. Daily checks run automatically while the app is in use. Check for updates reported that both extensions were current.
 
 ## Concurrent package test
 
@@ -40,6 +40,12 @@ Tara verifies Mozilla’s ES256 COSE signature, checks the leaf identity against
 ## Live update checks
 
 A separate run installed three earlier signed Mozilla packages, then called the app’s store update check. SponsorBlock 6.1.6 updated to 6.1.7 and uBO Lite 2026.1218.1630 updated to 2026.1223.54. Both replacement backgrounds started. Decentraleyes 3.0.2 kept running with 3.0.3 held for review because of compatibility warnings. Explicit confirmation installed 3.0.3. All three ran alongside Chrome Dark Reader and Privacy Badger. The same runtime errors remained on Decentraleyes and Privacy Badger. Additional host or API permission requests were tested with controlled fixture packages.
+
+## Functional comparison
+
+Two request probes targeted Google’s advertising and analytics scripts. In an isolated WKWebView with Tara’s own blocking rules absent, fetch completed for both probes and the example.com control both with and without uBO Lite, Ghostery and AdGuard from each store. A successful fetch does not prove that the script ran. The probe did not demonstrate effective blocking. The comparison with a regular website data store was interrupted after Ghostery. No conclusion about real YouTube segment skipping, credential autofill, spelling correction or CDN substitution follows from startup alone.
+
+Chrome Bitwarden started with scripting and notification errors. Chrome Privacy Badger started with a WebSocket match pattern error. Their Firefox builds required persistent backgrounds. Chrome Violentmonkey and LanguageTool did not report readiness within the test window. The Chrome download endpoint returned HTTP 204 for the tested ClearURLs and classic uBlock Origin IDs. Both Decentraleyes versions reported missing privacy and runtime APIs.
 
 ## Release limits
 
