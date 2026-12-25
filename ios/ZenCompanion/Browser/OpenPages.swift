@@ -1150,6 +1150,8 @@ final class OpenPagesStore: MiniBrowserPageHost {
         let tabPages = activeTab?.pages ?? []
         var awake = Set(tabPages.map(\.id))
         if let target { awake.insert(target.id) }
+        // A later wake may trim this page before its first request starts.
+        for page in pages where page.model.hasPendingExtensionNavigation { awake.insert(page.id) }
         let live = pages
             .filter { $0.model.webView != nil && !awake.contains($0.id) }
             .sorted { $0.lastUsedAt > $1.lastUsedAt }

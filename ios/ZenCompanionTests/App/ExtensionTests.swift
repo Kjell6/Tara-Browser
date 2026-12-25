@@ -754,6 +754,25 @@ final class ExtensionTests: XCTestCase {
         XCTAssertLessThanOrEqual(pages.pages.filter { $0.model.webView != nil }.count, OpenPagesStore.liveLimit)
     }
 
+    func testASecondTrimKeepsPendingExtensionNavigationAlive() throws {
+        struct EmptyVault: BrowserSessionCookieVault {
+            func read() throws -> Data? { nil }
+            func write(_ data: Data) throws {}
+            func delete() throws {}
+        }
+        let pages = makePages()
+        let target = pages.open(url: nil)
+        for _ in 0..<OpenPagesStore.liveLimit { _ = pages.open(url: nil) }
+        XCTAssertNil(target.model.webView)
+        let cookies = BrowserSessionCookies(store: .nonPersistent(), vault: EmptyVault())
+        target.model.wake(onScreen: false, navigation: .navigate(URL(string: "https://page.example/b")!), session: cookies)
+        let view = try XCTUnwrap(target.model.webView)
+        _ = pages.open(url: nil)
+        XCTAssertTrue(target.model.hasPendingExtensionNavigation)
+        XCTAssertTrue(target.model.webView === view)
+        XCTAssertLessThanOrEqual(pages.pages.filter { $0.model.webView != nil }.count, OpenPagesStore.liveLimit)
+    }
+
     @available(iOS 18.4, *)
     func testExtensionsSeeOrdinaryTabsButNoPrivateOnes() throws {
         let center = makeCenter()

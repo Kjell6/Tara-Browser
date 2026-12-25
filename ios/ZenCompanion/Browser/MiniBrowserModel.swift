@@ -1114,17 +1114,30 @@ final class MiniBrowserModel {
 
     enum WakeNavigation {
         case restore
-        case navigate(URL)
+        case navigate(URL, cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy)
         case reload(fromOrigin: Bool)
     }
 
     @ObservationIgnored private var pendingWake: WakeNavigation?
 
-    /// A view can be attached while its sign-in cookies are still missing.
-    /// Replace the queued navigation instead of starting a second request.
-    func queueDuringWake(_ navigation: WakeNavigation) -> Bool {
-        guard pendingWake != nil else { return false }
-        pendingWake = navigation
+    var hasPendingExtensionNavigation: Bool {
+        switch pendingWake {
+        case .navigate, .reload: true
+        case .restore, nil: false
+        }
+    }
+
+    /// The reader has priority during cookie restoration. A reload changes
+    /// the cache policy of a queued destination without losing its address.
+    func queueDuringWake(_ navigation: WakeNavigation) throws -> Bool {
+        guard let pendingWake else { return false }
+        guard let webView, webView.url == nil, !webView.isLoading else { throw URLError(.cancelled) }
+        if case .navigate(let url, _) = pendingWake, case .reload(let fromOrigin) = navigation {
+            self.pendingWake = .navigate(url, cachePolicy: fromOrigin
+                ? .reloadIgnoringLocalAndRemoteCacheData : .reloadRevalidatingCacheData)
+        } else {
+            self.pendingWake = navigation
+        }
         return true
     }
 
@@ -1177,8 +1190,8 @@ final class MiniBrowserModel {
 
     private func startLoading(_ view: WKWebView, history: Any?, navigation: WakeNavigation) {
         switch navigation {
-        case .navigate(let url):
-            load(url: url)
+        case .navigate(let url, let cachePolicy):
+            load(url: url, cachePolicy: cachePolicy)
         case .reload(let fromOrigin):
             // Restoring history first could reopen the last successful page
             // and clear the failed address before we retry it.

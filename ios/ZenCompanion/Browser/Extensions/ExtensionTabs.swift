@@ -54,8 +54,10 @@ final class ExtensionTab: NSObject, WKWebExtensionTab {
             if model.webView == nil {
                 guard let page, let pages else { return completionHandler(URLError(.cancelled)) }
                 pages.wakeForExtension(page, navigation: .navigate(sameTab))
-            } else if !model.queueDuringWake(.navigate(sameTab)) {
-                model.load(url: sameTab)
+            } else {
+                do {
+                    if try !model.queueDuringWake(.navigate(sameTab)) { model.load(url: sameTab) }
+                } catch { return completionHandler(error) }
             }
         }
         completionHandler(nil)
@@ -68,12 +70,11 @@ final class ExtensionTab: NSObject, WKWebExtensionTab {
         if model.webView == nil {
             guard let page, let pages else { return completionHandler(URLError(.cancelled)) }
             pages.wakeForExtension(page, navigation: .reload(fromOrigin: fromOrigin))
-        } else if model.queueDuringWake(.reload(fromOrigin: fromOrigin)) {
-            return completionHandler(nil)
-        } else if fromOrigin {
-            model.hardReload()
         } else {
-            model.reload()
+            do {
+                if try model.queueDuringWake(.reload(fromOrigin: fromOrigin)) { return completionHandler(nil) }
+            } catch { return completionHandler(error) }
+            if fromOrigin { model.hardReload() } else { model.reload() }
         }
         completionHandler(nil)
     }

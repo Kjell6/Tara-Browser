@@ -1457,14 +1457,50 @@ final class MiniBrowserModelTests: XCTestCase {
             return view
         }
         let latest = URL(string: "https://page.example/c")!
-        XCTAssertTrue(model.queueDuringWake(.navigate(latest)))
+        XCTAssertTrue(try model.queueDuringWake(.navigate(latest)))
         XCTAssertFalse(cookies.hasRestored)
         XCTAssertTrue(view.loaded.isEmpty)
         try await waitUntil("extension destination") { !view.loaded.isEmpty }
         XCTAssertTrue(cookies.hasRestored)
         XCTAssertNil(view.interactionState)
         XCTAssertEqual(view.loaded, [latest])
-        XCTAssertFalse(model.queueDuringWake(.navigate(destination)))
+        XCTAssertFalse(try model.queueDuringWake(.navigate(destination)))
+    }
+
+    func testQueuedReloadUsesTheExtensionDestinationAndRequestedPolicy() async throws {
+        for origin in [true, false] {
+            let (model, _) = makeModel(initialURL: URL(string: "https://page.example/a")!)
+            let view = FakeWebView(frame: .zero, configuration: WKWebViewConfiguration())
+            let cookies = BrowserSessionCookies(store: .nonPersistent(), vault: EmptySessionVault())
+            let target = URL(string: "https://page.example/b")!
+            model.wake(navigation: .navigate(target), session: cookies) { $0.webView = view; return view }
+            XCTAssertTrue(try model.queueDuringWake(.reload(fromOrigin: origin)))
+            XCTAssertTrue(model.hasPendingExtensionNavigation)
+            try await waitUntil("queued destination") { !view.loaded.isEmpty }
+            XCTAssertEqual(view.loaded, [target])
+            XCTAssertEqual(view.lastCachePolicy, origin ? .reloadIgnoringLocalAndRemoteCacheData : .reloadRevalidatingCacheData)
+            XCTAssertFalse(model.hasPendingExtensionNavigation)
+        }
+    }
+
+    func testExtensionCannotQueueOverReaderNavigationDuringWake() async throws {
+        let target = URL(string: "https://page.example/")!
+        let (model, _) = makeModel(initialURL: target)
+        let view = FakeWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        let cookies = BrowserSessionCookies(store: .nonPersistent(), vault: EmptySessionVault())
+        model.wake(session: cookies) { $0.webView = view; return view }
+        view.stubbedIsLoading = true
+        XCTAssertThrowsError(try model.queueDuringWake(.navigate(target))) {
+            XCTAssertEqual(($0 as? URLError)?.code, .cancelled)
+        }
+        view.stubbedIsLoading = false
+        view.stubbedURL = target
+        XCTAssertThrowsError(try model.queueDuringWake(.reload(fromOrigin: true))) {
+            XCTAssertEqual(($0 as? URLError)?.code, .cancelled)
+        }
+        XCTAssertFalse(model.hasPendingExtensionNavigation)
+        try await waitUntil("cookie restoration") { cookies.hasRestored }
+        XCTAssertTrue(view.loaded.isEmpty)
     }
 
     func testCrashKeepsThePageAddressAndReloadsIt() {
