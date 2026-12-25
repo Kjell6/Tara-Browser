@@ -6,7 +6,7 @@ Tara Browser (formerly Z-Sync) is a web browser. The browser works without any a
 2. Open the tab overview.
 3. Tap the laptop icon at the bottom right of the tab overview. The spaces panel opens.
 4. Tap the bold text "Your desktop spaces appear here" five times quickly, within two seconds. Sample spaces with pinned tabs, folders and essentials appear under the banner "Sample data — not connected to a Mozilla account".
-5. To leave it: gear icon (top right of the tab overview) → Settings → Desktop Sync → the red icon to the right of "Sample data" → "Exit sample data".
+5. To leave it: gear icon (top right of the tab overview) → Settings → Desktop Sync → "Exit sample data" at the end of the page.
 
 BACKGROUND AUDIO (Guideline 2.5.4)
 
@@ -24,6 +24,6 @@ Sign out (or Exit sample data) wipes local credentials and cache. Mozilla accoun
 
 TRADEMARK
 
-Tara Browser is an independent browser that is compatible with Zen Browser and Ardia. It is not affiliated with, endorsed by, or published by Zen Browser, Ardia or Mozilla. The product name does not include either name. Store and in-app copy refer to them only to describe compatibility. The disclaimer is shown in the welcome screens, under "Set up Desktop Sync" in the spaces panel, and on the Desktop Sync page in Settings.
+Tara Browser is an independent browser that is compatible with Zen Browser and Ardia. It is not affiliated with, endorsed by, or published by Zen Browser, Ardia or Mozilla. The product name does not include either name. Store and in-app copy refer to them only to describe compatibility. The disclaimer is shown in the welcome screens and on the Desktop Sync page in Settings.
 
 Privacy policy: https://github.com/Kjell6/Tara-Browser/blob/main/docs/privacy.md

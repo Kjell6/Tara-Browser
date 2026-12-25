@@ -17,8 +17,8 @@ struct SettingsSheet: View {
     /// Called right after the user picks the essentials-per-row count, so the
     /// start-page grid re-renders immediately instead of on dismissal.
     var onEssentialsColumnsChange: (EssentialsColumns) -> Void = { _ in }
-    /// Opens the choice of desktop browser. Only offered while signed out.
-    var onSignIn: () -> Void = {}
+    /// Sets up Desktop Sync with a browser. Only offered while signed out.
+    var onSignIn: (DesktopBrowser) -> Void = { _ in }
     /// The About row asked for the onboarding. The caller brings it up once
     /// this sheet is gone; it leaves every stored setting and flag alone.
     var onReplayOnboarding: () -> Void = {}
@@ -142,38 +142,13 @@ struct SettingsSheet: View {
         .padding(.vertical, 4)
     }
 
-    /// Signed out the account card is one row that starts setting up Desktop
-    /// Sync, where the email and sign-out would be.
-    private var signInCard: some View {
-        Button(action: startSetup) {
-            HStack(spacing: 12) {
-                Image(systemName: "person.crop.circle")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(Palette.ink(scheme).opacity(0.6))
-
-                Text("home.sign_in")
-                    .zenFont(16, weight: .medium, design: .rounded)
-                    .foregroundStyle(Palette.ink(scheme))
-                    .multilineTextAlignment(.leading)
-
-                Spacer(minLength: 8)
-
-                SettingsChevron(scheme: scheme)
-            }
-            .listRowFrame()
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PressedButtonStyle())
-        .groupedCard(scheme)
-    }
-
     /// The settings sheet has to be gone before the sign-in sheet can come up:
     /// one sheet at a time from the same screen.
-    private func startSetup() {
+    private func startSetup(_ browser: DesktopBrowser) {
         dismiss()
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(300))
-            onSignIn()
+            onSignIn(browser)
         }
     }
 
@@ -196,13 +171,15 @@ struct SettingsSheet: View {
         .groupedCard(scheme)
     }
 
-    /// The connected browser and its account; signed out the sign-in row.
+    /// The connected browser and its account; signed out all browsers to choose from.
     private var accountSection: some View {
         VStack(spacing: 16) {
             if let account {
                 browserHeader(account)
             } else {
-                signInCard
+                DesktopBrowserChoice(scheme: scheme) { browser, row in
+                    Button { startSetup(browser) } label: { row }
+                }
             }
             if let loadError {
                 HStack(alignment: .top, spacing: 8) {
@@ -284,9 +261,8 @@ struct SettingsSheet: View {
             .padding(.horizontal, 4)
     }
 
-    /// Signed out the page shows the existing sign-in entry where the account
-    /// card sits; the synced rows stay away, so the account is the only thing
-    /// to act on.
+    /// Signed out the page is the choice of browser; the synced rows stay
+    /// away, so that is the only thing to act on.
     private var desktopSyncPage: some View {
         SettingsSubpage(title: "settings.desktop_sync", scheme: scheme) {
             accountSection

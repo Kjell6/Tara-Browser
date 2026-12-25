@@ -74,6 +74,8 @@ import de.kjell.zencompanion.ui.theme.ZenSheetTopBar
  */
 @Composable
 fun DesktopSyncSheet(
+    /** Chosen in Settings already: the sheet starts with its way in. */
+    start: DesktopBrowser?,
     onZen: () -> Unit,
     /** Stores the finished Ardia account; throws when that fails. */
     onConnected: (AccountStore.AccountSnapshot) -> Unit,
@@ -86,11 +88,19 @@ fun DesktopSyncSheet(
         },
     )
     val state by model.state.collectAsState()
-    var showsArdia by rememberSaveable { mutableStateOf(false) }
+    var showsArdia by rememberSaveable { mutableStateOf(start == DesktopBrowser.ARDIA) }
 
     fun close() {
         model.close()
         onDismiss()
+    }
+
+    fun back() {
+        when {
+            state.isConnecting -> model.cancel()
+            start != null -> close()
+            else -> showsArdia = false
+        }
     }
 
     ZenSheet(
@@ -99,15 +109,13 @@ fun DesktopSyncSheet(
         dismissOnBackPress = !showsArdia,
         dismissible = !state.isConnecting,
     ) {
-        BackHandler(enabled = showsArdia) {
-            if (state.isConnecting) model.cancel() else showsArdia = false
-        }
+        BackHandler(enabled = showsArdia, onBack = ::back)
         Column(Modifier.settingsSheetPage()) {
             if (showsArdia) {
                 ZenSheetTopBar(
                     title = DesktopBrowser.ARDIA.displayName,
-                    onClose = null,
-                    onBack = { if (state.isConnecting) model.cancel() else showsArdia = false },
+                    onClose = if (start != null) ::back else null,
+                    onBack = if (start != null) null else ::back,
                 )
                 ArdiaSetupPage(
                     state = state,
@@ -122,7 +130,7 @@ fun DesktopSyncSheet(
                 )
             } else {
                 ZenSheetTopBar(title = stringResource(R.string.desktop_sync_title), onClose = ::close)
-                BrowserPicker(
+                BrowserPickerPage(
                     onPick = {
                         when (it) {
                             DesktopBrowser.ZEN -> {
@@ -141,7 +149,7 @@ fun DesktopSyncSheet(
 }
 
 @Composable
-private fun BrowserPicker(
+private fun BrowserPickerPage(
     onPick: (DesktopBrowser) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -153,6 +161,15 @@ private fun BrowserPicker(
             .padding(top = 8.dp, bottom = SheetContentBottomSpacing),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        DesktopBrowserChoice(onPick)
+        Note(DesktopSyncText.disclaimer(null))
+    }
+}
+
+/** The question which browser runs on the computer, one row for each. */
+@Composable
+internal fun DesktopBrowserChoice(onPick: (DesktopBrowser) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ZenPageHeading(stringResource(R.string.desktop_sync_pick_title))
         ZenListGroup {
             DesktopBrowser.entries.forEach { browser ->
@@ -173,8 +190,6 @@ private fun BrowserPicker(
                 )
             }
         }
-        Note(stringResource(R.string.desktop_sync_pick_note))
-        Note(DesktopSyncText.disclaimer(null))
     }
 }
 

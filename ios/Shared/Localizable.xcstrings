@@ -1914,18 +1914,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Connect with your sync folder and recovery phrase"
-          }
-        }
-      }
-    },
-    "desktop_sync.pick.note": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tara Browser syncs with one browser at a time. To switch later, disconnect it in Settings first."
+            "value": "Connect with your sync folder"
           }
         }
       }
@@ -2524,16 +2513,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Couldn't refresh. Tap to try again."
-          }
-        }
-      }
-    },
-    "home.sign_in": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Set up Desktop Sync"
           }
         }
       }

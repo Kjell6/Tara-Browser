@@ -44,7 +44,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import de.kjell.zencompanion.R
-import de.kjell.zencompanion.ui.DesktopSyncText
 import de.kjell.zencompanion.ui.components.appShortName
 import de.kjell.zencompanion.data.EssentialsColumns
 import de.kjell.zencompanion.ui.theme.LocalZenColors
@@ -260,15 +259,5 @@ private fun SignInPrompt(
                 color = zen.ink.copy(alpha = 0.55f),
             )
         }
-
-        // The first screen leads to other browsers' syncs, so it says up front
-        // that the app is not one of theirs.
-        Text(
-            text = DesktopSyncText.disclaimer(),
-            style = MaterialTheme.typography.labelSmall,
-            color = zen.ink.copy(alpha = 0.4f),
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 2.dp),
-        )
     }
 }

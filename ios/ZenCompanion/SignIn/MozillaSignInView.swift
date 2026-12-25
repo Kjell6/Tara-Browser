@@ -9,6 +9,8 @@ struct MozillaSignInView: View {
     var onSuccess: (AccountSnapshot) -> String?
     /// The app holds the session: the sheet around this page can go.
     var onDone: () -> Void
+    /// Set where this is the first page of its sheet, with nothing to go back to.
+    var onClose: (() -> Void)?
     @Environment(\.colorScheme) private var scheme
     @State private var model = SignInModel()
     @State private var handoff: LoginHandoff?
@@ -75,6 +77,11 @@ struct MozillaSignInView: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            if let onClose, !model.finishing {
+                ToolbarItem(placement: .cancellationAction) {
+                    ToolbarIconButton(systemName: "xmark", accessibilityKey: "common.cancel", action: onClose)
+                }
+            }
             if model.pending != nil {
                 ToolbarItem(placement: .confirmationAction) {
                     ToolbarIconButton(systemName: "checkmark", accessibilityKey: "signin.confirm") {

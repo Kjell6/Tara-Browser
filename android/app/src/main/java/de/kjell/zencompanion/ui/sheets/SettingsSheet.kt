@@ -23,7 +23,6 @@ import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LaptopMac
 import androidx.compose.material.icons.outlined.Layers
-import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.AlertDialog
@@ -53,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import de.kjell.zencompanion.R
 import de.kjell.zencompanion.sync.DesktopBrowser
 import de.kjell.zencompanion.ui.DesktopSyncText
+import de.kjell.zencompanion.ui.desktopsync.DesktopBrowserChoice
 import de.kjell.zencompanion.ui.LocalDesktopBrowser
 import de.kjell.zencompanion.data.BookmarksSource
 import de.kjell.zencompanion.data.KeptPageLifetime
@@ -120,8 +120,8 @@ fun SettingsSheet(
     normalTabsCapability: ZenSpaces.NormalTabsCapability,
     /** The synced spaces, for the Essentials page's Zen preview and its containers. */
     snapshot: ZenSpaces.ZenSnapshot,
-    /** Opens the choice of desktop browser. Only offered while signed out. */
-    onSignIn: () -> Unit,
+    /** Sets up Desktop Sync with a browser. Only offered while signed out. */
+    onSignIn: (DesktopBrowser) -> Unit,
     onSetSearchEngine: (SearchEngine) -> Unit,
     onAddSearchEngine: (String, String) -> SearchEngineValidation?,
     onDeleteSearchEngine: (String) -> Unit,
@@ -462,21 +462,6 @@ private fun SettingsTopBar(
     ZenSheetTopBar(title = title, onClose = onDone, onBack = onBack)
 }
 
-/** Signed out, one row that starts setting up Desktop Sync. */
-@Composable
-private fun SettingsSignInCard(onSignIn: () -> Unit) {
-    ZenListGroup(modifier = Modifier.fillMaxWidth()) {
-        ZenListItem(
-            headline = stringResource(R.string.home_sign_in),
-            onClick = onSignIn,
-            leadingContent = { Icon(Icons.Outlined.Person, contentDescription = null) },
-            trailingContent = {
-                Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null)
-            },
-        )
-    }
-}
-
 /** The connected browser at the top of the page, with the account under it. */
 @Composable
 private fun SettingsBrowserHeader(browser: DesktopBrowser, email: String?, isDemo: Boolean) {
@@ -590,7 +575,7 @@ private fun SettingsDefaultBrowserCard() {
 
 /**
  * Desktop Sync on the root: one row into the account page, with the line that
- * explains what it syncs. Signed out the page adds the sign-in entry.
+ * explains what it syncs. Signed out the page is the choice of browser.
  */
 @Composable
 private fun SettingsDesktopSyncEntry(isDemo: Boolean, onOpen: () -> Unit) {
@@ -633,7 +618,7 @@ private fun SettingsDesktopSyncBody(
     isDemo: Boolean,
     preferences: PreferencesState,
     normalTabsCapability: ZenSpaces.NormalTabsCapability,
-    onSignIn: () -> Unit,
+    onSignIn: (DesktopBrowser) -> Unit,
     onSignOut: () -> Unit,
     onSetSaveKind: (SaveKind) -> Unit,
     onSetBookmarkSourceEnabled: (BookmarksSource, Boolean) -> Unit,
@@ -647,7 +632,7 @@ private fun SettingsDesktopSyncBody(
         val browser = LocalDesktopBrowser.current ?: DesktopBrowser.ZEN
         SettingsBrowserHeader(browser = browser, email = email, isDemo = isDemo)
     } else {
-        SettingsSignInCard(onSignIn = onSignIn)
+        DesktopBrowserChoice(onPick = onSignIn)
     }
 
     if (signedIn) {

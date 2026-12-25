@@ -21,7 +21,8 @@ struct SpacesBrowserView: View {
     var incomingWidgetLink: WidgetLink? = nil
     var onConsumeWidgetLink: () -> Void = {}
     /// Starts the existing Mozilla sign-in flow from the signed-out card.
-    var onPresentSignIn: () -> Void = {}
+    /// Sets up Desktop Sync, with a browser chosen already or asking for one.
+    var onPresentSignIn: (DesktopBrowser?) -> Void = { _ in }
     /// The sign-in help sheet under the card.
     var onPresentSignInHelp: () -> Void = {}
     /// The hidden demo unlock behind the card's app mark and title.
@@ -118,7 +119,7 @@ struct SpacesBrowserView: View {
         onConsumeIncomingLink: @escaping (URL) -> Void = { _ in },
         incomingWidgetLink: WidgetLink? = nil,
         onConsumeWidgetLink: @escaping () -> Void = {},
-        onPresentSignIn: @escaping () -> Void = {},
+        onPresentSignIn: @escaping (DesktopBrowser?) -> Void = { _ in },
         onPresentSignInHelp: @escaping () -> Void = {},
         onDemoTap: @escaping () -> Void = {},
         isCovered: Bool = false,
@@ -667,7 +668,7 @@ struct SpacesBrowserView: View {
                     normalTabsCapability: model.snapshot.normalTabsCapability,
                     snapshot: model.snapshot,
                     onEssentialsColumnsChange: { model.setEssentialsColumns($0) },
-                    onSignIn: { onPresentSignIn() },
+                    onSignIn: { onPresentSignIn($0) },
                     onReplayOnboarding: { replayOnboardingAfterSettings = true },
                     onSignOutConfirmed: { signOutAfterSettings = $0 }
                 )
@@ -1264,7 +1265,7 @@ struct SpacesBrowserView: View {
                     .padding(.top, 6)
             }
 
-            Button { onPresentSignIn() } label: {
+            Button { onPresentSignIn(nil) } label: {
                 Text("signedout.sign_in")
                     .zenFont(15, weight: .semibold, design: .rounded)
                     .lineLimit(1)
@@ -1287,14 +1288,6 @@ struct SpacesBrowserView: View {
             }
             .buttonStyle(PressedButtonStyle())
             .padding(.top, 4)
-
-            // The first screen leads to other browsers' syncs, so it says up
-            // front that the app is not one of theirs.
-            Text(DesktopSyncText.disclaimer)
-                .zenFont(12, design: .rounded)
-                .foregroundStyle(Palette.ink(scheme).opacity(0.4))
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 6)
         }
         .multilineTextAlignment(.center)
         .padding(.horizontal, 20)
