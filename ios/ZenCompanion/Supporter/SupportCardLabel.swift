@@ -25,8 +25,8 @@ struct SupportCardLabel: View {
         }
         .padding(.leading, 18)
         .padding(.trailing, 14)
-        .padding(.vertical, 14)
-        .frame(minHeight: 116)
+        .padding(.vertical, 11)
+        .frame(minHeight: 88)
         .contentShape(Rectangle())
     }
 
@@ -48,7 +48,7 @@ struct SupportCardLabel: View {
 private struct IconHand: View {
     let scheme: ColorScheme
 
-    private let size: CGFloat = 62
+    private let size: CGFloat = 48
 
     var body: some View {
         ZStack {
@@ -57,7 +57,7 @@ private struct IconHand: View {
             icon("AppIconHalftone", side: 0)
         }
         // The outer icons are turned and moved past their own layout frame.
-        .frame(width: 126, height: 84)
+        .frame(width: 98, height: 66)
         .accessibilityHidden(true)
     }
 
@@ -68,9 +68,9 @@ private struct IconHand: View {
             .frame(width: size, height: size)
             .scaleEffect(side == 0 ? 1 : 0.92, anchor: Self.pivot)
             .rotationEffect(.degrees(side * 24), anchor: Self.pivot)
-            .offset(x: side * size * 0.14, y: -4)
-            .shadow(color: .black.opacity(scheme == .dark ? 0.6 : 0.3), radius: 3)
-            .shadow(color: .black.opacity(scheme == .dark ? 0.4 : 0.14), radius: 8)
+            .offset(x: side * size * 0.14, y: -3)
+            .shadow(color: .black.opacity(scheme == .dark ? 0.6 : 0.3), radius: 2.5)
+            .shadow(color: .black.opacity(scheme == .dark ? 0.4 : 0.14), radius: 6)
     }
 
     /// Below the icons, where a hand would hold them.
