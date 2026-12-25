@@ -677,7 +677,7 @@
     <string name="extension_update_approval">An update wants more access</string>
     <string name="extension_update_review">Review update</string>
     <string name="extension_access_section">It can</string>
-    <string name="extension_access_fixed">This access lasts as long as the extension is on.</string>
+    <string name="extension_access_fixed">This access lasts as long as the extension is on, and never covers private tabs. What it changed on open pages stays until you reload them.</string>
     <string name="extension_access_nothing">Nothing beyond its own pages</string>
     <string name="extension_optional_section">You decide</string>
     <string name="extension_access_reload">Open pages may need a reload after a change. Without access, parts of the extension may stop working.</string>

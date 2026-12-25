@@ -6,8 +6,14 @@ import de.kjell.zencompanion.engine.ExtensionPermissions
 import de.kjell.zencompanion.engine.ExtensionStore
 import de.kjell.zencompanion.engine.Extensions
 import de.kjell.zencompanion.engine.SiteAccess
+import de.kjell.zencompanion.engine.orNull
 import de.kjell.zencompanion.ui.screens.isWebScheme
 import de.kjell.zencompanion.ui.screens.incomingWebLink
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -109,5 +115,19 @@ class ExtensionTests {
         assertNull(
             incomingWebLink("android.intent.action.VIEW", "moz-extension", "moz-extension://1/options.html"),
         )
+    }
+
+    @Test
+    fun `a listing another one replaced says nothing about the extensions`() = runBlocking {
+        // It once counted as "no extensions", and private tabs were no longer kept apart.
+        var went = false
+        val listing = launch(start = CoroutineStart.UNDISPATCHED) {
+            orNull { awaitCancellation() }
+            went = true
+        }
+        listing.cancelAndJoin()
+        assertFalse(went)
+        assertNull(orNull<String> { error("no answer") })
+        assertEquals("all", orNull { "all" })
     }
 }

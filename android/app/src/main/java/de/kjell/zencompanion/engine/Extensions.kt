@@ -22,6 +22,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -249,6 +251,8 @@ object Extensions {
 
     internal fun start(context: Context, runtime: GeckoRuntime) {
         app = context.applicationContext
+        // Settled for as long as the app runs, whatever the note says later.
+        keepsPrivateApart(context)
         val started = runtime.webExtensionController
         controller = started
         started.promptDelegate = Questions
@@ -262,15 +266,10 @@ object Extensions {
         )
         Engine.whenReady(context) {
             scope.launch {
-                refresh().join()
-                val all = _installed.value ?: return@launch
-                if (all.isEmpty()) {
-                    // From the next start on private tabs keep their sign-ins again.
-                    if (remembersApart()) rememberApart(false)
-                } else if (apart != true) {
-                    // The note was lost, the extensions were not.
-                    keepPrivateApart()
-                }
+                refresh()
+                // Not the end of that one listing: an extension getting ready starts another in its place.
+                _installed.filterNotNull().first()
+                forgetApartIfUnused()
                 updateIfDue()
             }
         }
@@ -306,12 +305,18 @@ object Extensions {
         if (!rememberApart(true)) return false
         apart = true
         if (exposed.any(::isReachable)) tabs?.renewPrivatePages()
-        val separate = withTimeoutOrNull(APART_TIMEOUT_MS) {
+        return withTimeoutOrNull(APART_TIMEOUT_MS) {
             while (exposed.any(::isReachable)) delay(50)
             true
         } == true
-        if (!separate && _installed.value.isNullOrEmpty()) rememberApart(false)
-        return separate
+    }
+
+    /**
+     * From the next start on private tabs keep their sign-ins again. Only when
+     * the engine has said that there is no extension: not knowing is no reason.
+     */
+    private fun forgetApartIfUnused() {
+        if (_installed.value?.isEmpty() == true && remembersApart()) rememberApart(false)
     }
 
     private fun isReachable(page: PageView) = !page.isDestroyed || page.page.isOpen
@@ -321,12 +326,11 @@ object Extensions {
     private fun refresh(): Job {
         listing?.cancel()
         return scope.launch {
-            val all = runCatching { controller?.list()?.await() }.getOrNull()
-            if (all == null) {
-                if (_installed.value == null) _installed.value = emptyList()
-                return@launch
-            }
+            // Without an answer the list stays what it was, unknown if need be.
+            val all = orNull { controller?.list()?.await() } ?: return@launch
             val own = all.filter { !it.isBuiltIn }
+            // The note was lost, the extensions were not.
+            if (own.isNotEmpty() && (apart != true || !remembersApart())) scope.launch { keepPrivateApart() }
             own.forEach(::connect)
             _installed.value = own.map { Extension(it, iconOf(it)) }.sortedBy { it.name.lowercase() }
             val ids = own.map { it.id }.toSet()
@@ -347,7 +351,7 @@ object Extensions {
         icons[key]?.let { return it }
         // A missing picture must not hold up the list.
         val icon = withTimeoutOrNull(2_000) {
-            runCatching { extension.metaData.icon.getBitmap(ICON_PX).await() }.getOrNull()
+            orNull { extension.metaData.icon.getBitmap(ICON_PX).await() }
         }
         return icon?.also { icons[key] = it }
     }
@@ -443,7 +447,12 @@ object Extensions {
                     reply(false)
                 } else {
                     scope.launch {
-                        if (keepPrivateApart()) reply(true) else refuse(ExtensionFailure.PRIVATE_TABS)
+                        if (keepPrivateApart()) {
+                            reply(true)
+                        } else {
+                            refuse(ExtensionFailure.PRIVATE_TABS)
+                            forgetApartIfUnused()
+                        }
                     }
                 }
             }
@@ -518,6 +527,7 @@ object Extensions {
         }
 
         override fun onInstallationFailed(extension: WebExtension?, exception: WebExtension.InstallException) {
+            forgetApartIfUnused()
             val id = extension?.id ?: exception.extensionId
             // An update says so where it was started.
             if (id != null && _updates.value[id] == ExtensionUpdate.CHECKING) return
@@ -783,6 +793,15 @@ object Extensions {
     }
 
     fun isExtensionPage(url: String?): Boolean = url?.startsWith("moz-extension://", ignoreCase = true) == true
+}
+
+/** What [work] gives, or null when it fails. Being cancelled is no failure: the caller ends with it. */
+internal suspend fun <T> orNull(work: suspend () -> T?): T? = try {
+    work()
+} catch (e: CancellationException) {
+    throw e
+} catch (_: Exception) {
+    null
 }
 
 /** Waits for the engine's answer. */

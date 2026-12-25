@@ -115,7 +115,8 @@ internal fun SettingsExtensionsBody(onOpen: (Extension) -> Unit) {
 @Composable
 private fun UserscriptsSection(manager: Extension?) {
     Section(stringResource(R.string.extensions_userscripts_section)) {
-        val dashboard = manager?.optionsUrl
+        // Without the part that would open its settings instead of the scripts.
+        val dashboard = manager?.optionsUrl?.substringBefore('#')
         ZenListItem(
             headline = stringResource(
                 if (manager == null) R.string.extensions_userscripts_get else R.string.extensions_userscripts_open,

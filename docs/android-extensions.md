@@ -44,6 +44,9 @@ The price: private mode keeps everything in memory, for all private tabs togethe
 until the last of them has closed or gone to sleep. With extensions, private tabs
 therefore lose their sign-ins sooner. The question says so. After the last extension
 is removed, private tabs are back to normal with the next start of the app.
+The note goes only when the engine has answered that there is no extension: a list
+that failed or was replaced by another one says nothing, and counting it as empty
+once let Dark Reader into private tabs after a restart.
 
 A private tab in front is never reported as the active one: extensions go on seeing
 the normal tab that was used last. A tab an extension opens then stays in the background.
