@@ -1,6 +1,7 @@
 package de.kjell.zencompanion.ui.sheets
 
 import android.graphics.Bitmap
+import android.content.res.Configuration
 import android.net.Uri
 import android.view.ViewGroup
 import androidx.compose.foundation.Image
@@ -39,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -170,7 +172,8 @@ private fun ExtensionRow(extension: Extension, button: WebExtension.Action?, onD
 @Composable
 private fun ExtensionPopupSheet(popup: ExtensionPopup) {
     ZenSheet(onDismiss = { Extensions.closePopup(popup.id) }, skipPartiallyExpanded = true) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(POPUP_HEIGHT)) {
+        val lying = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+        Column(Modifier.fillMaxWidth().fillMaxHeight(if (lying) 1f else POPUP_HEIGHT)) {
             ZenSheetTopBar(title = popup.name, onClose = { Extensions.closePopup(popup.id) })
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 val dark = LocalZenColors.current.isDark
@@ -206,7 +209,7 @@ private fun ExtensionPopupSheet(popup: ExtensionPopup) {
     }
 }
 
-/** Room for the popup, and enough of the page above it to see what it changes. */
+/** Room for the popup, and enough of the page above it to see what it changes. Sideways there is none to spare. */
 private const val POPUP_HEIGHT = 0.75f
 
 private class PopupClient(private val popup: ExtensionPopup) : PageClient {
