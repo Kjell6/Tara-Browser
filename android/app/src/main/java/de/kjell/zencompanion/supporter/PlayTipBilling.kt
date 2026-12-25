@@ -16,7 +16,6 @@ import com.android.billingclient.api.QueryPurchasesParams
 import com.android.billingclient.api.acknowledgePurchase
 import com.android.billingclient.api.queryProductDetails
 import com.android.billingclient.api.queryPurchasesAsync
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,30 +35,43 @@ import kotlinx.coroutines.withTimeoutOrNull
  * phone or after a reinstall without a server of our own. (Play Billing 8
  * removed the purchase-history query, and consumed tips leave no history.)
  * Each successful purchase is acknowledged, never consumed.
+ *
+ * Main thread only, like the store that calls it.
  */
-class PlayTipBilling(context: Context) : TipBilling {
-    private val appContext = context.applicationContext
+class PlayTipBilling internal constructor(
+    /** Replaceable in tests; the app always talks to Google Play. */
+    createClient: (PurchasesUpdatedListener) -> BillingClient,
+) : TipBilling {
+    constructor(context: Context) : this({ listener ->
+        BillingClient.newBuilder(context.applicationContext)
+            .setListener(listener)
+            .enablePendingPurchases(
+                PendingPurchasesParams.newBuilder().enableOneTimeProducts().build(),
+            )
+            .enableAutoServiceReconnection()
+            .build()
+    })
 
     private val _updates = MutableSharedFlow<OwnedTips>(extraBufferCapacity = 8)
     override val updates: Flow<OwnedTips> = _updates
 
     private val scope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) }
     private val productDetails = mutableMapOf<String, ProductDetails>()
+    /** Volatile: Play may answer on a thread of its own. */
+    @Volatile
     private var connectionReady = false
     private var connecting: CompletableDeferred<BillingResult>? = null
-    private var pendingLaunch: CompletableDeferred<PurchaseOutcome>? = null
+    private var openFlow: OpenFlow? = null
+    private val acknowledging = mutableSetOf<String>()
 
-    private val client: BillingClient = BillingClient.newBuilder(appContext)
-        .setListener(
-            PurchasesUpdatedListener { result, purchases ->
-                onPurchasesUpdated(result, purchases)
-            },
-        )
-        .enablePendingPurchases(
-            PendingPurchasesParams.newBuilder().enableOneTimeProducts().build(),
-        )
-        .enableAutoServiceReconnection()
-        .build()
+    private val client: BillingClient = createClient(
+        PurchasesUpdatedListener { result, purchases -> onPurchasesUpdated(result, purchases) },
+    )
+
+    /** The purchase sheet on screen, and who waits for its outcome. */
+    private class OpenFlow(val productId: String) {
+        val outcome = CompletableDeferred<PurchaseOutcome>()
+    }
 
     override suspend fun loadTips(productIds: List<String>): List<TipOption> {
         ensureConnection()
@@ -74,7 +86,7 @@ class PlayTipBilling(context: Context) : TipBilling {
             .build()
         val result = client.queryProductDetails(params)
         if (result.billingResult.responseCode != BillingClient.BillingResponseCode.OK) {
-            throw TipBillingException(messageFor(result.billingResult))
+            throw TipBillingException(messageFor(result.billingResult, "Tips can't be loaded right now."))
         }
         val wanted = productIds.toSet()
         productDetails.clear()
@@ -110,19 +122,19 @@ class PlayTipBilling(context: Context) : TipBilling {
         val params = BillingFlowParams.newBuilder()
             .setProductDetailsParamsList(listOf(productParams))
             .build()
-        val outcome = CompletableDeferred<PurchaseOutcome>()
-        pendingLaunch = outcome
-        val launch = withContext(Dispatchers.Main.immediate) {
-            client.launchBillingFlow(activity, params)
-        }
-        if (launch.responseCode != BillingClient.BillingResponseCode.OK) {
-            if (pendingLaunch === outcome) pendingLaunch = null
-            return outcomeForResult(launch)
-        }
+        val flow = OpenFlow(productId)
+        openFlow = flow
         return try {
-            outcome.await()
+            val launch = withContext(Dispatchers.Main.immediate) {
+                client.launchBillingFlow(activity, params)
+            }
+            if (launch.responseCode == BillingClient.BillingResponseCode.OK) {
+                flow.outcome.await()
+            } else {
+                outcomeForError(launch, productId)
+            }
         } finally {
-            if (pendingLaunch === outcome) pendingLaunch = null
+            if (openFlow === flow) openFlow = null
         }
     }
 
@@ -133,85 +145,69 @@ class PlayTipBilling(context: Context) : TipBilling {
             .build()
         val result = client.queryPurchasesAsync(params)
         if (result.billingResult.responseCode != BillingClient.BillingResponseCode.OK) {
-            throw TipBillingException(messageFor(result.billingResult))
+            throw TipBillingException(
+                messageFor(result.billingResult, "Couldn't check for an earlier tip. Please try again."),
+            )
         }
-        val owned = mutableSetOf<String>()
-        var pending = false
-        for (purchase in result.purchasesList.orEmpty()) {
-            val tipIds = tipIdsOf(purchase)
-            if (tipIds.isEmpty()) continue
-            when (purchase.purchaseState) {
-                Purchase.PurchaseState.PURCHASED -> {
-                    acknowledge(purchase)
-                    owned += tipIds
-                }
-                Purchase.PurchaseState.PENDING -> pending = true
-            }
-        }
-        return OwnedTips(productIds = owned, hasPending = pending)
+        val purchases = result.purchasesList.orEmpty()
+        acknowledgePaid(purchases)
+        return ownedTipsIn(purchases)
     }
 
     private fun onPurchasesUpdated(result: BillingResult, purchases: List<Purchase>?) {
-        val launch = pendingLaunch
-        pendingLaunch = null
+        val flow = openFlow
         if (result.responseCode != BillingClient.BillingResponseCode.OK) {
-            launch?.complete(outcomeForResult(result))
+            openFlow = null
+            if (flow != null) scope.launch { flow.outcome.complete(outcomeForError(result, flow.productId)) }
             return
         }
-        val tipPurchases = purchases.orEmpty().filter { tipIdsOf(it).isNotEmpty() }
-        val purchased = tipPurchases.filter { it.purchaseState == Purchase.PurchaseState.PURCHASED }
-        val pending = tipPurchases.any { it.purchaseState == Purchase.PurchaseState.PENDING }
-        scope.launch {
-            val ownedIds = acknowledgePurchased(purchased)
-            if (ownedIds.isNotEmpty() || pending) {
-                _updates.emit(OwnedTips(productIds = ownedIds, hasPending = pending))
-            }
-            launch?.complete(
-                when {
-                    ownedIds.isNotEmpty() -> PurchaseOutcome.Purchased
-                    pending -> PurchaseOutcome.Pending
-                    else -> PurchaseOutcome.Cancelled
-                },
-            )
+        val owned = ownedTipsIn(purchases.orEmpty())
+        if (owned.productIds.isNotEmpty() || owned.hasPending) _updates.tryEmit(owned)
+        acknowledgePaid(purchases.orEmpty())
+        // Play also calls this for a tip from elsewhere, such as a pending one
+        // approved just now; that one is not the outcome of the open sheet.
+        val outcome = when {
+            flow == null -> return
+            flow.productId in owned.productIds -> PurchaseOutcome.Purchased
+            flow.productId in owned.pendingIds -> PurchaseOutcome.Pending
+            purchases.isNullOrEmpty() -> PurchaseOutcome.Cancelled
+            else -> return
         }
+        openFlow = null
+        flow.outcome.complete(outcome)
     }
 
-    private suspend fun acknowledgePurchased(purchases: List<Purchase>): Set<String> {
-        val owned = mutableSetOf<String>()
+    /** Only a completed payment counts as owned; a pending one unlocks nothing. */
+    private fun ownedTipsIn(purchases: List<Purchase>): OwnedTips {
+        fun idsIn(state: Int) =
+            purchases.filter { it.purchaseState == state }.flatMap(::tipIdsOf).toSet()
+        return OwnedTips(
+            productIds = idsIn(Purchase.PurchaseState.PURCHASED),
+            pendingIds = idsIn(Purchase.PurchaseState.PENDING),
+        )
+    }
+
+    /**
+     * Google refunds a tip that is not acknowledged within three days. Runs on
+     * its own, so a slow connection never holds up the unlock; whatever still
+     * fails is tried again with the next purchase query.
+     */
+    private fun acknowledgePaid(purchases: List<Purchase>) {
         for (purchase in purchases) {
-            val tipIds = tipIdsOf(purchase)
-            if (tipIds.isEmpty()) continue
-            acknowledge(purchase)
-            owned += tipIds
-        }
-        return owned
-    }
-
-    /** A failed acknowledgement leaves the paid tip owned; retries follow and the next launch retries too. */
-    private suspend fun acknowledge(purchase: Purchase) {
-        if (purchase.isAcknowledged) return
-        val params = AcknowledgePurchaseParams.newBuilder()
-            .setPurchaseToken(purchase.purchaseToken)
-            .build()
-        val result = try {
-            client.acknowledgePurchase(params)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            null
-        }
-        if (result?.responseCode != BillingClient.BillingResponseCode.OK) {
+            if (purchase.purchaseState != Purchase.PurchaseState.PURCHASED) continue
+            if (purchase.isAcknowledged || tipIdsOf(purchase).isEmpty()) continue
+            val token = purchase.purchaseToken
+            if (!acknowledging.add(token)) continue
             scope.launch {
-                for (waitMillis in AcknowledgeRetryWaitsMillis) {
-                    delay(waitMillis)
-                    val retry = try {
-                        client.acknowledgePurchase(params)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        null
+                try {
+                    val params = AcknowledgePurchaseParams.newBuilder().setPurchaseToken(token).build()
+                    for (waitMillis in AcknowledgeWaitsMillis) {
+                        delay(waitMillis)
+                        val result = client.acknowledgePurchase(params)
+                        if (result.responseCode == BillingClient.BillingResponseCode.OK) break
                     }
-                    if (retry?.responseCode == BillingClient.BillingResponseCode.OK) return@launch
+                } finally {
+                    acknowledging -= token
                 }
             }
         }
@@ -222,56 +218,89 @@ class PlayTipBilling(context: Context) : TipBilling {
 
     private suspend fun ensureConnection() {
         if (connectionReady) return
-        val deferred = connecting ?: CompletableDeferred<BillingResult>().also { waiter ->
-            connecting = waiter
-            client.startConnection(
-                object : BillingClientStateListener {
-                    override fun onBillingSetupFinished(billingResult: BillingResult) {
-                        if (waiter.isActive) waiter.complete(billingResult)
-                    }
+        // One attempt at a time: a second startConnection while the first is
+        // still running is an error to Play. A failed attempt is not reused.
+        val attempt = connecting?.takeUnless { it.isCompleted }
+            ?: CompletableDeferred<BillingResult>().also { waiter ->
+                connecting = waiter
+                client.startConnection(
+                    object : BillingClientStateListener {
+                        override fun onBillingSetupFinished(billingResult: BillingResult) {
+                            // Also counts when the caller has given up waiting.
+                            if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
+                                connectionReady = true
+                            }
+                            waiter.complete(billingResult)
+                        }
 
-                    override fun onBillingServiceDisconnected() = Unit
-                },
+                        override fun onBillingServiceDisconnected() {
+                            // Only matters while connecting; afterwards the
+                            // library reconnects on its own.
+                            waiter.complete(
+                                BillingResult.newBuilder()
+                                    .setResponseCode(BillingClient.BillingResponseCode.SERVICE_DISCONNECTED)
+                                    .build(),
+                            )
+                        }
+                    },
+                )
+            }
+        val result = withTimeoutOrNull(ConnectionTimeoutMillis) { attempt.await() }
+        if (result == null) {
+            if (client.connectionState != BillingClient.ConnectionState.CONNECTING) connecting = null
+            throw TipBillingException(UnreachableMessage)
+        }
+        if (result.responseCode != BillingClient.BillingResponseCode.OK) {
+            throw TipBillingException(messageFor(result, UnreachableMessage))
+        }
+    }
+
+    private suspend fun outcomeForError(result: BillingResult, productId: String): PurchaseOutcome =
+        when (result.responseCode) {
+            BillingClient.BillingResponseCode.USER_CANCELED -> PurchaseOutcome.Cancelled
+            BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED -> outcomeForAlreadyOwned(productId)
+            // From the purchase sheet this is mostly a payment Google could not take.
+            BillingClient.BillingResponseCode.BILLING_UNAVAILABLE -> PurchaseOutcome.Failed(
+                "Google Play couldn't complete the purchase. Check your payment method and the Play Store app.",
             )
+            else -> PurchaseOutcome.Failed(messageFor(result, PurchaseFailedMessage))
         }
-        val result = try {
-            withTimeoutOrNull(ConnectionTimeoutMillis) { deferred.await() }
-                ?: throw TipBillingException("Google Play isn't reachable right now. Please try again.")
-        } finally {
-            if (connecting === deferred) connecting = null
+
+    /**
+     * "Already owned" can also be a payment still pending or an outdated Play
+     * cache, so what is really paid for is looked up before anything unlocks.
+     */
+    private suspend fun outcomeForAlreadyOwned(productId: String): PurchaseOutcome {
+        val owned = try {
+            ownedTips()
+        } catch (e: TipBillingException) {
+            return PurchaseOutcome.Failed(e.message ?: PurchaseFailedMessage)
         }
-        if (result.responseCode == BillingClient.BillingResponseCode.OK) {
-            connectionReady = true
-        } else {
-            throw TipBillingException(messageFor(result))
+        return when (productId) {
+            in owned.productIds -> PurchaseOutcome.Purchased
+            in owned.pendingIds -> PurchaseOutcome.Pending
+            else -> PurchaseOutcome.Failed(PurchaseFailedMessage)
         }
     }
 
-    private fun outcomeForResult(result: BillingResult): PurchaseOutcome = when (result.responseCode) {
-        BillingClient.BillingResponseCode.USER_CANCELED -> PurchaseOutcome.Cancelled
-        // Already owned is a paid tip on this account: the thank-you is due.
-        BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED -> PurchaseOutcome.Purchased
-        else -> PurchaseOutcome.Failed(messageFor(result))
-    }
-
-    private fun messageFor(result: BillingResult): String = when (result.responseCode) {
+    private fun messageFor(result: BillingResult, fallback: String): String = when (result.responseCode) {
         BillingClient.BillingResponseCode.NETWORK_ERROR ->
             "No internet connection. Please try again."
         BillingClient.BillingResponseCode.SERVICE_UNAVAILABLE,
-        BillingClient.BillingResponseCode.SERVICE_TIMEOUT,
         BillingClient.BillingResponseCode.SERVICE_DISCONNECTED,
-        -> "Google Play isn't reachable right now. Please try again."
-        BillingClient.BillingResponseCode.BILLING_UNAVAILABLE ->
-            "Google Play billing isn't available on this device."
-        BillingClient.BillingResponseCode.FEATURE_NOT_SUPPORTED ->
-            "Google Play billing isn't supported on this device."
+        -> UnreachableMessage
+        BillingClient.BillingResponseCode.BILLING_UNAVAILABLE,
+        BillingClient.BillingResponseCode.FEATURE_NOT_SUPPORTED,
+        -> "Google Play billing isn't available on this device."
         BillingClient.BillingResponseCode.ITEM_UNAVAILABLE ->
             "This tip isn't available right now."
-        else -> "The purchase couldn't be completed. Please try again."
+        else -> fallback
     }
 
     private companion object {
         const val ConnectionTimeoutMillis = 10_000L
-        val AcknowledgeRetryWaitsMillis = longArrayOf(5_000L, 30_000L)
+        const val UnreachableMessage = "Google Play isn't reachable right now. Please try again."
+        const val PurchaseFailedMessage = "The purchase couldn't be completed. Please try again."
+        val AcknowledgeWaitsMillis = longArrayOf(0L, 2_000L, 10_000L, 60_000L)
     }
 }

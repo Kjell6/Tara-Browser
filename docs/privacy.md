@@ -204,7 +204,7 @@ Pages are translated on your device. The text of a page is never sent to Apple, 
 
 ### 5.8 Tips (iOS, Android)
 
-On iOS 18 and later, and on Android, you can leave an optional one-time tip. A tip unlocks no feature; as a thank-you, supporters can pick extra app icons. The payment runs entirely through Apple's In-App Purchase system on iPhone, under your Apple Account, and through Google Play's billing system on Android, under your Google account.
+On iOS 18 and later, and on Android, you can leave an optional one-time tip: on iPhone as often as you like, on Android each amount once. A tip unlocks no feature; as a thank-you, supporters can pick extra app icons. The payment runs entirely through Apple's In-App Purchase system on iPhone, under your Apple Account, and through Google Play's billing system on Android, under your Google account.
 
 - **Transmitted:** Apple handles the payment and your purchase record on iPhone, under the [Apple Privacy Policy](https://www.apple.com/legal/privacy/); Google handles the payment and your purchase record on Android, under the [Google Privacy Policy](https://policies.google.com/privacy).
 - **Not transmitted:** nothing about a tip goes to a server of the developer. The developer sees only the store's sales reports and cannot link a tip to your Mozilla account.

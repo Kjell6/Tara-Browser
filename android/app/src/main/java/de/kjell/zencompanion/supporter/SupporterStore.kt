@@ -93,6 +93,9 @@ class SupporterStore(
     val state: StateFlow<SupporterState> = _state.asStateFlow()
 
     private var started = false
+
+    /** Counts tips that arrived, so a purchase query from before one is not taken as complete. */
+    private var arrivals = 0
     private val ownScope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) }
 
     fun isLocked(choice: AppIconChoice): Boolean = !choice.isFree && !state.value.isSupporter
@@ -111,7 +114,7 @@ class SupporterStore(
         if (started) return
         started = true
         scope.launch {
-            billing.updates.collect { owned -> applyOwned(owned) }
+            billing.updates.collect(::addArrived)
         }
         scope.launch {
             refreshOwnership()
@@ -148,8 +151,9 @@ class SupporterStore(
         }
     }
 
-    suspend fun purchase(activity: Activity?, option: TipOption) {
-        if (_state.value.purchasingProductId != null) return
+    /** Returns whether the tip was paid. */
+    suspend fun purchase(activity: Activity?, option: TipOption): Boolean {
+        if (_state.value.purchasingProductId != null) return false
         _state.update { it.copy(purchasingProductId = option.id, notice = null) }
         try {
             val outcome = try {
@@ -163,16 +167,14 @@ class SupporterStore(
                 )
             }
             when (outcome) {
-                PurchaseOutcome.Purchased -> {
-                    _state.update { it.copy(ownedTipIds = it.ownedTipIds + option.id) }
-                    recognizeTip()
-                }
-                PurchaseOutcome.Pending -> _state.update { it.copy(isAwaitingApproval = true) }
+                PurchaseOutcome.Purchased -> addArrived(OwnedTips(productIds = setOf(option.id)))
+                PurchaseOutcome.Pending -> addArrived(OwnedTips(pendingIds = setOf(option.id)))
                 PurchaseOutcome.Cancelled -> Unit
                 is PurchaseOutcome.Failed -> _state.update {
                     it.copy(notice = SupporterNotice.Failed(outcome.message))
                 }
             }
+            return outcome == PurchaseOutcome.Purchased
         } finally {
             _state.update { it.copy(purchasingProductId = null) }
         }
@@ -184,7 +186,7 @@ class SupporterStore(
         _state.update { it.copy(isRestoring = true, notice = null) }
         try {
             val owned = try {
-                billing.ownedTips()
+                queryOwned()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -198,7 +200,6 @@ class SupporterStore(
                 }
                 return
             }
-            applyOwned(owned)
             if (!_state.value.isSupporter && !owned.hasPending) {
                 _state.update { it.copy(notice = SupporterNotice.NothingToRestore) }
             }
@@ -258,23 +259,42 @@ class SupporterStore(
     }
 
     suspend fun refreshOwnership() {
-        val owned = try {
-            billing.ownedTips()
+        try {
+            queryOwned()
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            return
+            // Offline or no Play Store: the next resume asks again.
         }
-        applyOwned(owned)
     }
 
-    private fun applyOwned(owned: OwnedTips) {
-        if (owned.productIds.isNotEmpty()) {
-            _state.update { it.copy(ownedTipIds = it.ownedTipIds + owned.productIds) }
-            recognizeTip()
-            return
+    /**
+     * Asks for everything owned. The answer replaces what was known, so a
+     * refunded tier can be given again; the icons stay unlocked either way.
+     */
+    private suspend fun queryOwned(): OwnedTips {
+        val arrivalsBefore = arrivals
+        val owned = billing.ownedTips()
+        if (arrivals != arrivalsBefore) {
+            addArrived(owned)
+            return owned
         }
-        _state.update { it.copy(isAwaitingApproval = owned.hasPending) }
+        _state.update {
+            it.copy(ownedTipIds = owned.productIds, isAwaitingApproval = owned.hasPending)
+        }
+        if (owned.productIds.isNotEmpty()) recognizeTip()
+        return owned
+    }
+
+    private fun addArrived(owned: OwnedTips) {
+        arrivals += 1
+        _state.update {
+            it.copy(
+                ownedTipIds = it.ownedTipIds + owned.productIds,
+                isAwaitingApproval = it.isAwaitingApproval || owned.hasPending,
+            )
+        }
+        if (owned.productIds.isNotEmpty()) recognizeTip()
     }
 
     private fun recognizeTip() {
@@ -290,7 +310,7 @@ class SupporterStore(
 
     private suspend fun reapplySavedIcon() {
         val saved = AppIconChoice.byId(preferences.savedIconId) ?: return
-        if (_state.value.currentIconId == saved.id) return
+        if (_state.value.currentIconId == saved.id || isLocked(saved)) return
         try {
             iconSwitcher.setIcon(saved)
         } catch (e: CancellationException) {

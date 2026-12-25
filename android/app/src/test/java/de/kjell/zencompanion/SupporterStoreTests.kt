@@ -37,6 +37,10 @@ private class FakeTipBilling : TipBilling {
     var purchaseOutcome: PurchaseOutcome = PurchaseOutcome.Purchased
     val purchases = mutableListOf<String>()
     var ownedCalls = 0
+    var ownedError: Exception? = null
+
+    /** Runs while a purchase query is under way. */
+    var duringOwnedQuery: (suspend () -> Unit)? = null
 
     override suspend fun loadTips(productIds: List<String>): List<TipOption> {
         loadError?.let { throw it }
@@ -50,7 +54,10 @@ private class FakeTipBilling : TipBilling {
 
     override suspend fun ownedTips(): OwnedTips {
         ownedCalls += 1
-        return owned
+        ownedError?.let { throw it }
+        val answer = owned
+        duringOwnedQuery?.invoke()
+        return answer
     }
 }
 
@@ -382,15 +389,80 @@ class SupporterStoreTests {
         assertFalse(store.state.value.isChangingIcon)
     }
 
+    @Test
+    fun aRefundedTipCanBeGivenAgainButKeepsTheIcons() = runTest {
+        val billing = FakeTipBilling().apply { owned = OwnedTips(setOf(TipProducts.ids[0])) }
+        val store = store(billing = billing)
+        store.refreshOwnership()
+        assertEquals(setOf(TipProducts.ids[0]), store.state.value.ownedTipIds)
+
+        billing.owned = OwnedTips()
+        store.refreshOwnership()
+
+        assertTrue(store.state.value.ownedTipIds.isEmpty())
+        assertTrue(store.state.value.isSupporter)
+    }
+
+    @Test
+    fun aQueryFromBeforeATipDoesNotTakeItBack() = runTest {
+        val billing = FakeTipBilling()
+        val store = store(billing = billing)
+        val tip = billing.tips.first()
+        billing.duringOwnedQuery = { store.purchase(null, tip) }
+
+        store.refreshOwnership()
+
+        assertEquals(setOf(tip.id), store.state.value.ownedTipIds)
+    }
+
+    @Test
+    fun anOfflineQueryChangesNothing() = runTest {
+        val billing = FakeTipBilling().apply { owned = OwnedTips(setOf(TipProducts.ids[0])) }
+        val store = store(billing = billing)
+        store.refreshOwnership()
+
+        billing.ownedError = TipBillingException("offline")
+        store.refreshOwnership()
+
+        assertEquals(setOf(TipProducts.ids[0]), store.state.value.ownedTipIds)
+    }
+
+    @Test
+    fun aPendingTipFoundByAQueryWaitsUntilItIsDeclined() = runTest {
+        val billing = FakeTipBilling().apply { owned = OwnedTips(pendingIds = setOf(TipProducts.ids[0])) }
+        val store = store(billing = billing)
+
+        store.restore()
+        assertTrue(store.state.value.isAwaitingApproval)
+        assertFalse(store.state.value.isSupporter)
+        assertEquals(null, store.state.value.notice)
+
+        billing.owned = OwnedTips()
+        store.refreshOwnership()
+        assertFalse(store.state.value.isAwaitingApproval)
+        assertFalse(store.state.value.isSupporter)
+    }
+
+    @Test
+    fun startNeverAppliesALockedIcon() = runTest {
+        val switcher = FakeIconSwitcher()
+        val preferences = FakeSupporterPreferences().apply { savedIconId = "glow" }
+        val store = store(switcher = switcher, preferences = preferences)
+
+        store.start(backgroundScope)
+        runCurrent()
+
+        assertTrue(switcher.requested.isEmpty())
+    }
+
     // MARK: - Debug preview
 
     @Test
     fun debugPreviewExistsOnlyInTheDebugVariant() {
-        // This unit test runs against the debug variant; the release variant
-        // has its own SupporterDebug with no prices and no reset label.
-        assertTrue(SupporterDebug.enabled)
-        assertEquals(6, SupporterDebug.previewTips.size)
-        assertEquals("Reset (debug)", SupporterDebug.resetLabel)
+        // Holds for whichever variant runs: testDebugUnitTest and testReleaseUnitTest.
+        assertEquals(BuildConfig.DEBUG, SupporterDebug.enabled)
+        assertEquals(BuildConfig.DEBUG, SupporterDebug.previewTips.isNotEmpty())
+        assertEquals(BuildConfig.DEBUG, SupporterDebug.resetLabel.isNotEmpty())
     }
 
     @Test

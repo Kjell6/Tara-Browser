@@ -261,9 +261,7 @@ internal fun SupporterBody(store: SupporterStore) {
                 state = state,
                 onPurchase = { option ->
                     scope.launch {
-                        val wasSupporter = store.state.value.isSupporter
-                        store.purchase(activity, option)
-                        if (!wasSupporter && store.state.value.isSupporter) {
+                        if (store.purchase(activity, option)) {
                             Haptics.perform(context, Haptics.Kind.CONFIRM)
                         }
                     }
@@ -419,7 +417,7 @@ private fun IconCarousel(
                         .semantics(mergeDescendants = true) {
                             contentDescription = title
                             stateDescription = stateText
-                            selected = isCurrent
+                            selected = page == pagerState.currentPage
                         },
                 ) {
                     Image(

@@ -10,11 +10,13 @@ data class TipOption(
     val name: String,
 )
 
-/** Tips that are owned on this Google account, and whether one is still pending. */
+/** Tips paid for on this Google account, and those whose payment is still pending. */
 data class OwnedTips(
     val productIds: Set<String> = emptySet(),
-    val hasPending: Boolean = false,
-)
+    val pendingIds: Set<String> = emptySet(),
+) {
+    val hasPending: Boolean get() = pendingIds.isNotEmpty()
+}
 
 sealed interface PurchaseOutcome {
     data object Purchased : PurchaseOutcome

@@ -1,29 +1,31 @@
 # Play Store setup for the Support tips (Android)
 
-Everything here is done by hand in Google Play Console. The app never creates,
-uploads or publishes products. Until the six products exist and are active, a
+Everything here happens in Google Play Console, and only after the maintainer's
+go. The app never creates, uploads or publishes products. Until the six products exist and are active, a
 debug build shows the stand-in price tiles and a release build shows "Tips can't
 be loaded right now." – the real purchase, acknowledgement, pending-payment and
 restore paths can only be tested after this setup.
 
 ## 1. Prerequisites before products can be created
 
-Google's current setup guide for Play Billing requires both of these before the
-one-time products page can be used for selling:
+Google requires both of these before products can be set up. Checked on 25
+December 2026: the one-time products page is locked with "set up a Google
+Payments merchant account", and no payments profile exists yet.
 
 1. **Payments profile.** A payments profile must be set up in the Google Payments
-   Center and linked to the Play developer account (Play Console → payments
-   settings; create it if the account has none yet). Google requires it to sell
-   in-app purchases.
+   Center and linked to the Play developer account (Play Console → Manage
+   account → Payments profile). Only the maintainer does this. **It can be
+   linked only once and never changed or unlinked**, so pick the right profile.
 2. **An uploaded build that contains the Billing Library.** Google's guide
    ("Enable billing-related features in the Google Play Console") says you must
    publish a version of the app with the Google Play Billing Library to any
-   track — the internal test track is enough — before Play Console enables the
+   track, "including the internal test track", before Play Console enables the
    billing features such as configuring products. This branch adds the library
    (`com.android.vending.BILLING` comes from its manifest) and the Support
    screen, so the shipped 2.1.1 has neither. **Order: build the signed AAB from
    this branch with a version code higher than anything already on Play
-   (versionName/versionCode are maintainer-only), publish it to internal
+   (18 is the last one in `docs/release.md`, so at least 19; the next production
+   release then needs a higher one again), publish it to internal
    testing first, then create the products below.** Nothing in this branch
    uploads or publishes anything.
 
@@ -69,14 +71,16 @@ Rules that matter:
 
 In Play Console go to **Manage account → Play apps settings → Monetization
 settings → License testing** and add the Google account used on the test device
-(email list or Google Group). The publishing account itself is always a
-licensed tester. Save the changes.
+(email list or Google Group), then save. Google: "your own publishing account is
+always considered a licensed tester", so the account that owns the Play Console
+needs no entry. It must be the account signed in to the Play Store on the test
+device.
 
 A license tester account:
 
 - can buy the products without a real charge, with test payment cards shown in
-  the purchase dialog ("Test card, always approves", "Test card, always
-  declines", slow test cards that approve/decline after a few minutes, and a
+  the purchase dialog ("Test instrument, always approves", "Test instrument,
+  always declines", slow test cards that approve/decline after a few minutes, and a
   test card that approves then charges back);
 - can bypass Play's "app must be uploaded/signed" check for sideloaded debug
   builds, as long as the package name is `de.kjell.zencompanion` and the device
@@ -113,8 +117,10 @@ Orders.
    checks but not for purchases. Install the internal test build from the Play
    Store on the emulator (same license tester account), or sideload the debug
    APK with the license tester account signed in for the quicker local check.
-   Emulator purchases use Play's test cards (no charge); real-money payment
-   methods are not available there.
+   Google's guide speaks of hardware devices, so whether Play accepts a
+   purchase on the emulator shows only when it is tried. A license tester is
+   not charged with the test instruments; look for the test notice in the
+   purchase dialog before confirming.
 5. For the quick debug-build check, sideload
    `android/app/build/outputs/apk/debug/app-debug.apk` on a device or the
    Galaxy emulator signed in to the Play Store as a license tester instead.
@@ -129,16 +135,17 @@ loaded. The six tiles must show the Play names and localized prices (no
 "preview" IDs).
 
 1. **Product query:** the six tiles appear from Play. "Try Again" reloads them;
-   with airplane mode on, a release build shows "Tips can't be loaded right
+   with airplane mode on and the Play Store cache cleared, a release build shows "Tips can't be loaded right
    now." instead of any debug prices.
-2. **Approved purchase:** tap a tile, choose "Test card, always approves".
+2. **Approved purchase:** tap a tile, choose "Test instrument, always approves".
    Expected: "Thank you!", all lock badges gone, the chosen icon can be applied,
    the bought tier shows "Given" and is disabled. In Play Console → Order
    management the order appears; it is not auto-refunded after the 3-minute
    license-tester acknowledgement window (an unacknowledged test purchase is
    refunded automatically after 3 minutes).
-3. **Declined payment:** tap another tile, choose "Test card, always declines".
-   Expected: an orange error notice, still locked, no order granted. (Each
+3. **Declined payment:** tap another tile, choose "Test instrument, always declines".
+   Expected: Play reports the declined payment, still locked, no order granted.
+   The app adds an orange notice unless Play reports the sheet as cancelled. (Each
    non-consumable tier can only be bought once, so use another tier or refund
    and revoke the first test purchase as described below.)
 4. **Cancel:** open the Play sheet and dismiss it. Expected: nothing changes,
@@ -146,7 +153,8 @@ loaded. The six tiles must show the Play names and localized prices (no
 5. **Pending payment:** use "Slow test card, approves after a few minutes".
    Expected: the page shows "Your tip is waiting for approval…", icons stay
    locked. When it approves, the app unlocks if running (Play calls the
-   purchase listener again); if the app is backgrounded, coming back to the
+   purchase listener again). Tapping the same tile while it is pending must not
+   unlock anything. If the app is backgrounded, coming back to the
    foreground runs the purchase query; after a cold start the launch query also
    finds it. With "Slow test card, declines after a few minutes" the icons stay
    locked and no order is granted.
@@ -168,9 +176,9 @@ loaded. The six tiles must show the Play names and localized prices (no
    Expected, by design: the device that already unlocked the icons keeps them
    (the local flag is one-way, like iOS). After clearing app storage or
    reinstalling, the revoked tip is no longer owned, so if no other owned tip
-   remains the icons are locked again. To buy the same tier again after a test
-   refund, revoke it in Play Console (and clear app storage if the local
-   "Given" state is still shown).
+   remains the icons are locked again. The refunded tier loses "Given" with the
+   next purchase query (coming back to the app or opening the page) and can be
+   bought again; Play itself can take a moment to drop the revoked purchase.
 9. **Icon change:** with a tip owned, swipe to another icon and tap "Use This
    Icon"; the Home Screen/launcher icon switches and survives an app restart.
    "Classic" is always free and can always be chosen back. Check dark mode too.
@@ -192,6 +200,7 @@ shipping.
   second device, and refund/chargeback behavior.
 - Release builds showing real prices (instead of the unavailable/retry state).
 
-Before that setup, unit tests cover the store rules with a fake billing layer,
-and debug builds cover the Support page, icon carousel, icon switching, dark
+Before that setup, `SupporterStoreTests` cover the store rules,
+`PlayTipBillingTests` run the real billing code against a scripted Play client
+(outcomes, acknowledgement, pending, already owned, connection), and debug builds cover the Support page, icon carousel, icon switching, dark
 mode and the local unlock; they cannot prove the Play-side calls above.
