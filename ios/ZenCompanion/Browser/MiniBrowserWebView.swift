@@ -107,6 +107,9 @@ private final class LinkPressRecognizer: UIGestureRecognizer {
 /// uses for its floating toolbar; plain `contentInset` would only add scroll
 /// range and leave fixed banners under the glass.
 ///
+/// The obscured inset adds no scroll range, so `contentInset.bottom` follows
+/// the same clearance, or the end of a page would stay behind the bar.
+///
 /// On iOS 26 the top works the same way, as in Safari: the web view runs up
 /// to the screen's edge, and `topClearance` keeps the page's layout viewport
 /// below the status bar and the Dynamic Island. The page starts there and
@@ -417,8 +420,43 @@ final class MiniBrowserWebView: WKWebView {
     private var topEdgeHidden = false
 
     private func applyClearances() {
-        guard #available(iOS 26.0, *) else { return }
         scrollClearanceIsChanging = true
+        if #available(iOS 26.0, *) { applyObscuredInsets() }
+        if abs(scrollView.contentInset.bottom - bottomClearance) > 0.5 {
+            let growth = bottomClearance - scrollView.contentInset.bottom
+            let insets = scrollView.adjustedContentInset
+            let offset = scrollView.contentOffset.y
+            let endOffset = scrollView.contentSize.height + insets.bottom - scrollView.bounds.height
+            let atEnd = offset > -insets.top + 0.5 && offset >= endOffset - 0.5
+            scrollView.contentInset.bottom = bottomClearance
+            scrollView.verticalScrollIndicatorInsets.bottom = bottomClearance
+            // Scrolling the last lines clear of an open bar would fold it again,
+            // so a page at its end moves up with it, timed like `barMotion`.
+            if atEnd, growth > 0 {
+                let follow = { self.scrollView.contentOffset.y = endOffset + growth }
+                if UIAccessibility.isReduceMotionEnabled {
+                    UIView.animate(withDuration: 0.15, delay: 0, options: [.curveEaseOut, .allowUserInteraction], animations: follow)
+                } else {
+                    UIView.animate(springDuration: 0.35, bounce: 0.14, options: .allowUserInteraction, animations: follow)
+                }
+            }
+        }
+
+        // The offset WebKit settles on is not known synchronously: it may
+        // clamp during the next layout pass instead.
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.clearanceDidSettle?()
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.clearanceDidSettle?()
+                self.scrollClearanceIsChanging = false
+            }
+        }
+    }
+
+    @available(iOS 26.0, *)
+    private func applyObscuredInsets() {
         var insets = obscuredContentInsets
         insets.top = topClearance
         insets.bottom = bottomClearance
@@ -433,18 +471,6 @@ final class MiniBrowserWebView: WKWebView {
             // A page resting at its top stays there, below the bar.
             if atTop {
                 scrollView.contentOffset.y = -scrollView.adjustedContentInset.top
-            }
-        }
-
-        // The offset WebKit settles on is not known synchronously: it may
-        // clamp during the next layout pass instead.
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            self.clearanceDidSettle?()
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                self.clearanceDidSettle?()
-                self.scrollClearanceIsChanging = false
             }
         }
     }
