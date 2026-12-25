@@ -354,12 +354,29 @@ final class BrowserSessionCookies: NSObject, WKHTTPCookieStoreObserver {
         }
     }
 
+    private static let caches: Set<String> = [WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache]
+    /// What a site keeps besides its cookies.
+    private static let storage = WKWebsiteDataStore.allWebsiteDataTypes()
+        .subtracting(caches)
+        .subtracting([WKWebsiteDataTypeCookies])
+
+    /// The history lets go of a page: if its site has something stored, the
+    /// date stays, or the next visit would make the site look new.
+    func rememberSite(of host: String, firstVisit: Date) async {
+        await restore()
+        await lastClearing?.value
+        let domains = Self.domains(of: host)
+        for record in await store.dataRecords(ofTypes: Self.storage) {
+            let site = record.displayName.lowercased()
+            if domains.contains(site) { ages.rememberSite(site, firstVisit: firstVisit) }
+        }
+    }
+
     /// Takes back what sites stored at `since` or later. A cookie from before
     /// stays, also when its site has rewritten it since. Other storage does not
     /// tell its age: it goes only for sites first opened in the period that
     /// hold no older cookie. `firstVisits` names every host of the history.
     func clear(since: Date, firstVisits: [String: Date]) async {
-        let caches: Set<String> = [WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache]
         await restore()
         await clearing { [self] in
             let cookies = await store.httpCookieStore.allCookies()
@@ -378,28 +395,26 @@ final class BrowserSessionCookies: NSObject, WKHTTPCookieStoreObserver {
                 for site in Self.domains(of: visit.key) { sites[site] = min(sites[site] ?? visit.value, visit.value) }
             }
             let signedIn = Set(older.flatMap { Self.domains(of: $0.domain) })
-            let storage = WKWebsiteDataStore.allWebsiteDataTypes()
-                .subtracting(caches)
-                .subtracting([WKWebsiteDataTypeCookies])
             var gone: [WKWebsiteDataRecord] = []
-            var staying: [String: Date] = [:]
-            for record in await store.dataRecords(ofTypes: storage) {
+            var found: [String: Date] = [:]
+            for record in await store.dataRecords(ofTypes: Self.storage) {
                 let site = record.displayName.lowercased()
                 if let known = ages.firstVisit(ofSite: site) { sites[site] = min(sites[site] ?? known, known) }
                 // Nothing tells when an unknown one began: it counts as old.
                 let first = sites[site] ?? .distantPast
-                if first >= since, !signedIn.contains(site) {
-                    gone.append(record)
-                } else {
-                    staying[site] = first
-                }
+                found[site] = first
+                if first >= since, !signedIn.contains(site) { gone.append(record) }
             }
-            ages.rememberSites(staying)
-            if !gone.isEmpty { await store.removeData(ofTypes: storage, for: gone) }
+            // All of them until the storage is gone: should the app end before,
+            // the next clearing still knows which sites are new.
+            ages.rememberSites(found)
+            if !gone.isEmpty { await store.removeData(ofTypes: Self.storage, for: gone) }
+            for record in gone { found[record.displayName.lowercased()] = nil }
+            ages.rememberSites(found)
         }
         // Last and on their own: a large cache takes seconds, and nothing else
         // may wait for it.
-        await Self.finishing { await store.removeData(ofTypes: caches, modifiedSince: .distantPast) }
+        await Self.finishing { await store.removeData(ofTypes: Self.caches, modifiedSince: .distantPast) }
     }
 
     /// The host and every domain above it: "a.b.example" is in "b.example" and "example".

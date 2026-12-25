@@ -80,6 +80,18 @@ final class ClearBrowsingDataTests: XCTestCase {
         XCTAssertEqual(BrowserHistoryStore(fileURL: file).visits.map(\.host), ["old.example"])
     }
 
+    func testAnEntryTakenOutAloneIsHandedOnWithItsDate() throws {
+        let store = BrowserHistoryStore(fileURL: makeFile("history.json"))
+        var forgotten: [String: Date] = [:]
+        store.onForget = { forgotten[$0.host] = $0.firstVisited }
+        let first = date("2026-12-18T10:00:00Z")
+        store.record(URL(string: "https://a.example/"), title: "", at: first)
+        store.record(URL(string: "https://a.example/"), title: "", at: first.addingTimeInterval(60))
+        store.remove(try XCTUnwrap(store.visits.first))
+        XCTAssertEqual(forgotten, ["a.example": first])
+        XCTAssertEqual(store.visits, [])
+    }
+
     func testAnEntryWithoutAFirstVisitCountsAsOld() throws {
         let file = makeFile("history.json")
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -146,6 +158,14 @@ final class ClearBrowsingDataTests: XCTestCase {
         ages.update(with: [try cookie("login", "secret-value")])
         XCTAssertFalse(try String(contentsOf: file, encoding: .utf8).contains("secret-value"))
         XCTAssertEqual(try file.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+    }
+
+    func testSitesRememberedBeforeTheFirstUpdateDoNotMakeCookiesNew() throws {
+        var ages = CookieAges(fileURL: nil)
+        ages.rememberSite("site.example", firstVisit: Date())
+        let login = try cookie("login")
+        ages.update(with: [login])
+        XCTAssertFalse(ages.isNew(login, since: Date().addingTimeInterval(-60)))
     }
 
     func testAFailedWriteIsMadeUpForByTheNextSave() throws {
@@ -254,6 +274,21 @@ final class ClearBrowsingDataTests: XCTestCase {
         await session.clear(since: since.addingTimeInterval(-3_600), firstVisits: [:])
         left = await web.sites()
         XCTAssertFalse(left.contains("known.example"))
+    }
+
+    func testStorageStaysOldWhenItsHistoryEntryIsDeleted() async throws {
+        let store = WKWebsiteDataStore.nonPersistent()
+        let session = BrowserSessionCookies(store: store, vault: MemoryVault())
+        await session.restore()
+        let web = StoragePage(store: store)
+        try await web.write(on: "app.site.example")
+        let since = Date().addingTimeInterval(-60)
+        await session.rememberSite(of: "app.site.example", firstVisit: since.addingTimeInterval(-60))
+
+        // Opened again since: all the history knows is the new visit.
+        await session.clear(since: since, firstVisits: ["app.site.example": Date()])
+        let left = await web.sites()
+        XCTAssertEqual(left, ["site.example"])
     }
 
     func testStorageAnOlderCookieKeptGoesOnceAPeriodCoversBoth() async throws {

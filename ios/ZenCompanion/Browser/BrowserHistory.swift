@@ -37,7 +37,13 @@ struct BrowserVisit: Codable, Equatable, Identifiable {
 @MainActor
 @Observable
 final class BrowserHistoryStore {
-    static let shared = BrowserHistoryStore()
+    static let shared: BrowserHistoryStore = {
+        let store = BrowserHistoryStore()
+        store.onForget = { visit in
+            Task { await BrowserSessionCookies.shared.rememberSite(of: visit.host, firstVisit: visit.firstVisited ?? .distantPast) }
+        }
+        return store
+    }()
     nonisolated static let maxEntries = 5_000
 
     /// Newest first.
@@ -45,6 +51,9 @@ final class BrowserHistoryStore {
         loadIfNeeded()
         return list
     }
+
+    /// Gets every entry that goes on its own while what its site stored stays.
+    @ObservationIgnored var onForget: ((BrowserVisit) -> Void)?
 
     private var list: [BrowserVisit] = [] {
         didSet { searchIndex = nil }
@@ -208,6 +217,7 @@ final class BrowserHistoryStore {
         }
         visits.insert(visit, at: 0)
         if visits.count > Self.maxEntries {
+            visits[Self.maxEntries...].forEach { onForget?($0) }
             visits.removeLast(visits.count - Self.maxEntries)
         }
         list = visits
@@ -267,6 +277,7 @@ final class BrowserHistoryStore {
     }
 
     func remove(_ visit: BrowserVisit) {
+        visits.first { $0.url == visit.url }.map { onForget?($0) }
         list = visits.filter { $0.url != visit.url }
         scheduleSave()
     }

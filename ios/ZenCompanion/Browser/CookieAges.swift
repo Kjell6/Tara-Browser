@@ -10,8 +10,8 @@ import os
 struct CookieAges {
     private struct Record: Codable, Equatable {
         var cookies: [String: Date] = [:]
-        /// When the reader first opened a site whose storage outlived a
-        /// clearing: the history that knew it is gone by then.
+        /// When the reader first opened a site whose storage outlived the
+        /// history that knew it.
         var sites: [String: Date] = [:]
     }
 
@@ -51,10 +51,18 @@ struct CookieAges {
 
     func firstVisit(ofSite site: String) -> Date? { record?.sites[site] }
 
+    /// Not before the first update: it would no longer take the cookies it
+    /// finds for old ones.
     mutating func rememberSites(_ sites: [String: Date]) {
-        var updated = record ?? Record()
+        guard var updated = record else { return }
         updated.sites = sites
         save(updated)
+    }
+
+    mutating func rememberSite(_ site: String, firstVisit: Date) {
+        var sites = record?.sites ?? [:]
+        sites[site] = min(sites[site] ?? firstVisit, firstVisit)
+        rememberSites(sites)
     }
 
     /// Everything was cleared: whatever comes from here on is new.
@@ -81,11 +89,11 @@ struct CookieAges {
             )
             try JSONEncoder().encode(updated)
                 .write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-            isUnsaved = false
             var values = URLResourceValues()
             values.isExcludedFromBackup = true
             var url = fileURL
             try url.setResourceValues(values)
+            isUnsaved = false
         } catch {
             Self.log.error("Cookie ages not saved: \(String(describing: error), privacy: .public)")
         }
