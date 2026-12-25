@@ -291,22 +291,6 @@ struct SettingsSheet: View {
         SettingsSubpage(title: "settings.desktop_sync", scheme: scheme) {
             accountSection
 
-            if access.showsSaveKind, normalTabsCapability != .absent {
-                SettingsSection(title: "settings.sync", scheme: scheme) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        saveKindRow
-                            .groupedCard(scheme)
-
-                        if normalTabsCapability == .disabled {
-                            Text(DesktopSyncText.normalTabsOff)
-                                .zenFont(12, design: .rounded)
-                                .foregroundStyle(Palette.ink(scheme).opacity(0.45))
-                                .padding(.horizontal, 4)
-                        }
-                    }
-                }
-            }
-
             if access.isSignedIn {
                 SettingsSection(title: "settings.from_desktop \(account?.browser.name ?? "")", scheme: scheme) {
                     VStack(spacing: 0) {
@@ -341,32 +325,16 @@ struct SettingsSheet: View {
                 }
 
                 SettingsSection(title: "settings.spaces", scheme: scheme) {
-                    VStack(spacing: 0) {
-                        SettingsToggleRow(
-                            title: "settings.peek_space_tabs",
-                            systemImage: "rectangle.portrait.on.rectangle.portrait",
-                            scheme: scheme,
-                            subtitle: "settings.peek_space_tabs.subtitle",
-                            isOn: $model.peekSpaceTabs
-                        )
+                    VStack(alignment: .leading, spacing: 8) {
+                        spacesCard
 
-                        if access.showsEssentialsColumns {
-                            SettingsHairline(scheme: scheme)
-
-                            essentialsColumnsRow
+                        if normalTabsCapability == .disabled {
+                            Text(DesktopSyncText.normalTabsOff)
+                                .zenFont(12, design: .rounded)
+                                .foregroundStyle(Palette.ink(scheme).opacity(0.45))
+                                .padding(.horizontal, 4)
                         }
-
-                        SettingsHairline(scheme: scheme)
-
-                        SettingsToggleRow(
-                            title: "settings.open_space_links",
-                            systemImage: "safari",
-                            scheme: scheme,
-                            subtitle: "settings.open_space_links.subtitle",
-                            isOn: $model.openSpaceLinksExternally
-                        )
                     }
-                    .groupedCard(scheme)
                 }
             }
 
@@ -392,6 +360,40 @@ struct SettingsSheet: View {
         } message: {
             Text(signOutKey(account, demo: "demo.exit.message", signOut: "settings.sign_out.message", disconnect: "settings.disconnect.message"))
         }
+    }
+
+    private var spacesCard: some View {
+        VStack(spacing: 0) {
+            SettingsToggleRow(
+                title: "settings.peek_space_tabs",
+                systemImage: "rectangle.portrait.on.rectangle.portrait",
+                scheme: scheme,
+                isOn: $model.peekSpaceTabs
+            )
+
+            SettingsHairline(scheme: scheme)
+
+            SettingsToggleRow(
+                title: "settings.open_space_links",
+                systemImage: "safari",
+                scheme: scheme,
+                isOn: $model.openSpaceLinksExternally
+            )
+
+            if access.showsEssentialsColumns(model.essentialsColumns) {
+                SettingsHairline(scheme: scheme)
+
+                essentialsColumnsRow
+            }
+
+            // Last, so the note on normal tabs stands right under it.
+            if access.showsSaveKind, normalTabsCapability != .absent {
+                SettingsHairline(scheme: scheme)
+
+                saveKindRow
+            }
+        }
+        .groupedCard(scheme)
     }
 
     private var saveKindRow: some View {

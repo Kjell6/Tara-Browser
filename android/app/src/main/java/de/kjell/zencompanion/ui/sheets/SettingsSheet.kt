@@ -90,8 +90,12 @@ internal object AccountOnlySettings {
     /** Saves a shared link as pinned or normal: needs a space to save into. */
     fun showsSaveKind(signedIn: Boolean): Boolean = signedIn
 
-    /** Essentials per row shapes the grid only an account fills. */
-    fun showsEssentialsColumns(signedIn: Boolean): Boolean = signedIn
+    /**
+     * Essentials per row is no longer offered. Whoever chose a number keeps it,
+     * and the row, until they go back to automatic.
+     */
+    fun showsEssentialsColumns(signedIn: Boolean, columns: EssentialsColumns): Boolean =
+        signedIn && columns != EssentialsColumns.AUTOMATIC
 }
 
 /**
@@ -645,19 +649,6 @@ private fun SettingsDesktopSyncBody(
         SettingsSignInCard(onSignIn = onSignIn)
     }
 
-    if (AccountOnlySettings.showsSaveKind(signedIn) &&
-        normalTabsCapability != ZenSpaces.NormalTabsCapability.ABSENT
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SettingsSectionLabel(stringResource(R.string.settings_sync_section))
-            SettingsSaveKindCard(
-                saveKind = preferences.saveKind,
-                normalTabsCapability = normalTabsCapability,
-                onSetSaveKind = onSetSaveKind,
-            )
-        }
-    }
-
     if (signedIn) {
         // The Bookmarks page's Zen switch, and the Essentials page one tap
         // away; Back from there returns here.
@@ -689,23 +680,39 @@ private fun SettingsDesktopSyncBody(
             ZenListGroup {
                 ZenSwitchListItem(
                     headline = stringResource(R.string.settings_peek_space_tabs),
-                    supportingText = stringResource(R.string.settings_peek_space_tabs_subtitle),
                     icon = Icons.Outlined.Layers,
                     checked = preferences.peekSpaceTabs,
                     onCheckedChange = onSetPeekSpaceTabs,
                 )
-                SettingsEssentialsColumnsRow(
-                    preferences = preferences,
-                    onSetEssentialsColumns = onSetEssentialsColumns,
-                )
                 ZenSwitchListItem(
                     headline = stringResource(R.string.settings_open_space_links_externally),
-                    supportingText = stringResource(
-                        R.string.settings_open_space_links_externally_subtitle,
-                    ),
                     icon = Icons.AutoMirrored.Outlined.OpenInNew,
                     checked = preferences.openSpaceLinksExternally,
                     onCheckedChange = onSetOpenSpaceLinksExternally,
+                )
+                if (AccountOnlySettings.showsEssentialsColumns(signedIn, preferences.essentialsColumns)) {
+                    SettingsEssentialsColumnsRow(
+                        preferences = preferences,
+                        onSetEssentialsColumns = onSetEssentialsColumns,
+                    )
+                }
+                // Last, so the note on normal tabs stands right under it.
+                if (AccountOnlySettings.showsSaveKind(signedIn) &&
+                    normalTabsCapability != ZenSpaces.NormalTabsCapability.ABSENT
+                ) {
+                    SettingsSaveKindRow(
+                        saveKind = preferences.saveKind,
+                        normalTabsCapability = normalTabsCapability,
+                        onSetSaveKind = onSetSaveKind,
+                    )
+                }
+            }
+            if (normalTabsCapability == ZenSpaces.NormalTabsCapability.DISABLED) {
+                Text(
+                    text = DesktopSyncText.normalTabsOff(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp),
                 )
             }
         }
@@ -730,7 +737,7 @@ private fun SettingsDesktopSyncBody(
 }
 
 @Composable
-private fun SettingsSaveKindCard(
+private fun SettingsSaveKindRow(
     saveKind: SaveKind,
     normalTabsCapability: ZenSpaces.NormalTabsCapability,
     onSetSaveKind: (SaveKind) -> Unit,
@@ -742,65 +749,52 @@ private fun SettingsSaveKindCard(
         SaveKind.PINNED
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        ZenListGroup {
-            Box(modifier = Modifier.fillMaxWidth()) {
-                ZenListItem(
-                    headline = stringResource(R.string.settings_save_kind),
-                    onClick = { menuExpanded = true },
-                    leadingContent = {
-                        Icon(
-                            imageVector = Icons.Outlined.PushPin,
-                            contentDescription = null,
-                        )
-                    },
-                    trailingContent = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            ZenListValue(stringResource(displayed.labelRes()))
-                            Icon(
-                                imageVector = Icons.Outlined.ArrowDropDown,
-                                contentDescription = null,
-                            )
-                        }
-                    },
+    Box(modifier = Modifier.fillMaxWidth()) {
+        ZenListItem(
+            headline = stringResource(R.string.settings_save_kind),
+            onClick = { menuExpanded = true },
+            leadingContent = {
+                Icon(
+                    imageVector = Icons.Outlined.PushPin,
+                    contentDescription = null,
                 )
+            },
+            trailingContent = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ZenListValue(stringResource(displayed.labelRes()))
+                    Icon(
+                        imageVector = Icons.Outlined.ArrowDropDown,
+                        contentDescription = null,
+                    )
+                }
+            },
+        )
 
-                // The value and its arrow sit at the row's end: the menu opens there.
-                Box(modifier = Modifier.align(Alignment.BottomEnd)) {
-                    ZenMenu(
-                        expanded = menuExpanded,
-                        onDismissRequest = { menuExpanded = false },
-                    ) {
-                        ZenMenuGroup(index = 0, count = 1) {
-                            SaveKind.entries.forEachIndexed { index, kind ->
-                                val enabled = kind != SaveKind.NORMAL ||
-                                    normalTabsCapability == ZenSpaces.NormalTabsCapability.ENABLED
-                                ZenSelectableMenuItem(
-                                    selected = kind == displayed,
-                                    onClick = {
-                                        onSetSaveKind(kind)
-                                        menuExpanded = false
-                                    },
-                                    text = { Text(stringResource(kind.labelRes())) },
-                                    index = index,
-                                    count = SaveKind.entries.size,
-                                    enabled = enabled,
-                                    selectedLeadingIcon = { ZenMenuCheck() },
-                                )
-                            }
-                        }
+        // The value and its arrow sit at the row's end: the menu opens there.
+        Box(modifier = Modifier.align(Alignment.BottomEnd)) {
+            ZenMenu(
+                expanded = menuExpanded,
+                onDismissRequest = { menuExpanded = false },
+            ) {
+                ZenMenuGroup(index = 0, count = 1) {
+                    SaveKind.entries.forEachIndexed { index, kind ->
+                        val enabled = kind != SaveKind.NORMAL ||
+                            normalTabsCapability == ZenSpaces.NormalTabsCapability.ENABLED
+                        ZenSelectableMenuItem(
+                            selected = kind == displayed,
+                            onClick = {
+                                onSetSaveKind(kind)
+                                menuExpanded = false
+                            },
+                            text = { Text(stringResource(kind.labelRes())) },
+                            index = index,
+                            count = SaveKind.entries.size,
+                            enabled = enabled,
+                            selectedLeadingIcon = { ZenMenuCheck() },
+                        )
                     }
                 }
             }
-        }
-
-        if (normalTabsCapability == ZenSpaces.NormalTabsCapability.DISABLED) {
-            Text(
-                text = DesktopSyncText.normalTabsOff(),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp),
-            )
         }
     }
 }

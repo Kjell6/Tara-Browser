@@ -188,9 +188,7 @@
     <string name="settings_kept_lifetime_short_week">1 week</string>
     <string name="settings_kept_lifetime_short_month">1 month</string>
     <string name="settings_peek_space_tabs">Preview tabs from spaces</string>
-    <string name="settings_peek_space_tabs_subtitle">Tabs you open from a space float above it. Open them as a page only when you need them.</string>
     <string name="settings_open_space_links_externally">Open space links in default browser</string>
-    <string name="settings_open_space_links_externally_subtitle">Links you open from the synced spaces drawer leave Tara Browser.</string>
     <string name="settings_passkeys">Passkeys (experimental)</string>
     <string name="settings_passkeys_subtitle">Some password managers (e.g. Bitwarden) work already; Google Password Manager follows after approval. Applies to pages opened afterwards.</string>
     <string name="settings_ask_before_apps">Ask before opening apps</string>
@@ -218,7 +216,6 @@
     <string name="settings_launch_destination_spaces">Spaces</string>
     <string name="settings_about_section">About</string>
     <string name="settings_browsing_section">Browsing</string>
-    <string name="settings_sync_section">Sync</string>
     <string name="settings_spaces_section">Spaces</string>
     <string name="settings_from_desktop_section">From %1$s</string>
     <string name="settings_from_zen_bookmarks_subtitle">Show bookmarks in the spaces view</string>

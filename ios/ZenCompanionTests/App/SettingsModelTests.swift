@@ -198,7 +198,7 @@ final class SettingsModelTests: XCTestCase {
         XCTAssertFalse(access.showsAccountEmail)
         XCTAssertFalse(access.showsSignOut)
         XCTAssertFalse(access.showsSaveKind)
-        XCTAssertFalse(access.showsEssentialsColumns)
+        XCTAssertFalse(access.showsEssentialsColumns(.three))
         XCTAssertFalse(access.showsLaunchDestinationSpaces)
     }
 
@@ -208,7 +208,8 @@ final class SettingsModelTests: XCTestCase {
         XCTAssertTrue(access.showsAccountEmail)
         XCTAssertTrue(access.showsSignOut)
         XCTAssertTrue(access.showsSaveKind)
-        XCTAssertTrue(access.showsEssentialsColumns)
+        XCTAssertTrue(access.showsEssentialsColumns(.three))
+        XCTAssertFalse(access.showsEssentialsColumns(.automatic))
         XCTAssertTrue(access.showsLaunchDestinationSpaces)
     }
 }

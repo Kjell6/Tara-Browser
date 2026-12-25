@@ -12,8 +12,9 @@ struct SettingsAccess: Equatable {
     var showsSignOut: Bool { isSignedIn }
     /// "Save shared tabs as" writes into a synced space.
     var showsSaveKind: Bool { isSignedIn }
-    /// Essentials per row shapes the synced start page.
-    var showsEssentialsColumns: Bool { isSignedIn }
+    /// Essentials per row is no longer offered. Whoever chose a number keeps
+    /// it, and the row, until they go back to automatic.
+    func showsEssentialsColumns(_ columns: EssentialsColumns) -> Bool { isSignedIn && columns != .automatic }
     /// Without an account there are no spaces to open into.
     var showsLaunchDestinationSpaces: Bool { isSignedIn }
 }

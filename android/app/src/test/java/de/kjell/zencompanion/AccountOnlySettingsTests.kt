@@ -1,5 +1,6 @@
 package de.kjell.zencompanion
 
+import de.kjell.zencompanion.data.EssentialsColumns
 import de.kjell.zencompanion.ui.sheets.AccountOnlySettings
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -14,12 +15,13 @@ class AccountOnlySettingsTests {
     @Test
     fun accountRowsAreGoneSignedOut() {
         assertFalse(AccountOnlySettings.showsSaveKind(signedIn = false))
-        assertFalse(AccountOnlySettings.showsEssentialsColumns(signedIn = false))
+        assertFalse(AccountOnlySettings.showsEssentialsColumns(signedIn = false, EssentialsColumns.THREE))
     }
 
     @Test
     fun accountRowsAreThereSignedIn() {
         assertTrue(AccountOnlySettings.showsSaveKind(signedIn = true))
-        assertTrue(AccountOnlySettings.showsEssentialsColumns(signedIn = true))
+        assertTrue(AccountOnlySettings.showsEssentialsColumns(signedIn = true, EssentialsColumns.THREE))
+        assertFalse(AccountOnlySettings.showsEssentialsColumns(signedIn = true, EssentialsColumns.AUTOMATIC))
     }
 }
