@@ -6,20 +6,13 @@ import de.kjell.zencompanion.data.ClosedPages
 import de.kjell.zencompanion.data.SitePermissions
 import de.kjell.zencompanion.data.hostsFirstVisitedSince
 import de.kjell.zencompanion.engine.Engine
-import de.kjell.zencompanion.engine.PageView
-import org.mozilla.geckoview.StorageController
 
 /**
  * The whole history, all closed tabs and everything websites left behind. Open
  * pages stay. Your Zen sign-in does not live in these stores.
  */
 fun clearAllData(context: Context) {
-    val app = context.applicationContext
-    Engine.whenReady(app) {
-        PageView.visitedLinks.clear()
-        Engine.runtime(app).storageController.clearData(StorageController.ClearFlags.ALL)
-        Engine.forgetCertificates()
-    }
+    Engine.clearAll(context.applicationContext)
     SitePermissions.clear()
     BrowserHistory.clear()
     ClosedPages.removeAll()

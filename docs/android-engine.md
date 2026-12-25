@@ -48,6 +48,10 @@ These parts exist because GeckoView does something else than one would expect:
   addresses on the reader's own network and hosts they chose are marked per request.
 - `clearSince`: the engine clears by site or by kind, not by time. Cookies know
   when they were first set; other storage goes only for sites that were new.
+- `shareCookies`: another site inside a page has cookies of its own there while
+  "Block trackers" is on. A site where the reader turned it off gets the engine's
+  own exception, once per cookie jar and only in memory: a private page's jar must
+  leave nothing on disk. Clearing all website data removes it, so it is sent again.
 - Website notifications arrive only while the app runs and the page is loaded: web
   push would need a push service of the app's own, and there is none.
 
@@ -70,6 +74,8 @@ raising it, check on a device, in a release build,
 9. HTTPS-only mode: `http://neverssl.com` asks, a local address does not,
 10. a website's notification, and the tap on it,
 11. the bin in the History, "Today": a cookie from before the period stays,
-12. an extension from the store: added, its popup, off and on, not in a private tab, removed
+12. a sign-in with Google or Apple on another site; if one fails, it must work
+    with "Block ads and trackers" off for that site,
+13. an extension from the store: added, its popup, off and on, not in a private tab, removed
     (see [android-extensions.md](android-extensions.md)),
-13. `adb logcat -s GeckoConsole` shows no error from `Tara*.sys.mjs`.
+14. `adb logcat -s GeckoConsole` shows no error from `Tara*.sys.mjs`.
