@@ -137,10 +137,11 @@ data class SearchEssentialsState(
         return space?.let(snapshot::essentialsFor) ?: snapshot.essentials[key].orEmpty()
     }
 
-    /** The stored container, or the default one once it is gone from Zen. */
-    fun resolvedContainer(snapshot: ZenSpaces.ZenSnapshot): String =
-        zenContainer.takeIf { key -> SearchEssentialsStore.containers(snapshot).any { it.key == key } }
-            ?: ZenEssentialsContainer.DEFAULT_KEY
+    /** The stored container, or the first one once it is gone from the desktop. */
+    fun resolvedContainer(snapshot: ZenSpaces.ZenSnapshot): String {
+        val keys = SearchEssentialsStore.containers(snapshot).map { it.key }
+        return zenContainer.takeIf { it in keys } ?: keys.firstOrNull() ?: ZenEssentialsContainer.DEFAULT_KEY
+    }
 
     fun containsCustom(url: String?): Boolean {
         if (url.isNullOrEmpty()) return false
@@ -269,7 +270,9 @@ object SearchEssentialsStore {
 
     /**
      * The containers to pick from: the default one first, then each container
-     * a space uses, in space order. Empty when Zen shares one set.
+     * a space uses, in space order. Empty when Zen shares one set. No default
+     * one where every space has its own and nothing else is left, as always in
+     * Ardia.
      */
     fun containers(snapshot: ZenSpaces.ZenSnapshot): List<ZenEssentialsContainer> {
         if (!snapshot.isContainerSpecific) return emptyList()
@@ -278,8 +281,11 @@ object SearchEssentialsStore {
             val guid = space.containerGuid?.takeIf { it.isNotEmpty() } ?: continue
             names.getOrPut(guid) { mutableListOf() }.add(space.name)
         }
-        return listOf(ZenEssentialsContainer(ZenEssentialsContainer.DEFAULT_KEY, null)) +
-            names.map { (guid, spaces) -> ZenEssentialsContainer(guid, spaces.joinToString(", ")) }
+        val containers = names.map { (guid, spaces) -> ZenEssentialsContainer(guid, spaces.joinToString(", ")) }
+        val isDefaultUsed = snapshot.spaces.any { it.containerGuid.isNullOrEmpty() } ||
+            snapshot.essentialsFor(FallbackSpace).isNotEmpty()
+        if (!isDefaultUsed && containers.isNotEmpty()) return containers
+        return listOf(ZenEssentialsContainer(ZenEssentialsContainer.DEFAULT_KEY, null)) + containers
     }
 
     /**

@@ -1020,7 +1020,7 @@ private struct EssentialsSettingsPage: View {
     private var containerRow: some View {
         let selected = store.resolvedContainer(in: snapshot)
         let title = containers.first { $0.key == selected }?.title ?? ""
-        return SettingsRow(title: "essentials.container", systemImage: "square.stack", scheme: scheme) {
+        return SettingsRow(title: "\(DesktopSyncText.essentialsContainer)", systemImage: "square.stack", scheme: scheme) {
             Menu {
                 ForEach(containers) { container in
                     Button {

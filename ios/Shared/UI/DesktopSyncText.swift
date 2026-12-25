@@ -50,6 +50,11 @@ enum DesktopSyncText {
         pick(zen: String(localized: "settings.save_kind.normal_disabled_caption"), ardia: String(localized: "settings.save_kind.normal_disabled_caption.ardia"))
     }
 
+    /// What a set of essentials belongs to.
+    static var essentialsContainer: String {
+        pick(zen: String(localized: "essentials.container"), ardia: String(localized: "essentials.container.ardia"))
+    }
+
     static var savedPinnedInstead: String {
         pick(zen: String(localized: "share.saved.fallback_pinned"), ardia: String(localized: "share.saved.fallback_pinned.ardia"))
     }

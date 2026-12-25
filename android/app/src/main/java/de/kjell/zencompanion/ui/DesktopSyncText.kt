@@ -80,6 +80,11 @@ internal object DesktopSyncText {
         LocalDesktopBrowser.current?.let { stringResource(R.string.essentials_source_desktop, it.displayName) }
             ?: stringResource(R.string.essentials_source_desktop_signed_out)
 
+    /** What a set of essentials belongs to. */
+    @Composable
+    fun essentialsContainer(): String =
+        pick(R.string.essentials_container, R.string.essentials_container_ardia)
+
     // MARK: Bookmarks
 
     @Composable

@@ -545,6 +545,7 @@
     <string name="essentials_source_desktop_signed_out">Synced from your computer</string>
     <string name="essentials_desktop_empty">No essentials in %1$s yet.</string>
     <string name="essentials_container">Container</string>
+    <string name="essentials_container_ardia">Space</string>
     <string name="essentials_container_default">Default</string>
     <string name="essentials_add">Add Essential</string>
     <string name="essentials_add_title">Add Essential</string>

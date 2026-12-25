@@ -289,7 +289,7 @@ private fun ContainerRow(
     fun nameOf(container: ZenEssentialsContainer) = container.spaceNames ?: defaultName
     Box(Modifier.fillMaxWidth()) {
         ZenListItem(
-            headline = stringResource(R.string.essentials_container),
+            headline = DesktopSyncText.essentialsContainer(),
             onClick = { open = true },
             leadingContent = { Icon(Icons.Outlined.Layers, contentDescription = null, modifier = Modifier.size(22.dp)) },
             trailingContent = {

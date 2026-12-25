@@ -2188,6 +2188,16 @@
         }
       }
     },
+    "essentials.container.ardia": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Space"
+          }
+        }
+      }
+    },
     "essentials.container.default": {
       "localizations": {
         "en": {
