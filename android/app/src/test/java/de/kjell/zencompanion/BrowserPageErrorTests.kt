@@ -37,34 +37,10 @@ class BrowserPageErrorTests {
     }
 
     @Test
-    fun anUpgradedLoadWithoutHttpsHasItsOwnPanel() {
-        for (code in listOf(
-            WebRequestError.ERROR_CONNECTION_REFUSED,
-            WebRequestError.ERROR_NET_TIMEOUT,
-            WebRequestError.ERROR_SECURITY_SSL,
-        )) {
-            assertEquals(
-                BrowserPageError.HTTPS_UNAVAILABLE,
-                pageErrorFor(code, isOnline = true, upgraded = true),
-            )
-        }
-    }
-
-    @Test
-    fun anUpgradedLoadKeepsTheUsualPanelForEverythingElse() {
-        val lookup = WebRequestError.ERROR_UNKNOWN_HOST
-        assertEquals(
-            BrowserPageError.HOST_NOT_FOUND,
-            pageErrorFor(lookup, isOnline = true, upgraded = true),
-        )
-        assertEquals(
-            BrowserPageError.OFFLINE,
-            pageErrorFor(WebRequestError.ERROR_CONNECTION_REFUSED, isOnline = false, upgraded = true),
-        )
-        assertEquals(
-            BrowserPageError.OFFLINE,
-            pageErrorFor(WebRequestError.ERROR_OFFLINE, isOnline = true, upgraded = true),
-        )
+    fun aSiteWithoutHttpsHasItsOwnPanel() {
+        val code = WebRequestError.ERROR_HTTPS_ONLY
+        assertEquals(BrowserPageError.HTTPS_UNAVAILABLE, pageErrorFor(code, isOnline = true))
+        assertEquals(BrowserPageError.OFFLINE, pageErrorFor(code, isOnline = false))
     }
 
     @Test

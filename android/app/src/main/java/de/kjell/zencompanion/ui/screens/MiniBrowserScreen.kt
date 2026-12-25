@@ -1171,6 +1171,9 @@ fun MiniBrowserScreen(
         snapshotFlow { spaces.pageRequests }.collect { requests ->
             if (!pageRequestedSince(requests, seen)) return@collect
             seen = requests
+            // A link from another app comes while any of them may be open.
+            historyVisible = false
+            downloadsVisible = false
             leaveOverviewAtOnce()
         }
     }
@@ -4200,6 +4203,7 @@ private fun BrowserPageScreen(
                             val addable = pageView.takeUnless { session.isPrivate || state.pageError != null }
                             sharePage(context, addable, effectiveUrl, state.currentTitle)
                         },
+                        onPrint = { pageView?.printPage() },
                         onOpenDownloads = onOpenDownloads,
                         onPin = {
                             Haptics.perform(context, Haptics.Kind.CONFIRM)

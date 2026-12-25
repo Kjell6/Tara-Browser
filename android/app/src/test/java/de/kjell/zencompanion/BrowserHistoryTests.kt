@@ -5,6 +5,7 @@ import de.kjell.zencompanion.data.SearchSuggestions
 import de.kjell.zencompanion.data.cleanedHistory
 import de.kjell.zencompanion.data.hasWordStartingWith
 import de.kjell.zencompanion.data.historyAddress
+import de.kjell.zencompanion.data.hostsFirstVisitedSince
 import de.kjell.zencompanion.data.searchVisits
 import de.kjell.zencompanion.data.visitSuggestions
 import de.kjell.zencompanion.data.withVisit
@@ -186,5 +187,16 @@ class BrowserHistoryTests {
         val morning = 1_800_000_000_000L
         assertEquals(dayOf(morning, calendar), dayOf(morning + 60_000L, calendar))
         assertNotEquals(dayOf(morning, calendar), dayOf(morning + 24 * 60 * 60_000L, calendar))
+    }
+
+    @Test
+    fun aSiteIsNewWhenNoneOfItsPagesWasOpenBefore() {
+        val visits = listOf(
+            BrowserVisit("https://new.example:8443/a", "", 90L, 1, firstVisited = 60L),
+            BrowserVisit("https://known.example/a", "", 90L, 2, firstVisited = 60L),
+            BrowserVisit("https://www.known.example/b", "", 90L, 2, firstVisited = 10L),
+            BrowserVisit("https://from-before.example", "", 90L, 1),
+        )
+        assertEquals(setOf("new.example"), hostsFirstVisitedSince(visits, since = 50L))
     }
 }

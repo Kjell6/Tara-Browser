@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -13,6 +14,8 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -22,6 +25,7 @@ import de.kjell.zencompanion.data.ClosedPage
 import de.kjell.zencompanion.data.KeptPageLifetime
 import de.kjell.zencompanion.ui.sheets.ZenSheet
 import de.kjell.zencompanion.ui.theme.LocalZenColors
+import de.kjell.zencompanion.ui.sheets.ClearRecentDataDialog
 import de.kjell.zencompanion.ui.theme.ZenSheetTopBar
 
 /** The sheet's two views: this phone's closed tabs, and its history behind them. */
@@ -56,6 +60,8 @@ internal fun BrowserArchiveSheet(
     val zen = LocalZenColors.current
     var view by rememberSaveable { mutableIntStateOf(CLOSED_VIEW) }
     val showsHistory = view == HISTORY_VIEW
+    var clearing by remember { mutableStateOf(false) }
+    if (clearing) ClearRecentDataDialog(onClose = { clearing = false })
 
     // The sheet's own fill is the grouped ground: its shape stays the sheet's
     // (rounded, inset like Settings), instead of a plain rectangle painted
@@ -83,6 +89,16 @@ internal fun BrowserArchiveSheet(
                             Icon(
                                 imageVector = Icons.Outlined.History,
                                 contentDescription = stringResource(R.string.archive_history),
+                            )
+                        }
+                    } else {
+                        IconButton(
+                            onClick = { clearing = true },
+                            shapes = IconButtonDefaults.shapes(),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.DeleteOutline,
+                                contentDescription = stringResource(R.string.clear_recent_title),
                             )
                         }
                     }

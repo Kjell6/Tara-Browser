@@ -615,13 +615,24 @@ private fun PermissionDialog(prompt: BrowserPrompt.Permission, onClose: () -> Un
             stringResource(R.string.browser_permission_camera_microphone, site)
         SitePermission.CAMERA in prompt.kinds -> stringResource(R.string.browser_permission_camera, site)
         SitePermission.MICROPHONE in prompt.kinds -> stringResource(R.string.browser_permission_microphone, site)
+        SitePermission.NOTIFICATIONS in prompt.kinds -> stringResource(R.string.browser_permission_notifications, site)
         else -> stringResource(R.string.browser_permission_location, site)
     }
     AlertDialog(
         // Tapping outside is no answer: the page waits for a real one.
         onDismissRequest = {},
         title = { Text(title) },
-        text = { Text(stringResource(R.string.browser_permission_message)) },
+        text = {
+            Text(
+                stringResource(
+                    if (SitePermission.NOTIFICATIONS in prompt.kinds) {
+                        R.string.browser_permission_notifications_message
+                    } else {
+                        R.string.browser_permission_message
+                    },
+                ),
+            )
+        },
         confirmButton = {
             TextButton(
                 onClick = {
@@ -696,6 +707,7 @@ private fun SystemAccessOffDialog(kinds: List<SitePermission>, onClose: () -> Un
     val title = when (kinds.firstOrNull()) {
         SitePermission.CAMERA -> R.string.browser_permission_camera_off
         SitePermission.MICROPHONE -> R.string.browser_permission_microphone_off
+        SitePermission.NOTIFICATIONS -> R.string.browser_permission_notifications_off
         else -> R.string.browser_permission_location_off
     }
     AlertDialog(

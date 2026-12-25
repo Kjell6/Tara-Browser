@@ -13,6 +13,8 @@ import android.util.Log
 import android.view.ViewConfiguration
 import de.kjell.zencompanion.BuildConfig
 import de.kjell.zencompanion.data.BrowserSettings
+import de.kjell.zencompanion.data.SitePermissionChoice
+import de.kjell.zencompanion.data.foldedSiteHost
 import java.security.MessageDigest
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
@@ -98,6 +100,7 @@ object Engine {
             .remoteDebuggingEnabled(BuildConfig.DEBUG)
             // The app's own dialogs and the system's password manager do this.
             .loginAutofillEnabled(false)
+            .allowInsecureConnections(insecureConnections(BrowserSettings.httpsOnly(context)))
             .contentBlocking(
                 ContentBlocking.Settings.Builder()
                     // The app has a blocker of its own, with its own switches.
@@ -112,6 +115,7 @@ object Engine {
         runtime = started
         val activities = PageActivities(context as Application)
         started.activityDelegate = activities
+        started.webNotificationDelegate = SiteNotifications(context)
         GeckoAppShell.setApplicationContext(activities.context)
         EventDispatcher.getInstance().registerUiThreadListener(
             BundleEventListener { _, _, _ -> WebViewCookies.move(context) { becameReady() } },
@@ -119,6 +123,9 @@ object Engine {
         )
         // Which windows a page may open is the app's to say (see PopupBlocking).
         setPref("dom.disable_open_during_load", false)
+        // http:// tries https:// first and falls back without a word. HTTPS-only
+        // mode is the stricter one.
+        setPref("dom.security.https_first", true)
         // Questions to Mozilla about the network the app has no use for.
         setPref("network.captive-portal-service.enabled", false)
         setPref("network.connectivity-service.enabled", false)
@@ -259,7 +266,43 @@ object Engine {
         if (runtime != null) EventDispatcher.getInstance().dispatch("Tara:ForgetCertificates", GeckoBundle())
     }
 
+    // Connections
+
+    /** Follows the switch in Settings while the engine runs. */
+    fun httpsOnlyChanged(on: Boolean) {
+        runtime?.settings?.setAllowInsecureConnections(insecureConnections(on))
+    }
+
+    private fun insecureConnections(httpsOnly: Boolean) =
+        if (httpsOnly) GeckoRuntimeSettings.HTTPS_ONLY else GeckoRuntimeSettings.ALLOW_ALL
+
+    /** Plain HTTP is fine for [host] until the app ends. */
+    fun allowHttp(host: String) = EventDispatcher.getInstance()
+        .dispatch("Tara:AllowHttp", GeckoBundle().apply { putString("host", host) })
+
+    // Notifications
+
+    /** Site Settings changed the answer the engine keeps for [host]; null asks again. */
+    fun notificationsChanged(host: String, choice: SitePermissionChoice?) {
+        if (runtime == null) return
+        val message = GeckoBundle().apply {
+            putString("host", foldedSiteHost(host))
+            putString("choice", choice?.storageValue)
+        }
+        EventDispatcher.getInstance().dispatch("Tara:Notifications", message)
+    }
+
     // Website data
+
+    /** Cookies set at [since] or later go, and all storage of [newHosts] (see `clearRecentData`). */
+    fun clearSince(context: Context, since: Long, newHosts: Set<String>) = whenReady(context) {
+        PageView.visitedLinks.clear()
+        val message = GeckoBundle().apply {
+            putDouble("since", since.toDouble())
+            putStringArray("hosts", newHosts.toTypedArray())
+        }
+        EventDispatcher.getInstance().dispatch("Tara:ClearSince", message)
+    }
 
     /** The `Cookie` header [url] would get from a page in [dataContext]. Blocks; never on the main thread. */
     fun cookies(url: String, dataContext: String? = null): String? {

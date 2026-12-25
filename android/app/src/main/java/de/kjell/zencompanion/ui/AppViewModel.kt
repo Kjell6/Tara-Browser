@@ -474,6 +474,10 @@ class AppViewModel(
     private val _widgetLink = MutableStateFlow<WidgetLink?>(null)
     val widgetLink: StateFlow<WidgetLink?> = _widgetLink
 
+    /** The site whose notification was tapped, until its tab is shown. */
+    private val _siteToShow = MutableStateFlow<String?>(null)
+    val siteToShow: StateFlow<String?> = _siteToShow
+
     private var reloadJob: Job? = null
     /** A reload asked for while one was running; it runs right after. */
     private var reloadQueued = false
@@ -1232,6 +1236,16 @@ class AppViewModel(
     fun openWidgetLink(link: WidgetLink) {
         launchHasLink = true
         if (link is WidgetLink.Open) openLinkFromAnotherApp(link.url) else _widgetLink.value = link
+    }
+
+    /** A website's notification was tapped: its tab comes to the front. */
+    fun showSite(origin: String) {
+        launchHasLink = true
+        _siteToShow.value = origin
+    }
+
+    fun consumeSiteToShow() {
+        _siteToShow.value = null
     }
 
     /** The spaces screen acted on the widget's tap: exactly once. */

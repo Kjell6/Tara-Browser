@@ -18,10 +18,12 @@ import org.mozilla.geckoview.GeckoSession.PermissionDelegate
 import org.mozilla.geckoview.GeckoSession.PermissionDelegate.ContentPermission
 import org.mozilla.geckoview.GeckoSession.PermissionDelegate.MediaSource
 
-/** What a page may do. Camera, microphone and place are the reader's to say, the rest is decided here. */
+/** What a page may do. Camera, microphone, place and notifications are the reader's to say, the rest is decided here. */
 class PagePermissions(
     private val context: Context,
     private val askPlace: (host: String, done: (Boolean) -> Unit) -> Unit,
+    /** Null: no answer to remember, so the page may ask again. */
+    private val askNotifications: (host: String, done: (Boolean?) -> Unit) -> Unit,
     private val askMedia: (host: String, camera: Boolean, microphone: Boolean, done: (Boolean) -> Unit) -> Unit,
 ) : PermissionDelegate {
     override fun onContentPermissionRequest(
@@ -31,13 +33,18 @@ class PagePermissions(
         PermissionDelegate.PERMISSION_GEOLOCATION -> GeckoResult<Int>().also { answer ->
             askPlace(hostOf(permission.uri)) { granted -> answer.complete(value(granted)) }
         }
+        PermissionDelegate.PERMISSION_DESKTOP_NOTIFICATION -> GeckoResult<Int>().also { answer ->
+            askNotifications(hostOf(permission.uri)) { granted ->
+                answer.complete(granted?.let(::value) ?: ContentPermission.VALUE_PROMPT)
+            }
+        }
         PermissionDelegate.PERMISSION_AUTOPLAY_INAUDIBLE,
         PermissionDelegate.PERMISSION_PERSISTENT_STORAGE,
         PermissionDelegate.PERMISSION_STORAGE_ACCESS,
         PermissionDelegate.PERMISSION_LOCAL_DEVICE_ACCESS,
         PermissionDelegate.PERMISSION_LOCAL_NETWORK_ACCESS,
         -> GeckoResult.fromValue(value(true))
-        // Sound waits for a tap; notifications and the rest have no place in the app.
+        // Sound waits for a tap; the rest has no place in the app.
         else -> GeckoResult.fromValue(value(false))
     }
 

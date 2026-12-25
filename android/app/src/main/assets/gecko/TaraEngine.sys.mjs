@@ -158,6 +158,7 @@ function onCookie(subject) {
 
 /** Takes over what the browser before this one remembered. */
 function addCookies({ cookies }) {
+  const from = Date.now();
   for (const cookie of cookies || []) {
     try {
       setCookie(
@@ -167,6 +168,9 @@ function addCookies({ cookies }) {
     } catch (e) {
       // One the engine finds malformed is no reason to lose the others.
     }
+  }
+  if (cookies?.length) {
+    Services.prefs.setStringPref(MOVED_PREF, `${from},${Date.now() + 1}`);
   }
 }
 
@@ -350,6 +354,11 @@ function onRequest(subject) {
   if (subject.loadInfo?.originAttributes.geckoViewSessionContextId) {
     subject.loadFlags |= Ci.nsIRequest.INHIBIT_PERSISTENT_CACHING;
   }
+  // The engine only looks at this mark in HTTPS-only mode, and first tries
+  // https:// for everything else either way.
+  if (subject.loadInfo && subject.URI.schemeIs("http") && staysPlain(subject.URI)) {
+    subject.loadInfo.httpsOnlyStatus |= Ci.nsILoadInfo.HTTPS_ONLY_EXEMPT;
+  }
   const channel = ChannelWrapper.get(subject);
   // After a redirect the wrapper still speaks for the request before it.
   if (channel.channel !== subject) {
@@ -365,7 +374,9 @@ function onRequest(subject) {
   if (channel.type === "main_frame" && page.settled) {
     const settled =
       channel.method === "GET" && page.settled === subject.URI.specIgnoringRef;
-    page.settled = "";
+    // The engine may move it to https:// on its way, which changes nothing.
+    page.settled =
+      settled && subject.URI.schemeIs("http") ? page.settled.replace(/^http:/, "https:") : "";
     if (settled) {
       dispatcherOf(window).sendRequest("Tara:Request", {
         url: channel.finalURL,
@@ -419,7 +430,91 @@ function onPermission(subject, topic, change) {
     Services.perms.removePermission(permission);
   }
 }
-const ASKED_BY_APP = new Set(["geolocation", "desktop-notification"]);
+const ASKED_BY_APP = new Set(["geolocation"]);
+
+/** The one answer the engine keeps, for a page reads it: Site Settings changed it. */
+function setNotifications({ host, choice }) {
+  for (const permission of Services.perms.getAllByTypes(["desktop-notification"])) {
+    if (permission.principal.host.replace(/^www\./, "") !== host) {
+      continue;
+    }
+    if (choice) {
+      Services.perms.addFromPrincipal(
+        permission.principal,
+        permission.type,
+        choice === "allow" ? Services.perms.ALLOW_ACTION : Services.perms.DENY_ACTION,
+        Services.perms.EXPIRE_NEVER
+      );
+    } else {
+      Services.perms.removePermission(permission);
+    }
+  }
+}
+
+/** Hosts the reader chose to open over HTTP, until the app closes. */
+const plainHosts = new Set();
+const plainHost = host => host.toLowerCase().replace(/\.$/, "");
+
+/** Names that can only be reached on the reader's own network, where no certificate can exist. */
+const LOCAL_SUFFIXES = [".local", ".localhost", ".internal", ".lan", ".home.arpa"];
+
+/**
+ * Whether an http:// address stays as it is in HTTPS-only mode: it is local or
+ * a bare number, it names a port of its own (a development server), or the
+ * reader chose to go on without.
+ */
+function staysPlain(uri) {
+  const host = plainHost(uri.asciiHost);
+  return (
+    (uri.port !== -1 && uri.port !== 80) ||
+    !host.includes(".") ||
+    host.includes(":") ||
+    /^[\d.]+$/.test(host) ||
+    LOCAL_SUFFIXES.some(suffix => host.endsWith(suffix)) ||
+    plainHosts.has(host)
+  );
+}
+
+/** When the cookies of the browser before this one came over: [from, to], in ms. */
+const MOVED_PREF = "tara.cookies.moved";
+
+/**
+ * Takes back what sites stored since a moment. A cookie keeps the time it was
+ * first set through every change, so a sign-in from before stays. Private pages
+ * keep their own. Storage says nothing about its age: it goes only for sites
+ * that were new, and that no older cookie speaks against.
+ */
+function clearSince({ since, hosts }) {
+  const [movedFrom, movedTo] = Services.prefs
+    .getStringPref(MOVED_PREF, "0,0")
+    .split(",")
+    .map(Number);
+  const known = new Set();
+  for (const cookie of Services.cookies.cookies) {
+    const { originAttributes } = cookie;
+    if (originAttributes.geckoViewSessionContextId) {
+      continue;
+    }
+    const created = cookie.creationTime / 1000;
+    const moved = created >= movedFrom && created <= movedTo;
+    if (created < since || moved) {
+      known.add(cookie.host.replace(/^\./, "").replace(/^www\./, ""));
+      continue;
+    }
+    Services.cookies.remove(cookie.host, cookie.name, cookie.path, originAttributes);
+  }
+  const { clearData } = Services;
+  const nothing = { onDataDeleted() {} };
+  clearData.deleteData(Ci.nsIClearDataService.CLEAR_ALL_CACHES, nothing);
+  for (const host of hosts || []) {
+    if ([...known].some(one => host === one || host.endsWith("." + one) || one.endsWith("." + host))) {
+      continue;
+    }
+    for (const name of [host, "www." + host]) {
+      clearData.deleteDataFromHost(name, true, Ci.nsIClearDataService.CLEAR_DOM_QUOTA, nothing);
+    }
+  }
+}
 
 /** What every model has on one of its two sides; other pairs go through it. */
 const PIVOT = "en";
@@ -453,7 +548,7 @@ async function translationMissing(pair) {
 /** "source,target" -> the promise of its translator. The engine behind one ends itself when idle. */
 const translators = new Map();
 
-async function translate({ source, target, text }) {
+async function translate({ source, target, text, html }) {
   const key = `${source},${target}`;
   const create = () => {
     const made = lazy.Translator.create({
@@ -469,7 +564,7 @@ async function translate({ source, target, text }) {
     const translator = await (translators.get(key) ?? create());
     let answer = null;
     try {
-      answer = await translator.translate(text);
+      answer = await translator.translate(text, html);
     } catch (e) {
       translators.delete(key);
       if (tries) {
@@ -503,6 +598,9 @@ const COMMANDS = {
     shared().set(`tara:code:${key}`, code);
     shared().flush();
   },
+  "Tara:AllowHttp": ({ host }) => void plainHosts.add(plainHost(host)),
+  "Tara:Notifications": setNotifications,
+  "Tara:ClearSince": clearSince,
   "Tara:Cookies": cookiesFor,
   "Tara:AddCookies": addCookies,
   "Tara:RefusedCertificate": ({ url }) => refused.get(Services.io.newURI(url).prePath),

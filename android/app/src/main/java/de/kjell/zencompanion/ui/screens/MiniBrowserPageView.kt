@@ -34,6 +34,8 @@ import de.kjell.zencompanion.data.LinkCleaner
 import de.kjell.zencompanion.data.LinkCleaning
 import de.kjell.zencompanion.data.ForceDarkSchedule
 import de.kjell.zencompanion.data.SitePermission
+import de.kjell.zencompanion.data.SitePermissionChoice
+import de.kjell.zencompanion.data.SitePermissions
 import de.kjell.zencompanion.data.SitePermissionStore
 import de.kjell.zencompanion.data.certificateFingerprint
 import de.kjell.zencompanion.data.documentLoadedUnderCertificateException
@@ -85,6 +87,7 @@ import de.kjell.zencompanion.util.PageTitle
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import java.security.cert.X509Certificate
+import org.mozilla.geckoview.GeckoView
 import org.mozilla.geckoview.WebRequestError
 import org.mozilla.geckoview.WebResponse
 
@@ -411,19 +414,8 @@ internal fun MiniBrowserPageView(
                 onPageViewCreated(moved.pageView)
                 return@AndroidView moved
             }
-            // HTTPS-only mode: the https:// address loaded in place of an
-            // http:// one. A load that fails on it says the site has no HTTPS
-            // rather than that it is down.
-            var upgradedLoad: String? = null
             // The address loading right now with a certificate the reader accepted.
             var trustedOnce: String? = null
-            fun httpsUpgrade(url: String): String? {
-                if (!BrowserSettings.httpsOnly(ctx)) {
-                    upgradedLoad = null
-                    return null
-                }
-                return HttpsOnly.upgrade(url)?.also { upgradedLoad = it }
-            }
             // What the popup and redirect rules need from this document: a
             // load under way, when the last one finished, and the reader's
             // last touch. `null`/zero until they happen.
@@ -462,12 +454,8 @@ internal fun MiniBrowserPageView(
             page.onPageTouch = { lastTouchAt = SystemClock.uptimeMillis() }
             privateProfile?.let { PrivateBrowsing.adopt(ctx, it) }
             val pageView = BrowserPageView(ctx, privateProfile)
-            // A typed address, a link from another app or a bookmark: cleaned,
-            // then upgraded to HTTPS.
-            pageView.addressRewrite = { url ->
-                val cleaned = linkCleaner.cleaned(url, cleaningAllowed(pageView.url))
-                cleaned?.let { httpsUpgrade(it) ?: it } ?: httpsUpgrade(url)
-            }
+            // A typed address, a link from another app or a bookmark.
+            pageView.addressRewrite = { url -> linkCleaner.cleaned(url, cleaningAllowed(pageView.url)) }
             page.show(pageView)
             var colorReadPending = false
             // The colour at the page's top changes as a header scrolls away;
@@ -574,14 +562,10 @@ internal fun MiniBrowserPageView(
                 }
 
             // Tracking parameters, redirect links and AMP viewers come off
-            // before the page loads; the cleaned address is upgraded to HTTPS on
-            // its way. Decided once per address: first when the page asks to go
-            // there, then again only as its request leaves.
+            // before the page loads. Decided once per address: first when the
+            // page asks to go there, then again only as its request leaves.
             val rewrites = HashMap<String, String?>()
-            fun rewriteFor(url: String): String? {
-                val cleaned = linkCleaner.cleaned(url, cleaningAllowed(pageView.url))
-                return cleaned?.let { httpsUpgrade(it) ?: it } ?: httpsUpgrade(url)
-            }
+            fun rewriteFor(url: String): String? = linkCleaner.cleaned(url, cleaningAllowed(pageView.url))
             val main = Handler(Looper.getMainLooper())
             // Runs on a background thread for every request the page makes,
             // and on the main thread for one that is settled already.
@@ -633,9 +617,22 @@ internal fun MiniBrowserPageView(
                 chooseFiles = { intent, done -> requests.chooseFiles(intent, done) },
             )
             pageView.page.promptDelegate = prompts
+            // The system's print screen opens over an activity.
+            pageView.activityContextDelegate = GeckoView.ActivityContextDelegate { ctx.activity() }
             pageView.page.permissionDelegate = PagePermissions(
                 ctx,
                 askPlace = { host, done -> requests.askPermission(listOf(SitePermission.LOCATION), host, done) },
+                askNotifications = { host, done ->
+                    // A private page leaves no trace, and Android's list of notifications is one.
+                    if (isPrivate) {
+                        done(null)
+                    } else {
+                        requests.askPermission(listOf(SitePermission.NOTIFICATIONS), host) { granted ->
+                            val blocked = SitePermissions.choice(SitePermission.NOTIFICATIONS, host) == SitePermissionChoice.BLOCK
+                            done(granted.takeIf { granted || blocked })
+                        }
+                    }
+                },
                 askMedia = { host, camera, microphone, done ->
                     requests.askPermission(sitePermissionsFor(camera, microphone), host, done)
                 },
@@ -724,9 +721,6 @@ internal fun MiniBrowserPageView(
                     override fun onDocumentCommitted(url: String) {
                         pageView.documentCommitted(url)
                         linkCleaner.pageCommitted(url)
-                        // The upgraded document arrived: its load cannot fail
-                        // into the no-HTTPS panel any more.
-                        upgradedLoad = null
                         trustedOnce = null
                         onCurrentUrlChange(url)
                         // The page's own certificate decides: a reload the engine
@@ -771,19 +765,16 @@ internal fun MiniBrowserPageView(
                         navigationInFlight = false
                         mainFrameFailed = true
                         page.finishRefresh()
-                        // The address may still be the one before its upgrade.
-                        val upgraded = upgradedLoad
-                        val failed = if (upgraded != null && HttpsOnly.upgrade(url) == upgraded) upgraded else url
-                        val host = pageHost(failed)
+                        val host = pageHost(url)
                         if (error.code == WebRequestError.ERROR_SECURITY_BAD_CERT && host != null && certificate != null) {
                             val fingerprint = certificateFingerprint(certificate.encoded)
                             // A host the reader chose to go past loads with their
                             // own answer, but only while it presents the
                             // certificate they accepted.
-                            if (certificateExceptions.isCertificateTrusted(host, fingerprint) && trustedOnce != failed) {
-                                trustedOnce = failed
-                                Engine.trustCertificate(failed, dataContext, certificate) {
-                                    if (!isDestroyed) loadUrl(failed)
+                            if (certificateExceptions.isCertificateTrusted(host, fingerprint) && trustedOnce != url) {
+                                trustedOnce = url
+                                Engine.trustCertificate(url, dataContext, certificate) {
+                                    if (!isDestroyed) loadUrl(url)
                                 }
                                 return
                             }
@@ -796,9 +787,8 @@ internal fun MiniBrowserPageView(
                         val kind = pageErrorFor(
                             errorCode = error.code,
                             isOnline = hasValidatedNetwork(ctx.getSystemService(ConnectivityManager::class.java)),
-                            upgraded = PageTitle.sameDocument(failed, upgraded),
                         ) ?: return
-                        loadFailed(kind, failed)
+                        loadFailed(kind, url)
                     }
 
                     // Without a new page the reader would sit before a dead one.

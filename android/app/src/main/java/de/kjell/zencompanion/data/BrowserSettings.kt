@@ -214,6 +214,7 @@ object BrowserSettings {
             .edit()
             .putBoolean(KEY_HTTPS_ONLY, on)
             .apply()
+        Engine.httpsOnlyChanged(on)
     }
 
     /**

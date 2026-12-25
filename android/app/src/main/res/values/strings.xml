@@ -344,6 +344,7 @@
     <string name="browser_incognito_note">You’re browsing privately</string>
     <string name="browser_find_next">Next</string>
     <string name="browser_find_previous">Previous</string>
+    <string name="browser_print">Print page</string>
     <string name="browser_translate_page">Translate page</string>
     <string name="browser_translate_original">Show original</string>
     <string name="browser_translate_cancel">Cancel translation</string>
@@ -472,6 +473,10 @@
     <string name="browser_permission_microphone">%1$s wants to use your microphone</string>
     <string name="browser_permission_camera_microphone">%1$s wants to use your camera and microphone</string>
     <string name="browser_permission_location">%1$s wants to know your location</string>
+    <string name="browser_permission_notifications">%1$s wants to send you notifications</string>
+    <string name="browser_permission_notifications_message">They arrive while Tara Browser is running and the page is open. You can change it in the site\'s settings.</string>
+    <string name="browser_permission_notifications_off">Notifications are off for Tara</string>
+    <string name="site_notifications_channel">Websites</string>
     <string name="browser_permission_message">Tara Browser only asks Android for access if you allow this. You can change it in the site\'s settings.</string>
     <string name="browser_permission_allow">Allow</string>
     <string name="browser_permission_deny">Don\'t Allow</string>
@@ -509,9 +514,18 @@
     <string name="site_permission_camera">Camera</string>
     <string name="site_permission_microphone">Microphone</string>
     <string name="site_permission_location">Location</string>
+    <string name="site_permission_notifications">Notifications</string>
     <string name="site_permission_ask">Ask</string>
     <string name="site_permission_allow">Allow</string>
     <string name="site_permission_block">Block</string>
+    <string name="clear_recent_title">Clear Recent Data</string>
+    <string name="clear_recent_message">Removes history, closed tabs, cookies and site data from this time. Websites you signed in to earlier keep you signed in. Open pages stay.</string>
+    <string name="clear_recent_confirm">Clear</string>
+    <string name="clear_recent_hour">Last hour</string>
+    <string name="clear_recent_12_hours">Last 12 hours</string>
+    <string name="clear_recent_24_hours">Last 24 hours</string>
+    <string name="clear_recent_2_days">Last 2 days</string>
+    <string name="clear_recent_7_days">Last 7 days</string>
     <string name="settings_clear_website_data">Clear Website Data</string>
     <string name="settings_clear_website_data_message">Removes cookies, site storage and site permissions. You will be signed out of websites. Open pages and your Zen data stay.</string>
 

@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import de.kjell.zencompanion.engine.Engine
+import de.kjell.zencompanion.engine.SiteNotifications
 import android.util.Rational
 import androidx.activity.compose.BackHandler
 import androidx.fragment.app.FragmentActivity
@@ -193,6 +194,10 @@ class MainActivity : FragmentActivity() {
         val launchedFromHistory = intent != null &&
             (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
         if (launchedFromHistory) return
+        SiteNotifications.opened(this, intent)?.let {
+            appViewModel.showSite(it)
+            return
+        }
         // A tap on one of the home-screen widgets.
         if (intent?.action == Intent.ACTION_VIEW) {
             WidgetLink.parse(intent.dataString)?.let {
@@ -362,6 +367,7 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
     val opensWithPages = remember { pages.store.pages.value.isNotEmpty() }
     val incomingLink by viewModel.incomingLink.collectAsState()
     val widgetLink by viewModel.widgetLink.collectAsState()
+    val siteToShow by viewModel.siteToShow.collectAsState()
     // "Open app to" is where the app already is on the first frame, instead of
     // coming in after the start: the spaces open, or the page is showing. A
     // link from another app is the page this launch is for, so it keeps the
@@ -601,6 +607,27 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
         showSettings = false
         showWhatsNew = false
         openBrowser(url, null, fromAnotherApp = true)
+    }
+
+    // A website's notification was tapped: the tab it came from, or the site
+    // again when that is gone.
+    LaunchedEffect(siteToShow, showOnboarding) {
+        val origin = siteToShow ?: return@LaunchedEffect
+        if (showOnboarding) return@LaunchedEffect
+        viewModel.consumeSiteToShow()
+        viewModel.consumeLaunchDestination()
+        showSettings = false
+        showWhatsNew = false
+        val page = pages.store.pages.value.lastOrNull {
+            !it.isPrivate && (it.url == origin || it.url.orEmpty().startsWith("$origin/"))
+        }
+        if (page == null) {
+            openBrowser(origin, null, fromAnotherApp = true)
+        } else {
+            pages.endPeek()
+            pages.activate(page.id)
+            drawer.showRequestedPage()
+        }
     }
 
     // A tap on a home-screen widget, acted on once the spaces screen is up.

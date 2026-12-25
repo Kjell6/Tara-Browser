@@ -435,6 +435,7 @@ internal fun MiniBrowserBar(
     onFind: () -> Unit,
     onShare: () -> Unit,
     /** The browser's downloads list. */
+    onPrint: () -> Unit,
     onOpenDownloads: () -> Unit,
     onPin: () -> Unit,
     /** The site's own switches, on the menu's second page. */
@@ -697,6 +698,7 @@ internal fun MiniBrowserBar(
                 onCopyLink = onCopyLink,
                 onFind = onFind,
                 onShare = onShare,
+                onPrint = onPrint,
                 onOpenDownloads = onOpenDownloads,
                 onPin = onPin,
                 canAddEssential = canAddEssential,

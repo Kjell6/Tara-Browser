@@ -27,6 +27,8 @@ data class BrowserVisit(
     val title: String,
     val lastVisited: Long,
     val visits: Int,
+    /** 0 for a page from before this was written down. */
+    val firstVisited: Long = 0,
 ) {
     val host: String
         get() = hostOf(url)
@@ -76,6 +78,7 @@ internal fun withVisit(
         title = title.ifEmpty { earlier?.title.orEmpty() },
         lastVisited = now,
         visits = (earlier?.visits ?: 0) + 1,
+        firstVisited = earlier?.firstVisited ?: now,
     )
     return (listOf(visit) + visits.filter { it.url != address }).take(limit)
 }
@@ -107,6 +110,7 @@ internal fun cleanedHistory(visits: List<BrowserVisit>): List<BrowserVisit>? {
             title = newer.title.ifEmpty { older.title },
             lastVisited = newer.lastVisited,
             visits = kept.visits + visit.visits,
+            firstVisited = minOf(kept.firstVisited, visit.firstVisited),
         )
     }
     return if (cleaned == visits) null else cleaned
@@ -117,6 +121,14 @@ internal fun withVisitTitle(visits: List<BrowserVisit>, address: String, title: 
     if (title.isEmpty() || visits.none { it.url == address && it.title != title }) return visits
     return visits.map { if (it.url == address) it.copy(title = title) else it }
 }
+
+/** The sites no page of which was open before [since], by their host without a port. */
+internal fun hostsFirstVisitedSince(visits: List<BrowserVisit>, since: Long): Set<String> =
+    visits.groupBy { it.host.lowercase().replace(PORT, "") }
+        .filterValues { pages -> pages.all { it.firstVisited >= since } }
+        .keys
+
+private val PORT = Regex(":\\d+$")
 
 private fun words(text: String) = text.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
 
@@ -259,6 +271,12 @@ object BrowserHistory {
         scheduleSave()
     }
 
+    /** Takes out every page that was open at [since] or later. */
+    fun removeSince(since: Long) {
+        _visits.update { visits -> visits.filter { it.lastVisited < since } }
+        scheduleSave()
+    }
+
     fun clear() {
         synchronized(loadLock) {
             cleared = true
@@ -308,7 +326,8 @@ object BrowserHistory {
                     .put("url", visit.url)
                     .put("title", visit.title)
                     .put("lastVisited", visit.lastVisited)
-                    .put("visits", visit.visits),
+                    .put("visits", visit.visits)
+                    .put("firstVisited", visit.firstVisited),
             )
         }
     }.toString()
@@ -322,6 +341,7 @@ object BrowserHistory {
                 title = item.optString("title"),
                 lastVisited = item.getLong("lastVisited"),
                 visits = item.optInt("visits", 1),
+                firstVisited = item.optLong("firstVisited"),
             )
         }
     }

@@ -239,6 +239,9 @@ open class PageView(
     /** Everything from the network again, nothing from the cache. */
     fun reloadFresh() = onceOpen { page.reload(GeckoSession.LOAD_FLAGS_BYPASS_CACHE) }
 
+    /** The system's print screen, with the page as a PDF to save or to print. */
+    fun printPage() = onceOpen { page.printPageContent() }
+
     fun stopLoading() = onceOpen { page.stop() }
     fun goBack() = onceOpen { page.goBack() }
     fun goForward() = onceOpen { page.goForward() }

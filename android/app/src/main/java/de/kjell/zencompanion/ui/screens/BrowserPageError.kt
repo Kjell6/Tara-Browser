@@ -15,13 +15,11 @@ enum class BrowserPageError { OFFLINE, HOST_NOT_FOUND, NOT_RESPONDING, INSECURE,
 internal fun pageErrorFor(
     errorCode: Int,
     isOnline: Boolean,
-    upgraded: Boolean = false,
 ): BrowserPageError? {
     if (errorCode == WebRequestError.ERROR_OFFLINE) return BrowserPageError.OFFLINE
-    // A site that doesn't answer on HTTPS, or fails the handshake, has none.
-    // A missing host and no network read as they always do.
-    if (upgraded && isOnline && errorCode in NO_HTTPS_ERRORS) return BrowserPageError.HTTPS_UNAVAILABLE
     return when (errorCode) {
+        WebRequestError.ERROR_HTTPS_ONLY ->
+            if (isOnline) BrowserPageError.HTTPS_UNAVAILABLE else BrowserPageError.OFFLINE
         WebRequestError.ERROR_UNKNOWN_HOST ->
             if (isOnline) BrowserPageError.HOST_NOT_FOUND else BrowserPageError.OFFLINE
         WebRequestError.ERROR_SECURITY_SSL,
@@ -56,11 +54,3 @@ internal fun browserErrorExit(currentUrl: String?, failedUrl: String?, canGoBack
     canGoBack -> BrowserErrorExit.GO_BACK
     else -> BrowserErrorExit.DISMISS
 }
-
-private val NO_HTTPS_ERRORS = setOf(
-    WebRequestError.ERROR_CONNECTION_REFUSED,
-    WebRequestError.ERROR_NET_TIMEOUT,
-    WebRequestError.ERROR_NET_RESET,
-    WebRequestError.ERROR_NET_INTERRUPT,
-    WebRequestError.ERROR_SECURITY_SSL,
-)

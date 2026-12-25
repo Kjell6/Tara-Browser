@@ -173,6 +173,12 @@ object ClosedPages {
         return removed
     }
 
+    /** Takes out every page closed at [since] or later. */
+    fun removeSince(since: Long) {
+        synchronized(lock) { _entries.update { pages -> pages.filter { it.closedAt < since } } }
+        scheduleSave()
+    }
+
     fun removeAll() {
         synchronized(lock) { _entries.value = emptyList() }
         pendingSave?.cancel()

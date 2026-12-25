@@ -33,6 +33,7 @@ import androidx.compose.material.icons.outlined.ImageSearch
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DesktopWindows
 import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.TouchApp
@@ -443,6 +444,8 @@ internal fun SettingsGlobalBody(
 ) {
     val context = LocalContext.current
     var confirmClearData by remember { mutableStateOf(false) }
+    var choosingRecent by remember { mutableStateOf(false) }
+    if (choosingRecent) ClearRecentDataDialog(onClose = { choosingRecent = false })
     if (confirmClearData) {
         AlertDialog(
             onDismissRequest = { confirmClearData = false },
@@ -549,6 +552,11 @@ internal fun SettingsGlobalBody(
             SettingsSectionLabel(stringResource(R.string.settings_website_data_section))
 
             ZenListGroup {
+                SettingsActionRow(
+                    title = stringResource(R.string.clear_recent_title),
+                    icon = Icons.Outlined.History,
+                    onClick = { choosingRecent = true },
+                )
                 SettingsActionRow(
                     title = stringResource(R.string.settings_clear_website_data),
                     icon = Icons.Outlined.DeleteOutline,

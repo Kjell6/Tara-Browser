@@ -8,6 +8,9 @@ app brings along. iOS uses the system's WKWebView.
 | Runtime, settings, cookies, website data | `engine/Engine.kt` |
 | A page and its view | `engine/PageView.kt`, `engine/PageClient.kt` |
 | Dialogs, pickers, site permissions | `engine/PagePrompts.kt`, `engine/PagePermissions.kt` |
+| Websites' notifications | `engine/SiteNotifications.kt` |
+| Back and forward lists of the old WebView | `engine/WebViewHistory.kt` |
+| Page translation | `ui/browser/translation/GeckoPageTranslation.kt`, `MarkedText.kt` |
 | Files a page is given | `engine/ChosenFiles.kt` |
 | One-time move of cookies from the old WebView | `engine/WebViewCookies.kt` |
 | Doors into GeckoView's package-private parts | `org/mozilla/geckoview/SessionDispatcher.kt` |
@@ -39,6 +42,15 @@ These parts exist because GeckoView does something else than one would expect:
 - `PageActivities`: the system windows of passkeys and security keys open over
   whichever of the app's screens is in front.
 - `Engine.forgetOldScripts`: the engine keeps compiled scripts over an update.
+- `MarkedText`: the translation models move and split the links of a sentence, or
+  leave one empty. Without putting that in order, a page falls back to translating
+  every link and the words between them on their own, which reads badly.
+- `staysPlain`: HTTPS-only mode has no list of exceptions an app could fill, so
+  addresses on the reader's own network and hosts they chose are marked per request.
+- `clearSince`: the engine clears by site or by kind, not by time. Cookies know
+  when they were first set; other storage goes only for sites that were new.
+- Website notifications arrive only while the app runs and the page is loaded: web
+  push would need a push service of the app's own, and there is none.
 
 ## Raising the version
 
@@ -51,8 +63,12 @@ raising it, check on a device, in a release build,
 2. links into a new tab, a sign-in popup, a blocked popup,
 3. a private tab: signed out of what the normal tabs are signed in to,
 4. a download, the upload of a PDF, a site's camera and location prompt,
-5. page zoom, desktop site, reader, translation, find in page,
+5. page zoom, desktop site, reader, find in page, printing, and a translated
+   Wikipedia article: its links must sit inside whole sentences,
 6. a field's suggestions, a capital letter at the start of a text field,
 7. a video in full screen, in a small window and in the background,
 8. turning the phone while a page scrolls,
-9. `adb logcat -s GeckoConsole` shows no error from `Tara*.sys.mjs`.
+9. HTTPS-only mode: `http://neverssl.com` asks, a local address does not,
+10. a website's notification, and the tap on it,
+11. Clear Recent Data: a cookie from before the period stays,
+12. `adb logcat -s GeckoConsole` shows no error from `Tara*.sys.mjs`.
