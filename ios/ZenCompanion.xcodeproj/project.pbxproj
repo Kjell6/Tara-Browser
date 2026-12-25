@@ -235,6 +235,7 @@
 		684371FE8C4676340C50A13F /* BookmarksSyncService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 866E7E93F822DEFEAB05F3E1 /* BookmarksSyncService.swift */; };
 		68F953D93ED0C805F12552A8 /* DemoCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7010EFB613D814CEE8A3F51A /* DemoCatalog.swift */; };
 		691CE30038F52BC9D53BDB20 /* http-get-404.json in Resources */ = {isa = PBXBuildFile; fileRef = 2E375846B554F410C7CD9C84 /* http-get-404.json */; };
+		692E88E32971D24F7A0510DF /* SupportCardLabel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 392CB2763D4C45F6ABC581FE /* SupportCardLabel.swift */; };
 		699800F6215C65150F90EAA0 /* IconPreviews.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 1BC74A7E513D3B69999F3A74 /* IconPreviews.xcassets */; };
 		69B8411D40CB1E09536A83A3 /* crypto-client-state-bytes-kb-zero.json in Resources */ = {isa = PBXBuildFile; fileRef = 0A159C8E95B8E56157283673 /* crypto-client-state-bytes-kb-zero.json */; };
 		6A55595BA6EB943AEDCDEF87 /* ArdiaReplica.swift in Sources */ = {isa = PBXBuildFile; fileRef = 012627CB294FD8E6EC35F70E /* ArdiaReplica.swift */; };
@@ -651,6 +652,7 @@
 		3790E4F893F6F84606F5ACA6 /* SettingsSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsSheetView.swift; sourceTree = "<group>"; };
 		380EDD371A34DE8E341F5CAA /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		383FB240DB23EA52A69777E2 /* DrawerMotionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrawerMotionTests.swift; sourceTree = "<group>"; };
+		392CB2763D4C45F6ABC581FE /* SupportCardLabel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SupportCardLabel.swift; sourceTree = "<group>"; };
 		3A20C13D6D5652C863A07EEE /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
 		3AE3917F44AF18FA05EBC614 /* SvgRasterizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SvgRasterizer.swift; sourceTree = "<group>"; };
 		3AE92CB1C958DA9581C29AB6 /* MiniBrowserGlass.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniBrowserGlass.swift; sourceTree = "<group>"; };
@@ -1415,6 +1417,7 @@
 			children = (
 				F6D0C4FAAAA6DD24F7F78790 /* AppIconChoice.swift */,
 				1BC74A7E513D3B69999F3A74 /* IconPreviews.xcassets */,
+				392CB2763D4C45F6ABC581FE /* SupportCardLabel.swift */,
 				91F926C29A970C492A5AAF95 /* SupporterPage.swift */,
 				C6B5003E63533B039CF8CAD3 /* SupporterStore.swift */,
 			);
@@ -2023,6 +2026,7 @@
 				09CA6C5D6D457918BDBFE796 /* SpacesSyncService.swift in Sources */,
 				FC405F58875BD60AA2929648 /* SplitView.swift in Sources */,
 				B197E953231901E3ECC7261E /* StoreScreenshots.swift in Sources */,
+				692E88E32971D24F7A0510DF /* SupportCardLabel.swift in Sources */,
 				C608AFB9F7D83529BFD5EAA1 /* SupporterPage.swift in Sources */,
 				C78BF891EB780841F657642C /* SupporterStore.swift in Sources */,
 				A88FA65946517099A219B810 /* SvgRasterizer.swift in Sources */,

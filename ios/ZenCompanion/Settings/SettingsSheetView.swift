@@ -606,7 +606,7 @@ struct SettingsSheet: View {
 
     // MARK: Support
 
-    /// One row on the main page; tips and the supporter app icons live on
+    /// One card on the main page; tips and the supporter app icons live on
     /// their own subpage. iOS 18 and later only (`SupporterStore.isAvailable`).
     private var supportRow: some View {
         SettingsSection(title: "Support", scheme: scheme) {
@@ -618,14 +618,7 @@ struct SettingsSheet: View {
         NavigationLink {
             SupporterPage(scheme: scheme)
         } label: {
-            SettingsRow(
-                title: "Support Tara Browser",
-                systemImage: "heart",
-                scheme: scheme,
-                subtitle: "Tips and supporter app icons"
-            ) {
-                SettingsChevron(scheme: scheme)
-            }
+            SupportCardLabel(scheme: scheme)
         }
         .buttonStyle(PressedButtonStyle())
         .groupedCard(scheme)
