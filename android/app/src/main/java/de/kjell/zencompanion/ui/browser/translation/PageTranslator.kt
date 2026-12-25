@@ -75,11 +75,12 @@ interface PageTranslationScripting {
 
 /** The on-device translation models, downloaded on request only. */
 interface LanguagePacks {
-    suspend fun isDownloaded(lang: String): Boolean
-    suspend fun download(lang: String)
+    /** How much is still to download before [source] can be translated into [target]; 0 when it is all here. */
+    suspend fun missingBytes(source: String, target: String): Long
+    suspend fun download(source: String, target: String)
 }
 
-/** SIL's language id, small and on-device. */
+/** Names the language of a text, on the device. */
 interface LanguageDetecting {
     suspend fun detect(sample: String): String?
 }
@@ -163,7 +164,7 @@ private const val LanguageIdRetryDelayMs = 2_000L
  * answered at once by the packs themselves, and two ~30 MB models may honestly
  * take minutes on a slow connection, so the cap is generous.
  */
-const val PageTranslationDownloadTimeoutMs = 120_000L
+const val PageTranslationDownloadTimeoutMs = 300_000L
 
 /**
  * One page's translation, from the tap on "Translate page" to "Show original".
@@ -484,12 +485,12 @@ class PageTranslator(
             fail(current, PageTranslationFailure.UNSUPPORTED_PAIR, job.quiet)
             return
         }
-        val downloaded = try {
-            packs.isDownloaded(source) && packs.isDownloaded(job.target)
+        val missing: Long? = try {
+            packs.missingBytes(source, job.target)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            false
+            null
         }
         if (current != run) return
         // The site may have been marked "Never translate" from another tab
@@ -530,14 +531,14 @@ class PageTranslator(
             return
         }
         job.source = source
-        if (!downloaded) {
+        if (missing != 0L) {
             // Automatic translation asks once per pair per run; after that
             // the page waits for the reader's own tap.
             if (job.quiet && !automaticDownloads.shouldAsk(source, job.target)) {
                 fail(current, PageTranslationFailure.ENGINE, quiet = true)
                 return
             }
-            _state.value = PageTranslationState.NeedsDownload(source, job.target)
+            _state.value = PageTranslationState.NeedsDownload(source, job.target, missing)
             return
         }
         begin(current, job)
@@ -554,10 +555,10 @@ class PageTranslator(
         isActive() && isVisible() && (allowDownloadPrompt || activeSinceStart)
 
     /**
-     * The page's language from its text. The model behind it is a Play services
-     * module: while it is still being installed, identification fails instead
-     * of answering "no idea", so one failed call is asked again after a moment
-     * rather than ending the run as an unknown language.
+     * The page's language from its text. The engine can fail to answer, as
+     * while it is still starting, instead of saying "no idea": one failed call
+     * is asked again after a moment rather than ending the run as an unknown
+     * language.
      *
      * [retry] is false when the page already named a language the run can use:
      * the wait only pays for a page whose text is the only way to know.
@@ -600,16 +601,11 @@ class PageTranslator(
         _state.value = PageTranslationState.Downloading
         scope.launch {
             val ok = try {
-                // ML Kit has no answer to "offline" for a model download: the
-                // task it hands back can stay pending for ever. A timeout is
-                // the failure path the menu needs, so the run ends and the
-                // page stays as it was, as it does on iOS.
+                // A network that drops can leave a download pending for ever. A
+                // timeout is the failure path the menu needs, so the run ends
+                // and the page stays as it was, as it does on iOS.
                 withTimeoutOrNull(downloadTimeoutMs) {
-                    packs.download(needs.sourceLang)
-                    // A run the reader ended while the first pack downloaded must
-                    // not start the second: the new state has no use for it.
-                    if (current != run) return@withTimeoutOrNull false
-                    packs.download(needs.targetLang)
+                    packs.download(needs.sourceLang, needs.targetLang)
                     true
                 } ?: false
             } catch (cancelled: CancellationException) {

@@ -224,7 +224,7 @@ class EnginePageTranslationScripting(
 
 /** Builds one translator per page, all of them on the phone. */
 class PageTranslationFactory(private val context: Context) {
-    private val mlKit = MlKitPageTranslation(context)
+    private val engine = GeckoPageTranslation(context)
 
     /** One for every page, so a pair of packs is asked about once per run. */
     private val automaticDownloads = TranslationDownloadPrompts()
@@ -246,10 +246,10 @@ class PageTranslationFactory(private val context: Context) {
         PageTranslator(
             scope = scope,
             scripting = EnginePageTranslationScripting(pageView, { PageTranslationScript.load(context) }, onPageTitle),
-            translatorFor = mlKit::translator,
-            packs = mlKit.packs,
-            detecting = mlKit.detecting,
-            supportsLanguage = mlKit::supports,
+            translatorFor = engine::translator,
+            packs = engine.packs,
+            detecting = engine.detecting,
+            supportsLanguage = engine::supports,
             isActive = isActive,
             isVisible = isVisible,
             currentSiteRule = currentSiteRule,

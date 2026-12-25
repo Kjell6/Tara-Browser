@@ -18,6 +18,11 @@ import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import org.mozilla.gecko.EventDispatcher
 import org.mozilla.gecko.GeckoAppShell
 import org.mozilla.gecko.util.BundleEventListener
@@ -200,6 +205,26 @@ object Engine {
             """.trimIndent(),
         )
     }
+
+    /**
+     * Asks the engine's own part for something that takes a while, once the
+     * engine is up. Throws when it could not be done.
+     */
+    suspend fun ask(context: Context, command: String, message: GeckoBundle): String? =
+        withContext(Dispatchers.Main.immediate) {
+            suspendCancellableCoroutine { continuation ->
+                whenReady(context) {
+                    EventDispatcher.getInstance().queryString(command, message).accept(
+                        { if (continuation.isActive) continuation.resume(it) },
+                        { error ->
+                            if (continuation.isActive) {
+                                continuation.resumeWithException(error ?: IllegalStateException(command))
+                            }
+                        },
+                    )
+                }
+            }
+        }
 
     // Certificates
 

@@ -39,7 +39,7 @@ import org.junit.Test
 
 /**
  * The translation state machine on its own: a fake page script, a fake engine,
- * fake language packs and a fake detector. The page view and ML Kit sit behind
+ * fake language packs and a fake detector. The page view and the engine sit behind
  * the interfaces, so nothing of either is needed here.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -57,7 +57,7 @@ class PageTranslatorTests {
 
         assertEquals(1, bridge.prepares)
         assertEquals(listOf(1), bridge.begins)
-        // Two requests at most, as iOS and Firefox do: ML Kit works one text
+        // Two requests at most, as iOS and Firefox do: the engine works one text
         // after another, so a bigger queue only delays what is on screen.
         assertEquals(2, PageTranslationMaxInFlight)
         assertEquals(PageTranslationMaxInFlight, bridge.maxInFlight)
@@ -241,7 +241,7 @@ class PageTranslatorTests {
         translator.translateRequest(1, 1, (1..10).map { "text $it" })
         advanceUntilIdle()
 
-        // The translator keeps its own queue of four in front of ML Kit; the
+        // The translator keeps its own queue of four in front of the engine; the
         // page only ever has two requests outstanding.
         assertEquals(PageTranslationMaxEngineCalls, engine.mostInFlight)
         assertEquals(10, engine.calls.size)
@@ -656,7 +656,7 @@ class PageTranslatorTests {
         advanceUntilIdle()
 
         assertEquals(
-            PageTranslationState.NeedsDownload("en", "de"),
+            PageTranslationState.NeedsDownload("en", "de", MISSING),
             translator.state.value,
         )
     }
@@ -750,7 +750,7 @@ class PageTranslatorTests {
         translator.translate()
         advanceUntilIdle()
 
-        assertEquals(PageTranslationState.NeedsDownload("en", "de"), translator.state.value)
+        assertEquals(PageTranslationState.NeedsDownload("en", "de", MISSING), translator.state.value)
     }
 
     @Test
@@ -797,7 +797,7 @@ class PageTranslatorTests {
 
     @Test
     fun aDownloadThatNeverCompletesEndsAsAFailedRun() = runTest {
-        // Offline, ML Kit's download task can stay pending for ever: the run
+        // A download can stay pending for ever: the run
         // must end anyway, and the page must be left alone.
         val packs = FakePacks(downloaded = false, downloadGate = CompletableDeferred())
         val bridge = FakeBridge()
@@ -813,7 +813,7 @@ class PageTranslatorTests {
         translator.confirmDownload()
         advanceUntilIdle()
 
-        assertEquals(listOf("en"), packs.downloads)
+        assertEquals(listOf("en" to "de"), packs.downloads)
         assertTrue(bridge.begins.isEmpty())
         assertEquals(PageTranslationState.Failed(PageTranslationFailure.ENGINE), translator.state.value)
         assertEquals(1, bridge.restores)
@@ -830,13 +830,13 @@ class PageTranslatorTests {
         translator.confirmDownload()
         advanceUntilIdle()
 
-        assertEquals(listOf("en", "de"), packs.downloads)
+        assertEquals(listOf("en" to "de"), packs.downloads)
         assertEquals(1, bridge.begins.size)
         assertEquals(PageTranslationState.Translating, translator.state.value)
     }
 
     @Test
-    fun aDownloadTheRunEndedDoesNotStartTheSecondPack() = runTest {
+    fun aDownloadThatEndsAfterItsRunStartsNothing() = runTest {
         val gate = CompletableDeferred<Unit>()
         val bridge = FakeBridge()
         val packs = FakePacks(downloaded = false, downloadGate = gate)
@@ -846,15 +846,15 @@ class PageTranslatorTests {
 
         translator.confirmDownload()
         advanceUntilIdle()
-        assertEquals(listOf("en"), packs.downloads)
+        assertEquals(listOf("en" to "de"), packs.downloads)
 
-        // Show original ends the run while its first pack is still coming in.
+        // Show original ends the run while its pack is still coming in.
         translator.showOriginal()
         advanceUntilIdle()
         gate.complete(Unit)
         advanceUntilIdle()
 
-        assertEquals(listOf("en"), packs.downloads)
+        assertEquals(listOf("en" to "de"), packs.downloads)
         assertTrue(bridge.begins.isEmpty())
         assertEquals(PageTranslationState.Idle, translator.state.value)
     }
@@ -884,7 +884,7 @@ class PageTranslatorTests {
 
         translator.autoTranslate()
         advanceUntilIdle()
-        assertEquals(PageTranslationState.NeedsDownload("en", "de"), translator.state.value)
+        assertEquals(PageTranslationState.NeedsDownload("en", "de", MISSING), translator.state.value)
 
         // Another page marks the site "Never" while this page's question waits.
         rule = SiteTranslationRule.NEVER
@@ -917,7 +917,7 @@ class PageTranslatorTests {
         translator.confirmDownload()
         advanceUntilIdle()
 
-        assertEquals(listOf("en", "de"), packs.downloads)
+        assertEquals(listOf("en" to "de"), packs.downloads)
     }
 
     // MARK: - Site rules
@@ -2101,33 +2101,37 @@ class PageTranslatorTests {
         }
     }
 
+    private companion object {
+        const val MISSING = 48_000_000L
+    }
+
     private class FakePacks(
         private val downloaded: Boolean = true,
-        /** Holds the first pack's download open, so a test can end the run. */
+        /** Holds the download open, so a test can end the run. */
         private val downloadGate: CompletableDeferred<Unit>? = null,
         /** Refuses at once, as the packs do on a phone with no usable network. */
         private val downloadFails: Boolean = false,
     ) : LanguagePacks {
-        val downloads = mutableListOf<String>()
+        val downloads = mutableListOf<Pair<String, String>>()
 
         /** Holds the next check open, so a test can change things meanwhile. */
         var checkGate: CompletableDeferred<Unit>? = null
         var checking = false
 
-        override suspend fun isDownloaded(lang: String): Boolean {
+        override suspend fun missingBytes(source: String, target: String): Long {
             checkGate?.let { gate ->
                 checkGate = null
                 checking = true
                 gate.await()
                 checking = false
             }
-            return downloaded
+            return if (downloaded) 0 else MISSING
         }
 
-        override suspend fun download(lang: String) {
-            downloads += lang
+        override suspend fun download(source: String, target: String) {
+            downloads += source to target
             if (downloadFails) error("no usable network")
-            if (downloads.size == 1) downloadGate?.await()
+            downloadGate?.await()
         }
     }
 

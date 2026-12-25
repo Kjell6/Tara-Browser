@@ -81,7 +81,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.google.mlkit.nl.translate.TranslateLanguage
 import de.kjell.zencompanion.R
 import de.kjell.zencompanion.ui.components.appShortName
 import de.kjell.zencompanion.data.BrowserSettings
@@ -100,7 +99,8 @@ import de.kjell.zencompanion.ui.PreferencesState
 import de.kjell.zencompanion.ui.browser.BrowserDefaults
 import de.kjell.zencompanion.ui.browser.PrivateTabLock
 import de.kjell.zencompanion.ui.browser.fragmentActivity
-import de.kjell.zencompanion.ui.browser.translation.translationLanguageEnglishName
+import de.kjell.zencompanion.ui.browser.translation.GeckoPageTranslation
+import de.kjell.zencompanion.ui.browser.translation.translationLanguageCode
 import de.kjell.zencompanion.ui.browser.translation.translationLanguageName
 import de.kjell.zencompanion.ui.components.BookmarkSourceIcon
 import de.kjell.zencompanion.ui.theme.LocalZenColors
@@ -172,11 +172,8 @@ internal fun SettingsTranslationBody() {
     var auto by remember { mutableStateOf(TranslationSettings.autoEnabled(context)) }
     var choosingLanguage by remember { mutableStateOf(false) }
     // The phone's own language, read observably so a locale change recomposes.
-    val phoneLanguage = LocalConfiguration.current.locales[0].language
-    // Every model ML Kit has, named the same way on every phone.
-    val languages = remember {
-        TranslateLanguage.getAllLanguages().sortedBy(::translationLanguageEnglishName)
-    }
+    val phoneLanguage = LocalConfiguration.current.locales[0].toLanguageTag()
+    val languages = remember { GeckoPageTranslation.LANGUAGES.sortedBy(::translationLanguageName) }
 
     ZenListGroup {
         Box(modifier = Modifier.fillMaxWidth()) {
@@ -221,13 +218,13 @@ internal fun SettingsTranslationBody() {
                         )
                         languages.forEachIndexed { index, code ->
                             ZenSelectableMenuItem(
-                                selected = language == code,
+                                selected = language.isNotEmpty() && translationLanguageCode(language) == code,
                                 onClick = {
                                     choosingLanguage = false
                                     language = code
                                     TranslationSettings.setTargetLanguage(context, code)
                                 },
-                                text = { Text(translationLanguageEnglishName(code)) },
+                                text = { Text(translationLanguageName(code)) },
                                 index = index + 1,
                                 count = languages.size + 1,
                                 selectedLeadingIcon = { ZenMenuCheck() },

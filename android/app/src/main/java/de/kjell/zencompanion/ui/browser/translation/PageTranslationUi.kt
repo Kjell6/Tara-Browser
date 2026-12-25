@@ -7,19 +7,13 @@ import java.util.Locale
 
 /** "German" for "de": the app is English-only, so a language is named in English. */
 fun translationLanguageName(tag: String): String {
-    val code = translationLanguageCode(tag)
-    if (code.isEmpty()) return tag
-    return Locale.forLanguageTag(code).getDisplayLanguage(Locale.ENGLISH).ifEmpty { tag }
-}
-
-/**
- * The same name in English, so every language in the picker is named the same
- * way on every phone.
- */
-fun translationLanguageEnglishName(tag: String): String {
-    val code = translationLanguageCode(tag)
-    if (code.isEmpty()) return tag
-    return Locale.forLanguageTag(code).getDisplayLanguage(Locale.ENGLISH).ifEmpty { tag }
+    return when (val code = translationLanguageCode(tag)) {
+        "" -> tag
+        "zh" -> "Chinese (Simplified)"
+        TraditionalChinese -> "Chinese (Traditional)"
+        "nb" -> "Norwegian"
+        else -> Locale.forLanguageTag(code).getDisplayLanguage(Locale.ENGLISH).ifEmpty { tag }
+    }
 }
 
 /**

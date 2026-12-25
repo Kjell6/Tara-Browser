@@ -9,6 +9,14 @@
 import { EventDispatcher } from "resource://gre/modules/Messaging.sys.mjs";
 import { GeckoViewPermissionProcessParent } from "resource:///actors/GeckoViewPermissionProcessParent.sys.mjs";
 
+const lazy = {};
+ChromeUtils.defineESModuleGetters(lazy, {
+  LanguageDetector:
+    "moz-src:///toolkit/components/translations/LanguageDetector.sys.mjs",
+  TranslationsParent: "resource://gre/actors/TranslationsParent.sys.mjs",
+  Translator: "chrome://global/content/translations/Translator.mjs",
+});
+
 const ACTOR = "TaraPage";
 const BASE = "resource://android/assets/gecko/";
 
@@ -413,7 +421,83 @@ function onPermission(subject, topic, change) {
 }
 const ASKED_BY_APP = new Set(["geolocation", "desktop-notification"]);
 
+/** What every model has on one of its two sides; other pairs go through it. */
+const PIVOT = "en";
+
+/** The models a translation runs through, as "source,target". */
+const modelsBetween = ({ source, target }) =>
+  source === PIVOT || target === PIVOT
+    ? [`${source},${target}`]
+    : [`${source},${PIVOT}`, `${PIVOT},${target}`];
+
+/** The bytes still to come before a pair can be translated. */
+async function translationMissing(pair) {
+  const needed = modelsBetween(pair);
+  const records = [
+    ...(await lazy.TranslationsParent.getRecordsForTranslatingToAndFromPair(
+      pair.source,
+      pair.target,
+      /* the models from and to English too */ true
+    )),
+  ].filter(r => needed.includes(`${r.sourceLanguage},${r.targetLanguage}`));
+  if (!needed.every(key => records.some(r => `${r.sourceLanguage},${r.targetLanguage}` === key))) {
+    throw new Error(`No model for ${needed}`);
+  }
+  const { nonDownloadedPairs } =
+    await lazy.TranslationsParent.getDownloadedFileStatusToAndFromPair(pair.source, pair.target);
+  return records
+    .filter(r => nonDownloadedPairs.has(`${r.sourceLanguage},${r.targetLanguage}`))
+    .reduce((sum, r) => sum + r.attachment.size, 0);
+}
+
+/** "source,target" -> the promise of its translator. The engine behind one ends itself when idle. */
+const translators = new Map();
+
+async function translate({ source, target, text }) {
+  const key = `${source},${target}`;
+  const create = () => {
+    const made = lazy.Translator.create({
+      languagePair: { sourceLanguage: source, targetLanguage: target },
+      requestTranslationsPort: pair => lazy.TranslationsParent.requestTranslationsPort(pair),
+    });
+    translators.set(key, made);
+    made.catch(() => translators.delete(key));
+    return made;
+  };
+  // An engine that ends just then answers nothing; the next one does.
+  for (let tries = 0; tries < 2; tries++) {
+    const translator = await (translators.get(key) ?? create());
+    let answer = null;
+    try {
+      answer = await translator.translate(text);
+    } catch (e) {
+      translators.delete(key);
+      if (tries) {
+        throw e;
+      }
+    }
+    if (answer !== null) {
+      return answer;
+    }
+  }
+  throw new Error(`No translation ${key}`);
+}
+
 const COMMANDS = {
+  /** A text's language, or nothing when it is anyone's guess. */
+  async "Tara:Language"({ text }) {
+    const { language, confident } = await lazy.LanguageDetector.detectLanguage(text);
+    return confident && language !== "un" ? language : null;
+  },
+  "Tara:TranslationMissing": async pair => String(await translationMissing(pair)),
+  /** Loading a pair's models once leaves their files on the phone. */
+  async "Tara:TranslationDownload"({ source, target }) {
+    await lazy.TranslationsParent.getTranslationsEnginePayload({
+      sourceLanguage: source,
+      targetLanguage: target,
+    });
+  },
+  "Tara:Translate": translate,
   /** A script's text, once for all pages; a page's list names it by its key. */
   "Tara:Code"({ key, code }) {
     shared().set(`tara:code:${key}`, code);
@@ -466,10 +550,10 @@ export const TaraEngine = {
     EventDispatcher.instance.sendRequest("Tara:Ready", {});
   },
 
-  onEvent(event, data, callback) {
+  async onEvent(event, data, callback) {
     try {
       // Not inside the call: without a callback it would never be worked out.
-      const answer = COMMANDS[event](data || {}) ?? null;
+      const answer = (await COMMANDS[event](data || {})) ?? null;
       callback?.onSuccess(answer);
     } catch (e) {
       console.error("Tara:", event, e);

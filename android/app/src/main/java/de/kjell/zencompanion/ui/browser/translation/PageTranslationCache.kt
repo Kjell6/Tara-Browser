@@ -13,7 +13,7 @@ const val PageTranslationCacheLifetimeMs = 10 * 60 * 1000L
  *
  * Firefox keeps one of these per site instead of a page's own memo, and so
  * does this browser: Back, a reload and the next page of the same site get
- * their navigation, menus and footers without asking ML Kit again, since the
+ * their navigation, menus and footers without asking the engine again, since the
  * same words keep their translation while the site is in use. A site that has
  * not been used for ten minutes starts over, and the cache as a whole never
  * holds more than [PageTranslationCacheLimit] answers: the least recently used

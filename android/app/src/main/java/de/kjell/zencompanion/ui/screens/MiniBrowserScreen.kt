@@ -2926,12 +2926,15 @@ private fun BrowserPageScreen(
                 onDismissRequest = { session.translation.cancelDownload() },
                 title = { Text(stringResource(R.string.browser_translate_download_title)) },
                 text = {
+                    val source = translationLanguageName(download.sourceLang)
+                    val target = translationLanguageName(download.targetLang)
+                    val megabytes = download.bytes?.let { ((it + 500_000) / 1_000_000).coerceAtLeast(1) }
                     Text(
-                        stringResource(
-                            R.string.browser_translate_download_text,
-                            translationLanguageName(download.sourceLang),
-                            translationLanguageName(download.targetLang),
-                        ),
+                        if (megabytes == null) {
+                            stringResource(R.string.browser_translate_download_text_unsized, source, target)
+                        } else {
+                            stringResource(R.string.browser_translate_download_text, source, target, megabytes)
+                        },
                     )
                 },
                 confirmButton = {

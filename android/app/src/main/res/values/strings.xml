@@ -231,7 +231,7 @@
     <string name="settings_translation_target">Translate into</string>
     <string name="settings_translation_phone_language">Phone language (%1$s)</string>
     <string name="settings_translation_auto">Translate pages automatically</string>
-    <string name="settings_translation_footer">Pages are translated on this device. Page text never leaves your phone. Language packs download once, about 30 MB each.</string>
+    <string name="settings_translation_footer">Pages are translated on this device. Page text never leaves your phone. Language packs download once, about 15 to 75 MB.</string>
     <string name="settings_website_data_section">Website data</string>
     <string name="settings_layout_section">Layout</string>
     <string name="settings_feedback_section">Feedback</string>
@@ -352,7 +352,8 @@
     <string name="browser_translate_unsupported">This language can\'t be translated on this device</string>
     <string name="browser_translate_failed">Couldn\'t translate this page</string>
     <string name="browser_translate_download_title">Download language pack?</string>
-    <string name="browser_translate_download_text">To translate on this device, Tara Browser downloads a language pack for %1$s and %2$s (each about 30 MB). Page text never leaves your phone.</string>
+    <string name="browser_translate_download_text">To translate from %1$s to %2$s on this device, Tara Browser downloads a language pack of about %3$d MB. Page text never leaves your phone.</string>
+    <string name="browser_translate_download_text_unsized">To translate from %1$s to %2$s on this device, Tara Browser downloads a language pack. Page text never leaves your phone.</string>
     <string name="browser_translate_download_confirm">Download</string>
     <string name="browser_translate_site">Translate this site</string>
     <string name="browser_translate_site_default">Default</string>

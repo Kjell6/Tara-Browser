@@ -15,7 +15,7 @@ import org.json.JSONObject
  * order and how much is outstanding. Native only reads the page once, hands
  * back translated strings and runs the menu's state.
  *
- * The parts that touch a page view or ML Kit live in their own files; this one is
+ * The parts that touch a page view or the engine live in their own files; this one is
  * plain Kotlin, so the protocol and the state machine can be tested on the JVM.
  */
 
@@ -36,8 +36,12 @@ sealed interface PageTranslationState {
     /** Asking the page for its text and reading the language. */
     data object Preparing : PageTranslationState
 
-    /** The on-device models for [sourceLang] or [targetLang] are not here yet. */
-    data class NeedsDownload(val sourceLang: String, val targetLang: String) : PageTranslationState
+    /** The models from [sourceLang] to [targetLang] are not all here yet; [bytes] are missing, null when unknown. */
+    data class NeedsDownload(
+        val sourceLang: String,
+        val targetLang: String,
+        val bytes: Long? = null,
+    ) : PageTranslationState
 
     data object Downloading : PageTranslationState
 
@@ -60,7 +64,7 @@ enum class PageTranslationFailure {
     /** Neither the page nor its `lang` attribute named a language. */
     UNKNOWN_LANGUAGE,
 
-    /** ML Kit has no model for one side of the pair. */
+    /** There is no model for one side of the pair. */
     UNSUPPORTED_PAIR,
 
     /** The engine, the page script or a language pack failed. */
@@ -79,13 +83,30 @@ fun pageTranslationTarget(): String {
         // A JVM test without an Android Context keeps the phone's language.
         ""
     }
-    val code = translationLanguageCode(chosen)
-    return if (code.isEmpty()) Locale.getDefault().language else code
+    return translationLanguageCode(chosen.ifEmpty { Locale.getDefault().toLanguageTag() })
 }
 
-/** "de-AT" and "DE_at" are the same language for everything translation asks. */
-internal fun translationLanguageCode(tag: String): String =
-    tag.trim().lowercase(Locale.ROOT).substringBefore('-').substringBefore('_')
+/** Chinese in its older script, which reads and translates as a language of its own. */
+internal const val TraditionalChinese = "zh-hant"
+
+/**
+ * "de-AT" and "DE_at" are the same language for everything translation asks.
+ * One that goes by several codes gets the one its model has.
+ */
+internal fun translationLanguageCode(tag: String): String {
+    val parts = tag.trim().lowercase(Locale.ROOT).split('-', '_')
+    return when (val language = parts.first()) {
+        "zh" -> if ("hans" !in parts && parts.any { it in TRADITIONAL }) TraditionalChinese else language
+        "no", "nn" -> "nb"
+        "iw" -> "he"
+        "in" -> "id"
+        "fil" -> "tl"
+        else -> language
+    }
+}
+
+/** The script itself, or a place that writes it. */
+private val TRADITIONAL = setOf("hant", "tw", "hk", "mo")
 
 /** The most texts one `translate` message from the page may carry. */
 const val PageTranslationMaxRequestTexts = 16
@@ -95,7 +116,7 @@ const val PageTranslationMaxText = 5000
 
 /**
  * The requests the page may keep outstanding at once, and the `maxInFlight`
- * the page script is started with. ML Kit works one text after another, so a
+ * the page script is started with. The engine works one text after another, so a
  * bigger queue only makes text the reader scrolls to wait behind it. iOS and
  * Firefox both use two.
  */
@@ -103,7 +124,7 @@ const val PageTranslationMaxInFlight = 2
 
 /**
  * Engine calls in flight on one tab at once. The translator queues here, in
- * front of ML Kit; the page's own budget stays smaller, so work it has not
+ * front of the engine; the page's own budget stays smaller, so work it has not
  * asked for yet cannot push what is on screen behind it.
  */
 const val PageTranslationMaxEngineCalls = 4

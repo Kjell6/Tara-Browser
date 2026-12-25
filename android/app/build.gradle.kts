@@ -192,10 +192,6 @@ dependencies {
     // WorkDatabase_Impl's constructor under R8 full mode: the release build
     // crashed at launch (2.1). A current WorkManager brings a current Room.
     implementation("androidx.work:work-runtime-ktx:2.11.2")
-    // On-device page translation: page text never leaves the phone, no key.
-    implementation("com.google.mlkit:translate:17.0.3")
-    // The page's language id; unbundled, so the model is not in the APK.
-    implementation("com.google.android.gms:play-services-mlkit-language-id:17.0.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20260814")
