@@ -39,7 +39,7 @@
     <string name="signin_help_passkey_title">Passkeys are not supported here</string>
     <string name="signin_help_passkey">Signing in with a passkey does not work in the in-app sign-in window yet. Use your Mozilla account email address and password instead.</string>
     <string name="signin_help_open_mozilla">Open Firefox Accounts in your browser</string>
-    <string name="signin_help_ardia">Tara Browser reads the same folder that Ardia syncs through, so this phone needs a copy of that folder. Ardia’s default is iCloud Drive, which Android can’t open. Choose another folder in Ardia under Settings › General › Sync and keep it copied to this phone, for example with Syncthing. Sync through Google Drive inside Ardia doesn’t work here.\n\nYou find the 24 words in Ardia under Settings › General › Sync › Connect Another Device › Show Words, or in your Recovery Kit.</string>
+    <string name="signin_help_ardia">Tara Browser reads the same folder that Ardia syncs through, so this phone needs a copy of that folder. Ardia’s default is iCloud Drive, which Android can’t open. Choose another folder in Ardia under Settings › General › Sync, for example one in Google Drive, Dropbox or Syncthing. Then let an app that syncs folders in both directions, such as FolderSync or Syncthing, keep a copy of it on this phone.\n\nArdia’s own “Use Google Drive” option doesn’t work here, because only Ardia can read what it stores there.\n\nYou find the 24 words in Ardia under Settings › General › Sync › Connect Another Device › Show Words, or in your Recovery Kit.</string>
 
     <string name="spaces_connecting">Connecting to your Mozilla account…</string>
     <string name="spaces_connecting_ardia">Reading your Ardia sync…</string>
@@ -650,7 +650,7 @@
     <string name="ardia_setup_folder">Sync folder</string>
     <string name="ardia_setup_folder_choose">Choose folder</string>
     <string name="ardia_setup_folder_chosen">Folder chosen</string>
-    <string name="ardia_setup_folder_hint">Ardia’s default folder is in iCloud Drive, which Android can’t open. Choose another sync folder in Ardia and keep it copied to this phone, for example with Syncthing.</string>
+    <string name="ardia_setup_folder_hint">Ardia’s default folder is in iCloud Drive, which Android can’t open. Choose another sync folder in Ardia, for example in Google Drive, and let an app such as FolderSync or Syncthing keep a copy on this phone.</string>
     <string name="ardia_setup_phrase">Recovery phrase</string>
     <string name="ardia_setup_phrase_placeholder">Enter your 24 words</string>
     <string name="ardia_setup_phrase_count">%1$d of %2$d words</string>
