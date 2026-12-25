@@ -1379,7 +1379,11 @@ struct MiniBrowserView: View {
                 }
             }
             .onChange(of: pageSwipe) { _, offset in
-                if offset < 0, pages.neighbours.next == nil, !revealingNewPage { revealingNewPage = true }
+                // A quick flick can have let go by the time this runs: where
+                // the page is now counts too, or the fog would stay for good.
+                if offset < 0, pageSwipe < 0, pages.neighbours.next == nil, !revealingNewPage {
+                    revealingNewPage = true
+                }
             }
             .onChange(of: pages.slideTarget) { _, id in
                 guard let id else { return }
@@ -2543,6 +2547,9 @@ private extension MiniBrowserView {
         // order and size are read below.
         pages.closeExpired()
         aheadReveal = activeDeckIndex < pages.tabs.count - 1 ? 0 : 1
+        // A new tab's fog lies in the page's layer, which flies over the deck:
+        // left there, it would hide the other cards until the page has landed.
+        revealingNewPage = false
         pullPassedPoint = false
         // A card may still be growing into this page, and that deck has its
         // focus and order from before. A page coming back keeps its deck.
@@ -3070,7 +3077,9 @@ private extension MiniBrowserView {
             // animation can report its end early, and the page sliding off
             // would be gone at once.
             try? await Task.sleep(for: .milliseconds(1200))
-            guard pages.activeID == arriving, pageSwipe == 0 else { return }
+            guard pageSwipe == 0 else { return }
+            revealingNewPage = false
+            guard pages.activeID == arriving else { return }
             peeking = false
         }
     }
@@ -3101,6 +3110,7 @@ private extension MiniBrowserView {
                 // where it is, and the page on screen keeps its place.
                 if epoch == transitionEpoch { activateSwiped(id) }
                 peeking = false
+                revealingNewPage = false
                 pageSwipe = 0
             }
             pages.finishSwitching()
@@ -3397,6 +3407,7 @@ private extension MiniBrowserView {
                 // The page that slid in stays; closing alone would pick by list.
                 pages.endEmptyAddress(page.id)
                 peeking = false
+                revealingNewPage = false
                 pageSwipe = 0
             }
         }

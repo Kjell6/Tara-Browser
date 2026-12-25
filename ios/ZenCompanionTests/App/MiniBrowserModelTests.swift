@@ -784,6 +784,25 @@ final class MiniBrowserModelTests: XCTestCase {
         )
     }
 
+    func testTheBounceAtThePagesEndIsNotAScroll() {
+        func scrollY(_ offset: CGFloat, contentHeight: CGFloat = 4_000) -> CGFloat {
+            MiniBrowserBarScroll.pageScrollY(
+                offset: offset,
+                insets: UIEdgeInsets(top: 60, left: 0, bottom: 50, right: 0),
+                viewportHeight: 800,
+                contentHeight: contentHeight
+            )
+        }
+        XCTAssertEqual(scrollY(-60), 0)
+        XCTAssertEqual(scrollY(1_000), 1_060)
+        // 4000 + 50 - 800, plus 60 for the top.
+        XCTAssertEqual(scrollY(3_250), 3_310)
+        XCTAssertEqual(scrollY(3_330), 3_310)
+        XCTAssertEqual(scrollY(-100), -40)
+        XCTAssertEqual(scrollY(-100, contentHeight: 300), -40)
+        XCTAssertEqual(scrollY(20, contentHeight: 300), 0)
+    }
+
     func testOnlyADragOrItsMomentumIsTheReadersScroll() {
         XCTAssertTrue(MiniBrowserBarScroll.isReaderScroll(isDragging: true, isDecelerating: false))
         XCTAssertTrue(MiniBrowserBarScroll.isReaderScroll(isDragging: false, isDecelerating: true))
@@ -1244,6 +1263,63 @@ final class MiniBrowserModelTests: XCTestCase {
         webView.scrollView.contentOffset = CGPoint(x: 0, y: 1_500)
         model.restoreScrollAfterReload()
         XCTAssertEqual(webView.scrollView.contentOffset.y, -24)
+    }
+
+    func testAReloadAtThePagesEndStaysClearOfTheBar() {
+        let (model, _) = makeModel(initialURL: nil)
+        let webView = FakeWebView(
+            frame: CGRect(x: 0, y: 0, width: 320, height: 600),
+            configuration: WKWebViewConfiguration()
+        )
+        webView.scrollView.contentInset = UIEdgeInsets(top: 0, left: 0, bottom: 110, right: 0)
+        webView.scrollView.contentSize = CGSize(width: 320, height: 4_000)
+        model.webView = webView
+
+        // 4000 + 110 - 600
+        webView.scrollView.contentOffset = CGPoint(x: 0, y: 3_510)
+        model.reload()
+        webView.scrollView.contentOffset = .zero
+        webView.scrollView.contentSize = CGSize(width: 320, height: 4_000)
+        model.restoreScrollAfterReload()
+        XCTAssertEqual(webView.scrollView.contentOffset.y, 3_510)
+    }
+
+    func testThePageGetsScrollRoomForTheBar() {
+        let webView = MiniBrowserWebView(
+            frame: CGRect(x: 0, y: 0, width: 320, height: 600),
+            configuration: WKWebViewConfiguration()
+        )
+
+        webView.setBottomClearance(110)
+        XCTAssertEqual(webView.scrollView.contentInset.bottom, 110)
+        XCTAssertEqual(webView.scrollView.verticalScrollIndicatorInsets.bottom, 110)
+        if #available(iOS 26.0, *) {
+            XCTAssertEqual(webView.obscuredContentInsets.bottom, 110)
+        }
+
+        webView.setBottomClearance(0)
+        XCTAssertEqual(webView.scrollView.contentInset.bottom, 0)
+        XCTAssertEqual(webView.scrollView.verticalScrollIndicatorInsets.bottom, 0)
+    }
+
+    func testAPageAtItsEndStaysClearOfABarThatOpens() {
+        let webView = MiniBrowserWebView(
+            frame: CGRect(x: 0, y: 0, width: 320, height: 600),
+            configuration: WKWebViewConfiguration()
+        )
+        let scrollView = webView.scrollView
+
+        func offsetAfterBarOpens(contentHeight: CGFloat, from offset: CGFloat) -> CGFloat {
+            webView.setBottomClearance(50)
+            scrollView.contentSize.height = contentHeight
+            scrollView.contentOffset.y = offset
+            webView.setBottomClearance(110)
+            return scrollView.contentOffset.y
+        }
+
+        XCTAssertEqual(offsetAfterBarOpens(contentHeight: 2_000, from: 1_450), 1_510)
+        XCTAssertEqual(offsetAfterBarOpens(contentHeight: 2_000, from: 1_000), 1_000)
+        XCTAssertEqual(offsetAfterBarOpens(contentHeight: 540, from: 0), 0)
     }
 
     func testALostPageLoadsAgainWithoutAnError() {
