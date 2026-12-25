@@ -70,5 +70,5 @@ raising it, check on a device, in a release build,
 8. turning the phone while a page scrolls,
 9. HTTPS-only mode: `http://neverssl.com` asks, a local address does not,
 10. a website's notification, and the tap on it,
-11. Clear Recent Data: a cookie from before the period stays,
+11. the bin in the Archive, "Today": a cookie from before the period stays,
 12. `adb logcat -s GeckoConsole` shows no error from `Tara*.sys.mjs`.

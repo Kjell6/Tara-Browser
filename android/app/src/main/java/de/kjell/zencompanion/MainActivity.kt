@@ -1074,7 +1074,6 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
             onSetRequestDesktopSite = { viewModel.setRequestDesktopSite(it) },
             onSetLinkPreviews = { viewModel.setLinkPreviews(it) },
             onSetImageSearch = { viewModel.setImageSearch(it) },
-            onClearWebsiteData = { de.kjell.zencompanion.ui.browser.clearBrowserWebsiteData(context) },
             onSignOut = {
                 showSettings = false
                 // Clears the account's encrypted store and sync cache, and the

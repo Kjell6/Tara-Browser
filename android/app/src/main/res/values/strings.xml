@@ -232,7 +232,6 @@
     <string name="settings_translation_phone_language">Phone language (%1$s)</string>
     <string name="settings_translation_auto">Translate pages automatically</string>
     <string name="settings_translation_footer">Pages are translated on this device. Page text never leaves your phone. Language packs download once, about 15 to 75 MB.</string>
-    <string name="settings_website_data_section">Website data</string>
     <string name="settings_layout_section">Layout</string>
     <string name="settings_feedback_section">Feedback</string>
     <string name="settings_version_footer">Tara Browser v%1$s (%2$d)</string>
@@ -518,16 +517,15 @@
     <string name="site_permission_ask">Ask</string>
     <string name="site_permission_allow">Allow</string>
     <string name="site_permission_block">Block</string>
-    <string name="clear_recent_title">Clear Recent Data</string>
-    <string name="clear_recent_message">Removes history, closed tabs, cookies and site data from this time. Websites you signed in to earlier keep you signed in. Open pages stay.</string>
-    <string name="clear_recent_confirm">Clear</string>
-    <string name="clear_recent_hour">Last hour</string>
-    <string name="clear_recent_12_hours">Last 12 hours</string>
-    <string name="clear_recent_24_hours">Last 24 hours</string>
-    <string name="clear_recent_2_days">Last 2 days</string>
-    <string name="clear_recent_7_days">Last 7 days</string>
-    <string name="settings_clear_website_data">Clear Website Data</string>
-    <string name="settings_clear_website_data_message">Removes cookies, site storage and site permissions. You will be signed out of websites. Open pages and your Zen data stay.</string>
+    <string name="clear_data_title">Clear Browsing Data</string>
+    <string name="clear_data_hour">Last hour</string>
+    <string name="clear_data_today">Today</string>
+    <string name="clear_data_yesterday">Today and yesterday</string>
+    <string name="clear_data_7_days">Last 7 days</string>
+    <string name="clear_data_all">All time</string>
+    <string name="clear_data_all_title">Clear all browsing data?</string>
+    <string name="clear_data_all_message">Removes all history, closed tabs, cookies, site data and site permissions. You will be signed out of websites. Open pages and your Zen data stay.</string>
+    <string name="clear_data_confirm">Clear</string>
 
     <!-- Playback that outlasts the app's screen -->
     <string name="browser_media_channel">Browser playback</string>

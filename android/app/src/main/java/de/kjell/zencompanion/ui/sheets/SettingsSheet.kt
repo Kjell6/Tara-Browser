@@ -135,7 +135,6 @@ fun SettingsSheet(
     onAddSearchEngine: (String, String) -> SearchEngineValidation?,
     onDeleteSearchEngine: (String) -> Unit,
     onSetOpenSpaceLinksExternally: (Boolean) -> Unit,
-    onClearWebsiteData: () -> Unit,
     onSetEssentialsColumns: (EssentialsColumns) -> Unit,
     onSetSaveKind: (SaveKind) -> Unit,
     onSetBookmarkSourceEnabled: (BookmarksSource, Boolean) -> Unit,
@@ -299,7 +298,6 @@ fun SettingsSheet(
                 ) {
                     SettingsGlobalBody(
                         preferences = preferences,
-                        onClearWebsiteData = onClearWebsiteData,
                         onSetForceDark = onSetForceDark,
                         onSetForceDarkSchedule = onSetForceDarkSchedule,
                         onSetRequestDesktopSite = onSetRequestDesktopSite,
