@@ -18,6 +18,8 @@ import androidx.core.view.WindowInsetsCompat
 import java.security.cert.X509Certificate
 import java.util.WeakHashMap
 import java.util.concurrent.Executors
+import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
 import org.json.JSONArray
 import org.json.JSONObject
 import org.mozilla.gecko.util.BundleEventListener
@@ -466,6 +468,15 @@ open class PageView(
                 { result?.invoke("null") },
             )
         }
+    }
+
+    /** Asks the page's window in the engine; null when it has no answer, or the page is gone. */
+    suspend fun ask(event: String, message: GeckoBundle): String? = suspendCancellableCoroutine { waiting ->
+        fun answer(value: String?) {
+            if (waiting.isActive) waiting.resume(value)
+        }
+        if (isDestroyed) return@suspendCancellableCoroutine answer(null)
+        onceOpen { page.pageDispatcher.queryString(event, message).accept({ answer(it) }, { answer(null) }) }
     }
 
     private fun onEngineEvent(event: String, message: GeckoBundle, callback: EventCallback?) {

@@ -37,7 +37,7 @@ import de.kjell.zencompanion.data.SiteTranslationRulesStore
 import de.kjell.zencompanion.data.historyAddress
 import de.kjell.zencompanion.sync.ZenSpaces
 import de.kjell.zencompanion.ui.BrowserRepository
-import de.kjell.zencompanion.ui.browser.translation.PageTranslationFactory
+import de.kjell.zencompanion.ui.browser.translation.GeckoPageTranslation
 import de.kjell.zencompanion.ui.browser.translation.PageTranslator
 import de.kjell.zencompanion.ui.components.openURLInApp
 import de.kjell.zencompanion.ui.screens.MovablePageView
@@ -96,7 +96,7 @@ class PageSession(
     val viewModel: MiniBrowserViewModel,
     /** The address a page without history loads when it first gets a page view. */
     val startUrl: String,
-    translationFactory: PageTranslationFactory,
+    translationFactory: GeckoPageTranslation,
     /** The pages' scope: a translation outlives a rotation, like the page. */
     translationScope: CoroutineScope,
     /**
@@ -119,11 +119,6 @@ class PageSession(
     /** Keeps the view above while it moves from a preview into the browser. */
     internal var viewHolder: MovablePageView? = null
     /**
-     * The title the page script's translation wrote, which the bar shows
-     * whatever the page's own title does. The page's view sets it.
-     */
-    var onLateTitle: ((String) -> Unit)? = null
-    /**
      * The page's view is on screen: its tab is active and the tab overview is
      * closed. The active page stays composed behind the overview, so being the
      * active tab alone does not make the download question showable. The page
@@ -138,7 +133,6 @@ class PageSession(
     val translation: PageTranslator = translationFactory.translator(
         translationScope,
         { pageView },
-        onPageTitle = { title -> onLateTitle?.invoke(title) },
         isActive = isActive,
         // The claim point reads both: the tab has to be active and the page
         // itself uncovered, since the overview or the reader can open while
@@ -150,18 +144,11 @@ class PageSession(
             val url = pageView?.url ?: viewModel.state.value.currentUrl
             pageHost(url)?.let(translationRules::rule) ?: SiteTranslationRule.DEFAULT
         },
-        // The address the page shows now: the site's cache is keyed by it, so
-        // Back, a reload and the site's next page read what this one learned.
-        // A private page has no site there: what it reads must not reach the
-        // cache that normal pages share, so it keeps nothing.
-        site = {
-            if (isPrivate) null else pageHost(pageView?.url ?: viewModel.state.value.currentUrl)
-        },
         // The page's host, private or not: the tab remembers the site it
         // translated, and that memory is its own, never written down.
         siteHost = { pageHost(pageView?.url ?: viewModel.state.value.currentUrl) },
-        // Find reads its own match count off the page, so a run has to cover
-        // all of it while the bar is up, not only what is on screen.
+        // Find looks for matches everywhere, so a run has to cover the whole
+        // page while the bar is up, not only what is on screen.
         isFinding = { viewModel.state.value.findVisible },
     )
     /** The page as it last looked, for the overview. */
@@ -337,7 +324,7 @@ class BrowserPages(
     private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /** One translation per page, built here so its engine loads once. */
-    private val translationFactory = PageTranslationFactory(context)
+    private val translationFactory = GeckoPageTranslation(context)
 
     /**
      * Translation runs with the pages, not the screen: a rotation does not stop

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Copies the canonical page translation script into both apps, so iOS and
-# Android run the same code. Source of truth: scripts/page-translation.
-#   scripts/page-translation/sync.sh          write both copies
-#   scripts/page-translation/sync.sh --check  fail if a copy is out of date
+# Copies the canonical page translation script into the iOS app.
+# Source of truth: scripts/page-translation.
+#   scripts/page-translation/sync.sh          write the copy
+#   scripts/page-translation/sync.sh --check  fail if the copy is out of date
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -11,7 +11,6 @@ src="$here/page-translation.js"
 
 targets=(
     "$root/ios/ZenCompanion/Browser/Translation/page-translation.js"
-    "$root/android/app/src/main/assets/page-translation/page-translation.js"
 )
 
 check=0

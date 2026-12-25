@@ -11,10 +11,7 @@ import { GeckoViewPermissionProcessParent } from "resource:///actors/GeckoViewPe
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
-  LanguageDetector:
-    "moz-src:///toolkit/components/translations/LanguageDetector.sys.mjs",
   TranslationsParent: "resource://gre/actors/TranslationsParent.sys.mjs",
-  Translator: "chrome://global/content/translations/Translator.mjs",
 });
 
 const ACTOR = "TaraPage";
@@ -222,6 +219,112 @@ function mainActor(window) {
   return global?.getActor(ACTOR);
 }
 
+/** How long a page the engine is ready for may show nothing new before it counts as done. */
+const NOTHING_TO_SHOW_MS = 10000;
+
+/** The engine's own translator of the document in the page. Throws where it has none. */
+const translatorOf = window =>
+  browserOf(window).browsingContext.currentWindowGlobal.getActor("Translations");
+
+/** Settles once translated text shows, or it is clear that none will. */
+function translationShows(window, actor, run) {
+  const { languageState } = actor;
+  return new Promise((resolve, reject) => {
+    let timer = 0;
+    let settled = false;
+    const settle = (done, value) => {
+      settled = true;
+      window.clearTimeout(timer);
+      window.removeEventListener("TranslationsParent:LanguageState", look);
+      done(value);
+    };
+    const look = () => {
+      // Asking for a new actor here would report its state, and so ask again.
+      const { currentWindowGlobal } = browserOf(window).browsingContext;
+      if (currentWindowGlobal?.getExistingActor("Translations") !== actor) {
+        settle(reject, new Error("Another document"));
+      } else if (pages.get(window)?.translation !== run) {
+        if (languageState.requestedLanguagePair) {
+          // The reader changed their mind while the engine started.
+          actor.restorePage();
+        }
+        settle(reject, new Error("No longer wanted"));
+      } else if (!languageState.requestedLanguagePair) {
+        if (!run.starting) {
+          settle(reject, new Error(languageState.error || "Not translated"));
+        }
+      } else if (languageState.hasVisibleChange) {
+        settle(resolve);
+      } else if (languageState.isEngineReady && !timer) {
+        timer = window.setTimeout(() => settle(resolve), NOTHING_TO_SHOW_MS);
+      }
+    };
+    window.addEventListener("TranslationsParent:LanguageState", look);
+    // The start itself ends only once every frame in the page has started too:
+    // what counts is the state, unless the start came to nothing.
+    run.started.finally(() => {
+      run.starting = false;
+      if (!settled) {
+        look();
+      }
+    });
+    look();
+  });
+}
+
+/** Firefox's page translation, for the app's own menu. */
+const PAGE_TRANSLATION = {
+  /** The page's language as it reads now; it may have grown since the engine last looked. */
+  async "Tara:PageLanguage"(window) {
+    const actor = translatorOf(window);
+    if (!actor.languageState.requestedLanguagePair) {
+      actor.languageState.detectedLanguages = null;
+    }
+    const languages = await actor.getLangTags();
+    pages.get(window).translatable = actor;
+    return languages?.docLangTag;
+  },
+
+  async "Tara:TranslatePage"(window, { source, target }) {
+    const page = pages.get(window);
+    const actor = translatorOf(window);
+    if (page.translatable !== actor) {
+      throw new Error("Not the document whose language was read");
+    }
+    // Asked twice, the engine would load the page again.
+    const started = actor.languageState.requestedLanguagePair
+      ? Promise.resolve()
+      : actor.translate({ sourceLanguage: source, targetLanguage: target }, false);
+    page.translation = { starting: true, started: started.catch(e => console.error("Tara:", e)) };
+    await translationShows(window, actor, page.translation);
+    return true;
+  },
+
+  "Tara:PageTranslated": window => !!translatorOf(window).languageState.requestedLanguagePair,
+
+  /** What Firefox tells its pages when the find bar opens; on Android nobody does. */
+  "Tara:TranslateAll"(window) {
+    for (const context of browserOf(window).browsingContext.getAllBrowsingContextsInSubtree()) {
+      context.currentWindowGlobal
+        ?.getExistingActor("Translations")
+        ?.sendAsyncMessage("Translations:FindBarOpen");
+    }
+  },
+
+  /** Answers whether the page loads again, which is how the engine undoes a translation. */
+  "Tara:ShowOriginal"(window) {
+    const page = pages.get(window);
+    const run = page.translation;
+    page.translation = null;
+    const actor = translatorOf(window);
+    if (actor.languageState.requestedLanguagePair) {
+      actor.restorePage();
+      return true;
+    }
+    return !!run?.starting;
+  },
+};
+
 /** One session's window: what the app asks of it. */
 class PageListener {
   constructor(window) {
@@ -269,6 +372,8 @@ class PageListener {
           post(window, data);
           callback?.onSuccess(true);
           break;
+        default:
+          callback?.onSuccess(String((await PAGE_TRANSLATION[event](window, data || {})) ?? ""));
       }
     } catch (e) {
       // A document that goes away mid-question has no answer to give.
@@ -291,6 +396,7 @@ function adopt(window) {
     "Tara:Look",
     "Tara:Settled",
     "Tara:Post",
+    ...Object.keys(PAGE_TRANSLATION),
   ]);
   watchWindows(window);
   // The page moved to another process: its place there starts out plain.
@@ -561,45 +667,7 @@ async function translationMissing(pair) {
     .reduce((sum, r) => sum + r.attachment.size, 0);
 }
 
-/** "source,target" -> the promise of its translator. The engine behind one ends itself when idle. */
-const translators = new Map();
-
-async function translate({ source, target, text, html }) {
-  const key = `${source},${target}`;
-  const create = () => {
-    const made = lazy.Translator.create({
-      languagePair: { sourceLanguage: source, targetLanguage: target },
-      requestTranslationsPort: pair => lazy.TranslationsParent.requestTranslationsPort(pair),
-    });
-    translators.set(key, made);
-    made.catch(() => translators.delete(key));
-    return made;
-  };
-  // An engine that ends just then answers nothing; the next one does.
-  for (let tries = 0; tries < 2; tries++) {
-    const translator = await (translators.get(key) ?? create());
-    let answer = null;
-    try {
-      answer = await translator.translate(text, html);
-    } catch (e) {
-      translators.delete(key);
-      if (tries) {
-        throw e;
-      }
-    }
-    if (answer !== null) {
-      return answer;
-    }
-  }
-  throw new Error(`No translation ${key}`);
-}
-
 const COMMANDS = {
-  /** A text's language, or nothing when it is anyone's guess. */
-  async "Tara:Language"({ text }) {
-    const { language, confident } = await lazy.LanguageDetector.detectLanguage(text);
-    return confident && language !== "un" ? language : null;
-  },
   "Tara:TranslationMissing": async pair => String(await translationMissing(pair)),
   /** Loading a pair's models once leaves their files on the phone. */
   async "Tara:TranslationDownload"({ source, target }) {
@@ -608,7 +676,6 @@ const COMMANDS = {
       targetLanguage: target,
     });
   },
-  "Tara:Translate": translate,
   /** A script's text, once for all pages; a page's list names it by its key. */
   "Tara:Code"({ key, code }) {
     shared().set(`tara:code:${key}`, code);

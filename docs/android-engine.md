@@ -10,7 +10,7 @@ app brings along. iOS uses the system's WKWebView.
 | Dialogs, pickers, site permissions | `engine/PagePrompts.kt`, `engine/PagePermissions.kt` |
 | Websites' notifications | `engine/SiteNotifications.kt` |
 | Back and forward lists of the old WebView | `engine/WebViewHistory.kt` |
-| Page translation | `ui/browser/translation/GeckoPageTranslation.kt`, `MarkedText.kt` |
+| Page translation | `ui/browser/translation/GeckoPageTranslation.kt` and `PAGE_TRANSLATION` in `TaraEngine.sys.mjs` |
 | Files a page is given | `engine/ChosenFiles.kt` |
 | One-time move of cookies from the old WebView | `engine/WebViewCookies.kt` |
 | Doors into GeckoView's package-private parts | `org/mozilla/geckoview/SessionDispatcher.kt` |
@@ -42,9 +42,8 @@ These parts exist because GeckoView does something else than one would expect:
 - `PageActivities`: the system windows of passkeys and security keys open over
   whichever of the app's screens is in front.
 - `Engine.forgetOldScripts`: the engine keeps compiled scripts over an update.
-- `MarkedText`: the translation models move and split the links of a sentence, or
-  leave one empty. Without putting that in order, a page falls back to translating
-  every link and the words between them on their own, which reads badly.
+- `PageTranslator.originalOnItsWay`: the engine undoes a translation by loading the
+  page again. That load must not be translated once more.
 - `staysPlain`: HTTPS-only mode has no list of exceptions an app could fill, so
   addresses on the reader's own network and hosts they chose are marked per request.
 - `clearSince`: the engine clears by site or by kind, not by time. Cookies know
@@ -70,7 +69,7 @@ raising it, check on a device, in a release build,
 8. turning the phone while a page scrolls,
 9. HTTPS-only mode: `http://neverssl.com` asks, a local address does not,
 10. a website's notification, and the tap on it,
-11. the bin in the Archive, "Today": a cookie from before the period stays,
+11. the bin in the History, "Today": a cookie from before the period stays,
 12. an extension from the store: added, its popup, off and on, not in a private tab, removed
     (see [android-extensions.md](android-extensions.md)),
 13. `adb logcat -s GeckoConsole` shows no error from `Tara*.sys.mjs`.
