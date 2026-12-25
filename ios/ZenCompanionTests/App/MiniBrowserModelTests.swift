@@ -1309,6 +1309,22 @@ final class MiniBrowserModelTests: XCTestCase {
         XCTAssertEqual(offsetAfterBarOpens(contentHeight: 540, from: 0), 0)
     }
 
+    func testThePageGetsScrollRoomForTheKeyboard() {
+        let webView = MiniBrowserWebView(
+            frame: CGRect(x: 0, y: 0, width: 320, height: 600),
+            configuration: WKWebViewConfiguration()
+        )
+        webView.setBottomClearance(50)
+
+        webView.setKeyboardOverlap(300)
+        XCTAssertEqual(webView.scrollView.contentInset.bottom, 300)
+        webView.setBottomClearance(110)
+        XCTAssertEqual(webView.scrollView.contentInset.bottom, 300)
+
+        webView.setKeyboardOverlap(0)
+        XCTAssertEqual(webView.scrollView.contentInset.bottom, 110)
+    }
+
     func testALostPageLoadsAgainWithoutAnError() {
         let (model, _) = makeModel(initialURL: nil)
         let webView = FakeWebView(frame: .zero, configuration: WKWebViewConfiguration())
