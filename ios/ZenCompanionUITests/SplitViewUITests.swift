@@ -877,8 +877,8 @@ private enum SplitGap {
     static let half: CGFloat = 7
 }
 
-/// Serves the split tests' pages from the test runner on loopback.
-private final class LocalPages: @unchecked Sendable {
+/// Serves the UI tests' pages from the test runner on loopback.
+final class LocalPages: @unchecked Sendable {
     private(set) var port: UInt16 = 0
     var pageA: String { "http://127.0.0.1:\(port)/a" }
     var pageB: String { "http://127.0.0.1:\(port)/b" }

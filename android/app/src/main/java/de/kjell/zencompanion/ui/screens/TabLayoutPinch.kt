@@ -274,8 +274,9 @@ internal fun MorphingPageCard(
     val zen = LocalZenColors.current
     val density = LocalDensity.current
     val surface = MaterialTheme.colorScheme.surface
-    val page = tab.primary
-    val split = tab.split
+    val face = tab.face
+    val page = face.primary
+    val split = face.split
     val session = remember(page.id) { pages.session(page.id) }
     val deckCorner = rememberDeckCardCornerPx()
     val gridCorner = with(density) { GridCardCorner.toPx() }
@@ -284,8 +285,8 @@ internal fun MorphingPageCard(
     // Never shorter than the cell will show.
     val boxHeight = max(cardSize.height, cardSize.width * slot.height / max(slot.width, 1f))
     val dim = deckCardDim(offset, zen.isDark)
-    LaunchedEffect(tab.id) {
-        for (member in tab.pages) pages.session(member.id)?.let(pages::loadShot)
+    LaunchedEffect(tab.shownPages.map { it.id }) {
+        for (member in tab.shownPages) pages.session(member.id)?.let(pages::loadShot)
     }
 
     fun rect(): Rect {
@@ -320,6 +321,21 @@ internal fun MorphingPageCard(
                 val scale = r.width / max(cardSize.width, 1f)
                 val corner = deckCorner + (gridCorner - deckCorner) * progress()
                 return MorphOutline(r.height / scale, corner / scale)
+            }
+            if (tab.group != null) {
+                TabGroupFan(
+                    tab = tab,
+                    pages = pages,
+                    splitLayout = splitLayout,
+                    corner = deckCorner / density.density,
+                    outline = ::outline,
+                    foot = { outline().height / max(boxHeight, 1f) },
+                    offset = { offset },
+                    spread = {
+                        val rest = TabGroupHand.spread(offset)
+                        rest + (1f - rest) * progress()
+                    },
+                )
             }
             Box(
                 Modifier
@@ -366,7 +382,7 @@ internal fun MorphingPageCard(
                         },
                     ) {
                         SplitCardContent(
-                            tab = tab,
+                            tab = face,
                             pages = pages,
                             split = split,
                             layout = splitLayout,

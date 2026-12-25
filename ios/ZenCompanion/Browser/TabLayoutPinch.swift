@@ -243,7 +243,7 @@ struct MorphingPageCard: View, Animatable {
 
     @Environment(\.colorScheme) private var scheme
 
-    private var page: OpenPage { tab.primary }
+    private var face: OpenTab { tab.face }
 
     var animatableData: CGFloat {
         get { progress }
@@ -267,7 +267,7 @@ struct MorphingPageCard: View, Animatable {
         // The page keeps its own shape; the cell only cuts off its foot. A
         // private page's eyes stay in the middle of what the card shows, and
         // both halves of a split fit into it.
-        let pictureHeight = page.model.isPrivate || tab.isSplit
+        let pictureHeight = face.primary.model.isPrivate || face.isSplit
             ? rect.height
             : max(rect.height, rect.width * cardSize.height / max(cardSize.width, 1))
         let deckCorner = PageDeckGeometry.cornerRadius
@@ -275,15 +275,7 @@ struct MorphingPageCard: View, Animatable {
         let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
         let deckShare = Double(min(1, max(0, 1 - t)))
         let gridShare = Double(min(1, max(0, t)))
-        return Group {
-            if tab.isSplit, let split = tab.split {
-                SplitCardContent(tab: tab, store: store, split: split, layout: splitLayout, corner: corner)
-            } else if page.model.isPrivate {
-                PrivatePageCover()
-            } else {
-                OpenPageShot(page: page, store: store)
-            }
-        }
+        return TabPicture(tab: face, store: store, splitLayout: splitLayout, corner: corner)
         .frame(width: max(1, rect.width), height: max(1, pictureHeight))
         .frame(width: max(1, rect.width), height: max(1, rect.height), alignment: .top)
         .overlay {
@@ -300,6 +292,15 @@ struct MorphingPageCard: View, Animatable {
         }
         .compositingGroup()
         .shadow(color: .black.opacity(0.26 * deckShare), radius: 14, x: -3, y: 0)
+        .background {
+            if tab.group != nil {
+                let inDeck = TabGroupFan.spread(at: offset)
+                TabGroupFan(
+                    tab: tab, store: store, splitLayout: splitLayout, corner: corner, offset: offset * (1 - t),
+                    spread: inDeck + (OpenPagesOverview.gridFanSpread - inDeck) * t
+                )
+            }
+        }
         // The names change places: the deck's above the card goes in the first
         // half of the way, the grid's below it comes in the second.
         .overlay(alignment: .topLeading) {

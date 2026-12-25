@@ -1,0 +1,170 @@
+import XCTest
+
+/// Tab groups through the real tab switcher: making one from the long-press
+/// menu, going in and out of it, new tabs inside, and taking it apart.
+@MainActor
+final class TabGroupUITests: XCTestCase {
+    private var server: LocalPages!
+    private var app: XCUIApplication!
+
+    override func setUp() async throws {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        server = try LocalPages()
+        app = XCUIApplication()
+        app.launchArguments = [
+            "-AppleLanguages", "(en)",
+            "-AppleLocale", "en_US",
+            "-didCompleteBrowserOnboarding", "YES",
+            "-firstLaunchVersion", "2.1",
+            "-whatsNewShownVersion", "2.1",
+            "-didDismissSyncSetupHint", "YES",
+            "-didRequestReview", "YES",
+            "-didShowShareExtensionTip", "YES",
+            "-shouldPresentStoreReview", "NO",
+        ]
+        app.launchEnvironment["TARA_UI_TEST"] = "1"
+        app.launchEnvironment["TARA_UI_TEST_OPEN"] = "\(server.pageA)\n\(server.pageB)\n\(server.pageC)"
+    }
+
+    override func tearDown() async throws {
+        app?.terminate()
+        server?.stop()
+        server = nil
+        app = nil
+    }
+
+    func testGroupingInTheDeck() throws {
+        try groupAndUngroup(layout: "app_switcher")
+    }
+
+    func testGroupingInTheGrid() throws {
+        try groupAndUngroup(layout: "grid")
+    }
+
+    private func groupAndUngroup(layout: String) throws {
+        app.launchArguments += ["-tab_layout", layout]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Page C"].waitForExistence(timeout: 20))
+        app.buttons["3 open pages"].tap()
+        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 5), app.debugDescription)
+        sleep(1)
+
+        // A new group: the tab is in it at once and nothing else comes up.
+        hold("Page C")
+        attach("menu")
+        app.buttons["Add to group"].tap()
+        let new = app.buttons["New Group"].firstMatch
+        XCTAssertTrue(new.waitForExistence(timeout: 4), app.debugDescription)
+        attach("submenu")
+        new.tap()
+        XCTAssertTrue(appears("New Group · 1"), app.debugDescription)
+        sleep(1)
+        attach("group-of-one")
+
+        // The other two join it.
+        for (index, title) in ["Page B", "Page A"].enumerated() {
+            hold(title)
+            app.buttons["Add to group"].tap()
+            let group = app.buttons.matching(NSPredicate(format: "label CONTAINS 'New Group' AND label CONTAINS 'Page C'"))
+                .firstMatch
+            XCTAssertTrue(group.waitForExistence(timeout: 4), app.debugDescription)
+            if index == 1 { attach("submenu-with-group") }
+            group.tap()
+            XCTAssertTrue(appears("New Group · \(index + 2)"), app.debugDescription)
+            sleep(1)
+            attach("group-of-\(index + 2)")
+        }
+
+        // In, and out again.
+        card("New Group · 3").tap()
+        let back = app.buttons["Back"].firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 4), app.debugDescription)
+        sleep(1)
+        attach("inside")
+        XCTAssertTrue(card("Page A").exists)
+        XCTAssertTrue(card("Page C").exists)
+        back.tap()
+        XCTAssertTrue(appears("New Group · 3"), app.debugDescription)
+        sleep(1)
+        attach("outside")
+
+        // A new tab made inside is the group's; given up, it leads back there.
+        card("New Group · 3").tap()
+        XCTAssertTrue(back.waitForExistence(timeout: 4))
+        sleep(1)
+        app.buttons["New Page"].tap()
+        XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 6))
+        let editor = app.textViews.firstMatch
+        XCTAssertTrue(editor.waitForExistence(timeout: 5), app.debugDescription)
+        editor.typeText(server.pageA + "\n")
+        XCTAssertTrue(app.buttons["4 open pages"].waitForExistence(timeout: 8), app.debugDescription)
+        sleep(2)
+        app.buttons["4 open pages"].tap()
+        XCTAssertTrue(app.staticTexts["New Group"].waitForExistence(timeout: 5), "The switcher opens in the page's group")
+        sleep(1)
+        attach("inside-with-new-tab")
+
+        // One leaves, the rest fall apart into tabs of their own.
+        hold("Page C")
+        app.buttons["Remove from group"].tap()
+        sleep(1)
+        XCTAssertFalse(card("Page C").exists)
+        back.tap()
+        XCTAssertTrue(appears("New Group · 3"), app.debugDescription)
+        sleep(1)
+        attach("outside-after-removing")
+        hold("New Group · 3")
+        attach("group-menu")
+        app.buttons["Rename group"].tap()
+        let name = app.alerts.textFields.firstMatch
+        XCTAssertTrue(name.waitForExistence(timeout: 4), app.debugDescription)
+        name.tap()
+        name.typeText(" Japan")
+        app.alerts.buttons["Done"].tap()
+        XCTAssertTrue(appears("New Group Japan · 3"), app.debugDescription)
+        sleep(1)
+        hold("New Group Japan · 3")
+        app.buttons["Ungroup"].tap()
+        XCTAssertTrue(appears("Page B"), app.debugDescription)
+        XCTAssertFalse(card("New Group Japan · 3").exists)
+        sleep(1)
+        attach("ungrouped")
+    }
+
+    /// A card, not the hidden address bar's button of the same name.
+    private func card(_ title: String) -> XCUIElement {
+        app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH %@ AND NOT (label CONTAINS 'http')", title))
+            .allElementsBoundByIndex.first { $0.frame.height > 100 && $0.frame.width < app.frame.width * 0.95 }
+            ?? app.buttons[title + " (no card)"]
+    }
+
+    /// Asks anew each time: a card on its way is not the card at rest.
+    private func appears(_ title: String) -> Bool {
+        let end = Date().addingTimeInterval(5)
+        while Date() < end {
+            if card(title).exists { return true }
+            usleep(200_000)
+        }
+        return false
+    }
+
+    /// Long press on a part of the card that no other card covers.
+    private func hold(_ title: String) {
+        XCTAssertTrue(appears(title), app.debugDescription)
+        let card = card(title)
+        // A group's hand reaches out over its neighbor; its front card is the middle.
+        let left = title.contains(" · ") ? card.frame.midX : max(card.frame.minX, 0) + 12
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: left, dy: card.frame.midY)).press(forDuration: 1.1)
+        sleep(1)
+    }
+
+    private func attach(_ name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+}

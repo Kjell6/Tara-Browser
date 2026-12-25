@@ -45,6 +45,8 @@ final class OpenPage: Identifiable {
     /// "Keep tab open": the tab stays past the chosen lifetime and through Close
     /// All, until it is closed itself.
     var staysOpen = false
+    /// The tab group this page is in; nil for a tab on its own.
+    var groupID: String?
     var lastUsedAt: Date
     /// When the tab was opened. It never changes, unlike `lastUsedAt`.
     let createdAt: Date
@@ -118,20 +120,39 @@ struct OpenSplit: Identifiable, Equatable {
     }
 }
 
+/// Tabs that share one card in the tab switcher. The pages say which group
+/// they are in; a group goes with its last page. Local to this phone.
+struct OpenTabGroup: Identifiable, Equatable {
+    let id: String
+    var name: String
+}
+
 /// One card in the tab switcher and one stop in the swipe order: a normal
-/// page, or a split's two pages in their split order.
+/// page, or a split's two pages in their split order. In the tab switcher
+/// alone it can also be a whole group (`OpenPagesStore.cards(in:)`).
 struct OpenTab: Identifiable {
-    /// The page id for a normal tab, the split id for a split.
+    /// The page id for a normal tab, the split id for a split, the group id
+    /// for a group.
     let id: String
     let split: OpenSplit?
-    /// In split order: first (top/left), second (bottom/right).
+    /// In split order: first (top/left), second (bottom/right). For a group
+    /// the pages of all its tabs.
     let pages: [OpenPage]
+    var group: OpenTabGroup?
+    /// A group's tabs in the deck's order; empty for anything else.
+    var members: [OpenTab] = []
+
+    /// The tab a card shows: a group's front one, otherwise this one.
+    var face: OpenTab { members.last ?? self }
+    /// The group this tab is in. A split's halves are always in the same one.
+    @MainActor var groupID: String? { group == nil ? pages.first?.groupID : nil }
 
     var primary: OpenPage { pages[0] }
     var secondary: OpenPage? { pages.count > 1 ? pages[1] : nil }
-    var isSplit: Bool { pages.count == 2 }
-    /// A split goes as one tab, so one half is enough to keep it.
-    var staysOpen: Bool { pages.contains(where: \.staysOpen) }
+    var isSplit: Bool { split != nil }
+    /// A split goes as one tab, so one half is enough to keep it. In a group
+    /// each tab answers for itself.
+    var staysOpen: Bool { group == nil && pages.contains(where: \.staysOpen) }
 
     func contains(_ pageID: String?) -> Bool {
         guard let pageID else { return false }
@@ -311,6 +332,8 @@ final class OpenPagesStore: MiniBrowserPageHost {
     private(set) var pages: [OpenPage] = []
     /// Splits joining two pages as one tab. Local like the pages themselves.
     private(set) var splits: [OpenSplit] = []
+    /// Tab groups, the oldest first. Local like the pages themselves.
+    private(set) var groups: [OpenTabGroup] = []
     /// The page on screen; nil while the browser is closed.
     private(set) var activeID: String? {
         didSet {
@@ -407,10 +430,12 @@ final class OpenPagesStore: MiniBrowserPageHost {
                 createdAt: saved.createdAt ?? saved.keptAt
             )
             page.staysOpen = saved.staysOpen ?? false
+            page.groupID = saved.groupID
             model.host = self
             return page
         }
         splits = Self.restoredSplits(from: saved, pages: pages)
+        groups = Self.restoredGroups(from: saved)
         closeExpired()
         // Their sign-ins stay; what an earlier run left without a page goes.
         PrivateBrowsing.startUp(keeping: privateDataIDs)
@@ -549,6 +574,28 @@ final class OpenPagesStore: MiniBrowserPageHost {
         return known + tabs.filter { !seen.contains($0.id) }
     }
 
+    /// The tab switcher's cards: at its top level each group is one card,
+    /// standing where its newest tab does; inside a group, that group's tabs.
+    func cards(in groupID: String? = nil) -> [OpenTab] {
+        let ordered = deckTabs
+        if let groupID { return ordered.filter { $0.groupID == groupID } }
+        var seen = Set<String>()
+        var cards: [OpenTab] = []
+        for tab in ordered.reversed() {
+            guard let group = tab.groupID.flatMap(tabGroup) else {
+                cards.append(tab)
+                continue
+            }
+            if seen.insert(group.id).inserted { cards.append(card(of: group, among: ordered)) }
+        }
+        return cards.reversed()
+    }
+
+    private func card(of group: OpenTabGroup, among ordered: [OpenTab]) -> OpenTab {
+        let members = ordered.filter { $0.groupID == group.id }
+        return OpenTab(id: group.id, split: nil, pages: members.flatMap(\.pages), group: group, members: members)
+    }
+
     var deckOrder: [OpenPage] {
         deckTabs.map(representative)
     }
@@ -629,10 +676,14 @@ final class OpenPagesStore: MiniBrowserPageHost {
 
     /// Opens a new page and puts it on screen.
     @discardableResult
-    func open(url: URL?, title: String? = nil, openedFromSpace: Bool = false) -> OpenPage {
+    func open(
+        url: URL?, title: String? = nil, openedFromSpace: Bool = false, groupID: String? = nil
+    ) -> OpenPage {
         let model = makeModel(url)
         if let title { model.restore(title: title) }
-        return insert(OpenPage(model: model, openedFromSpace: openedFromSpace, lastUsedAt: now()), after: nil)
+        let page = OpenPage(model: model, openedFromSpace: openedFromSpace, lastUsedAt: now())
+        page.groupID = groupID.flatMap(tabGroup)?.id
+        return insert(page, after: nil)
     }
 
     /// Shows `url` as a preview. A preview already up goes. It loads right
@@ -771,6 +822,52 @@ final class OpenPagesStore: MiniBrowserPageHost {
         return page
     }
 
+    // MARK: - Tab groups
+
+    func tabGroup(_ id: String) -> OpenTabGroup? {
+        groups.first { $0.id == id }
+    }
+
+    /// Puts a tab into a group of its own.
+    @discardableResult
+    func makeGroup(with tab: OpenTab) -> OpenTabGroup {
+        let group = OpenTabGroup(id: UUID().uuidString, name: String(localized: "group.new"))
+        groups.append(group)
+        add(tab, toGroup: group.id)
+        return group
+    }
+
+    /// Puts a tab into a group, out of any it was in before. Sorting it in is
+    /// a reason to stay, so a space's untouched tab stays as well.
+    func add(_ tab: OpenTab, toGroup groupID: String) {
+        guard tabGroup(groupID) != nil else { return }
+        for page in tab.pages {
+            page.groupID = groupID
+            if page.url != nil { keep(page) }
+        }
+        persist()
+    }
+
+    /// Takes a tab out of its group. It stays open on its own.
+    func removeFromGroup(_ tab: OpenTab) {
+        for page in tab.pages { page.groupID = nil }
+        persist()
+    }
+
+    /// Ends a group; its tabs stay open.
+    func ungroup(_ groupID: String) {
+        for page in pages where page.groupID == groupID { page.groupID = nil }
+        persist()
+    }
+
+    /// A name of only blanks leaves the one it had.
+    func renameGroup(_ groupID: String, to name: String) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, let index = groups.firstIndex(where: { $0.id == groupID }) else { return }
+        groups[index].name = name
+        persist()
+    }
+
     // MARK: - Split view
 
     /// Starts a split from this page: the page stays in the first pane while
@@ -801,6 +898,8 @@ final class OpenPagesStore: MiniBrowserPageHost {
         // A tab kept open that takes a page in keeps that one too: the split
         // is one tab, and it has to come back whole.
         let halves = [firstID, secondID].compactMap { page($0) }
+        // One tab is in one group: the page that takes the other in decides.
+        page(secondID)?.groupID = page(firstID)?.groupID
         if halves.contains(where: \.staysOpen) {
             for half in halves {
                 half.staysOpen = true
@@ -907,10 +1006,13 @@ final class OpenPagesStore: MiniBrowserPageHost {
         close(pageID)
     }
 
-    /// Closes a whole card in the tab switcher. For a split both pages close
-    /// together.
+    /// Closes a whole card in the tab switcher. A split's pages and a group's
+    /// tabs close together.
     @discardableResult
     func closeTab(_ tabID: String) -> Bool {
+        if tabGroup(tabID) != nil {
+            return removePages(pages.filter { $0.groupID == tabID }, closedAs: .manual)
+        }
         if let tab = tab(id: tabID), tab.isSplit {
             return removePages(tab.pages, closedAs: .manual)
         }
@@ -971,6 +1073,8 @@ final class OpenPagesStore: MiniBrowserPageHost {
         page.model.host = self
         page.model.allowsNormalTabs = allowsNormalTabs
         page.model.canSave = canSave
+        // What a page opens belongs with it.
+        if page.groupID == nil { page.groupID = opener?.groupID }
         if let opener, let index = pages.firstIndex(where: { $0.id == opener.id }) {
             pages.insert(page, at: index + 1)
         } else {
@@ -1240,6 +1344,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
         let gone = pages
         pages = []
         splits = []
+        groups = []
         activeID = nil
         discardPrivateData(of: gone)
         try? FileManager.default.removeItem(at: directory)
@@ -1673,6 +1778,9 @@ final class OpenPagesStore: MiniBrowserPageHost {
     }
 
     private func persist() {
+        // A group goes with its last page.
+        let used = Set(pages.compactMap(\.groupID))
+        if groups.contains(where: { !used.contains($0.id) }) { groups.removeAll { !used.contains($0.id) } }
         let saved = pages.compactMap { page -> SavedPage? in
             guard let keptAt = page.keptAt, let url = page.url else { return nil }
             let split = split(containing: page.id)
@@ -1683,7 +1791,8 @@ final class OpenPagesStore: MiniBrowserPageHost {
                 desktop: page.model.requestsDesktopSite,
                 privateDataID: page.model.privateDataID, isPrivate: nil,
                 splitID: split?.id, splitPart: part, splitRatio: split.map { Double($0.ratio) },
-                staysOpen: page.staysOpen ? true : nil
+                staysOpen: page.staysOpen ? true : nil,
+                groupID: page.groupID, groupName: page.groupID.flatMap(tabGroup)?.name
             )
         }
         ensureDirectory()
@@ -1726,12 +1835,15 @@ final class OpenPagesStore: MiniBrowserPageHost {
         let splitRatio: Double?
         /// Absent for a tab that is not kept open.
         let staysOpen: Bool?
+        /// The tab group and its name. Absent for a tab on its own.
+        let groupID: String?
+        let groupName: String?
 
         init(
             id: String, url: URL?, title: String, keptAt: Date, lastUsedAt: Date, createdAt: Date?,
             zoom: Double?, desktop: Bool?, privateDataID: UUID?, isPrivate: Bool?,
             splitID: String? = nil, splitPart: Int? = nil, splitRatio: Double? = nil,
-            staysOpen: Bool? = nil
+            staysOpen: Bool? = nil, groupID: String? = nil, groupName: String? = nil
         ) {
             self.id = id
             self.url = url
@@ -1747,6 +1859,16 @@ final class OpenPagesStore: MiniBrowserPageHost {
             self.splitPart = splitPart
             self.splitRatio = splitRatio
             self.staysOpen = staysOpen
+            self.groupID = groupID
+            self.groupName = groupName
+        }
+    }
+
+    private static func restoredGroups(from saved: [SavedPage]) -> [OpenTabGroup] {
+        var seen = Set<String>()
+        return saved.compactMap { item in
+            guard let id = item.groupID, seen.insert(id).inserted else { return nil }
+            return OpenTabGroup(id: id, name: item.groupName ?? String(localized: "group.new"))
         }
     }
 

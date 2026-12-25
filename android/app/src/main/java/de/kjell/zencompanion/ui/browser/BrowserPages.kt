@@ -571,6 +571,8 @@ class BrowserPages(
         profile: String? = null,
         /** False: the page joins beside its opener and the browser slides to it. */
         activates: Boolean = true,
+        /** The tab group to open in. */
+        groupId: String? = null,
     ): PageSession {
         if (activates) leaveActiveTabScreen()
         // A page opened from a private one is private too, with data of its
@@ -586,6 +588,7 @@ class BrowserPages(
             openerId,
             privateProfile,
             activates,
+            groupId = groupId,
         )
         // A page opened from an open private one, or a preview kept as a page:
         // what was on screen stays open.
@@ -1148,8 +1151,9 @@ class BrowserPages(
     }
 
     /**
-     * Closes a whole card in the tab switcher. For a split both pages close
-     * together, and the next tab's halves (if it is a split) wake as one.
+     * Closes a whole card in the tab switcher. A split's pages and a group's
+     * tabs close together, and the next tab's halves (if it is a split) wake
+     * as one.
      */
     fun closeTab(tabId: String): Boolean {
         val stillOpen = store.closeTab(tabId)

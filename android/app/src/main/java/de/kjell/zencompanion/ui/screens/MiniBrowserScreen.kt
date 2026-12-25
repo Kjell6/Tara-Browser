@@ -603,8 +603,12 @@ fun MiniBrowserScreen(
         return Rect(page.left * d, page.top * d, page.right * d, page.bottom * d)
     }
 
+    /** The tab group the overview shows; null at its top level. */
+    var overviewGroupId by remember { mutableStateOf<String?>(null) }
+    fun groupOf(pageId: String?): String? = pageId?.let(pages.store::page)?.groupId
+
     fun activeDeckIndex(): Int {
-        val ordered = pages.store.deckTabs()
+        val ordered = pages.store.cards(overviewGroupId)
         val activeId = pages.active?.id
         val found = if (activeId != null) ordered.indexOfFirst { it.contains(activeId) } else -1
         return found.takeIf { it >= 0 } ?: (ordered.size - 1).coerceAtLeast(0)
@@ -649,7 +653,7 @@ fun MiniBrowserScreen(
     fun cardPose(): PageCardPose? {
         if (screen.width <= 0f || screen.height <= 0f) return null
         if (tabLayout == TabLayout.GRID) return gridCardPose()
-        val deck = PageDeckGeometry(screen, tabCount, bottomBand, topBand, density.density)
+        val deck = PageDeckGeometry(screen, pages.store.cards(overviewGroupId).size, bottomBand, topBand, density.density)
         val place = activeDeckIndex().toFloat()
         val card = deck.frame(place, place)
         if (activeSplitNow != null) {
@@ -708,6 +712,8 @@ fun MiniBrowserScreen(
         // focus and order from before. A page coming back keeps its deck.
         if (!pageFloats) {
             deckGeneration++
+            // The page goes back to its own card, in its group's deck.
+            overviewGroupId = groupOf(page.id)
             // The new grid lays its cells out afresh; the old places are stale.
             gridFrames.cells.clear()
         }
@@ -715,7 +721,7 @@ fun MiniBrowserScreen(
         excludedCardId = null
         scope.launch {
             cardExpansion.snapTo(0f)
-            aheadReveal.snapTo(if (activeDeckIndex() < pages.store.tabs().size - 1) 0f else 1f)
+            aheadReveal.snapTo(if (activeDeckIndex() < pages.store.cards(overviewGroupId).size - 1) 0f else 1f)
         }
         page.viewModel.collapseMenu()
         hiddenCardId = page.id
@@ -892,6 +898,7 @@ fun MiniBrowserScreen(
         committingPull = false
         overviewControls = true
         dockHandoff = false
+        overviewGroupId = groupOf(pages.active?.id)
         showOverview = true
         transition {
             cardExpansion.snapTo(0f)
@@ -1002,6 +1009,12 @@ fun MiniBrowserScreen(
         pages.beginSwitching()
         pages.activate(page.id)
         pages.finishSwitching(afterMs = BrowserPages.CHOSEN_SETTLE_MS)
+        // Its card is on another level: that level comes up for it to grow from.
+        if (pages.store.cards(overviewGroupId).none { it.group == null && it.contains(page.id) }) {
+            overviewGroupId = groupOf(page.id)
+            deckGeneration++
+            gridFrames.cells.clear()
+        }
         overviewControls = false
         swipedUnderCard[0] = false
         // In the grid the card grows out of its cell the same way, while the
@@ -1071,7 +1084,7 @@ fun MiniBrowserScreen(
         if (excludedCardId != null || committingPull) return
         pages.releaseSwitchingOrder()
         newPageFade.snap(0f)
-        val arriving = pages.open(null)
+        val arriving = pages.open(null, groupId = overviewGroupId)
         arriving.openedFromTabSwitcher = true
         arriving.startSearchHeld()
         // The deck stays as it was while it goes: no card joins it on the way out.
@@ -1105,6 +1118,7 @@ fun MiniBrowserScreen(
         // Given up before the cards were gone, they come back from there.
         if (!showOverview) {
             deckGeneration++
+            overviewGroupId = groupOf(leaving.id)
             gridFrames.cells.clear()
             newPageFade.snap(1f)
         }
@@ -1388,6 +1402,8 @@ fun MiniBrowserScreen(
                         bottomBandPx = bottomBand,
                         splitLayout = splitLayout,
                         recede = { if (excludedCardId != null) newPageFade.value else 0f },
+                        groupId = overviewGroupId,
+                        onSetGroupId = { overviewGroupId = it },
                         onOpen = ::closeOverview,
                         onOpenTab = { tab -> closeOverview(pages.store.representative(tab)) },
                         onPin = { page, destination ->
@@ -1447,7 +1463,8 @@ fun MiniBrowserScreen(
                         .graphicsLayer { alpha = if (excludedCardId != null) 1f - newPageFade.value else 1f },
                 )
             }
-            if (BuildConfig.TEST_LABEL.isNotEmpty() && deckSettled) {
+            // Inside a group its name and the way back stand there.
+            if (BuildConfig.TEST_LABEL.isNotEmpty() && deckSettled && overviewGroupId == null) {
                 TestLabelPill(
                     label = BuildConfig.TEST_LABEL,
                     modifier = Modifier

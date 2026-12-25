@@ -181,6 +181,9 @@ private struct DeckCardPlacement: ViewModifier, Animatable {
     /// The cards the deck holds. Fractional while one leaves, and animated
     /// with the rest, so the deck's end moves along the same curve.
     var count: CGFloat
+    /// The card the others make way for, all the way off the screen. Nil for
+    /// the one in focus, whose page covers what is left of them.
+    var opening: CGFloat?
 
     var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>, AnimatablePair<CGFloat, AnimatablePair<CGFloat, AnimatablePair<CGFloat, CGFloat>>>> {
         get { AnimatablePair(AnimatablePair(index, focus), AnimatablePair(reveal, AnimatablePair(lift, AnimatablePair(expansion, count)))) }
@@ -206,9 +209,10 @@ private struct DeckCardPlacement: ViewModifier, Animatable {
         )
         let offset = index - focus
         // The neighbours come in from the sides as the page shrinks.
-        let aside = abs(offset) < 0.01 || expansion > 0
+        let side = opening.map { index - $0 } ?? offset
+        let aside = abs(side) < 0.01 || expansion > 0
             ? 0
-            : (offset < 0 ? -1 : 1) * deck.screen.width * 0.75 * (1 - reveal)
+            : (side < 0 ? -1 : 1) * deck.screen.width * (opening == nil ? 0.75 : 1.1) * (1 - reveal)
         return content
             .scaleEffect(frame.width / max(deck.cardSize.width, 1))
             .position(x: frame.midX + aside, y: frame.midY + lift)
@@ -268,6 +272,8 @@ struct OpenPagesOverview: View {
     let spaces: [ZenSpace]
     /// How a pin from here is written; folders are offered only for pins.
     let saveKind: SaveKind
+    /// The group whose tabs are shown; nil at the top level.
+    @Binding var groupID: String?
     /// The card the page itself stands in for right now.
     var hiddenCardID: String?
     /// The card growing back into its page, and how far it has got.
@@ -306,6 +312,14 @@ struct OpenPagesOverview: View {
     /// A pull into the spaces is under way (see `DrawerDragCancellation`).
     @GestureState private var pullingDrawer = false
     @State private var pinError: String?
+    /// The group being renamed, and what is typed for it.
+    @State private var renamedGroup: OpenTabGroup?
+    @State private var newGroupName = ""
+    /// The group the reader just came out of: the grid comes back on its card.
+    @State private var leftGroupID: String?
+    /// A group opening or closing, and how far it is open.
+    @State private var groupFlight: TabGroupFlight?
+    @State private var groupProgress: CGFloat = 0
     /// The bookmark sheet a card's menu opened, with the page it saves.
     @State private var bookmarkTarget: BookmarkTarget?
     /// The card in focus; between two whole numbers while the deck moves.
@@ -402,6 +416,7 @@ struct OpenPagesOverview: View {
         pages: OpenPagesStore,
         spaces: [ZenSpace],
         saveKind: SaveKind,
+        groupID: Binding<String?>,
         hiddenCardID: String?,
         expandingCardID: String?,
         expansion: CGFloat,
@@ -421,6 +436,7 @@ struct OpenPagesOverview: View {
         self.pages = pages
         self.spaces = spaces
         self.saveKind = saveKind
+        _groupID = groupID
         self.hiddenCardID = hiddenCardID
         self.expandingCardID = expandingCardID
         self.expansion = expansion
@@ -436,11 +452,10 @@ struct OpenPagesOverview: View {
         self.canSendToDevice = canSendToDevice
         self.onSendToDevice = onSendToDevice
         self.onOpen = onOpen
-        let ordered = pages.deckTabs.filter { $0.id != excludedCardID }
+        let ordered = pages.cards(in: groupID.wrappedValue).filter { $0.id != excludedCardID }
         _order = State(initialValue: ordered.map(\.id))
         // Right after a swipe the page on screen need not be the front card.
-        let activeTabID = pages.activeID.flatMap { pages.tabID(for: $0) }
-        let start = activeTabID.flatMap { id in ordered.firstIndex { $0.id == id } }
+        let start = ordered.firstIndex { $0.contains(pages.activeID) }
             ?? max(0, ordered.count - 1)
         _focus = State(initialValue: CGFloat(start))
     }
@@ -449,14 +464,17 @@ struct OpenPagesOverview: View {
     /// deck rests on the tab on screen, or on the newest.
     private func resort() {
         pages.releaseSwitchingOrder()
-        order = pages.deckTabs.map(\.id).filter { $0 != excludedCardID }
+        order = pages.cards(in: shownGroup?.id).map(\.id).filter { $0 != excludedCardID }
         let cards = visibleTabs
         let active = cards.firstIndex { $0.contains(pages.activeID) }
         focus = CGFloat(active ?? max(0, cards.count - 1))
     }
 
+    /// A group that lost its last tab is none any more.
+    private var shownGroup: OpenTabGroup? { groupID.flatMap(pages.tabGroup) }
+
     private var visibleTabs: [OpenTab] {
-        let open = pages.tabs.filter { $0.id != excludedCardID }
+        let open = pages.cards(in: shownGroup?.id).filter { $0.id != excludedCardID }
         let known = order.compactMap { id in open.first { $0.id == id } }
         // A popup or split can arrive while the deck is up; it is the newest.
         return known + open.filter { !order.contains($0.id) }
@@ -495,7 +513,10 @@ struct OpenPagesOverview: View {
             // A card grows into its page: whatever layout was still on its way
             // is there at once, so the card starts from its place.
             .onChange(of: expandingCardID) { _, id in
-                if id != nil { finishMorph() }
+                if id != nil {
+                    finishMorph()
+                    finishGroupFlight()
+                }
             }
             // A card is the page at the size the window gives it now. Turning
             // the iPhone changes that size, so the pages still on screen have
@@ -551,7 +572,15 @@ struct OpenPagesOverview: View {
             }
         }
         .overlay(alignment: .topLeading) {
-            if let label = Self.testLabel, reveal > 0.99 {
+            if let group = shownGroup {
+                TabGroupBar(name: group.name, onBack: closeGroup)
+                    .padding(.top, 8)
+                    .padding(.horizontal, 20)
+                    .opacity(reveal > 0.99 ? contentOpacity : 0)
+                    .allowsHitTesting(reveal > 0.99)
+                    .accessibilityHidden(reveal <= 0.99 || spacesDrawer?.isOpen == true)
+                    .transition(.opacity)
+            } else if let label = Self.testLabel, reveal > 0.99 {
                 testLabelPill(label)
                     .padding(.top, 8)
                     .padding(.leading, 20)
@@ -565,6 +594,7 @@ struct OpenPagesOverview: View {
             // closes itself, a page that expires. The deck must rest on a
             // card that still exists: the cards it shows, which leave out the
             // one the page on screen stands in for.
+            if groupID != nil, shownGroup == nil { showTopLevel() }
             let last = CGFloat(max(0, visibleTabs.count - 1))
             if focus > last { focus = last }
         }
@@ -576,6 +606,15 @@ struct OpenPagesOverview: View {
             Button("common.done", role: .cancel) {}
         } message: {
             Text(pinError ?? "")
+        }
+        .alert(
+            Text("group.rename"),
+            isPresented: Binding(get: { renamedGroup != nil }, set: { if !$0 { renamedGroup = nil } }),
+            presenting: renamedGroup
+        ) { group in
+            TextField("group.name", text: $newGroupName)
+            Button("common.cancel", role: .cancel) {}
+            Button("common.done") { pages.renameGroup(group.id, to: newGroupName) }
         }
         .sheet(item: $bookmarkTarget) { target in
             BrowserBookmarkSheet(draft: target.draft, model: target.model, scheme: scheme)
@@ -613,12 +652,19 @@ struct OpenPagesOverview: View {
                     if layout == .grid || pinchPhase == .tracking {
                         let shown = layout == .grid && morph == nil
                         grid(deck)
+                            // Another level is another grid, with its own
+                            // place to start from.
+                            .id(shownGroup?.id ?? "")
+                            .transition(.opacity)
                             .opacity(shown ? 1 : 0)
                             .allowsHitTesting(shown)
                             .accessibilityHidden(!shown)
                     }
-                    if layout == .appSwitcher, morph == nil {
+                    if layout == .appSwitcher, morph == nil, groupFlight == nil {
                         cards(deck)
+                    }
+                    if let groupFlight {
+                        flyingCards(groupFlight, deck: deck)
                     }
                     if let morph {
                         morphingCards(morph, deck: deck)
@@ -710,7 +756,7 @@ struct OpenPagesOverview: View {
 
     private func beginPinch(at start: CGPoint, in deck: PageDeckGeometry) -> Bool {
         guard pinchPhase == .idle, reveal > 0.99, expandingCardID == nil, hiddenCardID == nil,
-              thrownGridCard == nil, !visibleTabs.isEmpty,
+              thrownGridCard == nil, groupFlight == nil, !visibleTabs.isEmpty,
               spacesDrawer.map({ !$0.isTracking && !$0.isOpen && $0.progress == 0 }) ?? true
         else { return false }
         pinchPhase = .tracking
@@ -860,7 +906,7 @@ struct OpenPagesOverview: View {
                         progress: morphProgress
                     )
                     .zIndex(Double(index))
-                    .task { for page in tab.pages { await pages.loadShot(of: page) } }
+                    .task { for page in tab.shownPages { await pages.loadShot(of: page) } }
                 }
             }
         }
@@ -896,6 +942,10 @@ struct OpenPagesOverview: View {
                     splitLayout: splitLayout,
                     onOpen: {
                         guard !touch.hadTwoFingers else { return }
+                        guard tab.group == nil else {
+                            openGroup(tab)
+                            return
+                        }
                         // The deck parts around the card in the same move:
                         // the cards on top of it run off, it never jumps in
                         // front of them.
@@ -970,34 +1020,18 @@ struct OpenPagesOverview: View {
             // from, even when that is not one of the first cells. Under a
             // pinch the grid is scrolled by `scrollGridToFocus` instead.
             .onAppear {
-                guard pinchPhase != .tracking, let activeID = pages.activeID,
-                      let tabID = pages.tabID(for: activeID) else { return }
-                proxy.scrollTo(tabID, anchor: .center)
+                guard pinchPhase != .tracking,
+                      let current = visibleTabs.first(where: { $0.id == leftGroupID })
+                      ?? visibleTabs.first(where: { $0.contains(pages.activeID) }) else { return }
+                proxy.scrollTo(current.id, anchor: .center)
             }
-        }
-    }
-
-    @ViewBuilder
-    private func tabPicture(_ tab: OpenTab) -> some View {
-        if tab.isSplit, let split = tab.split {
-            SplitCardContent(
-                tab: tab,
-                store: pages,
-                split: split,
-                layout: splitLayout,
-                corner: Self.gridCorner
-            )
-        } else if tab.primary.model.isPrivate {
-            PrivatePageCover()
-        } else {
-            OpenPageShot(page: tab.primary, store: pages)
         }
     }
 
     /// Side by side a split is wider than a cell is tall, and neither half may
     /// be cropped away: its cell is only as tall as the split.
     private func gridAspect(of tab: OpenTab) -> CGFloat {
-        guard tab.isSplit else { return PageGridGeometry.aspect }
+        guard tab.face.isSplit else { return PageGridGeometry.aspect }
         let page = splitLayout.page
         return max(PageGridGeometry.aspect, page.width / page.height)
     }
@@ -1005,12 +1039,20 @@ struct OpenPagesOverview: View {
     private func gridCard(_ tab: OpenTab, screenWidth: CGFloat) -> some View {
         let swipe = gridSwipeOffset(of: tab, screenWidth: screenWidth)
         return VStack(alignment: .leading, spacing: PageGridGeometry.labelGap) {
-            tabPicture(tab)
+            TabPicture(tab: tab.face, store: pages, splitLayout: splitLayout, corner: Self.gridCorner)
                 .aspectRatio(gridAspect(of: tab), contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: Self.gridCorner, style: .continuous))
                 .overlay {
                     RoundedRectangle(cornerRadius: Self.gridCorner, style: .continuous)
                         .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                }
+                .background {
+                    if tab.group != nil {
+                        TabGroupFan(
+                            tab: tab, store: pages, splitLayout: splitLayout, corner: Self.gridCorner,
+                            spread: Self.gridFanSpread
+                        )
+                    }
                 }
                 // The page flies into this picture and grows back out of it, so
                 // the browser has to know where it is; the page itself stands
@@ -1027,7 +1069,7 @@ struct OpenPagesOverview: View {
         .contentShape(Rectangle())
         .onTapGesture {
             guard !touch.hadTwoFingers else { return }
-            onOpen(tab)
+            openGridCard(tab)
         }
         // A swipe to either side throws the card away. It fades as it goes.
         .offset(x: swipe)
@@ -1038,10 +1080,10 @@ struct OpenPagesOverview: View {
         .accessibilityLabel(Text(verbatim: tab.cardTitle))
         .accessibilityValue(tab.staysOpen ? Text("kept.kept_open") : Text(verbatim: ""))
         .accessibilityAddTraits(.isButton)
-        .accessibilityAction(.default) { onOpen(tab) }
+        .accessibilityAction(.default) { openGridCard(tab) }
         .accessibilityAction(named: Text("kept.close_page")) { closeByHand(tab) }
         .accessibilityHidden(spacesDrawer?.isOpen == true)
-        .task { for page in tab.pages { await pages.loadShot(of: page) } }
+        .task(id: tab.shownPages.map(\.id)) { for page in tab.shownPages { await pages.loadShot(of: page) } }
         // A cell the scroll leaves behind lets go of its picture, the way the
         // deck's cards far from the focus do (see `pages.dropShot`): the store
         // keeps it only when the page is the active one, lives in a web view or
@@ -1053,6 +1095,10 @@ struct OpenPagesOverview: View {
             guard TabLayout.stored(in: AppServices.preferences) == .grid else { return }
             for page in tab.pages { pages.dropShot(of: page) }
         }
+    }
+
+    private func openGridCard(_ tab: OpenTab) {
+        if tab.group != nil { openGroup(tab) } else { onOpen(tab) }
     }
 
     /// How far a grid card has been swiped, positive to the right.
@@ -1185,6 +1231,8 @@ struct OpenPagesOverview: View {
     private static let gridTopPadding: CGFloat = 68
     /// A grid card's corner on screen.
     static let gridCorner: CGFloat = 16
+    /// How far a group's hand is open in the grid: within the gap between the columns.
+    static let gridFanSpread: CGFloat = 1
 
     /// One finger, one decision: sideways moves the deck, up lifts the card
     /// under the finger. Both follow the finger exactly and hand its speed on.
@@ -1195,7 +1243,7 @@ struct OpenPagesOverview: View {
             }
             .onChanged { value in
                 // Two fingers have the cards.
-                guard !touch.hadTwoFingers, pinchPhase == .idle else { return }
+                guard !touch.hadTwoFingers, pinchPhase == .idle, groupFlight == nil else { return }
                 // Once the drawer moves, the swipe is the drawer's: a flick's
                 // settle must not carry the deck on, and the pull's own first
                 // points must not page the deck behind an already moving card.
@@ -1542,6 +1590,60 @@ struct OpenPagesOverview: View {
     /// the choice the browser's Pin offers.
     @ViewBuilder
     private func menu(for tab: OpenTab) -> some View {
+        if let group = tab.group {
+            groupMenu(for: tab, group: group)
+        } else {
+            tabMenu(for: tab)
+        }
+    }
+
+    private func groupMenu(for tab: OpenTab, group: OpenTabGroup) -> some View {
+        Group {
+            Button {
+                newGroupName = group.name
+                renamedGroup = group
+            } label: {
+                Label("group.rename", systemImage: "pencil")
+            }
+            Button { ungroup(tab) } label: {
+                Label("group.ungroup", systemImage: "rectangle.stack.badge.minus")
+            }
+            Divider()
+            Button(role: .destructive) { closeByHand(tab) } label: {
+                Label("group.close", systemImage: "xmark")
+            }
+        }
+    }
+
+    /// The one entry a tab has for groups: into one, or out of its own.
+    @ViewBuilder
+    private func groupEntry(for tab: OpenTab) -> some View {
+        if tab.groupID != nil {
+            Button { removeFromGroup(tab) } label: {
+                Label("group.remove", systemImage: "rectangle.stack.badge.minus")
+            }
+        } else {
+            Menu {
+                Button { addToNewGroup(tab) } label: {
+                    Label("group.new", systemImage: "plus")
+                }
+                Section {
+                    ForEach(visibleTabs.reversed().filter { $0.group != nil }) { card in
+                        Button { add(tab, to: card) } label: {
+                            Text(verbatim: card.group?.name ?? "")
+                            // Groups often share a name; their tabs tell them apart.
+                            Text(verbatim: card.members.reversed().map(\.cardTitle).joined(separator: ", "))
+                        }
+                    }
+                }
+            } label: {
+                Label("group.add_to", systemImage: "rectangle.stack.badge.plus")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func tabMenu(for tab: OpenTab) -> some View {
         let page = tab.page(pages.activeID) ?? tab.primary
         if let url = page.url {
             // A locked private card gives nothing away, its address included.
@@ -1614,6 +1716,8 @@ struct OpenPagesOverview: View {
 
         Divider()
 
+        groupEntry(for: tab)
+
         if pages.offersKeepOpen(for: tab) {
             Toggle(isOn: Binding(
                 get: { tab.staysOpen },
@@ -1659,7 +1763,8 @@ struct OpenPagesOverview: View {
         let target = focusAfterClosing(index, count: cards.count)
         withAnimation(.spring(duration: 0.34, bounce: 0)) {
             _ = pages.closeTab(tab.id)
-            focus = target
+            // The group's last tab takes the group with it.
+            if groupID != nil, shownGroup == nil { showTopLevel() } else { focus = target }
             if liftedID == tab.id {
                 liftedID = nil
                 lift = 0
@@ -1667,6 +1772,217 @@ struct OpenPagesOverview: View {
             }
         }
     }
+
+    // MARK: - Groups
+
+    /// The group's tabs leave its card and take their places as a deck of
+    /// their own.
+    private func openGroup(_ card: OpenTab) {
+        guard groupFlight == nil, pinchPhase == .idle, let group = card.group else { return }
+        let inner = pages.cards(in: group.id)
+        let rest = CGFloat(inner.firstIndex { $0.contains(pages.activeID) } ?? max(0, inner.count - 1))
+        changeLevel(
+            to: group.id, order: inner.map(\.id), focus: rest,
+            flight: TabGroupFlight(
+                groupID: group.id, outer: visibleTabs, outerFocus: focus, inner: inner, innerFocus: rest
+            )
+        )
+    }
+
+    /// Back to the deck the group is a card in, on that card.
+    private func closeGroup() {
+        guard pinchPhase == .idle, let group = shownGroup else { return }
+        finishGroupFlight()
+        let outer = pages.cards()
+        let place = CGFloat(outer.firstIndex { $0.id == group.id } ?? max(0, outer.count - 1))
+        changeLevel(
+            to: nil, order: outer.map(\.id), focus: place,
+            flight: TabGroupFlight(
+                groupID: group.id, outer: outer, outerFocus: place, inner: visibleTabs, innerFocus: focus
+            )
+        )
+    }
+
+    private func changeLevel(to id: String?, order cards: [String], focus rest: CGFloat, flight: TabGroupFlight) {
+        restDeckAtOnce()
+        leftGroupID = id == nil ? flight.groupID : nil
+        guard layout == .appSwitcher, !reduceMotion else {
+            withAnimation(.easeInOut(duration: 0.22)) {
+                groupID = id
+                order = cards
+                focus = rest
+            }
+            return
+        }
+        let opens = id != nil
+        var cut = Transaction()
+        cut.disablesAnimations = true
+        withTransaction(cut) {
+            groupFlight = flight
+            groupProgress = opens ? 0 : 1
+            order = cards
+            focus = rest
+        }
+        withAnimation(.easeOut(duration: 0.2)) { groupID = id }
+        // The cards are on screen where they were first, and go from there.
+        DispatchQueue.main.async {
+            guard groupFlight != nil else { return }
+            withAnimation(
+                opens ? TabGroupFlight.opening : TabGroupFlight.closing,
+                completionCriteria: .logicallyComplete
+            ) {
+                groupProgress = opens ? 1 : 0
+            } completion: {
+                // Not a later flight's: that one ends somewhere else.
+                if groupProgress == (opens ? 1 : 0) { finishGroupFlight() }
+            }
+        }
+    }
+
+    /// The deck itself takes over from the cards that flew into it.
+    private func finishGroupFlight() {
+        guard groupFlight != nil else { return }
+        var cut = Transaction()
+        cut.disablesAnimations = true
+        withTransaction(cut) { groupFlight = nil }
+    }
+
+    /// A card half lifted has no place in the other level.
+    private func restDeckAtOnce() {
+        dragAxis = nil
+        dragStartFocus = nil
+        liftedID = nil
+        lift = 0
+        gap = 0
+    }
+
+    private func showTopLevel() {
+        groupID = nil
+        order = pages.cards().map(\.id).filter { $0 != excludedCardID }
+        focus = CGFloat(max(0, visibleTabs.count - 1))
+    }
+
+    private func flyingCards(_ flight: TabGroupFlight, deck: PageDeckGeometry) -> some View {
+        let outerDeck = PageDeckGeometry(
+            screen: deck.screen, count: CGFloat(flight.outer.count), topInset: deck.topInset
+        )
+        let innerDeck = PageDeckGeometry(
+            screen: deck.screen, count: CGFloat(flight.inner.count), topInset: deck.topInset
+        )
+        let place = flight.place
+        let hand = outerDeck.frame(index: place, focus: flight.outerFocus)
+        let handOffset = place - flight.outerFocus
+        return ZStack {
+            ForEach(Array(flight.outer.enumerated()), id: \.element.id) { index, tab in
+                if tab.id != flight.groupID {
+                    flyingCard(
+                        tab, size: deck.cardSize, offset: CGFloat(index) - flight.outerFocus,
+                        isFrontCard: index == flight.outer.count - 1, reveal: 1
+                    )
+                    .modifier(DeckCardPlacement(
+                        deck: outerDeck, index: CGFloat(index), focus: flight.outerFocus,
+                        reveal: 1 - groupProgress, lift: 0, expansion: 0, count: outerDeck.count, opening: place
+                    ))
+                    .opacity(1 - Double(groupProgress))
+                    // Those that lie on the group's card go on lying on it.
+                    .zIndex(CGFloat(index) < place ? Double(index) : Double(index + flight.inner.count))
+                }
+            }
+            ForEach(Array(flight.inner.enumerated()), id: \.element.id) { index, tab in
+                let behind = flight.behind(index)
+                let rest = CGFloat(index) - flight.innerFocus
+                let start = handOffset - behind * TabGroupFan.depth
+                flyingCard(
+                    tab, size: deck.cardSize, offset: start + (rest - start) * groupProgress,
+                    isFrontCard: index == flight.inner.count - 1, reveal: 2 * groupProgress - 1
+                )
+                .modifier(TabGroupFlightPlacement(
+                    hand: hand, behind: behind, spread: TabGroupFan.spread(at: handOffset),
+                    rest: innerDeck.frame(index: CGFloat(index), focus: flight.innerFocus),
+                    cardSize: deck.cardSize, progress: groupProgress
+                ))
+                .zIndex(Double(place) + Double(index))
+            }
+            // The names change places: the group's goes in the first half of
+            // the way in, its tabs' come in the second.
+            if let card = flight.outer.first(where: { $0.id == flight.groupID }) {
+                Color.clear
+                    .frame(width: deck.cardSize.width, height: deck.cardSize.height)
+                    .overlay(alignment: .topLeading) {
+                        OpenPageHeader(
+                            tab: card, cardWidth: deck.cardSize.width,
+                            isFrontCard: flight.outer.last?.id == card.id, offset: handOffset,
+                            reveal: 1 - 2 * groupProgress
+                        )
+                    }
+                    .scaleEffect(hand.width / max(deck.cardSize.width, 1))
+                    .position(x: hand.midX, y: hand.midY)
+                    .zIndex(Double(flight.outer.count + flight.inner.count))
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func flyingCard(
+        _ tab: OpenTab, size: CGSize, offset: CGFloat, isFrontCard: Bool, reveal: CGFloat
+    ) -> some View {
+        OpenPageCard(
+            tab: tab, store: pages, isCurrent: false, hidesPicture: false, isFrontCard: isFrontCard,
+            size: size, offset: offset, reveal: reveal, isExpanding: false, expansion: 0,
+            splitLayout: splitLayout, onOpen: {}, onClose: {}
+        ) { EmptyView() }
+    }
+
+    /// The card stays where it is and is a group's from now on.
+    private func addToNewGroup(_ tab: OpenTab) {
+        AppServices.haptics.selectionChanged()
+        var cut = Transaction()
+        cut.disablesAnimations = true
+        withTransaction(cut) {
+            settleOrder()
+            let group = pages.makeGroup(with: tab)
+            if let index = order.firstIndex(of: tab.id) { order[index] = group.id }
+        }
+    }
+
+    /// The card goes into the group's, and the deck closes its gap.
+    private func add(_ tab: OpenTab, to card: OpenTab) {
+        AppServices.haptics.selectionChanged()
+        leaveDeck(tab) { pages.add(tab, toGroup: card.id) }
+    }
+
+    private func removeFromGroup(_ tab: OpenTab) {
+        AppServices.haptics.selectionChanged()
+        leaveDeck(tab) { pages.removeFromGroup(tab) }
+    }
+
+    /// A card leaves this level without closing.
+    private func leaveDeck(_ tab: OpenTab, _ change: () -> Void) {
+        let cards = visibleTabs
+        guard let index = cards.firstIndex(where: { $0.id == tab.id }) else { return }
+        let target = focusAfterClosing(index, count: cards.count)
+        withAnimation(.spring(duration: 0.34, bounce: 0)) {
+            change()
+            if groupID != nil, shownGroup == nil { showTopLevel() } else { focus = target }
+        }
+    }
+
+    /// The group's tabs take its card's place in the deck.
+    private func ungroup(_ card: OpenTab) {
+        AppServices.haptics.selectionChanged()
+        withAnimation(.spring(duration: 0.34, bounce: 0)) {
+            settleOrder()
+            if let index = order.firstIndex(of: card.id) {
+                order.replaceSubrange(index...index, with: card.members.map(\.id))
+                focus = CGFloat(index + card.members.count - 1)
+            }
+            pages.ungroup(card.id)
+        }
+    }
+
+    /// Cards that joined while the deck was up get their place in the order.
+    private func settleOrder() { order = visibleTabs.map(\.id) }
 
     private func focusAfterClosing(_ index: Int, count: Int) -> CGFloat {
         var target = focus.rounded()
@@ -1754,8 +2070,8 @@ private struct OpenPageCard<Menu: View>: View {
         RoundedRectangle(cornerRadius: PageDeckGeometry.cornerRadius, style: .continuous)
     }
 
-    /// The card's first page, which carries its icon and (alone) its name.
-    private var page: OpenPage { tab.primary }
+    /// The tab the card shows, a group's front one.
+    private var face: OpenTab { tab.face }
 
     /// Near enough the deck's focus to hold its picture.
     private var isNear: Bool {
@@ -1764,9 +2080,9 @@ private struct OpenPageCard<Menu: View>: View {
 
     var body: some View {
         Group {
-            if tab.isSplit, let split = tab.split {
+            if let split = face.split {
                 SplitCardContent(
-                    tab: tab,
+                    tab: face,
                     store: store,
                     split: split,
                     layout: splitLayout,
@@ -1774,10 +2090,10 @@ private struct OpenPageCard<Menu: View>: View {
                     expansion: expansion,
                     loadsPictures: false
                 )
-            } else if page.model.isPrivate {
+            } else if face.primary.model.isPrivate {
                 PrivatePageCover()
             } else {
-                OpenPageShot(page: page, store: store)
+                OpenPageShot(page: face.primary, store: store)
             }
         }
             .frame(width: size.width, height: size.height)
@@ -1789,7 +2105,7 @@ private struct OpenPageCard<Menu: View>: View {
             }
             // A split cuts itself out, since it grows past the card's bounds.
             .clipShape(CardOutline(
-                radius: PageDeckGeometry.cornerRadius, expansion: expansion, open: tab.isSplit
+                radius: PageDeckGeometry.cornerRadius, expansion: expansion, open: face.isSplit
             ))
             // Dark: the shadow is lost on the background, so a faint light rim
             // draws each card's edge over the one below.
@@ -1811,13 +2127,23 @@ private struct OpenPageCard<Menu: View>: View {
                     tab: tab, cardWidth: size.width, isFrontCard: isFrontCard, offset: offset,
                     // A split's card grows up over its own name, so the name
                     // is gone before it would lie on the page.
-                    reveal: tab.isSplit && isExpanding ? reveal - 3 : reveal
+                    reveal: face.isSplit && isExpanding ? reveal - 3 : reveal
                 )
             }
             .contentShape(shape)
             .contentShape(.contextMenuPreview, shape)
             .onTapGesture(perform: onOpen)
             .contextMenu { menu() }
+            .background {
+                if tab.group != nil {
+                    TabGroupFan(
+                        tab: tab, store: store, splitLayout: splitLayout, corner: PageDeckGeometry.cornerRadius,
+                        offset: offset, spread: TabGroupFan.spread(at: offset)
+                    )
+                    // Under a card grown into its page nothing may stick out.
+                    .opacity(1 - Double(expansion))
+                }
+            }
             .accessibilityElement(children: .contain)
             .accessibilityLabel(isCurrent ? Text(verbatim: "\(tab.cardTitle), \(String(localized: "kept.current_page"))") : Text(verbatim: tab.cardTitle))
             .accessibilityValue(tab.staysOpen ? Text("kept.kept_open") : Text(verbatim: ""))
@@ -1825,17 +2151,23 @@ private struct OpenPageCard<Menu: View>: View {
             .accessibilityAction(.default, onOpen)
             .accessibilityAction(named: Text("kept.close_page")) { onClose() }
             .accessibilityHidden(hidesPicture || spacesDrawer?.isOpen == true)
-            .task(id: isNear) {
+            .task(id: NearCard(isNear: isNear, pageIDs: tab.shownPages.map(\.id))) {
                 if isNear {
-                    for page in tab.pages { await store.loadShot(of: page) }
+                    for page in tab.shownPages { await store.loadShot(of: page) }
                 } else {
                     // Cancelled when the card comes back before the deck has settled.
                     try? await Task.sleep(for: pictureDropDelay)
                     guard !Task.isCancelled else { return }
-                    for page in tab.pages { store.dropShot(of: page) }
+                    for page in tab.shownPages { store.dropShot(of: page) }
                 }
             }
     }
+}
+
+/// What a card's pictures depend on: a group shows other tabs once it changes.
+private struct NearCard: Equatable {
+    let isNear: Bool
+    let pageIDs: [String]
 }
 
 extension OpenPage {
@@ -1850,6 +2182,7 @@ extension OpenTab {
     /// A split's two names, a private one's kept to itself; one name when
     /// there is nothing to tell.
     var cardTitle: String {
+        if let group { return "\(group.name) · \(members.count)" }
         guard isSplit, !pages.allSatisfy(\.model.isPrivate) else { return primary.cardTitle }
         return pages.map { $0.cardTitle }.joined(separator: " · ")
     }
@@ -1896,7 +2229,12 @@ struct OpenPageHeader: View {
 
     @ViewBuilder
     private var icon: some View {
-        if page.model.isPrivate {
+        if tab.group != nil {
+            Image(systemName: "rectangle.stack.fill")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Color.primary)
+                .frame(width: iconSide, height: iconSide)
+        } else if page.model.isPrivate {
             Image("incognito")
                 .resizable()
                 .scaledToFit()
@@ -1969,7 +2307,12 @@ struct GridPageLabel: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            if page.model.isPrivate {
+            if tab.group != nil {
+                Image(systemName: "rectangle.stack.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Color.primary)
+                    .frame(width: 14, height: 13)
+            } else if page.model.isPrivate {
                 KeptOpenGroup(staysOpen: tab.staysOpen, iconSide: 13) {
                     Image("incognito")
                         .resizable()

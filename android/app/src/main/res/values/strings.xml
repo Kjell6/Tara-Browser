@@ -312,6 +312,13 @@
     <string name="kept_pin_to_space">Pin to space</string>
     <string name="kept_save_to_space">Save to space</string>
     <string name="kept_close_page">Close tab</string>
+    <string name="group_add_to">Add to group</string>
+    <string name="group_new">New Group</string>
+    <string name="group_remove">Remove from group</string>
+    <string name="group_rename">Rename group</string>
+    <string name="group_name">Name</string>
+    <string name="group_ungroup">Ungroup</string>
+    <string name="group_close">Close group</string>
     <string name="kept_current_page">Current page</string>
     <string name="browser_copy_link">Copy Link</string>
     <string name="browser_copied">Copied</string>
