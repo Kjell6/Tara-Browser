@@ -594,6 +594,29 @@ final class ContentBlockingTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "[old]")
     }
 
+    func testTheCompiledListsManifestComesBackAsWrittenAndGoesWhenThereIsNone() {
+        let file = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)
+            .appendingPathComponent("compiled.json")
+        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        let manifest = CompiledListsManifest(
+            inputs: ["1@2", "easylist 3@4 -"], ruleLists: ["easylist": ["zsync-easylist-a-p0", "zsync-easylist-b-p1"]],
+            cosmetic: "zsync-cosmetic-c", cosmeticSources: ["easylist"], runtimeScript: "run()"
+        )
+        CompiledListsManifest.replace(file, with: manifest)
+        XCTAssertEqual(CompiledListsManifest.load(from: file), manifest)
+        CompiledListsManifest.replace(file, with: nil)
+        XCTAssertNil(CompiledListsManifest.load(from: file))
+    }
+
+    /// The element rules are named by a hash of their JSON: with its keys in
+    /// another order on every launch, WebKit compiled them again each time.
+    func testElementRulesReadTheSameEveryTime() {
+        let json = CosmeticFilters.parse(["news.example##.ad\n##.banner\n"]).contentRuleListJSON()
+        XCTAssertTrue(json.hasPrefix(#"[{"action":{"selector":"#), json)
+        XCTAssertTrue(json.contains(#""trigger":{"if-domain":["*news.example"],"url-filter":".*"}"#), json)
+    }
+
     func testOriginalPageTurnsEverythingOff() {
         let blocker = ContentBlocker(preferences: MemoryPreferences())
         let configuration = blocker.configuration(host: "news.example", original: true)

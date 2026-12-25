@@ -320,8 +320,6 @@
     <string name="kept_kept_open">Kept open</string>
     <string name="kept_empty_title">No open pages</string>
     <string name="kept_empty_message">Tap + to open a page.</string>
-    <string name="kept_pin_to_space">Pin to space</string>
-    <string name="kept_save_to_space">Save to space</string>
     <string name="kept_close_page">Close tab</string>
     <string name="kept_current_page">Current page</string>
     <string name="browser_copy_link">Copy Link</string>
@@ -379,6 +377,7 @@
     <string name="home_screen_opens_in_tab">Opens in the browser</string>
     <string name="web_app_return">Back to the app</string>
     <string name="web_app_open_in_browser">Open in Browser</string>
+    <string name="bookmark_short">Bookmark</string>
     <string name="browser_pin_short">Pin</string>
     <string name="browser_save_short">Save</string>
 

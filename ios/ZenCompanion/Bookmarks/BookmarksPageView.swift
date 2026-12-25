@@ -201,19 +201,25 @@ struct BookmarksPageView: View {
     /// One level of the tree. An open folder becomes a card holding its row
     /// and its contents.
     private func nodes(_ list: [BookmarkNode], parent: String?, level: Int) -> AnyView {
-        AnyView(
-            ForEach(Array(list.enumerated()), id: \.element.id) { index, node in
-                let row = row(for: node, parent: parent, index: index, level: level)
-                // A folder is the same view open or closed, so its row is not
-                // swapped (and cross-faded) for a new one when it toggles.
-                if row.isFolder {
-                    folderCard(node, row: row, level: level)
-                } else {
-                    rowWithGaps(row)
-                }
+        let rows = ForEach(Array(list.enumerated()), id: \.element.id) { index, node in
+            let row = row(for: node, parent: parent, index: index, level: level)
+            // A folder is the same view open or closed, so its row is not
+            // swapped (and cross-faded) for a new one when it toggles.
+            if row.isFolder {
+                folderCard(node, row: row, level: level)
+            } else {
+                rowWithGaps(row)
             }
-        )
+        }
+        // An imported folder can hold thousands of pages: only the rows near
+        // the screen are built. Short lists stay whole, so every row is there
+        // for a folder's opening motion.
+        return list.count > Self.wholeListLimit
+            ? AnyView(LazyVStack(alignment: .leading, spacing: 0) { rows })
+            : AnyView(rows)
     }
+
+    private static let wholeListLimit = 80
 
     /// A folder's row and, while it is open, its contents on a card. The card
     /// is only drawn behind the row: it reaches above it and steps in at the

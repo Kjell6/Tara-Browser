@@ -356,10 +356,10 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
     }
     /** The short line after tabs arrived from another device. */
     var sendHint by remember { mutableStateOf<de.kjell.zencompanion.ui.sendtab.SendTabHint?>(null) }
-    // The open pages, observed rather than read off the flow: the cold start
-    // asks whether any are open, and a page that arrives later must not be
-    // able to change where the app launches.
-    val openPages by pages.store.pages.collectAsState()
+    // Whether pages are open is asked once, for the launch: a page that arrives
+    // later must not be able to change where the app starts. Not observed, or
+    // every tab switch and page load would compose the whole app again.
+    val opensWithPages = remember { pages.store.pages.value.isNotEmpty() }
     val incomingLink by viewModel.incomingLink.collectAsState()
     val widgetLink by viewModel.widgetLink.collectAsState()
     // "Open app to" is where the app already is on the first frame, instead of
@@ -383,7 +383,7 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
     // overview of the open pages.
     val drawer = rememberSpacesDrawerState(
         initiallyOpen = !launchIntoSearch && !launchIntoLastPage &&
-            (openPages.isEmpty() || launchIntoSpaces),
+            (!opensWithPages || launchIntoSpaces),
     )
 
     // A preview from the spaces or from a long-pressed link: whether its card
@@ -578,7 +578,7 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
                 LaunchDestination.SEARCH -> if (pages.active == null) openBrowser(null, null)
                 // The tab switcher is where the browser starts already. Only
                 // saved spaces, changed in the onboarding, are open over it.
-                LaunchDestination.TABS -> if (openPages.isNotEmpty() && drawer.isOpen) drawer.close()
+                LaunchDestination.TABS -> if (pages.store.pages.value.isNotEmpty() && drawer.isOpen) drawer.close()
                 // The page on screen when the app last left; the tab switcher
                 // when nothing stayed. The browser opened onto it already.
                 LaunchDestination.LAST_TAB -> {
@@ -939,7 +939,7 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
                                 val start = android.os.SystemClock.elapsedRealtime()
                                 while (android.os.SystemClock.elapsedRealtime() - start < 1500) {
                                     val state = opener.viewModel.state.value
-                                    if (state.pageError != null || (!state.isLoading && state.progress > 0.7f)) break
+                                    if (state.pageError != null || (!state.isLoading && opener.viewModel.progress.value > 0.7f)) break
                                     delay(16)
                                 }
                                 if (pages.peek !== cover) return@launch
@@ -1208,7 +1208,7 @@ private suspend fun carryReadingSpot(
     while (android.os.SystemClock.elapsedRealtime() - start < 8000) {
         val state = page.viewModel.state.value
         if (state.pageError != null) return
-        if (page.webView != null && !state.isLoading && state.progress > 0.7f) {
+        if (page.webView != null && !state.isLoading && page.viewModel.progress.value > 0.7f) {
             ready = true
             break
         }

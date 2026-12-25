@@ -356,7 +356,7 @@ final class SplitViewUITests: XCTestCase {
         let close = app.buttons["Close tab"].firstMatch
         XCTAssertTrue(close.waitForExistence(timeout: 5), app.debugDescription)
         attach("split-card-menu")
-        for label in ["Share", "Pin to Space", "Save to Space", "Add to Bookmarks", "Send to Device"] {
+        for label in ["Share", "Pin", "Save", "Bookmark", "Send to Device"] {
             XCTAssertFalse(app.buttons[label].exists, label)
         }
         close.tap()

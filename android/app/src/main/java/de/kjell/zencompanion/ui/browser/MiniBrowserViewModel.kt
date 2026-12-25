@@ -37,6 +37,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -190,7 +191,6 @@ class MiniBrowserViewModel(
         val currentUrl: String = "",
         val currentTitle: String = "",
         val isLoading: Boolean = false,
-        val progress: Float = 0f,
         val canGoBack: Boolean = false,
         val canGoForward: Boolean = false,
         val siteThemeColor: Color? = null,
@@ -246,8 +246,6 @@ class MiniBrowserViewModel(
         val suggestions: List<String> = emptyList(),
         /** What the panel draws: the history first, then the phrases. */
         val suggestionRows: List<AddressSuggestion> = emptyList(),
-        /** Ads and trackers blocked on the current page. */
-        val blockedCount: Int = 0,
         /** The page was reloaded once with nothing blocked. */
         val showingOriginal: Boolean = false,
         /** The site's own blocking switches, as a page inside the open menu. */
@@ -275,6 +273,18 @@ class MiniBrowserViewModel(
         ),
     )
     val state: StateFlow<State> = _state
+
+    /**
+     * How far the page has loaded, 0 to 1. Beside [state], not in it: this
+     * changes dozens of times per load, and everything that reads [state] (the
+     * whole browser screen) would be composed again each time.
+     */
+    private val _progress = MutableStateFlow(0f)
+    val progress: StateFlow<Float> = _progress.asStateFlow()
+
+    /** Ads and trackers blocked on the current page. Beside [state] like [progress]. */
+    private val _blockedCount = MutableStateFlow(0)
+    val blockedCount: StateFlow<Int> = _blockedCount.asStateFlow()
 
     private var pinBannerJob: Job? = null
     private var noticeJob: Job? = null
@@ -570,7 +580,7 @@ class MiniBrowserViewModel(
     }
 
     fun onProgressChange(progress: Float) {
-        _state.update { it.copy(progress = progress) }
+        _progress.value = progress
     }
 
     /**
@@ -587,7 +597,8 @@ class MiniBrowserViewModel(
      * a failed navigation gets no `onPageFinished` on some WebView versions.
      */
     private fun clearLoading() {
-        _state.update { it.copy(isLoading = false, progress = 0f) }
+        _state.update { it.copy(isLoading = false) }
+        _progress.value = 0f
     }
 
     fun onCanGoBackChange(canGoBack: Boolean) {
@@ -1080,7 +1091,7 @@ class MiniBrowserViewModel(
     // MARK: - Content blocking
 
     fun onBlockedCountChange(count: Int) {
-        _state.update { it.copy(blockedCount = count) }
+        _blockedCount.value = count
     }
 
     /** The screen reloads the page right after this; the card follows the page. */

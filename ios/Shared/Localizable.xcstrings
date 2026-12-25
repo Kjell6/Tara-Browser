@@ -600,6 +600,16 @@
         }
       }
     },
+    "bookmark.short": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bookmark"
+          }
+        }
+      }
+    },
     "bookmark.add_to": {
       "localizations": {
         "en": {
@@ -5393,26 +5403,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kept open"
-          }
-        }
-      }
-    },
-    "kept.pin_to_space": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pin to space"
-          }
-        }
-      }
-    },
-    "kept.save_to_space": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Save to space"
           }
         }
       }

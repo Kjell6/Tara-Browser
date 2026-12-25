@@ -741,13 +741,15 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
 
         progressObservation = webView.observe(\.estimatedProgress, options: [.new]) { [weak self] wv, _ in
             DispatchQueue.main.async {
-                self?.model?.estimatedProgress = wv.estimatedProgress
+                guard let model = self?.model, model.estimatedProgress != wv.estimatedProgress else { return }
+                model.estimatedProgress = wv.estimatedProgress
             }
         }
 
         loadingObservation = webView.observe(\.isLoading, options: [.new]) { [weak self] wv, _ in
             DispatchQueue.main.async {
-                self?.model?.isLoading = wv.isLoading
+                guard let model = self?.model, model.isLoading != wv.isLoading else { return }
+                model.isLoading = wv.isLoading
             }
         }
 
@@ -774,13 +776,15 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
 
         backObservation = webView.observe(\.canGoBack, options: [.new]) { [weak self] wv, _ in
             DispatchQueue.main.async {
-                self?.model?.canGoBack = wv.canGoBack
+                guard let model = self?.model, model.canGoBack != wv.canGoBack else { return }
+                model.canGoBack = wv.canGoBack
             }
         }
 
         forwardObservation = webView.observe(\.canGoForward, options: [.new]) { [weak self] wv, _ in
             DispatchQueue.main.async {
-                self?.model?.canGoForward = wv.canGoForward
+                guard let model = self?.model, model.canGoForward != wv.canGoForward else { return }
+                model.canGoForward = wv.canGoForward
             }
         }
 

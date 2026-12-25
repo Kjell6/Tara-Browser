@@ -155,7 +155,16 @@ enum BookmarksSyncService {
     private static func readCacheFile() -> [BookmarkNode]? {
         cacheLock.lock()
         defer { cacheLock.unlock() }
-        guard let data = try? Data(contentsOf: cacheURL),
+        let url = cacheURL
+        return decodedCache.value(of: url) { decodeCacheFile(at: url) }
+    }
+
+    /// The decoded cache file: every address change of every open page asks
+    /// whether it is bookmarked. Guarded by `cacheLock`.
+    private static let decodedCache = FileValueCache<[BookmarkNode]>()
+
+    private static func decodeCacheFile(at url: URL) -> [BookmarkNode]? {
+        guard let data = try? Data(contentsOf: url),
               let file = try? JSONDecoder().decode(CachedTree.self, from: data),
               file.version >= oldestCacheVersion,
               file.version <= cacheVersion
