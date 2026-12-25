@@ -5,6 +5,7 @@ import android.app.Application
 import android.content.Context
 import android.os.Bundle
 import android.util.Log
+import de.kjell.zencompanion.engine.Engine
 import de.kjell.zencompanion.util.moveOver
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -501,6 +502,7 @@ object ContentBlocking {
             _settings.value = settings
         }
         store?.save(settings)
+        Engine.blockingChanged(settings)
         if (regionalChanged) {
             val app = appContext
             val currentStore = store

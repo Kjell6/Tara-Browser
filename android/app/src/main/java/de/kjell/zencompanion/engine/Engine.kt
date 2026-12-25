@@ -12,7 +12,10 @@ import android.util.Base64
 import android.util.Log
 import android.view.ViewConfiguration
 import de.kjell.zencompanion.BuildConfig
+import de.kjell.zencompanion.data.BlockCategory
 import de.kjell.zencompanion.data.BrowserSettings
+import de.kjell.zencompanion.data.ContentBlocking as SiteBlocking
+import de.kjell.zencompanion.data.ContentBlockingSettings
 import de.kjell.zencompanion.data.SitePermissionChoice
 import de.kjell.zencompanion.data.foldedSiteHost
 import java.security.MessageDigest
@@ -36,6 +39,7 @@ import org.mozilla.geckoview.GeckoRuntime
 import org.mozilla.geckoview.GeckoRuntimeSettings
 import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.OrientationController
+import org.mozilla.geckoview.StorageController
 import org.mozilla.geckoview.engineContextId
 
 /**
@@ -105,8 +109,7 @@ object Engine {
                 ContentBlocking.Settings.Builder()
                     // The app has a blocker of its own, with its own switches.
                     .antiTracking(ContentBlocking.AntiTracking.NONE)
-                    // Logins set up on one site often read their cookie from another.
-                    .cookieBehavior(ContentBlocking.CookieBehavior.ACCEPT_ALL)
+                    .cookieBehavior(cookieBehavior(SiteBlocking.settings.value))
                     .safeBrowsing(ContentBlocking.SafeBrowsing.DEFAULT)
                     .build(),
             )
@@ -148,6 +151,7 @@ object Engine {
     private fun becameReady() {
         if (ready) return
         ready = true
+        sendCookieExceptions(SiteBlocking.settings.value)
         unsentCode.forEach(::sendCode)
         unsentCode.clear()
         while (waiting.isNotEmpty()) waiting.removeFirst().invoke()
@@ -293,6 +297,42 @@ object Engine {
     }
 
     // Website data
+
+    /**
+     * Another site inside a page gets cookies of its own there, as in Firefox,
+     * so it cannot follow the reader from site to site. That goes with "Block
+     * trackers", everywhere and for the sites where the reader turned it off:
+     * a sign-in that needs the shared cookies works again there.
+     */
+    private fun cookieBehavior(settings: ContentBlockingSettings) =
+        if (settings.isOn(BlockCategory.TRACKERS)) {
+            ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS
+        } else {
+            ContentBlocking.CookieBehavior.ACCEPT_ALL
+        }
+
+    /** Follows the blocking switches while the engine runs, for a page's next load. */
+    fun blockingChanged(settings: ContentBlockingSettings) {
+        val running = runtime ?: return
+        running.settings.contentBlocking.setCookieBehavior(cookieBehavior(settings))
+        if (ready) sendCookieExceptions(settings)
+    }
+
+    private fun sendCookieExceptions(settings: ContentBlockingSettings) {
+        val message = GeckoBundle().apply {
+            putStringArray("hosts", settings.offForSites[BlockCategory.TRACKERS].orEmpty().toTypedArray())
+        }
+        EventDispatcher.getInstance().dispatch("Tara:SharedCookies", message)
+    }
+
+    /** Everything websites left behind, in every page's jar. */
+    fun clearAll(context: Context) = whenReady(context) {
+        PageView.visitedLinks.clear()
+        // The engine's permissions go too, and the cookie exceptions are some.
+        runtime(context).storageController.clearData(StorageController.ClearFlags.ALL)
+            .accept({ sendCookieExceptions(SiteBlocking.settings.value) }, { Log.w(TAG, "Clearing failed", it) })
+        forgetCertificates()
+    }
 
     /** Cookies set at [since] or later go, and all storage of [newHosts] (see `clearRecentData`). */
     fun clearSince(context: Context, since: Long, newHosts: Set<String>) = whenReady(context) {

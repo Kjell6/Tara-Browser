@@ -394,6 +394,7 @@ function adopt(window) {
     ...Object.keys(PAGE_TRANSLATION),
   ]);
   watchWindows(window);
+  shareCookies(jarOf(window));
   // The page moved to another process: its place there starts out plain.
   window.addEventListener("DidChangeBrowserRemoteness", () => {
     publish(window);
@@ -557,6 +558,46 @@ function setNotifications({ host, choice }) {
   }
 }
 
+/** The engine's own exception for a site: what is inside its pages keeps the cookies it has elsewhere. */
+const SHARES_COOKIES = "trackingprotection";
+
+/** The hosts with that exception, `www.` left off. */
+let sharingHosts = [];
+
+/**
+ * Gives a jar its exceptions: the shared one, or a private page's own. They
+ * last until the app closes, so nothing about a private page is written down.
+ */
+function shareCookies(originAttributes) {
+  for (const host of sharingHosts) {
+    try {
+      const principal = Services.scriptSecurityManager.createContentPrincipal(
+        Services.io.newURI(`https://${host}`),
+        originAttributes
+      );
+      const { ALLOW_ACTION, EXPIRE_SESSION } = Services.perms;
+      Services.perms.addFromPrincipal(principal, SHARES_COOKIES, ALLOW_ACTION, EXPIRE_SESSION);
+    } catch (e) {
+      console.error("Tara:", host, e);
+    }
+  }
+}
+
+/** The jar a page was opened with. It is on the page's element before anything loads. */
+function jarOf(window) {
+  const id = browserOf(window)?.getAttribute("geckoViewSessionContextId");
+  return id ? { geckoViewSessionContextId: id } : {};
+}
+
+function setSharedCookies({ hosts }) {
+  sharingHosts = hosts || [];
+  Services.perms.removeByType(SHARES_COOKIES);
+  shareCookies({});
+  for (const window of Services.wm.getEnumerator("navigator:geckoview")) {
+    shareCookies(jarOf(window));
+  }
+}
+
 /** Hosts the reader chose to open over HTTP, until the app closes. */
 const plainHosts = new Set();
 const plainHost = host => host.toLowerCase().replace(/\.$/, "");
@@ -667,6 +708,7 @@ const COMMANDS = {
   },
   "Tara:AllowHttp": ({ host }) => void plainHosts.add(plainHost(host)),
   "Tara:Notifications": setNotifications,
+  "Tara:SharedCookies": setSharedCookies,
   "Tara:ClearSince": clearSince,
   "Tara:Cookies": cookiesFor,
   "Tara:AddCookies": addCookies,
