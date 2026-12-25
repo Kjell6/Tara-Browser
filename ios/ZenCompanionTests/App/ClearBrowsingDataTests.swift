@@ -243,6 +243,47 @@ final class ClearBrowsingDataTests: XCTestCase {
         XCTAssertEqual(after, [])
     }
 
+    func testTheNextLaunchFinishesAClearingTheAppDidNot() async throws {
+        let store = WKWebsiteDataStore.nonPersistent()
+        let vault = MemoryVault()
+        let agesFile = makeFile("cookie-ages.json"), pendingFile = makeFile("pending-clearing.json")
+        // Found by the very first launch: old.
+        await store.httpCookieStore.setCookie(try cookie("login", session: true))
+        let first = BrowserSessionCookies(store: store, vault: vault, ages: CookieAges(fileURL: agesFile))
+        await first.restore()
+        let web = StoragePage(store: store)
+        try await web.write(on: "fresh.example")
+        await store.httpCookieStore.setCookie(try cookie("new", session: true))
+        // The site refreshes the older sign-in within the period.
+        await store.httpCookieStore.setCookie(try cookie("login", "2", session: true))
+        await first.checkpointNow()
+
+        // The app ended with nothing but the request written down.
+        PendingClearing(since: Date().addingTimeInterval(-60), firstVisits: ["fresh.example": Date()])
+            .write(to: pendingFile)
+        let next = BrowserSessionCookies(
+            store: store, vault: vault, ages: CookieAges(fileURL: agesFile), pendingURL: pendingFile
+        )
+        await next.getReady()
+        XCTAssertTrue(next.isReady)
+        let left = await store.httpCookieStore.allCookies()
+        XCTAssertEqual(left.map(\.name), ["login"])
+        XCTAssertEqual(left.first?.value, "2")
+        let sites = await web.sites()
+        XCTAssertEqual(sites, [])
+        XCTAssertEqual(try SessionCookieArchive.decode(try XCTUnwrap(vault.data)).map(\.name), ["login"])
+        XCTAssertNil(PendingClearing.read(from: pendingFile))
+    }
+
+    func testAPendingClearingCoversTheOneBeforeIt() {
+        let early = date("2026-12-24T00:00:00Z"), late = date("2026-12-25T00:00:00Z")
+        let a = PendingClearing(since: late, firstVisits: ["a.example": late])
+        let b = PendingClearing(since: early, firstVisits: ["a.example": early, "b.example": late])
+        XCTAssertEqual(a.joined(with: b), PendingClearing(since: early, firstVisits: ["a.example": early, "b.example": late]))
+        XCTAssertNil(a.joined(with: PendingClearing(since: nil, firstVisits: [:])).since)
+        XCTAssertEqual(a.joined(with: nil), a)
+    }
+
     func testStorageGoesOnlyForSitesThatAreNewAndHoldNoOlderCookie() async throws {
         let store = WKWebsiteDataStore.nonPersistent()
         await store.httpCookieStore.setCookie(try cookie("login", host: "signedin.example"))

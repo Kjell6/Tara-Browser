@@ -167,7 +167,8 @@ final class BrowserSessionCookies: NSObject, WKHTTPCookieStoreObserver {
         let created = BrowserSessionCookies(
             store: .default(),
             vault: KeychainSessionCookieVault(),
-            ages: CookieAges(fileURL: CookieAges.defaultFileURL)
+            ages: CookieAges(fileURL: CookieAges.defaultFileURL),
+            pendingURL: PendingClearing.defaultFileURL
         )
         existing = created
         return created
@@ -200,6 +201,7 @@ final class BrowserSessionCookies: NSObject, WKHTTPCookieStoreObserver {
     let store: WKWebsiteDataStore
     private let vault: BrowserSessionCookieVault
     private var ages: CookieAges
+    private let pendingURL: URL?
     private var restoreTask: Task<Void, Never>?
     private var checkpointTask: Task<Void, Never>?
     private var scheduledCheckpoint: Task<Void, Never>?
@@ -216,15 +218,30 @@ final class BrowserSessionCookies: NSObject, WKHTTPCookieStoreObserver {
     /// What the vault holds as far as this run wrote it; nil when unknown.
     private var saved: Set<[String]>?
 
-    init(store: WKWebsiteDataStore, vault: BrowserSessionCookieVault, ages: CookieAges = CookieAges(fileURL: nil)) {
+    init(
+        store: WKWebsiteDataStore,
+        vault: BrowserSessionCookieVault,
+        ages: CookieAges = CookieAges(fileURL: nil),
+        pendingURL: URL? = nil
+    ) {
         self.store = store
         self.vault = vault
         self.ages = ages
+        self.pendingURL = pendingURL
     }
 
-    /// Whether the saved cookies are already in the store: a page waking after
-    /// the first one carries on without waiting.
-    var hasRestored: Bool { restored }
+    /// Whether the store holds what it should: a page waking after the first
+    /// one carries on without waiting.
+    var isReady: Bool { restored && !isClearing }
+
+    /// Restored and done clearing: a page that loads earlier would still send
+    /// the cleared cookies, and its site would set them again. A clearing that
+    /// takes too long does not keep the page.
+    func getReady() async {
+        await restore()
+        let limit = ContinuousClock.now + .seconds(5)
+        while isClearing, ContinuousClock.now < limit { try? await Task.sleep(for: .milliseconds(50)) }
+    }
 
     // MARK: - Restoring
 
@@ -264,6 +281,7 @@ final class BrowserSessionCookies: NSObject, WKHTTPCookieStoreObserver {
         }
         restored = true
         store.httpCookieStore.add(self)
+        if !isClearing, let pending = PendingClearing.read(from: pendingURL) { start(pending) }
     }
 
     // MARK: - Saving
@@ -342,16 +360,45 @@ final class BrowserSessionCookies: NSObject, WKHTTPCookieStoreObserver {
     /// Forgets the backup and empties the store with it. Safe before the
     /// first restore.
     func clear() async {
-        await clearing { [self] in
-            saved = nil
-            do {
-                try vault.delete()
-            } catch {
-                Self.log.error("Session cookie removal unavailable: \(String(describing: error), privacy: .public)")
+        await begin(PendingClearing(since: nil, firstVisits: [:])).value
+    }
+
+    /// Takes back what sites stored at `since` or later. A cookie from before
+    /// stays, also when its site has rewritten it since. Other storage does not
+    /// tell its age: it goes only for sites first opened in the period that
+    /// hold no older cookie. `firstVisits` names every host of the history.
+    func clear(since: Date, firstVisits: [String: Date]) async {
+        await begin(PendingClearing(since: since, firstVisits: firstVisits)).value
+        // Last and on their own: a large cache takes seconds, and nothing else
+        // may wait for it.
+        await Self.finishing { await store.removeData(ofTypes: Self.caches, modifiedSince: .distantPast) }
+    }
+
+    private func begin(_ clearing: PendingClearing) -> Task<Void, Never> {
+        clearing.joined(with: PendingClearing.read(from: pendingURL)).write(to: pendingURL)
+        return start(clearing)
+    }
+
+    @discardableResult
+    private func start(_ clearing: PendingClearing) -> Task<Void, Never> {
+        self.clearing { [self] in
+            if let since = clearing.since {
+                await removeNew(since: since, firstVisits: clearing.firstVisits)
+            } else {
+                await removeEverything()
             }
-            await store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
-            ages.removeAll()
         }
+    }
+
+    private func removeEverything() async {
+        saved = nil
+        do {
+            try vault.delete()
+        } catch {
+            Self.log.error("Session cookie removal unavailable: \(String(describing: error), privacy: .public)")
+        }
+        await store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
+        ages.removeAll()
     }
 
     private static let caches: Set<String> = [WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache]
@@ -372,49 +419,40 @@ final class BrowserSessionCookies: NSObject, WKHTTPCookieStoreObserver {
         }
     }
 
-    /// Takes back what sites stored at `since` or later. A cookie from before
-    /// stays, also when its site has rewritten it since. Other storage does not
-    /// tell its age: it goes only for sites first opened in the period that
-    /// hold no older cookie. `firstVisits` names every host of the history.
-    func clear(since: Date, firstVisits: [String: Date]) async {
+    private func removeNew(since: Date, firstVisits: [String: Date]) async {
         await restore()
-        await clearing { [self] in
-            let cookies = await store.httpCookieStore.allCookies()
-            // The last moment's cookies may not be written down yet. Without the
-            // saved ones back, their dates would be lost here.
-            if restored { ages.update(with: cookies) }
-            let new = cookies.filter { ages.isNew($0, since: since) }
-            let older = cookies.filter { !ages.isNew($0, since: since) }
-            // The backup first: should the app end halfway, it must not bring
-            // a cleared cookie back.
-            if restored { save(older) }
-            await store.httpCookieStore.remove(new)
+        let cookies = await store.httpCookieStore.allCookies()
+        // The last moment's cookies may not be written down yet. Without the
+        // saved ones back, their dates would be lost here.
+        if restored { ages.update(with: cookies) }
+        let new = cookies.filter { ages.isNew($0, since: since) }
+        let older = cookies.filter { !ages.isNew($0, since: since) }
+        // The backup first: should the app end halfway, it must not bring
+        // a cleared cookie back.
+        if restored { save(older) }
+        await store.httpCookieStore.remove(new)
 
-            // WebKit keeps one record per site, all its subdomains in it.
-            var sites = firstVisits.reduce(into: [String: Date]()) { sites, visit in
-                for site in Self.domains(of: visit.key) { sites[site] = min(sites[site] ?? visit.value, visit.value) }
-            }
-            let signedIn = Set(older.flatMap { Self.domains(of: $0.domain) })
-            var gone: [WKWebsiteDataRecord] = []
-            var found: [String: Date] = [:]
-            for record in await store.dataRecords(ofTypes: Self.storage) {
-                let site = record.displayName.lowercased()
-                if let known = ages.firstVisit(ofSite: site) { sites[site] = min(sites[site] ?? known, known) }
-                // Nothing tells when an unknown one began: it counts as old.
-                let first = sites[site] ?? .distantPast
-                found[site] = first
-                if first >= since, !signedIn.contains(site) { gone.append(record) }
-            }
-            // All of them until the storage is gone: should the app end before,
-            // the next clearing still knows which sites are new.
-            ages.rememberSites(found)
-            if !gone.isEmpty { await store.removeData(ofTypes: Self.storage, for: gone) }
-            for record in gone { found[record.displayName.lowercased()] = nil }
-            ages.rememberSites(found)
+        // WebKit keeps one record per site, all its subdomains in it.
+        var sites = firstVisits.reduce(into: [String: Date]()) { sites, visit in
+            for site in Self.domains(of: visit.key) { sites[site] = min(sites[site] ?? visit.value, visit.value) }
         }
-        // Last and on their own: a large cache takes seconds, and nothing else
-        // may wait for it.
-        await Self.finishing { await store.removeData(ofTypes: Self.caches, modifiedSince: .distantPast) }
+        let signedIn = Set(older.flatMap { Self.domains(of: $0.domain) })
+        var gone: [WKWebsiteDataRecord] = []
+        var found: [String: Date] = [:]
+        for record in await store.dataRecords(ofTypes: Self.storage) {
+            let site = record.displayName.lowercased()
+            if let known = ages.firstVisit(ofSite: site) { sites[site] = min(sites[site] ?? known, known) }
+            // Nothing tells when an unknown one began: it counts as old.
+            let first = sites[site] ?? .distantPast
+            found[site] = first
+            if first >= since, !signedIn.contains(site) { gone.append(record) }
+        }
+        // All of them until the storage is gone: should the app end before,
+        // the next clearing still knows which sites are new.
+        ages.rememberSites(found)
+        if !gone.isEmpty { await store.removeData(ofTypes: Self.storage, for: gone) }
+        for record in gone { found[record.displayName.lowercased()] = nil }
+        ages.rememberSites(found)
     }
 
     /// The host and every domain above it: "a.b.example" is in "b.example" and "example".
@@ -426,7 +464,7 @@ final class BrowserSessionCookies: NSObject, WKHTTPCookieStoreObserver {
     /// Runs one clearing after the other. No checkpoint runs in between, so an
     /// old sign-in cannot be written back; one follows at the end, so the
     /// backup holds what is left.
-    private func clearing(_ work: @escaping @MainActor () async -> Void) async {
+    private func clearing(_ work: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
         revision += 1
         clearings += 1
         scheduledCheckpoint?.cancel()
@@ -435,15 +473,35 @@ final class BrowserSessionCookies: NSObject, WKHTTPCookieStoreObserver {
         let task = Task { @MainActor [self] in
             await Self.finishing { [self] in
                 await previous?.value
-                if let restoreTask { await restoreTask.value }
-                if let checkpointTask { await checkpointTask.value }
-                await work()
+                await keepingWebKitAwake { [self] in
+                    if let restoreTask { await restoreTask.value }
+                    if let checkpointTask { await checkpointTask.value }
+                    await work()
+                }
                 clearings -= 1
+                if !isClearing, let pendingURL { try? FileManager.default.removeItem(at: pendingURL) }
                 await checkpointNow()
             }
         }
         lastClearing = task
-        await task.value
+        return task
+    }
+
+    /// With no page on screen iOS suspends WebKit's network process, and a
+    /// request for cookies may then wait until the next page loads. An empty
+    /// page behind everything else keeps the process running.
+    private func keepingWebKitAwake(_ work: () async -> Void) async {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = store
+        let page = WKWebView(frame: CGRect(x: 0, y: 0, width: 1, height: 1), configuration: configuration)
+        page.isUserInteractionEnabled = false
+        page.accessibilityElementsHidden = true
+        let window = UIApplication.shared.connectedScenes
+            .compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+        window?.insertSubview(page, at: 0)
+        page.loadHTMLString("", baseURL: nil)
+        await work()
+        page.removeFromSuperview()
     }
 }
 

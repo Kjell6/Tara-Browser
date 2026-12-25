@@ -83,24 +83,66 @@ struct CookieAges {
         guard let fileURL else { return }
         isUnsaved = true
         do {
-            try FileManager.default.createDirectory(
-                at: fileURL.deletingLastPathComponent(),
-                withIntermediateDirectories: true
-            )
-            try JSONEncoder().encode(updated)
-                .write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-            var values = URLResourceValues()
-            values.isExcludedFromBackup = true
-            var url = fileURL
-            try url.setResourceValues(values)
+            try Self.write(updated, to: fileURL)
             isUnsaved = false
         } catch {
             Self.log.error("Cookie ages not saved: \(String(describing: error), privacy: .public)")
         }
     }
 
+    /// On this phone only, and out of its backups.
+    fileprivate static func write(_ value: some Encodable, to fileURL: URL) throws {
+        try FileManager.default.createDirectory(
+            at: fileURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try JSONEncoder().encode(value)
+            .write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        var url = fileURL
+        try url.setResourceValues(values)
+    }
+
     static var defaultFileURL: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("cookie-ages.json")
+    }
+}
+
+/// A clearing that was asked for and has not finished: WebKit can take its
+/// time, and the history that knew the new sites is gone at once. The next
+/// launch makes up for one the app did not live to finish.
+struct PendingClearing: Codable, Equatable {
+    /// Nil for all time.
+    var since: Date?
+    var firstVisits: [String: Date]
+
+    /// One clearing that covers both.
+    func joined(with other: PendingClearing?) -> PendingClearing {
+        guard let other else { return self }
+        return PendingClearing(
+            since: since.flatMap { mine in other.since.map { min(mine, $0) } },
+            firstVisits: firstVisits.merging(other.firstVisits, uniquingKeysWith: min)
+        )
+    }
+
+    static func read(from fileURL: URL?) -> PendingClearing? {
+        fileURL.flatMap { try? Data(contentsOf: $0) }
+            .flatMap { try? JSONDecoder().decode(PendingClearing.self, from: $0) }
+    }
+
+    func write(to fileURL: URL?) {
+        guard let fileURL else { return }
+        do {
+            try CookieAges.write(self, to: fileURL)
+        } catch {
+            Logger(subsystem: "de.kjell.zencompanion", category: "browser")
+                .error("Pending clearing not saved: \(String(describing: error), privacy: .public)")
+        }
+    }
+
+    static var defaultFileURL: URL {
+        CookieAges.defaultFileURL.deletingLastPathComponent().appendingPathComponent("pending-clearing.json")
     }
 }
