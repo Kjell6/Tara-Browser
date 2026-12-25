@@ -431,10 +431,13 @@ final class MiniBrowserWebView: WKWebView {
             scrollView.contentInset.bottom = bottomClearance
             scrollView.verticalScrollIndicatorInsets.bottom = bottomClearance
             // Scrolling the last lines clear of an open bar would fold it again,
-            // so a page at its end moves up with it, on the spring of `barMotion`.
+            // so a page at its end moves up with it, timed like `barMotion`.
             if atEnd, growth > 0 {
-                UIView.animate(springDuration: 0.35, bounce: 0.14, options: .allowUserInteraction) {
-                    self.scrollView.contentOffset.y = endOffset + growth
+                let follow = { self.scrollView.contentOffset.y = endOffset + growth }
+                if UIAccessibility.isReduceMotionEnabled {
+                    UIView.animate(withDuration: 0.15, delay: 0, options: [.curveEaseOut, .allowUserInteraction], animations: follow)
+                } else {
+                    UIView.animate(springDuration: 0.35, bounce: 0.14, options: .allowUserInteraction, animations: follow)
                 }
             }
         }
