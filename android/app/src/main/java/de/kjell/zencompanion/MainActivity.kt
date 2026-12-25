@@ -300,7 +300,6 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
     var showSettings by rememberSaveable { mutableStateOf(false) }
     /** Settings open on the extensions: see [SettingsSheet]. */
     var settingsExtension by rememberSaveable { mutableStateOf<String?>(null) }
-    var showExtensions by remember { mutableStateOf(false) }
     var showSignIn by remember { mutableStateOf(false) }
     var showSignInHelp by remember { mutableStateOf(false) }
     val sessionNotice by viewModel.sessionNotice.collectAsState()
@@ -820,7 +819,10 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
                     settingsExtension = null
                     showSettings = true
                 },
-                onOpenExtensions = { showExtensions = true },
+                onManageExtensions = {
+                    settingsExtension = ""
+                    showSettings = true
+                },
                 zenArchive = zenArchive,
                 keptPageLifetime = preferences.keptPageLifetime,
                 onSetKeptPageLifetime = { viewModel.setKeptPageLifetime(it) },
@@ -1109,10 +1111,8 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
 
     // After Settings, so that a question stands over it.
     ExtensionOverlays(
-        showsList = showExtensions,
-        onHideList = { showExtensions = false },
         onManage = { id ->
-            settingsExtension = id.orEmpty()
+            settingsExtension = id
             showSettings = true
         },
     )
@@ -1120,7 +1120,6 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
     DisposableEffect(pages) {
         pages.onBrowserWanted = {
             showSettings = false
-            showExtensions = false
             pages.endPeek()
             drawer.showRequestedPage()
         }

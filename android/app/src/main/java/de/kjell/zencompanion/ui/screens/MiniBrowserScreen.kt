@@ -373,8 +373,8 @@ fun MiniBrowserScreen(
     onDismiss: () -> Unit,
     /** The deck's Settings button; nil on screens without a settings sheet. */
     onOpenSettings: (() -> Unit)? = null,
-    /** The page menu's Extensions row. */
-    onOpenExtensions: () -> Unit = {},
+    /** The page menu's Extensions page leads to their settings. */
+    onManageExtensions: () -> Unit = {},
     /** The Zen archive, its content handed to the history sheet; nil signed out. */
     zenArchive: (@Composable (onOpenUrl: (String) -> Unit) -> Unit)? = null,
     /** When unused tabs are archived, shown and changed at the archive's top. */
@@ -1345,7 +1345,7 @@ fun MiniBrowserScreen(
                     onShowOverview = ::fadeOverviewIn,
                     onReturnToOverview = ::returnToOverview,
                     onOpenDownloads = { downloadsVisible = true },
-                    onOpenExtensions = onOpenExtensions,
+                    onManageExtensions = onManageExtensions,
                     onLeave = ::leaveBrowser,
                 )
                 }
@@ -1893,7 +1893,7 @@ private fun BrowserPageScreen(
     onReturnToOverview: (PageSession) -> Unit,
     /** The downloads sheet, shown over the browser, not over a page. */
     onOpenDownloads: () -> Unit,
-    onOpenExtensions: () -> Unit,
+    onManageExtensions: () -> Unit,
     /** The way out of the browser; with the spaces behind it the page closes instead. */
     onLeave: () -> Unit,
     modifier: Modifier = Modifier,
@@ -2444,9 +2444,9 @@ private fun BrowserPageScreen(
             startingSplitId != null && !state.isAddressFocused -> cancelSplitPicker()
             state.findVisible -> viewModel.closeFind()
             // The menu sits over everything, the reader too: it closes first.
-            // Site Settings is a page inside the menu: back returns to the
-            // menu's own page, not out of the browser.
-            state.menuSiteSettings -> viewModel.closeSiteSettings()
+            // Site Settings and Extensions are pages inside the menu: back
+            // returns to the menu's own page, not out of the browser.
+            state.menuPage != MiniBrowserViewModel.State.MenuPage.MAIN -> viewModel.backToMenu()
             state.menuExpanded -> viewModel.collapseMenu()
             state.readerArticle != null -> viewModel.closeReader()
             else -> when (viewModel.onBackPressed(pageView?.canGoBack() == true)) {
@@ -4210,7 +4210,7 @@ private fun BrowserPageScreen(
                         },
                         onPrint = { pageView?.printPage() },
                         onOpenDownloads = onOpenDownloads,
-                        onOpenExtensions = onOpenExtensions.takeIf { runsExtensions && !pages.frontTabIsPrivate() },
+                        onManageExtensions = onManageExtensions.takeIf { runsExtensions && !pages.frontTabIsPrivate() },
                         onPin = {
                             Haptics.perform(context, Haptics.Kind.CONFIRM)
                             viewModel.triggerPinBanner()

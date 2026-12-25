@@ -19,7 +19,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Extension
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
@@ -67,11 +66,8 @@ import org.mozilla.geckoview.WebExtension
 /** What extensions ask, report and show, over whatever is on screen. */
 @Composable
 fun ExtensionOverlays(
-    /** The reader opened the page menu's list. */
-    showsList: Boolean,
-    onHideList: () -> Unit,
-    /** The extensions' settings: one extension's page, or all of them for null. */
-    onManage: (id: String?) -> Unit,
+    /** One extension's page in Settings. */
+    onManage: (id: String) -> Unit,
 ) {
     DisposableEffect(Unit) {
         Extensions.screenAppeared()
@@ -82,15 +78,6 @@ fun ExtensionOverlays(
     val popup by Extensions.popup.collectAsState()
     val removal by Extensions.removal.collectAsState()
 
-    if (showsList) {
-        ExtensionListSheet(
-            onDismiss = onHideList,
-            onManage = {
-                onHideList()
-                onManage(null)
-            },
-        )
-    }
     popup?.let { shown -> key(shown) { ExtensionPopupSheet(shown) } }
     question?.let { asked -> key(asked) { ExtensionQuestionSheet(asked) } }
     removal?.let { asked ->
@@ -137,36 +124,19 @@ internal fun ExtensionIcon(icon: Bitmap?, size: Dp = 32.dp) {
     }
 }
 
-// The list in the page menu
+// The page menu's Extensions page
 
 @Composable
-private fun ExtensionListSheet(onDismiss: () -> Unit, onManage: () -> Unit) {
+internal fun ExtensionButtons(onDismiss: () -> Unit) {
     val installed by Extensions.installed.collectAsState()
     val version by Extensions.actionsVersion.collectAsState()
     val page = Extensions.tabs?.front()
-    ZenSheet(onDismiss = onDismiss) {
-        Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, end = 16.dp, bottom = SheetContentBottomSpacing),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            ZenSheetTopBar(title = stringResource(R.string.extensions_title), onClose = onDismiss)
-            val shown = installed.orEmpty().filter { it.isOn }
-            if (shown.isNotEmpty()) {
-                ZenListGroup {
-                    shown.forEach { extension ->
-                        val button = remember(version, extension, page) { Extensions.buttonOf(extension, page) }
-                        ExtensionRow(extension, button, onDismiss)
-                    }
-                }
-            }
-            ZenListGroup {
-                SettingsNavRow(
-                    title = stringResource(R.string.extensions_manage),
-                    icon = Icons.Outlined.Settings,
-                    onClick = onManage,
-                )
-            }
+    val shown = installed.orEmpty().filter { it.isOn }
+    if (shown.isEmpty()) return
+    ZenListGroup {
+        shown.forEach { extension ->
+            val button = remember(version, extension, page) { Extensions.buttonOf(extension, page) }
+            ExtensionRow(extension, button, onDismiss)
         }
     }
 }
@@ -380,7 +350,7 @@ private fun QuestionSection(title: String, lines: List<String>) {
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ExtensionNewsDialog(news: ExtensionNews, onManage: (String?) -> Unit) {
+private fun ExtensionNewsDialog(news: ExtensionNews, onManage: (String) -> Unit) {
     val (title, text) = when (news) {
         is ExtensionNews.Added ->
             stringResource(R.string.extension_added_title, news.name) to stringResource(R.string.extension_added_message)

@@ -437,7 +437,7 @@ internal fun MiniBrowserBar(
     /** The browser's downloads list. */
     onPrint: () -> Unit,
     onOpenDownloads: () -> Unit,
-    onOpenExtensions: (() -> Unit)?,
+    onManageExtensions: (() -> Unit)?,
     onPin: () -> Unit,
     /** The site's own switches, on the menu's second page. */
     blockingSettings: ContentBlockingSettings,
@@ -701,7 +701,7 @@ internal fun MiniBrowserBar(
                 onShare = onShare,
                 onPrint = onPrint,
                 onOpenDownloads = onOpenDownloads,
-                onOpenExtensions = onOpenExtensions,
+                onManageExtensions = onManageExtensions,
                 onPin = onPin,
                 canAddEssential = canAddEssential,
                 isEssential = isEssential,
@@ -710,8 +710,8 @@ internal fun MiniBrowserBar(
                 translation = translation,
                 onTranslateRow = onTranslateRow,
                 onDismiss = viewModel::collapseMenu,
-                onOpenSiteSettings = viewModel::openSiteSettings,
-                onBackToMenu = viewModel::closeSiteSettings,
+                onOpenPage = viewModel::openMenuPage,
+                onBackToMenu = viewModel::backToMenu,
                 splitActive = splitActive,
                 onSplitView = onSplitView,
                 onSwapSplit = { onceMenuIsGone { swapNow() } },

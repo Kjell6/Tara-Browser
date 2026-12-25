@@ -67,6 +67,7 @@ import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.Tune
@@ -95,6 +96,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import de.kjell.zencompanion.ui.sheets.title
+import de.kjell.zencompanion.ui.sheets.ExtensionButtons
 import de.kjell.zencompanion.ui.theme.LocalZenColors
 import de.kjell.zencompanion.ui.theme.ZenListGroup
 import de.kjell.zencompanion.ui.theme.ZenListItem
@@ -126,6 +128,7 @@ import de.kjell.zencompanion.data.blockingSiteKey
 import de.kjell.zencompanion.data.certificateHostKey
 import de.kjell.zencompanion.engine.Engine
 import de.kjell.zencompanion.ui.browser.MiniBrowserViewModel
+import de.kjell.zencompanion.ui.browser.MiniBrowserViewModel.State.MenuPage
 import de.kjell.zencompanion.ui.browser.MiniBrowserZoom
 import de.kjell.zencompanion.ui.browser.translation.PageTranslationState
 import de.kjell.zencompanion.ui.sheets.ZenSheet
@@ -147,8 +150,8 @@ private val AdsAndTrackers = listOf(BlockCategory.ADS, BlockCategory.TRACKERS)
  * The page menu: a Material 3 sheet that slides up out of the browser's bar
  * and rests on it. The bar's own buttons stay below, unchanged and usable; the
  * page above is dimmed (see the screen). Drag the handle down, tap the page or
- * press Back to close it. Site Settings pushes in from the side and the sheet
- * grows or shrinks to it.
+ * press Back to close it. Site Settings and Extensions push in from the side
+ * and the sheet grows or shrinks to them.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -177,7 +180,7 @@ internal fun BrowserPageMenu(
     onPrint: () -> Unit,
     onOpenDownloads: () -> Unit,
     /** Null while no extension could do anything here: none is on, or the page is private. */
-    onOpenExtensions: (() -> Unit)?,
+    onManageExtensions: (() -> Unit)?,
     onPin: () -> Unit,
     /** "Add to Essentials": the row is on and shows the custom set. */
     canAddEssential: Boolean = false,
@@ -187,7 +190,7 @@ internal fun BrowserPageMenu(
     translation: PageTranslationState,
     onTranslateRow: () -> Unit,
     onDismiss: () -> Unit,
-    onOpenSiteSettings: () -> Unit,
+    onOpenPage: (MenuPage) -> Unit,
     onBackToMenu: () -> Unit,
     /**
      * A split's address and navigation, for which its bar has no room: under
@@ -204,7 +207,11 @@ internal fun BrowserPageMenu(
     val density = LocalDensity.current
     var dragOffset by remember { mutableFloatStateOf(0f) }
     val dismissDistance = with(density) { 96.dp.toPx() }
-    val showsSiteSettings = state.menuSiteSettings && host != null
+    val page = when (state.menuPage) {
+        MenuPage.SITE_SETTINGS -> if (host != null) MenuPage.SITE_SETTINGS else MenuPage.MAIN
+        MenuPage.EXTENSIONS -> if (onManageExtensions != null) MenuPage.EXTENSIONS else MenuPage.MAIN
+        MenuPage.MAIN -> MenuPage.MAIN
+    }
     Surface(
         shape = MaterialTheme.shapes.extraLarge.copy(
             bottomStart = CornerSize(0.dp),
@@ -228,11 +235,11 @@ internal fun BrowserPageMenu(
         Column {
             BottomSheetDefaults.DragHandle(Modifier.align(Alignment.CenterHorizontally))
             AnimatedContent(
-                targetState = showsSiteSettings,
+                targetState = page,
                 modifier = Modifier.weight(1f, fill = false),
                 transitionSpec = {
                     // Forward pushes in from the end, back returns from the start.
-                    val dir = if (targetState) 1 else -1
+                    val dir = if (targetState != MenuPage.MAIN) 1 else -1
                     (slideInHorizontally(tween(MenuPushMs)) { it * dir } + fadeIn(tween(MenuPushMs)))
                         .togetherWith(
                             slideOutHorizontally(tween(MenuPushMs)) { -it * dir / 3 } +
@@ -242,14 +249,14 @@ internal fun BrowserPageMenu(
                 },
                 contentAlignment = Alignment.BottomCenter,
                 label = "menuPage",
-            ) { siteSettings ->
+            ) { shown ->
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState())
                         .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
                 ) {
-                    if (siteSettings && host != null) {
+                    if (shown == MenuPage.SITE_SETTINGS && host != null) {
                         val blockedCount by viewModel.blockedCount.collectAsState()
                         SiteSettingsPage(
                             host = host,
@@ -263,8 +270,14 @@ internal fun BrowserPageMenu(
                             onTranslationRuleChange = onTranslationRuleChange,
                             onBack = onBackToMenu,
                         )
+                    } else if (shown == MenuPage.EXTENSIONS) {
+                        ExtensionsPage(
+                            onDismiss = onDismiss,
+                            onManage = { onManageExtensions?.invoke() },
+                            onBack = onBackToMenu,
+                        )
                     } else {
-                        MenuPage(
+                        MainPage(
                             state = state,
                             viewModel = viewModel,
                             signedIn = signedIn,
@@ -277,8 +290,8 @@ internal fun BrowserPageMenu(
                             onShare = onShare,
                             onPrint = onPrint,
                             onOpenDownloads = onOpenDownloads,
-                            onOpenExtensions = onOpenExtensions,
-                            onOpenSiteSettings = onOpenSiteSettings,
+                            showsExtensions = onManageExtensions != null,
+                            onOpenPage = onOpenPage,
                             canOpenSiteSettings = host != null,
                             onPin = onPin,
                             canAddEssential = canAddEssential,
@@ -305,7 +318,7 @@ internal fun BrowserPageMenu(
 }
 
 @Composable
-private fun MenuPage(
+private fun MainPage(
     state: MiniBrowserViewModel.State,
     viewModel: MiniBrowserViewModel,
     signedIn: Boolean,
@@ -319,9 +332,8 @@ private fun MenuPage(
     onShare: () -> Unit,
     onPrint: () -> Unit,
     onOpenDownloads: () -> Unit,
-    /** Null while no extension could do anything here: none is on, or the page is private. */
-    onOpenExtensions: (() -> Unit)?,
-    onOpenSiteSettings: () -> Unit,
+    showsExtensions: Boolean,
+    onOpenPage: (MenuPage) -> Unit,
     canOpenSiteSettings: Boolean,
     onPin: () -> Unit,
     /** "Add to Essentials": the row is on and shows the custom set. */
@@ -353,15 +365,12 @@ private fun MenuPage(
                     onOpenDownloads()
                 },
             )
-            if (onOpenExtensions != null) {
+            if (showsExtensions) {
                 MenuRow(
                     icon = Icons.Outlined.Extension,
                     title = stringResource(R.string.extensions_title),
                     trailing = chevron(),
-                    onClick = {
-                        onDismiss()
-                        onOpenExtensions()
-                    },
+                    onClick = { onOpenPage(MenuPage.EXTENSIONS) },
                 )
             }
             MenuRow(
@@ -369,7 +378,7 @@ private fun MenuPage(
                 title = stringResource(R.string.browser_site_settings),
                 trailing = chevron(),
                 enabled = canOpenSiteSettings,
-                onClick = onOpenSiteSettings,
+                onClick = { onOpenPage(MenuPage.SITE_SETTINGS) },
             )
         }
 
@@ -520,6 +529,56 @@ private fun MenuPage(
     }
 }
 
+/** Back to the menu, and the page's title. */
+@Composable
+private fun MenuPageHeader(title: String, subtitle: String?, onBack: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = onBack) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                contentDescription = stringResource(R.string.browser_back),
+            )
+        }
+        Column(modifier = Modifier.padding(start = 4.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            if (subtitle != null) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+/** The extensions that are on, each with its button. Adding and removing is in Settings. */
+@Composable
+private fun ExtensionsPage(onDismiss: () -> Unit, onManage: () -> Unit, onBack: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(MenuGroupGap)) {
+        MenuPageHeader(stringResource(R.string.extensions_title), subtitle = null, onBack = onBack)
+        ExtensionButtons(onDismiss)
+        ZenListGroup {
+            MenuRow(
+                icon = Icons.Outlined.Settings,
+                title = stringResource(R.string.extensions_manage),
+                trailing = chevron(),
+                onClick = {
+                    onDismiss()
+                    onManage()
+                },
+            )
+        }
+    }
+}
+
 @Composable
 private fun SiteSettingsPage(
     host: String,
@@ -555,30 +614,7 @@ private fun SiteSettingsPage(
     val certificateTrusted = certificateHostKey(host) in certificates
 
     Column(verticalArrangement = Arrangement.spacedBy(MenuGroupGap)) {
-        // Header: back to the menu, the page's title, the site it is for.
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                    contentDescription = stringResource(R.string.browser_back),
-                )
-            }
-            Column(modifier = Modifier.padding(start = 4.dp)) {
-                Text(
-                    text = stringResource(R.string.browser_site_settings),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    text = site,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
+        MenuPageHeader(stringResource(R.string.browser_site_settings), site, onBack)
 
         ZenListGroup {
             ZenSwitchListItem(
