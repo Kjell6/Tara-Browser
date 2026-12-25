@@ -124,9 +124,12 @@ internal fun withVisitTitle(visits: List<BrowserVisit>, address: String, title: 
 
 /** The sites no page of which was open before [since], by their host without a port. */
 internal fun hostsFirstVisitedSince(visits: List<BrowserVisit>, since: Long): Set<String> =
+    firstVisits(visits).filterValues { it >= since }.keys
+
+/** When each site of [visits] was first open, by its host without a port. */
+internal fun firstVisits(visits: List<BrowserVisit>): Map<String, Long> =
     visits.groupBy { it.host.lowercase().replace(PORT, "") }
-        .filterValues { pages -> pages.all { it.firstVisited >= since } }
-        .keys
+        .mapValues { (_, pages) -> pages.minOf(BrowserVisit::firstVisited) }
 
 private val PORT = Regex(":\\d+$")
 
@@ -234,6 +237,13 @@ object BrowserHistory {
     /** Newest first. */
     val visits: StateFlow<List<BrowserVisit>> = _visits.asStateFlow()
 
+    /** Gets the sites of entries that go while what the sites stored stays, see [firstVisits]. */
+    var onForget: ((Map<String, Long>) -> Unit)? = null
+
+    private fun forget(visits: List<BrowserVisit>) {
+        if (visits.isNotEmpty()) onForget?.invoke(firstVisits(visits))
+    }
+
     fun start(context: Context) {
         val stored = File(context.filesDir, FILE)
         file = stored
@@ -256,7 +266,9 @@ object BrowserHistory {
     }
 
     fun record(url: String?, title: String) {
-        if (historyAddress(url) == null) return
+        val address = historyAddress(url) ?: return
+        val full = _visits.value.takeIf { it.size == MAX_HISTORY_ENTRIES }
+        if (full != null && full.none { it.url == address }) forget(listOf(full.last()))
         _visits.update { withVisit(it, url, title, System.currentTimeMillis()) }
         scheduleSave()
     }
@@ -267,12 +279,14 @@ object BrowserHistory {
     }
 
     fun remove(visit: BrowserVisit) {
+        forget(_visits.value.filter { it.url == visit.url })
         _visits.update { visits -> visits.filter { it.url != visit.url } }
         scheduleSave()
     }
 
     /** Takes out every page that was open at [since] or later. */
     fun removeSince(since: Long) {
+        forget(_visits.value.filter { it.lastVisited >= since && it.firstVisited < since })
         _visits.update { visits -> visits.filter { it.lastVisited < since } }
         scheduleSave()
     }

@@ -331,7 +331,15 @@ object Engine {
         // The engine's permissions go too, and the cookie exceptions are some.
         runtime(context).storageController.clearData(StorageController.ClearFlags.ALL)
             .accept({ sendCookieExceptions(SiteBlocking.settings.value) }, { Log.w(TAG, "Clearing failed", it) })
+        EventDispatcher.getInstance().dispatch("Tara:ForgetSites", GeckoBundle())
         forgetCertificates()
+    }
+
+    /** The history lets go of these sites, by host with their first visit; what they stored keeps its age. */
+    fun rememberSites(context: Context, firstVisits: Map<String, Long>) = whenReady(context) {
+        val message = GeckoBundle()
+        firstVisits.forEach { (host, time) -> message.putDouble(host, time.toDouble()) }
+        EventDispatcher.getInstance().dispatch("Tara:RememberSites", message)
     }
 
     /** Cookies set at [since] or later go, and all storage of [newHosts] (see `clearRecentData`). */

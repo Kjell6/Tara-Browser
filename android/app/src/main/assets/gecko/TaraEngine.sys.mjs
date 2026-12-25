@@ -626,6 +626,70 @@ function staysPlain(uri) {
 const MOVED_PREF = "tara.cookies.moved";
 
 /**
+ * When the reader first opened the sites whose storage outlived the history
+ * that knew it, in ms by host. Without it such a site would look new at its
+ * next visit, and clearing that day would end a sign-in from long before.
+ */
+const OLD_SITES_PREF = "tara.sites.old";
+
+function oldSites() {
+  try {
+    return JSON.parse(Services.prefs.getStringPref(OLD_SITES_PREF, "{}"));
+  } catch {
+    return {};
+  }
+}
+
+function setOldSites(sites) {
+  Services.prefs.setStringPref(OLD_SITES_PREF, JSON.stringify(sites));
+}
+
+const withoutWww = host => host.replace(/^www\./, "");
+
+/** The hosts that have something stored, private pages left out; null when the engine cannot say. */
+function storedHosts() {
+  return new Promise(resolve => {
+    Services.qms.listOrigins().callback = request => {
+      if (request.resultCode !== Cr.NS_OK) {
+        resolve(null);
+        return;
+      }
+      const hosts = new Set();
+      for (const origin of request.result) {
+        try {
+          const principal =
+            Services.scriptSecurityManager.createContentPrincipalFromOrigin(origin);
+          if (!principal.originAttributes.geckoViewSessionContextId) {
+            hosts.add(withoutWww(principal.host));
+          }
+        } catch {
+          // Not a website's.
+        }
+      }
+      resolve(hosts);
+    };
+  });
+}
+
+/** One after the other: each reads what the one before it wrote. */
+let siteWork = Promise.resolve();
+function afterSiteWork(work) {
+  siteWork = siteWork.then(work).catch(e => console.error("Tara:", e));
+}
+
+/** The history lets go of pages, by host with their first visit. Only a site that has something stored is kept. */
+function rememberSites(first) {
+  afterSiteWork(async () => {
+    const stored = await storedHosts();
+    const sites = oldSites();
+    for (const [host, time] of Object.entries(first)) {
+      sites[host] = Math.min(sites[host] ?? time, time);
+    }
+    setOldSites(Object.fromEntries(Object.entries(sites).filter(([host]) => stored?.has(host) ?? true)));
+  });
+}
+
+/**
  * Takes back what sites stored since a moment. A cookie keeps the time it was
  * first set through every change, so a sign-in from before stays. Private pages
  * keep their own. Storage says nothing about its age: it goes only for sites
@@ -653,14 +717,24 @@ function clearSince({ since, hosts }) {
   const { clearData } = Services;
   const nothing = { onDataDeleted() {} };
   clearData.deleteData(Ci.nsIClearDataService.CLEAR_ALL_CACHES, nothing);
-  for (const host of hosts || []) {
-    if ([...known].some(one => host === one || host.endsWith("." + one) || one.endsWith("." + host))) {
+  afterSiteWork(() => clearSites(since, hosts || [], [...known]));
+}
+
+function clearSites(since, hosts, known) {
+  const { clearData } = Services;
+  const nothing = { onDataDeleted() {} };
+  const sites = oldSites();
+  const recent = Object.keys(sites).filter(host => sites[host] >= since);
+  for (const host of new Set([...hosts, ...recent])) {
+    if (sites[host] < since || known.some(one => host === one || host.endsWith("." + one) || one.endsWith("." + host))) {
       continue;
     }
+    delete sites[host];
     for (const name of [host, "www." + host]) {
       clearData.deleteDataFromHost(name, true, Ci.nsIClearDataService.CLEAR_DOM_QUOTA, nothing);
     }
   }
+  setOldSites(sites);
 }
 
 /** What every model has on one of its two sides; other pairs go through it. */
@@ -710,6 +784,8 @@ const COMMANDS = {
   "Tara:Notifications": setNotifications,
   "Tara:SharedCookies": setSharedCookies,
   "Tara:ClearSince": clearSince,
+  "Tara:RememberSites": rememberSites,
+  "Tara:ForgetSites": () => afterSiteWork(() => Services.prefs.clearUserPref(OLD_SITES_PREF)),
   "Tara:Cookies": cookiesFor,
   "Tara:AddCookies": addCookies,
   "Tara:RefusedCertificate": ({ url }) => refused.get(Services.io.newURI(url).prePath),

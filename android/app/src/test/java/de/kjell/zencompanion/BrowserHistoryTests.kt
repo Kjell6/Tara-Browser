@@ -1,5 +1,6 @@
 package de.kjell.zencompanion
 
+import de.kjell.zencompanion.data.BrowserHistory
 import de.kjell.zencompanion.data.BrowserVisit
 import de.kjell.zencompanion.data.SearchSuggestions
 import de.kjell.zencompanion.data.cleanedHistory
@@ -198,5 +199,25 @@ class BrowserHistoryTests {
             BrowserVisit("https://from-before.example", "", 90L, 1),
         )
         assertEquals(setOf("new.example"), hostsFirstVisitedSince(visits, since = 50L))
+    }
+
+    @Test
+    fun aSiteWhoseEntryGoesKeepsItsAge() {
+        BrowserHistory.clear()
+        val forgotten = mutableListOf<Map<String, Long>>()
+        BrowserHistory.onForget = { forgotten += it }
+        try {
+            BrowserHistory.record("https://www.site.example/a", "")
+            val visit = BrowserHistory.visits.value.single()
+            // Opened and cleared in the same period: what it stored goes too.
+            BrowserHistory.removeSince(visit.firstVisited)
+            assertTrue(forgotten.isEmpty())
+            BrowserHistory.record("https://www.site.example/a", "")
+            BrowserHistory.remove(BrowserHistory.visits.value.single())
+            assertEquals(setOf("site.example"), forgotten.single().keys)
+            assertTrue(BrowserHistory.visits.value.isEmpty())
+        } finally {
+            BrowserHistory.onForget = null
+        }
     }
 }
