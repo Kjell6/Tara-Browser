@@ -164,7 +164,11 @@ final class BrowserSessionCookies: NSObject, WKHTTPCookieStoreObserver {
     /// crashes the app.
     static var shared: BrowserSessionCookies {
         if let existing { return existing }
-        let created = BrowserSessionCookies(store: .default(), vault: KeychainSessionCookieVault())
+        let created = BrowserSessionCookies(
+            store: .default(),
+            vault: KeychainSessionCookieVault(),
+            ages: CookieAges(fileURL: CookieAges.defaultFileURL)
+        )
         existing = created
         return created
     }
@@ -174,8 +178,14 @@ final class BrowserSessionCookies: NSObject, WKHTTPCookieStoreObserver {
     /// back, unchanged.
     static func checkpointOnBackground() {
         guard let existing else { return }
-        // Without the extra time iOS may suspend the app halfway through the
-        // write, and a sign-in or sign-out made just before would be lost.
+        Task { @MainActor in
+            await finishing { await existing.checkpointNow() }
+        }
+    }
+
+    /// Without the extra time iOS may suspend the app halfway through the
+    /// work, and a sign-in, sign-out or clearing made just before would be lost.
+    private static func finishing(_ work: () async -> Void) async {
         var assertion = UIBackgroundTaskIdentifier.invalid
         let end = {
             guard assertion != .invalid else { return }
@@ -183,30 +193,33 @@ final class BrowserSessionCookies: NSObject, WKHTTPCookieStoreObserver {
             assertion = .invalid
         }
         assertion = UIApplication.shared.beginBackgroundTask(withName: "Browser session cookies") { end() }
-        Task { @MainActor in
-            await existing.checkpointNow()
-            end()
-        }
+        await work()
+        end()
     }
 
     let store: WKWebsiteDataStore
     private let vault: BrowserSessionCookieVault
+    private var ages: CookieAges
     private var restoreTask: Task<Void, Never>?
     private var checkpointTask: Task<Void, Never>?
     private var scheduledCheckpoint: Task<Void, Never>?
     /// Only a store that has its cookies back may save them again: an empty
     /// store writing over the backup is exactly what would end a sign-in.
     private var restored = false
-    private var isClearing = false
-    /// Bumped by `clear()`: a checkpoint that started before it drops its result.
+    /// The clearings still to finish, one after the other.
+    private var clearings = 0
+    private var lastClearing: Task<Void, Never>?
+    private var isClearing: Bool { clearings > 0 }
+    /// Bumped by a clearing: a checkpoint that started before it drops its result.
     private var revision = 0
     private var checkpointRun = 0
     /// What the vault holds as far as this run wrote it; nil when unknown.
     private var saved: Set<[String]>?
 
-    init(store: WKWebsiteDataStore, vault: BrowserSessionCookieVault) {
+    init(store: WKWebsiteDataStore, vault: BrowserSessionCookieVault, ages: CookieAges = CookieAges(fileURL: nil)) {
         self.store = store
         self.vault = vault
+        self.ages = ages
     }
 
     /// Whether the saved cookies are already in the store: a page waking after
@@ -239,8 +252,12 @@ final class BrowserSessionCookies: NSObject, WKHTTPCookieStoreObserver {
                 let presentKeys = Set(present.map(SessionCookieArchive.key))
                 // A cookie WebKit already has is newer than the checkpoint and
                 // stays: replaying the old value would undo a sign-out.
-                await store.httpCookieStore.put(saved.filter { !presentKeys.contains(SessionCookieArchive.key($0)) })
+                let missing = saved.filter { !presentKeys.contains(SessionCookieArchive.key($0)) }
+                await store.httpCookieStore.put(missing)
             }
+            // Before the first page can add to them, and only once the saved
+            // ones are back: one that is missing here loses its date.
+            ages.update(with: await store.httpCookieStore.allCookies())
         } catch {
             Self.log.error("Session cookie restore unavailable: \(String(describing: error), privacy: .public)")
             return
@@ -293,6 +310,13 @@ final class BrowserSessionCookies: NSObject, WKHTTPCookieStoreObserver {
         // Cleared while the cookies were being read: an emptied store is not a
         // sign-out to save over the fresh start that follows it.
         guard requested == revision, !isClearing else { return }
+        save(cookies)
+    }
+
+    /// Writes down what the store holds: every cookie's age, and the session
+    /// cookies themselves.
+    private func save(_ cookies: [HTTPCookie]) {
+        ages.update(with: cookies)
         let session = cookies.filter(\.isSessionOnly)
         // Most changes are to cookies with an expiry, which WebKit keeps
         // itself: the Keychain is only asked when a kept one is different.
@@ -313,28 +337,97 @@ final class BrowserSessionCookies: NSObject, WKHTTPCookieStoreObserver {
         }
     }
 
+    // MARK: - Clearing
+
     /// Forgets the backup and empties the store with it. Safe before the
-    /// first restore, and no checkpoint runs until the store is empty, so the
-    /// old sign-in cannot be written back in between.
+    /// first restore.
     func clear() async {
+        await clearing { [self] in
+            saved = nil
+            do {
+                try vault.delete()
+            } catch {
+                Self.log.error("Session cookie removal unavailable: \(String(describing: error), privacy: .public)")
+            }
+            await store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
+            ages.removeAll()
+        }
+    }
+
+    /// Takes back what sites stored at `since` or later. A cookie from before
+    /// stays, also when its site has rewritten it since. Other storage does not
+    /// tell its age: it goes only for sites first opened in the period that
+    /// hold no older cookie. `firstVisits` names every host of the history.
+    func clear(since: Date, firstVisits: [String: Date]) async {
+        let caches: Set<String> = [WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache]
+        await restore()
+        await clearing { [self] in
+            let cookies = await store.httpCookieStore.allCookies()
+            // The last moment's cookies may not be written down yet. Without the
+            // saved ones back, their dates would be lost here.
+            if restored { ages.update(with: cookies) }
+            let new = cookies.filter { ages.isNew($0, since: since) }
+            let older = cookies.filter { !ages.isNew($0, since: since) }
+            // The backup first: should the app end halfway, it must not bring
+            // a cleared cookie back.
+            if restored { save(older) }
+            await store.httpCookieStore.remove(new)
+
+            // WebKit keeps one record per site, all its subdomains in it.
+            var sites = firstVisits.reduce(into: [String: Date]()) { sites, visit in
+                for site in Self.domains(of: visit.key) { sites[site] = min(sites[site] ?? visit.value, visit.value) }
+            }
+            let signedIn = Set(older.flatMap { Self.domains(of: $0.domain) })
+            let storage = WKWebsiteDataStore.allWebsiteDataTypes()
+                .subtracting(caches)
+                .subtracting([WKWebsiteDataTypeCookies])
+            var gone: [WKWebsiteDataRecord] = []
+            var staying: [String: Date] = [:]
+            for record in await store.dataRecords(ofTypes: storage) {
+                let site = record.displayName.lowercased()
+                if let known = ages.firstVisit(ofSite: site) { sites[site] = min(sites[site] ?? known, known) }
+                guard let first = sites[site] else { continue }
+                if first < since {
+                    staying[site] = first
+                } else if !signedIn.contains(site) {
+                    gone.append(record)
+                }
+            }
+            ages.rememberSites(staying)
+            if !gone.isEmpty { await store.removeData(ofTypes: storage, for: gone) }
+        }
+        // Last and on their own: a large cache takes seconds, and nothing else
+        // may wait for it.
+        await Self.finishing { await store.removeData(ofTypes: caches, modifiedSince: .distantPast) }
+    }
+
+    /// The host and every domain above it: "a.b.example" is in "b.example" and "example".
+    private static func domains(of host: String) -> [String] {
+        let labels = host.lowercased().split(separator: ".")
+        return labels.indices.map { labels[$0...].joined(separator: ".") }
+    }
+
+    /// Runs one clearing after the other. No checkpoint runs in between, so an
+    /// old sign-in cannot be written back; one follows at the end, so the
+    /// backup holds what is left.
+    private func clearing(_ work: @escaping @MainActor () async -> Void) async {
         revision += 1
-        isClearing = true
+        clearings += 1
         scheduledCheckpoint?.cancel()
         scheduledCheckpoint = nil
-        if let restoreTask { await restoreTask.value }
-        if let checkpointTask { await checkpointTask.value }
-        saved = nil
-        do {
-            try vault.delete()
-        } catch {
-            Self.log.error("Session cookie removal unavailable: \(String(describing: error), privacy: .public)")
-        }
-        await withCheckedContinuation { continuation in
-            store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) {
-                continuation.resume()
+        let previous = lastClearing
+        let task = Task { @MainActor [self] in
+            await Self.finishing { [self] in
+                await previous?.value
+                if let restoreTask { await restoreTask.value }
+                if let checkpointTask { await checkpointTask.value }
+                await work()
+                clearings -= 1
+                await checkpointNow()
             }
         }
-        isClearing = false
+        lastClearing = task
+        await task.value
     }
 }
 
@@ -343,6 +436,10 @@ extension WKHTTPCookieStore {
         await withCheckedContinuation { continuation in
             getAllCookies { continuation.resume(returning: $0) }
         }
+    }
+
+    fileprivate func remove(_ cookies: [HTTPCookie]) async {
+        for cookie in cookies { await deleteCookie(cookie) }
     }
 
     /// All of them asked for at once: the first page waits for this, and one

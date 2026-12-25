@@ -9,6 +9,8 @@ struct BrowserVisit: Codable, Equatable, Identifiable {
     var title: String
     var lastVisited: Date
     var visits: Int
+    /// Nil for a page from before this was written down, or from an import.
+    var firstVisited: Date?
 
     var id: String { url }
 
@@ -28,7 +30,8 @@ struct BrowserVisit: Codable, Equatable, Identifiable {
 
 /// The pages opened in the browser, on this phone only: it never enters Zen's
 /// data and stays out of device backups. It is the phone's, not the account's,
-/// so signing out keeps it; entries go one at a time, from the history list.
+/// so signing out keeps it; entries go one at a time from the history list, or
+/// by period with the archive's bin.
 ///
 /// Android port: `BrowserHistory` in `data/BrowserHistory.kt`.
 @MainActor
@@ -123,7 +126,13 @@ final class BrowserHistoryStore {
             guard let at = places[address] else {
                 places[address] = cleaned.count
                 cleaned.append(
-                    BrowserVisit(url: address, title: visit.title, lastVisited: visit.lastVisited, visits: visit.visits)
+                    BrowserVisit(
+                        url: address,
+                        title: visit.title,
+                        lastVisited: visit.lastVisited,
+                        visits: visit.visits,
+                        firstVisited: visit.firstVisited
+                    )
                 )
                 continue
             }
@@ -136,7 +145,8 @@ final class BrowserHistoryStore {
                 url: address,
                 title: newer.title.isEmpty ? older.title : newer.title,
                 lastVisited: newer.lastVisited,
-                visits: kept.visits + visit.visits
+                visits: kept.visits + visit.visits,
+                firstVisited: earliest(kept.firstVisited, visit.firstVisited)
             )
         }
         return cleaned == visits ? nil : cleaned
@@ -188,11 +198,12 @@ final class BrowserHistoryStore {
 
     func record(_ url: URL?, title: String, at date: Date = Date()) {
         guard let address = Self.address(of: url) else { return }
-        var visit = BrowserVisit(url: address, title: title, lastVisited: date, visits: 1)
+        var visit = BrowserVisit(url: address, title: title, lastVisited: date, visits: 1, firstVisited: date)
         var visits = self.visits
         if let index = visits.firstIndex(where: { $0.url == address }) {
             let earlier = visits.remove(at: index)
             visit.visits = earlier.visits + 1
+            visit.firstVisited = earlier.firstVisited
             if title.isEmpty { visit.title = earlier.title }
         }
         visits.insert(visit, at: 0)
@@ -236,8 +247,15 @@ final class BrowserHistoryStore {
             url: newer.url,
             title: newer.title.isEmpty ? older.title : newer.title,
             lastVisited: newer.lastVisited,
-            visits: max(a.visits, b.visits)
+            visits: max(a.visits, b.visits),
+            firstVisited: earliest(a.firstVisited, b.firstVisited)
         )
+    }
+
+    /// An unknown date is older than any other.
+    private nonisolated static func earliest(_ a: Date?, _ b: Date?) -> Date? {
+        guard let a, let b else { return nil }
+        return min(a, b)
     }
 
     /// Titles often arrive after the page has finished.
@@ -251,6 +269,18 @@ final class BrowserHistoryStore {
     func remove(_ visit: BrowserVisit) {
         list = visits.filter { $0.url != visit.url }
         scheduleSave()
+    }
+
+    /// Takes out every page that was open at `since` or later.
+    func removeSince(_ since: Date) {
+        list = visits.filter { $0.lastVisited < since }
+        scheduleSave()
+    }
+
+    /// When each host was first opened, as far as the history goes back. An
+    /// entry without a date counts as old.
+    func firstVisits() -> [String: Date] {
+        Dictionary(visits.map { ($0.host.lowercased(), $0.firstVisited ?? .distantPast) }, uniquingKeysWith: min)
     }
 
     func removeAll() {

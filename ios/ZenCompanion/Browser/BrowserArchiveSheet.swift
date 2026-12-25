@@ -5,8 +5,8 @@ import SwiftUI
 ///
 /// The sheet owns the one navigation stack: closed tabs are its root and the
 /// history is pushed on top, so no second bar stacks under the first. History
-/// and Done sit in different toolbar placements, so iOS 26 draws them as two
-/// separate glass buttons instead of one capsule.
+/// and the bin share one glass capsule on the left; Done has its own on the
+/// right.
 struct BrowserArchiveSheet: View {
     // The Zen archive's side is hidden for now: this sheet shows only this
     // phone's content. These inputs and the account's data stay untouched so
@@ -36,14 +36,11 @@ struct BrowserArchiveSheet: View {
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
-        // Leading, so the history is its own glass button on the left; Done
-        // keeps the trailing confirmation placement and its own capsule.
-        ToolbarItem(placement: .topBarLeading) {
-            Button {
+        ToolbarItemGroup(placement: .topBarLeading) {
+            ToolbarIconButton(systemName: "clock.arrow.circlepath", accessibilityKey: "archive.history") {
                 showsHistory = true
-            } label: {
-                Text("archive.history")
             }
+            ClearDataButton()
         }
         ToolbarItem(placement: .confirmationAction) {
             ToolbarIconButton(systemName: "xmark", accessibilityKey: "common.done") {
