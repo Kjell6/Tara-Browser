@@ -413,6 +413,7 @@ internal fun MorphingPageCard(
                         tab = tab,
                         isFrontCard = isFrontCard,
                         cardWidth = with(density) { cardSize.width.toDp() },
+                        rise = with(density) { cardSize.height.toDp() } * TabGroupHand.rise(tab),
                         offset = { offset },
                         reveal = { 1f },
                     )

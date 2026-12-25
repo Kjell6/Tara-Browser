@@ -5,6 +5,9 @@ import de.kjell.zencompanion.util.PageTitle
 import de.kjell.zencompanion.util.moveOver
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -267,7 +270,21 @@ class OpenPagesStore(
      */
     private val recordClosedPage: (url: String?, title: String?, reason: ClosedPageReason, at: Long) -> Unit =
         ClosedPages::record,
+    /** The same for a group that closes as a whole. */
+    private val recordClosedGroup: (name: String, pages: List<ClosedAddress>, reason: ClosedPageReason, at: Long) -> Unit =
+        ClosedPages::recordGroup,
+    /**
+     * Where the list is written. In place by default; the app hands it to a
+     * thread of its own, for title updates while a page is loading.
+     */
+    private val disk: Executor = Executor { it.run() },
 ) {
+    /** The list as it should be on disk, until it is there. Only the newest counts. */
+    private val unwritten = AtomicReference<StoredPages?>(null)
+
+    /** Held for every write to [FILE_NAME] and while the folder goes. */
+    private val diskLock = Any()
+
     private val loaded = read()
     private val _pages = MutableStateFlow(loaded.pages)
     private val _splits = MutableStateFlow(loaded.splits)
@@ -463,11 +480,13 @@ class OpenPagesStore(
         val active = _activeId.value ?: return null to null
         // A new page without an address stands right of the page it was opened
         // from, wherever that one is, until it loads and takes its own place.
-        if (_sortOrder.value == TabSortOrder.CREATED && page(active)?.url?.isEmpty() == true) {
-            return recencyTabs().dropLast(1).lastOrNull() to null
-        }
-        val ordered = deckTabs()
         val current = tabContaining(active) ?: return null to null
+        if (_sortOrder.value == TabSortOrder.CREATED && page(active)?.url?.isEmpty() == true) {
+            return recencyTabs().dropLast(1).lastOrNull { it.groupId == current.groupId } to null
+        }
+        // The swipe stays where the reader is: among a group's tabs, or among
+        // those in none.
+        val ordered = deckTabs().filter { it.groupId == current.groupId }
         val index = ordered.indexOfFirst { it.id == current.id }
         if (index < 0) return null to null
         return ordered.getOrNull(index - 1) to ordered.getOrNull(index + 1)
@@ -595,6 +614,30 @@ class OpenPagesStore(
                 it.copy(groupId = groupId, keptAt = it.keptAt ?: at.takeIf { _ -> it.url.isNotEmpty() })
             }
         }
+    }
+
+    /**
+     * Brings a closed group back with all its pages, given in their order.
+     * They join without coming on screen. Returns the last one's id.
+     */
+    fun addGroup(name: String, addresses: List<ClosedAddress>): String? {
+        if (addresses.isEmpty()) return null
+        val group = OpenTabGroup(id = UUID.randomUUID().toString(), name = name)
+        val at = now()
+        val added = addresses.mapIndexed { index, address ->
+            OpenPage(
+                id = UUID.randomUUID().toString(),
+                url = address.url,
+                title = address.title.orEmpty(),
+                keptAt = at,
+                // Apart in time, so they keep their order in the deck.
+                lastUsedAt = at - addresses.size + index,
+                groupId = group.id,
+            )
+        }
+        _groups.value += group
+        change { it + added }
+        return added.last().id
     }
 
     /** Takes a tab out of its group. It stays open on its own. */
@@ -789,7 +832,9 @@ class OpenPagesStore(
         val next = current.copy(url = url.ifEmpty { current.url }, title = title.ifBlank { current.title })
         if (next == current) return
         if (current.isKept) {
-            change { pages -> pages.map { if (it.id == id) next else it } }
+            change(immediate = current.url != next.url) { pages ->
+                pages.map { if (it.id == id) next else it }
+            }
         } else {
             _pages.value = _pages.value.map { if (it.id == id) next else it }
         }
@@ -916,7 +961,7 @@ class OpenPagesStore(
         val goneIds = gone.map { it.id }.toSet()
         val activePage = _activeId.value?.let { active -> gone.firstOrNull { it.id == active } }
         val activeSplit = activePage?.let { splitContaining(it.id) }
-        for (page in gone) recordClosed(page, reason)
+        recordClosed(gone, reason)
         val nextSplits = _splits.value.filterNot { it.firstId in goneIds || it.secondId in goneIds }
         change(splits = nextSplits) { pages ->
             pages.filterNot { it.id in goneIds }.map { page ->
@@ -961,7 +1006,7 @@ class OpenPagesStore(
             return
         }
         // Every page the reader closed, written down before any of them goes.
-        for (page in _pages.value) recordClosed(page, ClosedPageReason.MANUAL)
+        recordClosed(_pages.value, ClosedPageReason.MANUAL)
         val ids = _pages.value.map { it.id }
         _pages.value = emptyList()
         _splits.value = emptyList()
@@ -969,7 +1014,11 @@ class OpenPagesStore(
         lastActiveHalf.clear()
         _pendingSplitFirstId.value = null
         setActiveId(null)
-        dir.deleteRecursively()
+        synchronized(diskLock) {
+            // A write still waiting must not bring the list back.
+            unwritten.set(null)
+            dir.deleteRecursively()
+        }
         ids.forEach(onPageRemoved)
     }
 
@@ -1034,19 +1083,45 @@ class OpenPagesStore(
     /**
      * Pages past the chosen lifetime close by themselves. The page on
      * screen is in use, so it is never one of them, nor is a tab kept open; a
-     * split goes as one tab.
+     * split goes as one tab. A group goes as a whole, once all its tabs may.
      */
     fun closeExpired(lifetime: KeptPageLifetime) {
         val span = lifetime.millis ?: return
         val deadline = now() - span
-        for (tab in tabs()) {
-            if (tab.contains(_activeId.value) || tab.staysOpen) continue
+        for (tab in cards()) {
+            if (tab.contains(_activeId.value) || tab.pages.any { it.staysOpen }) continue
             if (!tab.pages.all { it.isKept && it.lastUsedAt <= deadline }) continue
-            if (tab.isSplit) {
+            if (tab.isSplit || tab.group != null) {
                 removePages(tab.pages, ClosedPageReason.AUTOMATIC)
             } else {
                 closeByItself(tab.primary.id)
             }
+        }
+    }
+
+    /**
+     * Writes down what closes together. A group that goes as a whole stays one
+     * in the archive; a tab that leaves others behind goes there on its own.
+     */
+    private fun recordClosed(gone: List<OpenPage>, reason: ClosedPageReason?) {
+        if (reason == null) return
+        val goneIds = gone.map { it.id }.toSet()
+        val staying = _pages.value.filterNot { it.id in goneIds }.mapNotNull { it.groupId }.toSet()
+        val recorded = HashSet<String>()
+        for (page in gone) {
+            val group = page.groupId?.let(::group)
+            if (group == null || group.id in staying) {
+                recordClosed(page, reason)
+                continue
+            }
+            if (!recorded.add(group.id)) continue
+            val members = gone.filter { it.groupId == group.id && !it.isPrivate && it.url.isNotEmpty() }
+            recordClosedGroup(
+                group.name,
+                members.sortedBy { it.lastUsedAt }.map { ClosedAddress(it.url, PageTitle.usable(it.title, it.url)) },
+                reason,
+                now(),
+            )
         }
     }
 
@@ -1083,6 +1158,7 @@ class OpenPagesStore(
 
     private fun change(
         splits: List<OpenSplit> = _splits.value,
+        immediate: Boolean = true,
         transform: (List<OpenPage>) -> List<OpenPage>,
     ) {
         synchronized(this) {
@@ -1092,15 +1168,32 @@ class OpenPagesStore(
             // A group goes with its last page.
             val used = next.mapNotNull { it.groupId }.toSet()
             if (_groups.value.any { it.id !in used }) _groups.value = _groups.value.filter { it.id in used }
+            unwritten.set(StoredPages(next, splits, _groups.value))
+        }
+        // Only title changes may wait. Startup expiry relies on both recency and split membership.
+        if (immediate) writeNow() else disk.execute(::writeNow)
+    }
+
+    /**
+     * Writes the list if a change still waits for it. Also called as the app
+     * leaves the screen, where the process may end at any time.
+     */
+    fun writeNow() {
+        synchronized(diskLock) {
+            val stored = unwritten.getAndSet(null) ?: return
             dir.mkdirs()
             val temp = File(dir, "$FILE_NAME.tmp")
             // A full disk must not take the app down: the list in memory still
             // holds and the next write tries again.
             val written = runCatching {
-                temp.writeText(encode(persisted(next), splits, _groups.value))
+                temp.writeText(encode(persisted(stored.pages), stored.splits, stored.groups))
                 temp.moveOver(File(dir, FILE_NAME))
             }.getOrDefault(false)
-            if (!written) temp.delete()
+            if (!written) {
+                temp.delete()
+                // Retry on stop unless a more recent change is already pending.
+                unwritten.compareAndSet(null, stored)
+            }
         }
     }
 
@@ -1121,7 +1214,10 @@ class OpenPagesStore(
 
         fun shared(context: Context): OpenPagesStore =
             shared ?: synchronized(this) {
-                shared ?: OpenPagesStore(File(context.applicationContext.noBackupFilesDir, "open_pages"))
+                shared ?: OpenPagesStore(
+                    File(context.applicationContext.noBackupFilesDir, "open_pages"),
+                    disk = Executors.newSingleThreadExecutor { Thread(it, "open-pages") },
+                )
                     .also {
                         it.setSortOrder(BrowserSettings.getTabSortOrder(context))
                         shared = it

@@ -14,6 +14,8 @@ import de.kjell.zencompanion.data.blockingCategory
 import de.kjell.zencompanion.data.blockingSiteKey
 import de.kjell.zencompanion.data.cosmeticCSS
 import de.kjell.zencompanion.ui.browser.COSMETIC_SCRIPT
+import de.kjell.zencompanion.ui.browser.COOKIE_BANNER_CLICK_LISTENER
+import de.kjell.zencompanion.ui.browser.CookieBannerClicks
 import de.kjell.zencompanion.ui.browser.consentScriptSource
 import org.json.JSONArray
 import java.io.File
@@ -179,6 +181,42 @@ class ContentBlockingTests {
     }
 
     @Test
+    fun aConfirmIsAnsweredOnlyJustAfterTheAppsClick() {
+        var now = 100_000L
+        val clicks = CookieBannerClicks { now }
+        val site = "https://a.example"
+        fun answers(mode: CookieBannerMode = CookieBannerMode.DECLINE, url: String? = "https://a.example:443/page?x") =
+            clicks.answersConfirm(mode, url)
+        assertFalse(answers())
+
+        clicks.reported("click", site)
+        assertFalse(answers(CookieBannerMode.OFF))
+        // A click in one site's frame never answers for another site.
+        assertFalse(answers(url = "https://b.example/"))
+        assertFalse(answers(url = "https://a.example@b.example/"))
+        assertFalse(answers(url = null))
+        now += 5_000
+        assertTrue(answers())
+        // One click answers one confirm.
+        assertFalse(answers())
+
+        clicks.reported("click", site)
+        now += 5_001
+        assertFalse(answers(CookieBannerMode.ACCEPT))
+
+        // The reader touched the page, or it is another document.
+        clicks.reported("click", site)
+        clicks.reported("input", site)
+        assertFalse(answers())
+        clicks.reported("click", site)
+        clicks.forget()
+        assertFalse(answers())
+        clicks.reported("click", "null")
+        assertFalse(answers(url = "null"))
+        assertTrue(consentScriptSource("", emptySet()).contains("$COOKIE_BANNER_CLICK_LISTENER.postMessage('click')"))
+    }
+
+    @Test
     fun theWrapperHandsTheModeToTheBundle() {
         // The real bundle reads the chosen answer from the wrapper's variable.
         val bundle = File("src/main/assets/content-blocking/autoconsent.js").readText()
@@ -275,6 +313,21 @@ class ContentBlockingTests {
         // A site with no rules of its own gets the generic rules only.
         assertEquals(listOf(".ad-banner,\n.ad-slot{display:none!important}"), payload.chunksFor("other.example"))
         assertEquals(emptyList<String>(), CosmeticPayload(CosmeticFilters.parse(listOf(""))).chunksFor("other.example"))
+    }
+
+    @Test
+    fun theWrittenChunksAreTheChunksOfTheSite() {
+        val lists = listOf(
+            "##.ad\nnews.example##.promo\nexcept.example#@#.ad\nexcept.example##.own",
+            "news.example##.promo",
+            "",
+        )
+        for (list in lists) {
+            val payload = CosmeticPayload(CosmeticFilters.parse(listOf(list)))
+            for (host in listOf(null, "", "news.example", "except.example", "other.example")) {
+                assertEquals("$list / $host", JSONArray(payload.chunksFor(host)).toString(), payload.chunksJSON(host))
+            }
+        }
     }
 
     @Test

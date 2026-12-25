@@ -413,6 +413,7 @@ private fun WebAppScreen(app: WebApp, session: PageSession, onClose: () -> Unit)
                             contentDisposition = null,
                             mimeType = null,
                             referer = downloadReferrer(view.url, image),
+                            pageUrl = view.url,
                         ),
                     )
                 }

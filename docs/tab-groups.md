@@ -8,11 +8,13 @@ Both platforms behave the same; `TabGroups.swift` is the reference,
   groups' names. A group goes with its last page. A split's halves are always
   in the same group. `cards(in:)` / `cards(groupId)` gives the switcher's cards
   for a level: at the top each group is one card where its newest tab stands,
-  inside a group its tabs. `deckTabs` stays flat, so the address bar still
-  swipes through every tab.
+  inside a group its tabs.
+- **Address bar.** The swipe stays among the group's tabs; outside it goes
+  through the tabs in no group. A new page made there, by the swipe past the
+  last one or the bar's plus, is in the group too. Only the swipe back to an
+  opener crosses the border.
 - **Making one.** Only the long-press menu: "Add to group" ▸ "New Group" or an
-  existing group (its tabs' titles underneath, since every new group is called
-  "New Group"). Nothing else comes up. Inside a group the entry is "Remove from
+  existing group, by its name alone. Nothing else comes up. Inside a group the entry is "Remove from
   group"; a group's card has Rename, Ungroup and Close group, which closes all
   its tabs.
 - **Card.** The front tab's picture with up to two more behind it, held like a
@@ -22,6 +24,17 @@ Both platforms behave the same; `TabGroups.swift` is the reference,
   button and the name on top. In the deck the cards fly from the hand to their
   places and back; the grid and reduced motion fade. The system back leads out
   of the group first (Android).
-- **Where tabs open.** The switcher's plus inside a group and links opened from
-  a grouped page stay in the group; the plus on a page's own bar does not.
-  Pulling a grouped page up lands inside its group.
+- **Where tabs open.** The switcher's plus inside a group, links opened from a
+  grouped page and a tab brought back from the archive while in a group belong
+  to it.
+- **Way back.** From a page the switcher comes up on the level it was left at:
+  inside the group, or at the top, where the page lands on its group's card.
+  Where the page has no card on that level (taken out of the group, the group
+  gone) or the switcher was not up yet, the page's own group decides.
+- **Archive.** A group that closes as a whole is one row there and comes back
+  whole; its arrow lists the tabs, to open one alone. A tab closed out of a
+  group is archived on its own. Unused tabs in a group are archived only
+  together, once all of them have run out. The limit of 100 never cuts a group.
+- **Test switch.** In a build with a test label a tap on the label changes the
+  hand into a straight stack, to compare (`TabGroupLook`). To be removed once
+  the look is decided.

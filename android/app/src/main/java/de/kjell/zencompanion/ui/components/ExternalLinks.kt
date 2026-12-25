@@ -17,9 +17,13 @@ fun openURLExternally(context: Context, url: String) {
     openURLExternally(context, Uri.parse(url))
 }
 
-fun openURLExternally(context: Context, uri: Uri): Boolean {
+/**
+ * Opens [uri] outside the app. An `intent://` link may name a web page for when
+ * its app is missing: [openFallback], where given, shows that page.
+ */
+fun openURLExternally(context: Context, uri: Uri, openFallback: ((String) -> Unit)? = null): Boolean {
     val intent = parseExternalIntent(uri) ?: return false
-    return startExternally(context, intent)
+    return startExternally(context, intent, openFallback)
 }
 
 private fun parseExternalIntent(uri: Uri): Intent? {
@@ -122,7 +126,7 @@ internal fun sanitizeWebIntent(intent: Intent): Intent {
     return intent
 }
 
-private fun startExternally(context: Context, intent: Intent): Boolean {
+private fun startExternally(context: Context, intent: Intent, openFallback: ((String) -> Unit)?): Boolean {
     val target = withoutOwnBrowser(context, intent) ?: return false
     if (context !is Activity) {
         target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -135,6 +139,10 @@ private fun startExternally(context: Context, intent: Intent): Boolean {
         // A fallback may only be a web page, never another intent or script.
         val scheme = fallback.scheme?.lowercase()
         if (scheme != "http" && scheme != "https") return false
+        if (openFallback != null) {
+            openFallback(fallback.toString())
+            return true
+        }
         val fallbackIntent = Intent(Intent.ACTION_VIEW, fallback).addCategory(Intent.CATEGORY_BROWSABLE)
         val fallbackTarget = withoutOwnBrowser(context, fallbackIntent) ?: return false
         if (context !is Activity) fallbackTarget.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

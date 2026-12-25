@@ -25,16 +25,47 @@ struct TabPicture: View {
     }
 }
 
-/// The cards behind a group's front one, held like a hand of cards: they turn
-/// about the middle of the bottom edge, so the foot of the card stays calm and
-/// the hand opens at the top. A group of one tab has none.
+/// How the cards behind a group's front one lie.
+enum TabGroupLook: String {
+    /// Held like a hand of cards: they turn about the middle of the bottom
+    /// edge, so the foot of the card stays calm and the hand opens at the top.
+    case hand
+    /// Straight behind it, only their top edges showing.
+    case stack
+
+    static let key = "tabGroupLookTest"
+
+    /// Test builds can switch to the stack, to compare. Every other build has
+    /// the hand, whatever was chosen before.
+    static var current: TabGroupLook {
+        guard OpenPagesOverview.testLabel != nil else { return .hand }
+        return UserDefaults.standard.string(forKey: key).flatMap(TabGroupLook.init) ?? .hand
+    }
+
+    func angle(behind: CGFloat, spread: CGFloat) -> Angle {
+        self == .hand ? .degrees(-3 * Double(behind * spread)) : .zero
+    }
+
+    func scale(behind: CGFloat) -> CGFloat { 1 - (self == .hand ? 0.025 : 0.05) * behind }
+
+    /// What a card is scaled and turned about. For the stack a point above it,
+    /// so the smaller card comes out over the edge of the one before it.
+    var anchor: UnitPoint { self == .hand ? .bottom : UnitPoint(x: 0.5, y: -Self.rise / 0.05) }
+
+    /// How far each card of the stack shows over the next, as a share of its height.
+    private static let rise: CGFloat = 0.014
+
+    /// The same for the whole stack: its name moves up by it.
+    func rise(of tab: OpenTab) -> CGFloat {
+        guard self == .stack else { return 0 }
+        return Self.rise * CGFloat(max(0, min(TabGroupFan.shown, tab.members.count) - 1))
+    }
+}
+
+/// The cards behind a group's front one. A group of one tab has none.
 struct TabGroupFan: View, Animatable {
     /// How many cards a group shows, the front one included.
     static let shown = 3
-    /// Degrees from one card to the next.
-    private static let turn: Double = -3
-    /// What each card further back loses of its size.
-    private static let shrink: CGFloat = 0.025
     /// Two layers of a hand are as far apart in the dark as this share of a
     /// step from one card of the deck to the next.
     static let depth: CGFloat = 0.5
@@ -49,6 +80,8 @@ struct TabGroupFan: View, Animatable {
     var spread: CGFloat = 1
 
     @Environment(\.colorScheme) private var scheme
+    /// Only so a test build's switch draws the cards anew.
+    @AppStorage(TabGroupLook.key) private var chosenLook = ""
 
     var animatableData: AnimatablePair<CGFloat, CGFloat> {
         get { AnimatablePair(offset, spread) }
@@ -58,10 +91,9 @@ struct TabGroupFan: View, Animatable {
     /// Beside the focus a hand closes a little, so it keeps to its own place.
     static func spread(at offset: CGFloat) -> CGFloat { 1 - 0.5 * min(1, abs(offset)) }
 
-    static func angle(behind: CGFloat, spread: CGFloat) -> Angle { .degrees(turn * Double(behind * spread)) }
-    static func scale(behind: CGFloat) -> CGFloat { 1 - shrink * behind }
-
     var body: some View {
+        let _ = chosenLook
+        let look = TabGroupLook.current
         let cards = tab.members.dropLast().suffix(Self.shown - 1)
         let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
         ZStack {
@@ -77,8 +109,8 @@ struct TabGroupFan: View, Animatable {
                     }
                     .compositingGroup()
                     .shadow(color: .black.opacity(0.26), radius: 14, x: -3, y: 0)
-                    .scaleEffect(Self.scale(behind: behind), anchor: .bottom)
-                    .rotationEffect(Self.angle(behind: behind, spread: spread), anchor: .bottom)
+                    .scaleEffect(look.scale(behind: behind), anchor: look.anchor)
+                    .rotationEffect(look.angle(behind: behind, spread: spread), anchor: .bottom)
             }
         }
         .allowsHitTesting(false)
@@ -138,9 +170,10 @@ struct TabGroupFlightPlacement: ViewModifier, Animatable {
     func body(content: Content) -> some View {
         let p = progress
         func between(_ from: CGFloat, _ to: CGFloat) -> CGFloat { from + (to - from) * p }
-        let turn = TabGroupFan.angle(behind: behind, spread: spread)
+        let look = TabGroupLook.current
+        let turn = look.angle(behind: behind, spread: spread)
         return content
-            .scaleEffect(between(TabGroupFan.scale(behind: behind), 1), anchor: .bottom)
+            .scaleEffect(between(look.scale(behind: behind), 1), anchor: look.anchor)
             .rotationEffect(turn * Double(1 - p), anchor: .bottom)
             .scaleEffect(between(hand.width, rest.width) / max(cardSize.width, 1))
             .position(x: between(hand.midX, rest.midX), y: between(hand.midY, rest.midY))

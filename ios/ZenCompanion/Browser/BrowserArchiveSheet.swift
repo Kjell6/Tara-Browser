@@ -16,6 +16,7 @@ struct BrowserArchiveSheet: View {
     var canSave = true
     var onOpen: (BrowserVisit) -> Void
     var onOpenClosed: (ClosedPage) -> Void
+    var onOpenClosedGroup: (ClosedEntry) -> Void
     var onOpenURL: (URL, ZenSpace) -> Void
 
     @State private var showsHistory = false
@@ -23,7 +24,7 @@ struct BrowserArchiveSheet: View {
 
     var body: some View {
         NavigationStack {
-            ClosedPagesView(onOpen: openClosed)
+            ClosedPagesView(onOpen: openClosed, onOpenGroup: openClosedGroup)
                 .background(Palette.groupedBackground(scheme).ignoresSafeArea())
                 .navigationBarTitleDisplayMode(.inline)
                 .navigationTitle(Text("archive.title"))
@@ -55,6 +56,11 @@ struct BrowserArchiveSheet: View {
     /// A reopened page is the browser's to show, so the sheet goes with it.
     private func openClosed(_ page: ClosedPage) {
         onOpenClosed(page)
+        dismiss()
+    }
+
+    private func openClosedGroup(_ entry: ClosedEntry) {
+        onOpenClosedGroup(entry)
         dismiss()
     }
 

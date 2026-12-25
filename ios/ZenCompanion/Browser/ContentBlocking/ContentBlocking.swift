@@ -24,13 +24,21 @@ enum CookieBannerMode: String, CaseIterable, Identifiable, Sendable {
 
 /// Answers the `confirm()` a page raises for the choice the app just clicked.
 /// A click the app made is followed by the page's own confirmation within a
-/// few seconds; anything later, or with handling off, is the reader's dialog.
+/// few seconds; anything later, from another site's frame, or with handling
+/// off, is the reader's dialog.
 enum CookieBannerConfirm {
     static let window: TimeInterval = 5
 
-    static func shouldAnswer(mode: CookieBannerMode, clickedAt: Date?, now: Date) -> Bool {
-        guard mode != .off, let clickedAt else { return false }
-        let elapsed = now.timeIntervalSince(clickedAt)
+    /// A click by the app, and the origin of the frame it happened in. A frame
+    /// can only ever answer for its own origin.
+    struct Click: Equatable {
+        let at: Date
+        let origin: String
+    }
+
+    static func shouldAnswer(mode: CookieBannerMode, click: Click?, origin: String?, now: Date) -> Bool {
+        guard mode != .off, let click, click.origin == origin else { return false }
+        let elapsed = now.timeIntervalSince(click.at)
         return elapsed >= 0 && elapsed <= window
     }
 }
@@ -331,8 +339,8 @@ enum FilterListUpdates {
     }
 }
 
-/// The page reports a control clicked by a script, which is how the app's own
-/// banner handling answers a banner. A reader's tap never reaches this report,
+/// The page reports a control the app's own banner handling clicked, and the
+/// reader's first touch after it. Clicks by the page's scripts are not reported,
 /// so a `confirm()` that follows the app's choice can be answered without a
 /// dialog while every other dialog stays the reader's.
 enum CookieBannerClicks {
@@ -359,22 +367,24 @@ func consentScriptSource(bundle: String, skip: Set<String>, mode: CookieBannerMo
       if (skip.indexOf(host) !== -1) return;
       var taraCookieMode = "\(mode == .accept ? "accept" : "decline")";
       try {
-        // A script click right after the reader's own tap or key belongs to
-        // the reader (a page's button that clicks something else), so its
-        // confirm stays theirs. Only clicks without any recent input count.
-        var lastInput = 0;
+        // The bundle passes this to every click it makes. The page's own scripts
+        // cannot, so only the app's banner answer is reported.
+        var taraClick = {};
+        var reported = false;
+        // The reader took over: a confirm that follows is theirs.
         ['pointerdown', 'touchstart', 'mousedown', 'keydown'].forEach(function (t) {
           window.addEventListener(t, function (ev) {
-            if (ev.isTrusted) lastInput = Date.now();
+            if (!ev.isTrusted || !reported) return;
+            reported = false;
+            try { window.webkit.messageHandlers.\(CookieBannerClicks.handlerName).postMessage({ type: 'input' }); } catch (e) {}
           }, true);
         });
         var nativeClick = HTMLElement.prototype.click;
         HTMLElement.prototype.click = function () {
-          try {
-            if (Date.now() - lastInput > 1500) {
-              window.webkit.messageHandlers.\(CookieBannerClicks.handlerName).postMessage({ type: 'click' });
-            }
-          } catch (e) {}
+          if (arguments[0] === taraClick) {
+            reported = true;
+            try { window.webkit.messageHandlers.\(CookieBannerClicks.handlerName).postMessage({ type: 'click' }); } catch (e) {}
+          }
           return nativeClick.apply(this, arguments);
         };
       } catch (e) {}
@@ -407,10 +417,36 @@ struct BlockingConfiguration: Equatable {
     var cosmeticRuntimeVersion: String? = nil
 }
 
+/// What the last complete load put in use, and what it was made from. While
+/// `inputs` still describes the lists on disk, a launch needs nothing else.
+struct CompiledListsManifest: Codable, Equatable, Sendable {
+    var inputs: [String]
+    /// The compiled shards' identifiers, by list id.
+    var ruleLists: [String: [String]]
+    var cosmetic: String?
+    var cosmeticSources: [String]
+    var runtimeScript: String?
+
+    static func load(from file: URL) -> CompiledListsManifest? {
+        (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(Self.self, from: $0) }
+    }
+
+    /// Writes the manifest, or removes the old one when there is none.
+    static func replace(_ file: URL, with manifest: CompiledListsManifest?) {
+        guard let manifest, let data = try? JSONEncoder().encode(manifest) else {
+            try? FileManager.default.removeItem(at: file)
+            return
+        }
+        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? data.write(to: file, options: .atomic)
+    }
+}
+
 /// The app's content blocker: the switches, the parsed lists and their
 /// compiled WebKit rule lists. Lists load and compile in the background at
 /// app start; the rule lists compiled last time are used at once, so a page
-/// opened in the first moments is still protected.
+/// opened in the first moments is still protected. While the lists are the same,
+/// nothing is parsed or compiled again.
 @MainActor
 @Observable
 final class ContentBlocker {
@@ -418,7 +454,10 @@ final class ContentBlocker {
 
     private(set) var settings = ContentBlockingSettings()
 
-    @ObservationIgnored private var lists: [String: BlockList] = [:]
+    /// The parsed lists, only for the blocked count: WebKit has its own
+    /// compiled copy. Read when the count is first asked for, as parsing takes
+    /// most of a second, and dropped when newer rules go in use.
+    @ObservationIgnored private var lists: Task<[String: BlockList], Never>?
     /// One or more compiled rule list shards per filter list, by list id.
     @ObservationIgnored private var ruleLists: [String: [WKContentRuleList]] = [:]
     /// The element-hiding rules compiled from the ad list, separate from the
@@ -430,6 +469,9 @@ final class ContentBlocker {
     @ObservationIgnored private var cosmeticRuntimeScript: WKUserScript?
     @ObservationIgnored private var cosmeticRuntimeVersion: String?
     @ObservationIgnored private var consentBundle: String?
+    /// The banner script last put on a web view. It is most of a megabyte of
+    /// text, the same for every page until one of its choices changes.
+    @ObservationIgnored private var consentScript: (skip: Set<String>, mode: CookieBannerMode, script: WKUserScript)?
     @ObservationIgnored private let preferences: PreferencesStoring
     @ObservationIgnored private var started = false
     @ObservationIgnored private var updating = false
@@ -443,9 +485,18 @@ final class ContentBlocker {
     /// that finishes late cannot replace newer rules or clean them up.
     @ObservationIgnored private var loadGeneration = 0
     @ObservationIgnored private var foregroundObserver: NSObjectProtocol?
+    @ObservationIgnored private let openPages = NSHashTable<MiniBrowserModel>.weakObjects()
 
     init(preferences: PreferencesStoring = AppServices.preferences) {
         self.preferences = preferences
+    }
+
+    /// A page that has its web view, told when the lists change.
+    func follow(_ page: MiniBrowserModel) { openPages.add(page) }
+
+    /// A page opened while the lists were still loading got none of them.
+    private func tellOpenPages() {
+        for page in openPages.allObjects { page.blockingListsDidLoad() }
     }
 
     func start() {
@@ -457,8 +508,11 @@ final class ContentBlocker {
         Task {
             // The lists compiled last time, at once: pages are protected from
             // the first moment, while the current texts are read and checked.
-            await restoreCompiledLists()
-            await loadLists()
+            // Nothing changed since they compiled: they are all there is to do.
+            if await !restoreCurrentLists() {
+                await restoreCompiledLists()
+                await loadLists()
+            }
             await updateIfDue()
         }
         // An app left open for days still updates: checked each time it comes
@@ -508,6 +562,79 @@ final class ContentBlocker {
         if result.changed || needsCompile { await loadLists() }
     }
 
+    /// Puts the rules of the last complete load back in use when every list is
+    /// still the file it was then: no list is read, parsed or compiled. False
+    /// when anything differs or is missing, and a full load has to follow.
+    private func restoreCurrentLists() async -> Bool {
+        let generation = loadGeneration
+        let active = activeLists()
+        guard let store = WKContentRuleListStore.default(),
+              let manifest = await Task.detached(priority: .userInitiated, operation: { () -> CompiledListsManifest? in
+                  guard let manifest = CompiledListsManifest.load(from: Self.manifestFile()),
+                        manifest.inputs == Self.inputs(of: active) else { return nil }
+                  return manifest
+              }).value else { return false }
+        var restored: [String: [WKContentRuleList]] = [:]
+        for (id, identifiers) in manifest.ruleLists {
+            var shards: [WKContentRuleList] = []
+            for identifier in identifiers {
+                guard let ruleList = await store.lookUp(identifier) else { return false }
+                shards.append(ruleList)
+            }
+            restored[id] = shards
+        }
+        var cosmetic: WKContentRuleList?
+        if let identifier = manifest.cosmetic {
+            cosmetic = await store.lookUp(identifier)
+            guard cosmetic != nil else { return false }
+        }
+        // The selection changed, or a load started, during the look-ups.
+        guard generation == loadGeneration else {
+            // The newer load owns publication, but may still be compiling.
+            // Cover the gap with saved rules without starting another load.
+            await restoreCompiledLists()
+            return true
+        }
+        ruleLists = restored
+        cosmeticRuleList = cosmetic
+        cosmeticSources = cosmetic == nil ? nil : Set(manifest.cosmeticSources)
+        setCosmeticRuntime(manifest.runtimeScript)
+        tellOpenPages()
+        return true
+    }
+
+    private func activeLists() -> [FilterList] {
+        FilterList.all.filter { !$0.isOptional || settings.enabledRegionalLists.contains($0.id) }
+    }
+
+    private func setCosmeticRuntime(_ source: String?) {
+        cosmeticRuntimeScript = source.map {
+            WKUserScript(source: $0, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page)
+        }
+        cosmeticRuntimeVersion = source.map(filterListHash)
+    }
+
+    /// Everything the compiled rules depend on: the app and system that built
+    /// them, the lists switched on, and which files those were read from.
+    private nonisolated static func inputs(of lists: [FilterList]) -> [String] {
+        func file(_ url: URL?) -> String {
+            guard let url, let found = try? FileManager.default.attributesOfItem(atPath: url.path) else { return "-" }
+            let size = (found[.size] as? NSNumber)?.int64Value ?? 0
+            let date = (found[.modificationDate] as? Date)?.timeIntervalSinceReferenceDate ?? 0
+            return "\(size)@\(date)"
+        }
+        var app = file(Bundle.main.executableURL)
+        #if DEBUG
+        // A debug build keeps its code next to an executable that stays the same.
+        app += " " + file(Bundle.main.executableURL?.appendingPathExtension("debug.dylib"))
+        #endif
+        return [app, ProcessInfo.processInfo.operatingSystemVersionString]
+            + lists.map { list in
+                let bundled = list.assetName.flatMap { Bundle.main.url(forResource: $0, withExtension: "txt") }
+                return "\(list.id) \(file(bundled)) \(file(downloadedFile(list)))"
+            }
+    }
+
     /// The compiled lists last used, looked up by the identifier saved after
     /// they compiled. Looking up is quick; compiling is what takes a while.
     private func restoreCompiledLists() async {
@@ -536,6 +663,7 @@ final class ContentBlocker {
         }
         // `loadLists` may have finished first; its lists are newer.
         if ruleLists.isEmpty { ruleLists = restored }
+        tellOpenPages()
         // Checked after the look-up: a load may publish while it runs.
         // Rules from a list that is no longer selected stay unused.
         // The sources' first line names the stylesheet they describe. Without
@@ -559,6 +687,7 @@ final class ContentBlocker {
            stillSelected() {
             cosmeticRuleList = ruleList
             cosmeticSources = sources
+            tellOpenPages()
         }
     }
 
@@ -587,15 +716,45 @@ final class ContentBlocker {
         }
     }
 
-    /// True when a resource the page loaded is on an active list. Used for the
-    /// count on iOS, where WebKit doesn't report what it blocked.
-    func blocks(_ url: URL, pageHost: String?) -> Bool {
-        guard let host = url.host, ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return false }
-        let raw = url.absoluteString
-        return FilterList.all.contains { list in
-            guard settings.isListActive(list, host: pageHost) else { return false }
-            return lists[list.id]?.blocks(requestHost: host, pageHost: pageHost, requestURL: raw) ?? false
+    /// The addresses among `urls` that an active list matches on a page of
+    /// `pageHost`. Used for the count on iOS, where WebKit doesn't report what
+    /// it blocked. The lists are read and searched off the main thread.
+    func blocked(among urls: [String], pageHost: String) async -> Set<String> {
+        let active = FilterList.all.filter { settings.isListActive($0, host: pageHost) }.map(\.id)
+        guard !active.isEmpty, !urls.isEmpty else { return [] }
+        let parsed = await parsedLists()
+        return await Task.detached(priority: .userInitiated) {
+            let lists = active.compactMap { parsed[$0] }
+            return Set(urls.filter { raw in
+                guard let url = URL(string: raw), let host = url.host,
+                      ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return false }
+                return lists.contains { $0.blocks(requestHost: host, pageHost: pageHost, requestURL: url.absoluteString) }
+            })
+        }.value
+    }
+
+    /// Reads the lists for the blocked count ahead of the first count.
+    func prepareBlockedCount() {
+        guard settings.ads || settings.trackers else { return }
+        _ = listsTask()
+    }
+
+    private func parsedLists() async -> [String: BlockList] { await listsTask().value }
+
+    private func listsTask() -> Task<[String: BlockList], Never> {
+        if let lists { return lists }
+        let active = activeLists()
+        // Behind the menu's own opening motion, which is what asks first.
+        let task = Task.detached(priority: .utility) {
+            await withTaskGroup(of: (String, BlockList?).self) { group in
+                for list in active { group.addTask { (list.id, Self.readList(list).list) } }
+                var parsed: [String: BlockList] = [:]
+                for await (id, list) in group { parsed[id] = list }
+                return parsed
+            }
         }
+        lists = task
+        return task
     }
 
     /// What a web view needs for a page on `host`; `original` turns blocking off.
@@ -645,12 +804,19 @@ final class ContentBlocker {
             controller.addUserScript(script)
         }
         if let skip = configuration.consentSkip, let consentBundle {
-            controller.addUserScript(WKUserScript(
-                source: consentScriptSource(bundle: consentBundle, skip: skip, mode: configuration.consentMode),
-                injectionTime: .atDocumentStart,
-                forMainFrameOnly: false,
-                in: .page
-            ))
+            let script: WKUserScript
+            if let kept = consentScript, kept.skip == skip, kept.mode == configuration.consentMode {
+                script = kept.script
+            } else {
+                script = WKUserScript(
+                    source: consentScriptSource(bundle: consentBundle, skip: skip, mode: configuration.consentMode),
+                    injectionTime: .atDocumentStart,
+                    forMainFrameOnly: false,
+                    in: .page
+                )
+                consentScript = (skip, configuration.consentMode, script)
+            }
+            controller.addUserScript(script)
         }
     }
 
@@ -671,20 +837,20 @@ final class ContentBlocker {
         // Read and compile everything first and publish afterwards in one
         // step: a load that started earlier must not overwrite what a later
         // one already published, nor remove the newer compiled lists.
-        var loaded: [String: BlockList] = [:]
         var compiled: [String: [WKContentRuleList]] = [:]
         var adTexts: [String] = []
         var adSources = Set<String>()
         var cosmeticFilters: CosmeticFilters?
         var compiledCosmetic: WKContentRuleList?
         var compileFailed = false
-        let enabledRegional = settings.enabledRegionalLists
-        for list in FilterList.all {
-            if list.isOptional && !enabledRegional.contains(list.id) { continue }
+        let active = activeLists()
+        // Taken before the files are read: one replaced meanwhile no longer
+        // matches, and the next launch loads it.
+        let inputs = await Task.detached(priority: .utility) { Self.inputs(of: active) }.value
+        for list in active {
             let read = await Task.detached(priority: .utility, operation: { Self.readList(list) }).value
             guard let parsed = read.list else {
                 // No readable text this time: the list keeps the rules it had.
-                if let prev = lists[list.id] { loaded[list.id] = prev }
                 if let prevShards = ruleLists[list.id] { compiled[list.id] = prevShards }
                 continue
             }
@@ -693,15 +859,12 @@ final class ContentBlocker {
                 adSources.insert(list.id)
             }
             // A list whose compile failed keeps the rules it had; the next
-            // daily check compiles it again. Its parsed copy goes only with
-            // its rules, so the blocked count matches what WebKit installed.
+            // daily check compiles it again.
             guard let shards = await Self.ruleLists(for: list, parsed) else {
                 compileFailed = true
-                if let prev = lists[list.id] { loaded[list.id] = prev }
                 if let prevShards = ruleLists[list.id] { compiled[list.id] = prevShards }
                 continue
             }
-            loaded[list.id] = parsed
             compiled[list.id] = shards
         }
         if !adTexts.isEmpty {
@@ -734,20 +897,9 @@ final class ContentBlocker {
         }
         // A newer load started meanwhile: its results are the ones to publish.
         guard generation == loadGeneration else { return }
-        lists = loaded
+        lists = nil
         ruleLists = compiled
-        if let source = builtRuntimeSource {
-            cosmeticRuntimeScript = WKUserScript(
-                source: source,
-                injectionTime: .atDocumentStart,
-                forMainFrameOnly: false,
-                in: .page
-            )
-            cosmeticRuntimeVersion = filterListHash(source)
-        } else {
-            cosmeticRuntimeScript = nil
-            cosmeticRuntimeVersion = nil
-        }
+        setCosmeticRuntime(builtRuntimeSource)
         for (id, shards) in compiled {
             let ids = shards.compactMap(\.identifier).joined(separator: ",")
             preferences.setString(ids, Keys.compiled(id), scope: .standard)
@@ -768,11 +920,21 @@ final class ContentBlocker {
             preferences.remove(Keys.compiledCosmeticSources, scope: .standard)
         }
         needsCompile = compileFailed
+        tellOpenPages()
         // Old versions go only once the new ones are in use, so a failed
         // compile leaves the previous rules active and on disk.
         var keeping = Set(ruleLists.values.flatMap { $0.compactMap(\.identifier) })
         if let identifier = cosmeticRuleList?.identifier { keeping.insert(identifier) }
-        guard generation == loadGeneration else { return }
+        // The next launch goes straight to these rules while its lists are the
+        // same. After a failure there is nothing complete to go back to.
+        let manifest = compileFailed ? nil : CompiledListsManifest(
+            inputs: inputs,
+            ruleLists: compiled.mapValues { $0.compactMap(\.identifier) },
+            cosmetic: cosmeticRuleList?.identifier,
+            cosmeticSources: (cosmeticSources ?? []).sorted(),
+            runtimeScript: builtRuntimeSource
+        )
+        CompiledListsManifest.replace(Self.manifestFile(), with: manifest)
         await removeStaleRuleLists(keeping: keeping, generation: generation)
     }
 
@@ -883,7 +1045,7 @@ final class ContentBlocker {
             return updatedRule
         }
         guard changed, !reduced.isEmpty,
-              let data = try? JSONSerialization.data(withJSONObject: reduced),
+              let data = try? JSONSerialization.data(withJSONObject: reduced, options: .sortedKeys),
               let text = String(data: data, encoding: .utf8) else { return nil }
         return text
     }
@@ -1008,6 +1170,10 @@ final class ContentBlocker {
 
     private nonisolated static func downloadedFile(_ list: FilterList) -> URL {
         downloadedFolder().appendingPathComponent(list.fileName)
+    }
+
+    private nonisolated static func manifestFile() -> URL {
+        downloadedFolder().appendingPathComponent("compiled.json")
     }
 
     private nonisolated static func stateStore() -> FilterListStateStore {

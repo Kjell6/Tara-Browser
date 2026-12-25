@@ -18,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import de.kjell.zencompanion.R
+import de.kjell.zencompanion.data.ClosedEntry
 import de.kjell.zencompanion.data.ClosedPage
 import de.kjell.zencompanion.data.KeptPageLifetime
 import de.kjell.zencompanion.ui.sheets.ZenSheet
@@ -48,6 +49,8 @@ internal fun BrowserArchiveSheet(
     onOpenUrl: (String) -> Unit,
     /** A page from "Closed Tabs", reopened as a page of its own. */
     onOpenClosed: (ClosedPage) -> Unit,
+    /** A tab group from there, reopened with all its tabs. */
+    onOpenClosedGroup: (ClosedEntry) -> Unit,
     /** When unused tabs are archived: the archive's top row, as in Settings. */
     keptPageLifetime: KeptPageLifetime,
     onSetKeptPageLifetime: (KeptPageLifetime) -> Unit,
@@ -103,6 +106,7 @@ internal fun BrowserArchiveSheet(
                         lifetime = keptPageLifetime,
                         onSetLifetime = onSetKeptPageLifetime,
                         onOpen = onOpenClosed,
+                        onOpenGroup = onOpenClosedGroup,
                     )
                 }
             }

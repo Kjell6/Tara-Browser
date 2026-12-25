@@ -55,6 +55,48 @@ struct BookmarkDestination: Equatable, Hashable {
     var zenParentID: String { folderId ?? "mobile" }
 }
 
+/// What a file last decoded to, kept for as long as it is the same file. The
+/// app and the Share Extension both replace their files whole, so another
+/// inode, size or date is another content. Asking costs one `stat`.
+final class FileValueCache<Value> {
+    private struct Identity: Equatable {
+        let path: String
+        let inode: UInt64
+        let size: Int64
+        let seconds: Int
+        let nanoseconds: Int
+
+        init?(_ url: URL) {
+            var info = stat()
+            guard stat(url.path, &info) == 0 else { return nil }
+            path = url.path
+            inode = UInt64(info.st_ino)
+            size = Int64(info.st_size)
+            seconds = info.st_mtimespec.tv_sec
+            nanoseconds = info.st_mtimespec.tv_nsec
+        }
+    }
+
+    private let lock = NSLock()
+    private var kept: (identity: Identity, value: Value)?
+
+    /// The kept value while `file` is unchanged, otherwise what `read` makes of
+    /// it. A nil answer is not kept: the file may only be locked right now.
+    func value(of file: URL, read: () -> Value?) -> Value? {
+        lock.lock()
+        defer { lock.unlock() }
+        // Taken before reading: a file replaced meanwhile is read again.
+        guard let identity = Identity(file) else {
+            kept = nil
+            return read()
+        }
+        if let kept, kept.identity == identity { return kept.value }
+        let value = read()
+        kept = value.map { (identity, $0) }
+        return value
+    }
+}
+
 /// One entry of the local bookmarks: a page, or a folder that holds others.
 /// `parentId` nil means the top level. Order inside a folder is the order of
 /// the stored array, which is why the whole list is kept as one array.
@@ -84,6 +126,7 @@ final class LocalBookmarksStore {
 
     private static let version = 1
     private let fileURL: URL
+    private let cache = FileValueCache<[BookmarkItem]>()
 
     init(fileURL: URL = AppGroup.container.appendingPathComponent("bookmarks.json")) {
         self.fileURL = fileURL
@@ -287,16 +330,23 @@ final class LocalBookmarksStore {
     // MARK: - File
 
     /// Everything the file holds, with unknown or broken entries skipped.
+    /// Asked on every address change of every open page, so an unchanged file
+    /// is not read again.
     private func load() -> [BookmarkItem] {
-        load(from: fileURL)
+        cache.value(of: fileURL) { read(from: fileURL) } ?? []
     }
 
     private func load(from fileURL: URL) -> [BookmarkItem] {
+        read(from: fileURL) ?? []
+    }
+
+    /// Nil when the file cannot be read at all.
+    private func read(from fileURL: URL) -> [BookmarkItem]? {
         guard let data = try? Data(contentsOf: fileURL),
               let object = try? JSONSerialization.jsonObject(with: data),
               let root = object as? [String: Any],
               let rawItems = root["items"] as? [[String: Any]]
-        else { return [] }
+        else { return nil }
 
         var seen = Set<String>()
         var items: [BookmarkItem] = []

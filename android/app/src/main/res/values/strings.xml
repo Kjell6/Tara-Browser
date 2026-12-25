@@ -309,8 +309,6 @@
     <string name="kept_kept_open">Kept open</string>
     <string name="kept_empty_title">No open pages</string>
     <string name="kept_empty_message">Tap + to open a page.</string>
-    <string name="kept_pin_to_space">Pin to space</string>
-    <string name="kept_save_to_space">Save to space</string>
     <string name="kept_close_page">Close tab</string>
     <string name="group_add_to">Add to group</string>
     <string name="group_new">New Group</string>
@@ -375,6 +373,7 @@
     <string name="home_screen_opens_in_tab">Opens in the browser</string>
     <string name="web_app_return">Back to the app</string>
     <string name="web_app_open_in_browser">Open in Browser</string>
+    <string name="bookmark_short">Bookmark</string>
     <string name="browser_pin_short">Pin</string>
     <string name="browser_save_short">Save</string>
 
@@ -524,6 +523,12 @@
     <string name="archive_history">History</string>
     <string name="archive_empty_title">No archived tabs yet</string>
     <string name="archive_empty_text">Tabs you close, and tabs you leave unused, show up here.</string>
+    <plurals name="archive_tab_count">
+        <item quantity="one">%d tab</item>
+        <item quantity="other">%d tabs</item>
+    </plurals>
+    <string name="archive_show_tabs">Show tabs</string>
+    <string name="archive_hide_tabs">Hide tabs</string>
     <string name="archive_closed_automatically">Archived</string>
     <string name="archive_footer_twelve_hours">Tabs you haven’t used for 12 hours are archived here.</string>
     <string name="archive_footer_twenty_four_hours">Tabs you haven’t used for 24 hours are archived here.</string>

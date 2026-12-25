@@ -100,6 +100,9 @@ object AccountStore {
     @Volatile
     private var secureStoreResolved = false
 
+    /** Taken before `this`, never while holding it. */
+    private val loadLock = Any()
+
     private val credsMutex = Mutex()
 
     class AccountSnapshot(
@@ -240,6 +243,12 @@ object AccountStore {
 
     fun load(context: Context): AccountSnapshot? {
         cachedSnapshot?.let { return it }
+        // One read at a time: the launch reads ahead on a thread of its own, and
+        // two at once could each see the other's half of the legacy import.
+        return synchronized(loadLock) { cachedSnapshot ?: read(context) }
+    }
+
+    private fun read(context: Context): AccountSnapshot? {
         // A clear() that runs while this read is on disk wins: the read must
         // not cache (or return) the account that was just signed out.
         val started = synchronized(this) { generation }
@@ -274,6 +283,10 @@ object AccountStore {
      */
     internal fun loadStrict(context: Context): AccountSnapshot? {
         cachedSnapshot?.let { return it }
+        return synchronized(loadLock) { cachedSnapshot ?: readStrict(context) }
+    }
+
+    private fun readStrict(context: Context): AccountSnapshot? {
         val started = synchronized(this) { generation }
         val store = securePrefs(context) ?: return load(context)
         val raw = try {
@@ -383,7 +396,9 @@ object AccountStore {
         return try {
             try {
                 operation(connect(context))
-            } catch (_: SyncError.Unauthorized) {
+            } catch (e: SyncError.Unauthorized) {
+                // Another account signed in meanwhile: this work is not its.
+                if (!isCurrent(generation)) throw e
                 invalidateCreds()
                 operation(connect(context))
             }
@@ -407,6 +422,7 @@ object AccountStore {
         val generation = currentGeneration
         return try {
             val renew: suspend () -> SyncClient = {
+                if (!isCurrent(generation)) throw SyncError.NotSignedIn
                 invalidateCreds()
                 connect(context)
             }

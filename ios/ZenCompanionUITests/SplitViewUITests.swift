@@ -340,6 +340,33 @@ final class SplitViewUITests: XCTestCase {
         attach("after-open-a")
     }
 
+    /// What acts on one page is not offered for a split, which is two.
+    func testASplitCardsMenuOnlyConcernsTheWholeTab() throws {
+        app.launchArguments += ["-tab_layout", "grid"]
+        app.launchEnvironment["TARA_UI_TEST_OPEN"] = "\(server.pageC)\n\(server.pageA)\n\(server.pageB)"
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Page B"].waitForExistence(timeout: 20))
+        openSplitWithPageA()
+        XCTAssertTrue(app.buttons["Split handle"].waitForExistence(timeout: 5), app.debugDescription)
+        app.buttons["3 open pages"].tap()
+
+        let split = app.staticTexts["Page B · Page A"].firstMatch
+        XCTAssertTrue(split.waitForExistence(timeout: 5), app.debugDescription)
+        split.press(forDuration: 1.2)
+        let close = app.buttons["Close tab"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 5), app.debugDescription)
+        attach("split-card-menu")
+        for label in ["Share", "Pin", "Save", "Bookmark", "Send to Device"] {
+            XCTAssertFalse(app.buttons[label].exists, label)
+        }
+        close.tap()
+        XCTAssertTrue(waitForDisappearance(split, timeout: 5), app.debugDescription)
+
+        // An ordinary tab keeps them.
+        app.staticTexts["Page C"].firstMatch.press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["Share"].waitForExistence(timeout: 5), app.debugDescription)
+        attach("page-card-menu")
+    }
 
     func testScrollingAndLinksInBothPanes() throws {
         app.launch()

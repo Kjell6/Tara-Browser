@@ -1,9 +1,18 @@
 package de.kjell.zencompanion
 
+import de.kjell.zencompanion.data.ClosedPage
+import de.kjell.zencompanion.data.ClosedPageReason
+import de.kjell.zencompanion.data.ClosedPages
+import de.kjell.zencompanion.data.ClosedTabGroup
+import de.kjell.zencompanion.data.KeptPageLifetime
+import de.kjell.zencompanion.data.MAX_CLOSED_PAGES
 import de.kjell.zencompanion.data.OpenPage
 import de.kjell.zencompanion.data.OpenPagesStore
 import de.kjell.zencompanion.data.OpenTab
 import de.kjell.zencompanion.data.OpenTabGroup
+import de.kjell.zencompanion.data.ClosedAddress
+import de.kjell.zencompanion.data.closedEntries
+import de.kjell.zencompanion.data.prunedClosedPages
 import de.kjell.zencompanion.ui.screens.TabGroupHand
 import de.kjell.zencompanion.ui.screens.cardMatchesId
 import de.kjell.zencompanion.ui.screens.shownPages
@@ -29,7 +38,15 @@ class OpenPagesGroupTests {
     private val d = "https://d.example/"
 
     private fun store(dir: File = folder.root) =
-        OpenPagesStore(dir, now = { clock }, recordClosedPage = { _, _, _, _ -> })
+        OpenPagesStore(
+            dir,
+            now = { clock },
+            recordClosedPage = { url, _, _, _ -> closed += null to listOf(url) },
+            recordClosedGroup = { name, pages, _, _ -> closed += name to pages.map { it.url } },
+        )
+
+    /** What went to the archive: a group's name, or null, and its addresses. */
+    private val closed = mutableListOf<Pair<String?, List<String?>>>()
 
     private fun OpenPagesStore.add(url: String?, groupId: String? = null, openerId: String? = null): OpenPage {
         clock += 1
@@ -54,11 +71,6 @@ class OpenPagesGroupTests {
         assertEquals(listOf(second.id, group.id), pages.cards().ids())
         assertEquals(listOf(first.id, third.id), pages.cards(group.id).ids())
         assertEquals(third.id, pages.cards().last().face.id)
-        assertEquals(
-            "The bar still swipes through every tab",
-            listOf(first.id, second.id, third.id),
-            pages.deckTabs().ids(),
-        )
     }
 
     @Test
@@ -172,6 +184,126 @@ class OpenPagesGroupTests {
         pages.setStaysOpen(pages.tab(first), false)
         pages.closeAll()
         assertTrue(pages.groups.value.isEmpty())
+    }
+
+    // MARK: - The address bar's swipe
+
+    @Test
+    fun testTheSwipeStaysInTheGroupAndOutsideSkipsIt() {
+        val pages = store()
+        val (first, second, third, fourth) = listOf(a, b, c, d).map { pages.add(it) }
+        val group = pages.makeGroup(pages.tab(second))
+        pages.addToGroup(pages.tab(fourth), group.id)
+
+        assertEquals(second.id, pages.neighbours().first?.id)
+        assertNull(pages.neighbours().second)
+        clock += 1
+        pages.activate(third.id)
+        assertEquals(first.id, pages.neighbours().first?.id)
+        assertNull(pages.neighbours().second)
+    }
+
+    // MARK: - The archive
+
+    @Test
+    fun testAClosedGroupStaysTogetherAndComesBackWhole() {
+        val pages = store()
+        val first = pages.add(a)
+        val second = pages.add(b)
+        val third = pages.add(c)
+        val group = pages.makeGroup(pages.tab(second))
+        pages.addToGroup(pages.tab(third), group.id)
+        pages.renameGroup(group.id, "Japan")
+
+        pages.closeTab(group.id)
+        assertEquals(listOf<Pair<String?, List<String?>>>("Japan" to listOf(b, c)), closed)
+
+        clock += 10
+        val last = pages.addGroup("Japan", listOf(ClosedAddress(b, "B"), ClosedAddress(c, null)))
+        val card = pages.cards().last { it.group != null }
+        assertEquals(first.id, pages.activeId.value)
+        assertEquals("Japan", card.group?.name)
+        assertEquals(listOf(b, c), card.members.map { it.primary.url })
+        assertEquals(last, card.face.id)
+        assertTrue(card.pages.all { it.isKept })
+        assertNull(pages.addGroup("Empty", emptyList()))
+    }
+
+    @Test
+    fun testATabClosedOutOfAGroupIsArchivedOnItsOwn() {
+        val pages = store()
+        val first = pages.add(a)
+        val second = pages.add(b)
+        val group = pages.makeGroup(pages.tab(first))
+        pages.addToGroup(pages.tab(second), group.id)
+        pages.close(first.id)
+        assertEquals(listOf<Pair<String?, List<String?>>>(null to listOf(a)), closed)
+    }
+
+    @Test
+    fun testCloseAllKeepsGroupsTogether() {
+        val pages = store()
+        val first = pages.add(a)
+        pages.add(b)
+        val third = pages.add(c)
+        val group = pages.makeGroup(pages.tab(first))
+        pages.addToGroup(pages.tab(third), group.id)
+        pages.closeAll()
+        assertEquals(listOf("New Group" to listOf(a, c), null to listOf(b)), closed)
+    }
+
+    @Test
+    fun testAnUnusedGroupIsArchivedOnlyAsAWhole() {
+        val hour = 60 * 60 * 1_000L
+        val pages = store()
+        val first = pages.add(a)
+        val second = pages.add(b)
+        val group = pages.makeGroup(pages.tab(first))
+        pages.addToGroup(pages.tab(second), group.id)
+        clock += 20 * hour
+        pages.activate(second.id)
+        pages.add(c)
+
+        clock += 10 * hour
+        pages.closeExpired(KeptPageLifetime.DAY)
+        assertEquals("One of its tabs is still in use", 2, pages.cards(group.id).size)
+        clock += 20 * hour
+        pages.closeExpired(KeptPageLifetime.DAY)
+        assertNull(pages.group(group.id))
+        assertEquals(listOf<Pair<String?, List<String?>>>("New Group" to listOf(a, b)), closed)
+    }
+
+    @Test
+    fun testTheArchivesLimitNeverCutsAGroup() {
+        val group = ClosedTabGroup("g", "Japan")
+        val now = 1_000_000L
+        val pages = (0 until MAX_CLOSED_PAGES + 5).map { index ->
+            ClosedPage(
+                "$index", "https://a.example/$index", null, now - index, ClosedPageReason.MANUAL,
+                group.takeIf { index in 98..102 },
+            )
+        }
+        val kept = prunedClosedPages(pages, now)
+        assertEquals(103, kept.size)
+        assertEquals(5, closedEntries(kept).single { it.group != null }.pages.size)
+    }
+
+    @Test
+    fun testGroupsInTheArchiveSurviveARestart() {
+        val file = File(folder.root, "closed-pages.json")
+        ClosedPages.start(file)
+        ClosedPages.recordGroup("Japan", listOf(ClosedAddress(a, "A"), ClosedAddress(b, null)), ClosedPageReason.MANUAL)
+        ClosedPages.recordGroup("Alone", listOf(ClosedAddress(c, "C")), ClosedPageReason.MANUAL)
+        ClosedPages.saveNow()
+        val saved = ClosedPages.entries.value
+        ClosedPages.start(file)
+        assertEquals(saved, ClosedPages.entries.value)
+        val rows = closedEntries(saved)
+        assertEquals(listOf(null, "Japan"), rows.map { it.group?.name })
+        assertEquals(listOf(b, a), rows[1].pages.map { it.url })
+        ClosedPages.remove(rows[1])
+        assertEquals(listOf(c), ClosedPages.entries.value.map { it.url })
+        ClosedPages.removeAll()
     }
 
     // MARK: - The card

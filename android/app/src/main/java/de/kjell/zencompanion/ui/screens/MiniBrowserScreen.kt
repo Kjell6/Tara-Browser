@@ -237,6 +237,7 @@ import de.kjell.zencompanion.ui.browser.downloadPercent
 import de.kjell.zencompanion.ui.browser.downloadReferrer
 import de.kjell.zencompanion.ui.browser.downloadSummary
 import de.kjell.zencompanion.data.ClosedPages
+import de.kjell.zencompanion.data.ClosedAddress
 import de.kjell.zencompanion.ui.browser.translation.PageTranslationMessage
 import de.kjell.zencompanion.ui.browser.translation.PageTranslationState
 import de.kjell.zencompanion.ui.browser.translation.PageTranslationTrigger
@@ -297,8 +298,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -435,8 +438,12 @@ fun MiniBrowserScreen(
     // The reader covers this page the way the overview does: while it is open
     // the download question cannot be shown, so automatic preparation waits.
     val readerOpen = session?.let { active ->
-        val activeState by active.viewModel.state.collectAsState()
-        activeState.readerArticle != null
+        // Only the answer, not every change of the page's state: this screen
+        // is the deck, the cards and the page in one.
+        val open by remember(active) {
+            active.viewModel.state.map { it.readerArticle != null }.distinctUntilChanged()
+        }.collectAsState(active.viewModel.state.value.readerArticle != null)
+        open
     } ?: false
     // A page that just came on screen can ask for the language pack it needs:
     // the download question is only shown on the page the reader looks at.
@@ -538,6 +545,8 @@ fun MiniBrowserScreen(
      */
     var pillPageId by remember { mutableStateOf<String?>(null) }
     var overviewControls by remember { mutableStateOf(showOverview) }
+    /** A card's menu is up in the overview. */
+    var cardMenuShown by remember { mutableStateOf(false) }
     /** The page is above the deck, moving with the finger or landing on its card. */
     var pageFloats by remember { mutableStateOf(false) }
     /** How far a private page's cover has come over it in the move. */
@@ -605,7 +614,25 @@ fun MiniBrowserScreen(
 
     /** The tab group the overview shows; null at its top level. */
     var overviewGroupId by remember { mutableStateOf<String?>(null) }
-    fun groupOf(pageId: String?): String? = pageId?.let(pages.store::page)?.groupId
+
+    /** Whether the overview has been up: only then is there a level to go back to. */
+    val overviewSeen = remember { booleanArrayOf(false) }
+    SideEffect { if (showOverview) overviewSeen[0] = true }
+
+    /**
+     * Where the overview comes up for a page: on the level the reader left it
+     * at. The page's own group before it was ever up, and once the page has no
+     * card on that level: taken out of the group, say, or the group is gone.
+     */
+    fun overviewLevel(pageId: String?): String? {
+        if (pageId == null) return overviewGroupId?.takeIf { pages.store.group(it) != null }
+        val known = overviewSeen[0] && pages.store.cards(overviewGroupId).any { it.contains(pageId) }
+        return if (known) overviewGroupId else pages.store.page(pageId)?.groupId
+    }
+
+    /** The card a page lands on: its group's at the overview's top level. */
+    fun cardIdOf(pageId: String): String =
+        pages.store.page(pageId)?.groupId?.takeIf { overviewGroupId == null } ?: pageId
 
     fun activeDeckIndex(): Int {
         val ordered = pages.store.cards(overviewGroupId)
@@ -621,7 +648,7 @@ fun MiniBrowserScreen(
      */
     fun gridCardPose(): PageCardPose? {
         val id = pages.active?.id ?: return null
-        val cell = gridFrames.bounds(id) ?: return null
+        val cell = gridFrames.bounds(cardIdOf(id)) ?: return null
         if (activeSplitNow != null) {
             val pose = splitCardPoseFor(
                 screen = screen,
@@ -712,8 +739,7 @@ fun MiniBrowserScreen(
         // focus and order from before. A page coming back keeps its deck.
         if (!pageFloats) {
             deckGeneration++
-            // The page goes back to its own card, in its group's deck.
-            overviewGroupId = groupOf(page.id)
+            overviewGroupId = overviewLevel(page.id)
             // The new grid lays its cells out afresh; the old places are stale.
             gridFrames.cells.clear()
         }
@@ -724,7 +750,7 @@ fun MiniBrowserScreen(
             aheadReveal.snapTo(if (activeDeckIndex() < pages.store.cards(overviewGroupId).size - 1) 0f else 1f)
         }
         page.viewModel.collapseMenu()
-        hiddenCardId = page.id
+        hiddenCardId = cardIdOf(page.id)
         cardPose()?.let {
             floatCorner = it.corner
             floatCardScale = it.scale
@@ -898,7 +924,7 @@ fun MiniBrowserScreen(
         committingPull = false
         overviewControls = true
         dockHandoff = false
-        overviewGroupId = groupOf(pages.active?.id)
+        overviewGroupId = overviewLevel(pages.active?.id)
         showOverview = true
         transition {
             cardExpansion.snapTo(0f)
@@ -978,7 +1004,7 @@ fun MiniBrowserScreen(
             if (state.isLoading) sawLoading = true
             // The first drawn frame is enough: the card only has to hide an empty view.
             if (page.paintCount > paintsBefore) return
-            if (state.progress >= 0.9f || (sawLoading && !state.isLoading)) return
+            if (page.viewModel.progress.value >= 0.9f || (sawLoading && !state.isLoading)) return
             delay(50)
         }
     }
@@ -1009,17 +1035,14 @@ fun MiniBrowserScreen(
         pages.beginSwitching()
         pages.activate(page.id)
         pages.finishSwitching(afterMs = BrowserPages.CHOSEN_SETTLE_MS)
-        // Its card is on another level: that level comes up for it to grow from.
-        if (pages.store.cards(overviewGroupId).none { it.group == null && it.contains(page.id) }) {
-            overviewGroupId = groupOf(page.id)
-            deckGeneration++
-            gridFrames.cells.clear()
-        }
+        // A page can come back from elsewhere, the history say, while the
+        // overview shows another level: the deck then only fades over it.
+        val hasCard = pages.store.cards(overviewGroupId).any { it.group == null && it.contains(page.id) }
         overviewControls = false
         swipedUnderCard[0] = false
         // In the grid the card grows out of its cell the same way, while the
         // other cells fade (see `OpenPagesOverview`).
-        expandingCardId = page.id
+        expandingCardId = page.id.takeIf { hasCard }
         if (pages.frontTabIsPrivate()) {
             privateCoverHolds = true
             scope.launch { privateCoverFade.snapTo(1f) }
@@ -1118,7 +1141,7 @@ fun MiniBrowserScreen(
         // Given up before the cards were gone, they come back from there.
         if (!showOverview) {
             deckGeneration++
-            overviewGroupId = groupOf(leaving.id)
+            overviewGroupId = overviewLevel(leaving.id)
             gridFrames.cells.clear()
             newPageFade.snap(1f)
         }
@@ -1376,6 +1399,13 @@ fun MiniBrowserScreen(
             // back may take the app off the screen.
             val backLeavesOverview = drawer == null || (session != null && !drawer.isOpen)
             BackHandler(enabled = backLeavesOverview) {
+                // A new page still on its way in is given up, as Back in its
+                // search does a moment later.
+                val arriving = excludedCardId?.let { pages.session(it) }
+                if (arriving != null) {
+                    returnToOverview(arriving)
+                    return@BackHandler
+                }
                 pages.active?.let { active ->
                     pages.store.page(active.id)?.let(::closeOverview)
                 } ?: fadeOverviewOut()
@@ -1442,6 +1472,7 @@ fun MiniBrowserScreen(
                         onSendToDevice = { page ->
                             cardSendTarget = page.url to PageTitle.headline(page.title, page.url)
                         },
+                        onMenuShown = { cardMenuShown = it },
                     )
                 }
             }
@@ -1465,8 +1496,13 @@ fun MiniBrowserScreen(
             }
             // Inside a group its name and the way back stand there.
             if (BuildConfig.TEST_LABEL.isNotEmpty() && deckSettled && overviewGroupId == null) {
+                // For now a tap changes how a group's cards lie, to compare the two.
                 TestLabelPill(
-                    label = BuildConfig.TEST_LABEL,
+                    label = "${BuildConfig.TEST_LABEL} · ${if (TabGroupLook.isStack) "Stack" else "Hand"}",
+                    onClick = {
+                        Haptics.perform(context, Haptics.Kind.SELECTION)
+                        TabGroupLook.isStack = !TabGroupLook.isStack
+                    },
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .statusBarsPadding()
@@ -1476,6 +1512,21 @@ fun MiniBrowserScreen(
                         .graphicsLayer { alpha = if (excludedCardId != null) 1f - newPageFade.value else 1f },
                 )
             }
+        }
+
+        // A card's menu stands out from everything behind it, the dock included.
+        val cardMenuScrim by animateFloatAsState(
+            targetValue = if (cardMenuShown) 1f else 0f,
+            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+            label = "cardMenuScrim",
+        )
+        if (cardMenuScrim > 0f) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .zIndex(5f)
+                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f * cardMenuScrim)),
+            )
         }
 
         // A tap on the page while it lands takes it back.
@@ -1639,7 +1690,16 @@ fun MiniBrowserScreen(
                 // A closed page comes back as a page of its own, never a
                 // private one, and leaves the list.
                 ClosedPages.remove(closed.id)
-                val reopened = pages.store.page(pages.open(closed.url, title = closed.title).id)
+                // Opened from inside a group it belongs there, as from its plus.
+                val group = if (showOverview) overviewGroupId else pages.active?.id?.let(pages.store::page)?.groupId
+                val reopened = pages.store.page(pages.open(closed.url, title = closed.title, groupId = group).id)
+                historyVisible = false
+                if (showOverview && reopened != null) closeOverview(reopened)
+            },
+            onOpenClosedGroup = { entry ->
+                val addresses = entry.pages.asReversed().map { ClosedAddress(it.url, it.title) }
+                val reopened = pages.openGroup(entry.group?.name.orEmpty(), addresses)
+                if (reopened != null) ClosedPages.remove(entry)
                 historyVisible = false
                 if (showOverview && reopened != null) closeOverview(reopened)
             },
@@ -1975,6 +2035,10 @@ private fun BrowserPageScreen(
     // over from wherever the finger let go.
     val pageSwipe = remember { DragValue(0f) }
     var pageSwiping by remember { mutableStateOf(false) }
+    /** Counts the page's slides: one that is no longer the latest finishes nothing. */
+    val swipeCount = remember { intArrayOf(0) }
+    /** The tab a slide is on its way to, and how far the page moves for it. */
+    val slidingTo = remember { arrayOfNulls<Pair<String, Float>>(1) }
     /** A new page sliding in from the right, and how much of the way is left, 1 to 0. */
     val arrivingId = remember { arrayOfNulls<String>(1) }
     val arrivingWay = remember { DragValue(0f) }
@@ -2994,6 +3058,8 @@ private fun BrowserPageScreen(
     }
     val splitNavigationInsetDp = navigationBarInset.value
     val singleClearanceDp = reservedBottom.value
+    // A new page beside this one is in its group, when it is in one.
+    fun groupBeside(): String? = pages.active?.id?.let(pages.store::page)?.groupId
     // The same neighbours the deck shows this page between.
     val switchingOrder by pages.store.switchingOrder.collectAsState()
     val sortOrder by pages.store.sortOrder.collectAsState()
@@ -3042,15 +3108,36 @@ private fun BrowserPageScreen(
         }
     }
 
+    /**
+     * A finger is back on the bar while the page still slides to the tab it
+     * was swiped to: that tab is the current one at once, from where it
+     * stands. Left to its end, the old slide would switch tabs under the
+     * finger, also when it had come back to stay.
+     */
+    fun takeOverSlide() {
+        val (id, way) = slidingTo[0] ?: return
+        slidingTo[0] = null
+        if (pages.store.page(id) == null) return
+        colorJumps = true
+        activateSwiped(id)
+        pageSwipe.snap(pageSwipe.value - way)
+        scope.launch {
+            withFrameNanos { }
+            withFrameNanos { }
+            colorJumps = false
+        }
+    }
+
     val swipe = PageSwipe(
         onCancel = {
             pages.finishSwitching()
             barGestureEnded()
+            val mine = swipeCount[0]
             scope.launch {
                 try {
                     pageSwipe.animateTo(0f, PageSpring)
                 } finally {
-                    pageSwiping = false
+                    if (mine == swipeCount[0]) pageSwiping = false
                 }
             }
         },
@@ -3064,6 +3151,8 @@ private fun BrowserPageScreen(
             onSwipeStart()
             arrivedSplitSwipeJob?.cancel()
             arrivedSplitSwipe = null
+            swipeCount[0]++
+            takeOverSlide()
             pages.beginSwitching()
             pages.prepareNeighbours()
         },
@@ -3086,6 +3175,7 @@ private fun BrowserPageScreen(
         onEnd = { velocity ->
             pages.finishSwitching()
             barGestureEnded()
+            val mine = swipeCount[0]
             scope.launch {
                 try {
                     val span = paneWidth + pageGapPx
@@ -3104,7 +3194,7 @@ private fun BrowserPageScreen(
                         // screen may be an earlier arrival: it no longer is one.
                         arrivingId[0] = null
                         arrivingWay.snap(1f)
-                        val arriving = pages.open(null)
+                        val arriving = pages.open(null, groupId = groupBeside())
                         arrivingId[0] = arriving.id
                         arriving.startSearchHeld()
                         try {
@@ -3121,11 +3211,12 @@ private fun BrowserPageScreen(
                         }
                     } else if (leaving && target != null) {
                         Haptics.perform(context, Haptics.Kind.SELECTION)
-                        pageSwipe.animateTo(
-                            if (moved < 0) -span else span,
-                            PageSpring,
-                            initialVelocity = velocity,
-                        )
+                        val way = if (moved < 0) -span else span
+                        slidingTo[0] = target.id to way
+                        pageSwipe.animateTo(way, PageSpring, initialVelocity = velocity)
+                        // Another swipe took over and switched already.
+                        if (mine != swipeCount[0]) return@launch
+                        slidingTo[0] = null
                         colorJumps = true
                         // No frame between these: the page is already where it
                         // belongs, and with the swipe still applied both pages
@@ -3140,7 +3231,7 @@ private fun BrowserPageScreen(
                         pageSwipe.animateTo(0f, PageSpring, initialVelocity = velocity)
                     }
                 } finally {
-                    pageSwiping = false
+                    if (mine == swipeCount[0]) pageSwiping = false
                 }
             }
         },
@@ -3156,8 +3247,17 @@ private fun BrowserPageScreen(
             pages.prepareNeighbours()
             Haptics.perform(context, Haptics.Kind.SELECTION)
             pageSwiping = true
+            val mine = ++swipeCount[0]
             try {
-                pageSwipe.animateTo(-(paneWidth + pageGapPx), PageSpring)
+                val way = -(paneWidth + pageGapPx)
+                slidingTo[0] = id to way
+                pageSwipe.animateTo(way, PageSpring)
+                // A swipe took over and switched already; the order is its now.
+                if (mine != swipeCount[0]) {
+                    pages.slideTarget = null
+                    return@LaunchedEffect
+                }
+                slidingTo[0] = null
                 colorJumps = true
                 // No frame between these, as with a swipe to a neighbour: the tab
                 // is already composed where it belongs.
@@ -3168,7 +3268,10 @@ private fun BrowserPageScreen(
                 withFrameNanos { }
                 colorJumps = false
             } finally {
-                pageSwiping = false
+                if (mine == swipeCount[0]) {
+                    pageSwiping = false
+                    slidingTo[0] = null
+                }
             }
         } else {
             pages.activate(id)
@@ -3199,7 +3302,7 @@ private fun BrowserPageScreen(
                 // The page on screen may be an earlier arrival: no longer.
                 arrivingId[0] = null
                 arrivingWay.snap(1f)
-                val arriving = pages.open(null)
+                val arriving = pages.open(null, groupId = groupBeside())
                 arrivingId[0] = arriving.id
                 arriving.startSearchHeld()
                 try {
@@ -4184,6 +4287,9 @@ private fun BrowserPageScreen(
                         onSiteBlockingChange = { category, on ->
                             pageHost(effectiveUrl)?.let { host ->
                                 ContentBlocking.update(blockingSettings.withSite(category, host, on))
+                                // As below: a switch ends "Reload without blocking".
+                                blocker.blockAgain()
+                                viewModel.onShowingOriginalChange(false)
                                 // The page reloads so the new switches apply.
                                 session.blockingReload++
                             }
@@ -4314,6 +4420,8 @@ private fun BrowserPageScreen(
                         mimeType = null,
                         referer = downloadReferrer(effectiveUrl, image),
                         cookies = if (session.isPrivate) PrivateBrowsing.cookies(view) else null,
+                        pageUrl = effectiveUrl,
+                        isPrivate = session.isPrivate,
                     ),
                 )
             }

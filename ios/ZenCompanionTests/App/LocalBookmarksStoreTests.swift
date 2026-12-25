@@ -30,6 +30,23 @@ final class LocalBookmarksStoreTests: XCTestCase {
         XCTAssertEqual(store.children(of: nil).map(\.title), ["A", "B"])
     }
 
+    /// The Share Extension is a second process writing the same file: what it
+    /// saved shows at once, although an unchanged file is not read again.
+    func testAnotherWritersBookmarkShowsAtOnce() throws {
+        let file = makeFile()
+        let app = makeStore(file: file)
+        let shareSheet = makeStore(file: file)
+        XCTAssertFalse(app.isBookmarked(url: "https://a.example"))
+        let saved = try shareSheet.addBookmark(url: "https://a.example", title: "A")
+        XCTAssertEqual(app.bookmark(forURL: "https://a.example"), saved)
+        try shareSheet.rename(id: saved.id, title: "B")
+        XCTAssertEqual(app.items().map(\.title), ["B"])
+        try shareSheet.delete(id: saved.id)
+        XCTAssertFalse(app.isBookmarked(url: "https://a.example"))
+        try FileManager.default.removeItem(at: file)
+        XCTAssertTrue(app.items().isEmpty)
+    }
+
     func testABareOriginMatchesWithOrWithoutItsTrailingSlash() throws {
         let store = makeStore()
         let saved = try store.addBookmark(url: "https://www.wikipedia.org", title: "Wikipedia")

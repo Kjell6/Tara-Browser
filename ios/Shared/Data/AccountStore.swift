@@ -61,8 +61,8 @@ enum AccountStore {
         lock.lock()
         generation += 1
         cachedCreds = nil
+        cachedSnapshot = snapshot
         lock.unlock()
-        storeInMemory(snapshot)
     }
 
     /// Writes the session the app already holds back to the keychain, so the
@@ -79,6 +79,7 @@ enum AccountStore {
     static func load() -> AccountSnapshot? {
         lock.lock()
         let memory = cachedSnapshot
+        let started = generation
         lock.unlock()
         if let memory { return memory }
 
@@ -88,9 +89,9 @@ enum AccountStore {
                 // Corrupt keychain payload: fail closed rather than trust it.
                 return nil
             }
-            storeInMemory(snapshot)
+            let current = publish(snapshot, ifGeneration: started)
             scrubLegacyFiles()
-            return snapshot
+            return current
         }
         if secureStore.lastReadWasTransientFailure {
             // Transient Keychain error: do not touch the legacy files yet.
@@ -108,8 +109,7 @@ enum AccountStore {
             }
             if secureStore.write(data) {
                 scrubLegacyFiles()
-                storeInMemory(snapshot)
-                return snapshot
+                return publish(snapshot, ifGeneration: started)
             }
             // Fail closed: a plaintext secret must not survive an unsecured migration.
             scrubLegacyFiles()
@@ -128,6 +128,27 @@ enum AccountStore {
         scrubLegacyFiles()
         secureStore.delete()
         AppGroup.defaults.removeObject(forKey: "signedInEmail")
+    }
+
+    /// The share extension's process can outlive its sheet, and the app may
+    /// have signed out or into another account since: its copy of the account
+    /// is checked against the Keychain when a new sheet opens. A Keychain that
+    /// can't be read now changes nothing.
+    static func followOtherProcess() {
+        lock.lock()
+        let cached = cachedSnapshot
+        let started = generation
+        lock.unlock()
+        guard let cached else { return }
+        let stored: AccountSnapshot?
+        do { stored = try loadFromKeychainOrThrow() } catch { return }
+        guard stored?.uid != cached.uid || stored?.sessionTokenHex != cached.sessionTokenHex else { return }
+        lock.withLock {
+            guard generation == started else { return }
+            generation += 1
+            cachedSnapshot = stored
+            cachedCreds = nil
+        }
     }
 
     static var isSignedIn: Bool { load() != nil }
@@ -191,6 +212,8 @@ enum AccountStore {
             do {
                 return try await operation(try await connect())
             } catch SyncError.unauthorized {
+                // Another account signed in meanwhile: this work is not its.
+                guard isCurrent(generation) else { throw SyncError.unauthorized }
                 invalidateCreds()
                 return try await operation(try await connect())
             }
@@ -262,10 +285,14 @@ enum AccountStore {
         }
     }
 
-    private static func storeInMemory(_ snapshot: AccountSnapshot) {
-        lock.lock()
-        cachedSnapshot = snapshot
-        lock.unlock()
+    /// Caches an account read from disk and returns the one that counts now. A
+    /// sign-out or sign-in that ran during the read wins: the account that
+    /// just left must not come back from the cache.
+    private static func publish(_ snapshot: AccountSnapshot, ifGeneration expected: Int) -> AccountSnapshot? {
+        lock.withLock {
+            if generation == expected { cachedSnapshot = snapshot }
+            return cachedSnapshot
+        }
     }
 
     private static func scrubLegacyFiles() {

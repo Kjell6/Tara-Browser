@@ -243,9 +243,10 @@ internal fun BrowserPageMenu(
                         .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
                 ) {
                     if (siteSettings && host != null) {
+                        val blockedCount by viewModel.blockedCount.collectAsState()
                         SiteSettingsPage(
                             host = host,
-                            blockedCount = state.blockedCount,
+                            blockedCount = blockedCount,
                             settings = blockingSettings,
                             onAdsTrackersChange = onAdsTrackersChange,
                             onCookieBannersChange = onCookieBannersChange,

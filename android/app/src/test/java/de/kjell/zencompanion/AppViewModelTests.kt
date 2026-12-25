@@ -183,6 +183,34 @@ class AppViewModelTests {
     }
 
     @Test
+    fun aRetryAfterAFailedSaveDoesNotFetchTheLoginKeysAgain() = runTest(mainDispatcherRule.testDispatcher) {
+        var storageWorks = false
+        AccountStore.secureStoreFactory = {
+            object : AccountStore.AccountPrefsStore by secure {
+                override fun write(key: String, value: String) = storageWorks && secure.write(key, value)
+            }
+        }
+        var fetches = 0
+        val vm = newViewModel(
+            login = object : LoginCompleter {
+                override suspend fun complete(login: FxAWebLogin): AccountStore.AccountSnapshot {
+                    fetches++
+                    return snapshot("uid-42")
+                }
+            },
+        )
+        // The page hands the same login over as a new message each time.
+        fun login() = FxAWebLogin("user@example.com", "uid-42", "session", "keyfetch", "unwrap")
+        assertTrue(runCatching { vm.completeWebLogin(login()) }.isFailure)
+
+        storageWorks = true
+        vm.completeWebLogin(login())
+
+        assertEquals(1, fetches)
+        assertEquals("uid-42", vm.session.value?.uid)
+    }
+
+    @Test
     fun sessionExpirySignsOutAndExplainsWhy() = runTest(mainDispatcherRule.testDispatcher) {
         AccountStore.save(context, snapshot())
         val vm = newViewModel()

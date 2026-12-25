@@ -1,5 +1,6 @@
 package de.kjell.zencompanion.favicon
 
+import de.kjell.zencompanion.util.webUri
 import java.net.URI
 
 /**
@@ -26,7 +27,7 @@ object FaviconDiscovery {
     fun documentURL(pageURL: String): URI? {
         val trimmed = pageURL.trim()
         if (trimmed.isEmpty()) return null
-        val uri = runCatching { URI(trimmed) }.getOrNull() ?: return null
+        val uri = webUri(trimmed) ?: return null
         val scheme = uri.scheme?.lowercase() ?: return null
         if (scheme != "http" && scheme != "https") return null
         val host = uri.host?.lowercase()?.takeIf { it.isNotEmpty() } ?: return null

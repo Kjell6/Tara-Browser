@@ -29,6 +29,16 @@ enum class ClosedPageReason(val wire: String) {
     }
 }
 
+/** A tab group that closed as a whole. Its pages stay together in the archive. */
+data class ClosedTabGroup(
+    /** One per close, so the same name twice is two groups. */
+    val id: String,
+    val name: String,
+)
+
+/** One page of a group on its way into the archive or out of it. */
+data class ClosedAddress(val url: String, val title: String?)
+
 /**
  * One page the reader closed, kept so it can be opened again. A page closed
  * twice is two entries, unless the second close follows at once.
@@ -41,10 +51,21 @@ data class ClosedPage(
     val title: String?,
     val closedAt: Long,
     val reason: ClosedPageReason,
+    /** The group it closed with; null for a page that closed on its own. */
+    val group: ClosedTabGroup? = null,
 ) {
     /** The site's name as the history rows print it: no `www`, no scheme. */
     val host: String get() = hostOf(url)
 }
+
+/** One row of the archive: a page, or a group's pages together, newest first. */
+data class ClosedEntry(val group: ClosedTabGroup?, val pages: List<ClosedPage>) {
+    val id: String get() = group?.id ?: pages[0].id
+}
+
+/** [pages] as rows, in their order: a group stands where its first page does. */
+internal fun closedEntries(pages: List<ClosedPage>): List<ClosedEntry> =
+    pages.groupBy { it.group?.id ?: it.id }.values.map { ClosedEntry(it[0].group, it) }
 
 internal const val MAX_CLOSED_PAGES = 100
 internal const val CLOSED_PAGE_MAX_AGE_MS = 30L * 24 * 60 * 60 * 1_000
@@ -57,15 +78,21 @@ internal fun cleanedClosedPages(pages: List<ClosedPage>): List<ClosedPage> = pag
     if (address == page.url) page else page.copy(url = address)
 }
 
-/** [pages] newest first, without what is older than 30 days, and no more than [limit]. */
+/**
+ * [pages] newest first, without what is older than 30 days, and no more than
+ * [limit]. A group that is partly inside stays whole.
+ */
 internal fun prunedClosedPages(
     pages: List<ClosedPage>,
     now: Long,
     limit: Int = MAX_CLOSED_PAGES,
-): List<ClosedPage> = pages
-    .filter { now - it.closedAt <= CLOSED_PAGE_MAX_AGE_MS }
-    .sortedByDescending(ClosedPage::closedAt)
-    .take(limit)
+): List<ClosedPage> {
+    val newest = pages
+        .filter { now - it.closedAt <= CLOSED_PAGE_MAX_AGE_MS }
+        .sortedByDescending(ClosedPage::closedAt)
+    val groups = newest.take(limit).mapNotNull { it.group?.id }.toSet()
+    return newest.filterIndexed { index, page -> index < limit || page.group?.id in groups }
+}
 
 /**
  * [pages] with [page] on top. A close of the page already on top, within two
@@ -149,6 +176,29 @@ object ClosedPages {
         scheduleSave()
     }
 
+    /**
+     * Remembers a group that closed as a whole, its pages in the order they
+     * had. With fewer than two web pages there is no group to bring back.
+     */
+    fun recordGroup(
+        name: String,
+        pages: List<ClosedAddress>,
+        reason: ClosedPageReason,
+        at: Long = System.currentTimeMillis(),
+    ) {
+        val group = ClosedTabGroup(UUID.randomUUID().toString(), name)
+        val closed = pages.mapNotNull { page ->
+            val address = historyAddress(page.url) ?: return@mapNotNull null
+            ClosedPage(UUID.randomUUID().toString(), address, page.title?.ifEmpty { null }, at, reason, group)
+        }
+        if (closed.size < 2) {
+            pages.forEach { record(it.url, it.title, reason, at) }
+            return
+        }
+        synchronized(lock) { _entries.update { prunedClosedPages(closed.asReversed() + it, at) } }
+        scheduleSave()
+    }
+
     /** Drops what is older than 30 days, and what a full list pushes out. */
     fun prune(now: Long = System.currentTimeMillis()) {
         val changed = synchronized(lock) {
@@ -173,6 +223,13 @@ object ClosedPages {
         return removed
     }
 
+    /** Takes a whole row out of the list. */
+    fun remove(entry: ClosedEntry) {
+        val gone = entry.pages.map { it.id }.toSet()
+        synchronized(lock) { _entries.update { pages -> pages.filterNot { it.id in gone } } }
+        scheduleSave()
+    }
+
     fun removeAll() {
         synchronized(lock) { _entries.value = emptyList() }
         pendingSave?.cancel()
@@ -180,8 +237,10 @@ object ClosedPages {
         hasPendingSave = false
         // Deleted here, not in a coroutine, so a reload right after cannot read
         // the list back.
-        file?.delete()
-        temporaryFile()?.delete()
+        synchronized(lock) {
+            file?.delete()
+            temporaryFile()?.delete()
+        }
     }
 
     /** Writes a waiting save right away. Nothing is waiting after [removeAll], so this cannot bring a removed list back. */
@@ -204,7 +263,8 @@ object ClosedPages {
         }
     }
 
-    private fun write() {
+    /** One at a time: the app going to the background writes too. */
+    private fun write(): Unit = synchronized(lock) {
         val target = file ?: return
         val temp = temporaryFile() ?: return
         val entries = _entries.value
@@ -224,7 +284,10 @@ object ClosedPages {
                     .put("url", page.url)
                     .put("title", page.title ?: JSONObject.NULL)
                     .put("closedAt", page.closedAt)
-                    .put("reason", page.reason.wire),
+                    .put("reason", page.reason.wire)
+                    // A null value leaves the key out.
+                    .put("groupID", page.group?.id)
+                    .put("groupName", page.group?.name),
             )
         }
     }.toString()
@@ -248,6 +311,8 @@ object ClosedPages {
                         title = if (item.isNull("title")) null else item.optString("title").ifEmpty { null },
                         closedAt = item.optLong("closedAt"),
                         reason = ClosedPageReason.fromWire(item.optString("reason")),
+                        group = item.optString("groupID").ifEmpty { null }
+                            ?.let { ClosedTabGroup(it, item.optString("groupName")) },
                     ),
                 )
             }

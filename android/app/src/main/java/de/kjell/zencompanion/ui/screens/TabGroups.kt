@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import de.kjell.zencompanion.BuildConfig
 import de.kjell.zencompanion.R
 import de.kjell.zencompanion.data.OpenPage
 import de.kjell.zencompanion.data.OpenTab
@@ -52,6 +53,18 @@ import de.kjell.zencompanion.ui.theme.LocalZenColors
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+
+/**
+ * How the cards behind a group's front one lie: as a hand, or straight behind
+ * it with only their top edges showing. A test build can switch between them,
+ * to compare; every other build has the hand. Port of iOS `TabGroupLook`.
+ */
+internal object TabGroupLook {
+    private val chosen = mutableStateOf(false)
+    var isStack: Boolean
+        get() = BuildConfig.TEST_LABEL.isNotEmpty() && chosen.value
+        set(value) { chosen.value = value }
+}
 
 /**
  * How a group's cards are held, like a hand of cards: they turn about the
@@ -65,13 +78,28 @@ internal object TabGroupHand {
     private const val Turn = -3f
     /** What each card further back loses of its size. */
     private const val Shrink = 0.025f
+    private const val StackShrink = 0.05f
+    /** How far each card of the stack shows over the next, as a share of its height. */
+    private const val StackRise = 0.014f
     /** Two layers of a hand are as far apart in the dark as this share of a step in the deck. */
     const val Depth = 0.5f
 
     /** Beside the focus a hand closes a little, so it keeps to its own place. */
     fun spread(offset: Float): Float = 1f - 0.5f * min(1f, abs(offset))
-    fun angle(behind: Int, spread: Float): Float = Turn * behind * spread
-    fun scale(behind: Int): Float = 1f - Shrink * behind
+    fun angle(behind: Int, spread: Float): Float = if (TabGroupLook.isStack) 0f else Turn * behind * spread
+    fun scale(behind: Int): Float = 1f - (if (TabGroupLook.isStack) StackShrink else Shrink) * behind
+
+    /**
+     * What a card is scaled and turned about, [foot] being where the card
+     * ends as a share of its box. For the stack a point above it, so the
+     * smaller card comes out over the edge of the one before it.
+     */
+    fun origin(foot: Float = 1f): TransformOrigin =
+        TransformOrigin(0.5f, if (TabGroupLook.isStack) -foot * StackRise / StackShrink else foot)
+
+    /** How far a group's cards show over the top of its front one, as a share of its height. */
+    fun rise(tab: OpenTab): Float =
+        if (TabGroupLook.isStack) StackRise * (min(Shown, tab.members.size) - 1).coerceAtLeast(0) else 0f
 
     /** How many cards lie on this one. Those further back than a hand shows lie under its last one. */
     fun behind(index: Int, count: Int): Int = min(Shown - 1, count - 1 - index)
@@ -107,7 +135,7 @@ internal fun TabGroupFan(
                 Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        transformOrigin = TransformOrigin(0.5f, foot())
+                        transformOrigin = TabGroupHand.origin(foot())
                         rotationZ = TabGroupHand.angle(behind, spread())
                         scaleX = TabGroupHand.scale(behind)
                         scaleY = TabGroupHand.scale(behind)
@@ -264,7 +292,7 @@ internal fun TabGroupFlightCards(
                             translationY = r.center.y - size.height / 2f
                         }
                         .graphicsLayer {
-                            transformOrigin = TransformOrigin(0.5f, 1f)
+                            transformOrigin = TabGroupHand.origin()
                             rotationZ = TabGroupHand.angle(behind, TabGroupHand.spread(handOffset)) * (1f - progress())
                             val scale = between(TabGroupHand.scale(behind), 1f)
                             scaleX = scale
@@ -292,6 +320,7 @@ internal fun TabGroupFlightCards(
                     tab = card,
                     isFrontCard = flight.outer.last().id == card.id,
                     cardWidth = width,
+                    rise = height * TabGroupHand.rise(card),
                     offset = { handOffset },
                     reveal = { (1f - 2f * progress()).coerceIn(0f, 1f) },
                 )

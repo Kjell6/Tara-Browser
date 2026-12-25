@@ -66,8 +66,8 @@ final class TabGroupUITests: XCTestCase {
         for (index, title) in ["Page B", "Page A"].enumerated() {
             hold(title)
             app.buttons["Add to group"].tap()
-            let group = app.buttons.matching(NSPredicate(format: "label CONTAINS 'New Group' AND label CONTAINS 'Page C'"))
-                .firstMatch
+            // The first makes a new one; the group that is there has only its name.
+            let group = app.buttons.matching(NSPredicate(format: "label == 'New Group'")).element(boundBy: 1)
             XCTAssertTrue(group.waitForExistence(timeout: 4), app.debugDescription)
             if index == 1 { attach("submenu-with-group") }
             group.tap()
@@ -124,6 +124,26 @@ final class TabGroupUITests: XCTestCase {
         app.alerts.buttons["Done"].tap()
         XCTAssertTrue(appears("New Group Japan · 3"), app.debugDescription)
         sleep(1)
+        hold("New Group Japan · 3")
+
+        // Closed, the group is one row in the archive and comes back whole. The
+        // switcher then comes up where it was left: outside the group.
+        app.buttons["Close group"].tap()
+        XCTAssertTrue(appears("Page C"), app.debugDescription)
+        app.buttons["Archive"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Show tabs"].waitForExistence(timeout: 5), app.debugDescription)
+        sleep(1)
+        attach("archive")
+        app.buttons["Show tabs"].tap()
+        sleep(1)
+        attach("archive-group-open")
+        app.staticTexts["New Group Japan"].tap()
+        XCTAssertTrue(app.buttons["4 open pages"].waitForExistence(timeout: 8), app.debugDescription)
+        sleep(2)
+        app.buttons["4 open pages"].tap()
+        XCTAssertTrue(appears("New Group Japan · 3"), app.debugDescription)
+        sleep(1)
+        attach("reopened")
         hold("New Group Japan · 3")
         app.buttons["Ungroup"].tap()
         XCTAssertTrue(appears("Page B"), app.debugDescription)

@@ -305,7 +305,10 @@ struct MorphingPageCard: View, Animatable {
         // half of the way, the grid's below it comes in the second.
         .overlay(alignment: .topLeading) {
             if inDeck {
-                OpenPageHeader(tab: tab, cardWidth: cardSize.width, isFrontCard: isFrontCard, offset: offset, reveal: 1)
+                OpenPageHeader(
+                    tab: tab, cardWidth: cardSize.width, isFrontCard: isFrontCard, offset: offset, reveal: 1,
+                    rise: TabGroupLook.current.rise(of: tab) * cardSize.height
+                )
                     .scaleEffect(rect.width / max(cardSize.width, 1), anchor: .topLeading)
                     .opacity(max(0, 1 - Double(t) * 2.5))
             }

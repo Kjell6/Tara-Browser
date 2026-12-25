@@ -22,7 +22,7 @@ struct BrowserDownloadsView: View {
     private var store: BrowserDownloadHistoryStore { .shared }
 
     private var activeTasks: [BrowserDownloadTask] {
-        downloads.tasks.filter(\.isActive)
+        downloads.listedTasks
     }
 
     private var showsNothing: Bool {

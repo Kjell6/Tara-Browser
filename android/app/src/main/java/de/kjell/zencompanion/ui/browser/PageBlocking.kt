@@ -387,6 +387,54 @@ internal val COSMETIC_SCRIPT = """
     })()
 """.trimIndent()
 
+/** The name [CookieBannerClicks] listens under in the page. */
+internal const val COOKIE_BANNER_CLICK_LISTENER = "ZenCookieBannerClick"
+
+/** How long after the app's click a page's confirm still belongs to it. */
+private const val COOKIE_BANNER_CONFIRM_MS = 5_000L
+
+/** `scheme://host:port` of an address, or null when it has no host. */
+private fun originKey(url: String?): String? {
+    val (scheme, authority) = ORIGIN.find(url.orEmpty().lowercase())?.destructured ?: return null
+    val host = authority.substringAfterLast('@').removeSuffix(if (scheme == "https") ":443" else ":80")
+    return if (host.isEmpty()) null else "$scheme://$host"
+}
+
+private val ORIGIN = Regex("^(https?)://([^/?#]+)")
+
+/**
+ * The page reports a control the app's own banner handling clicked, and the
+ * reader's first touch after it. Clicks by the page's scripts are not reported,
+ * so a `confirm()` that follows the app's choice within a few seconds can be
+ * answered without a dialog while every other dialog stays the reader's. A
+ * frame can only ever answer for its own origin, which the WebView names.
+ *
+ * iOS port: `CookieBannerClicks` and `CookieBannerConfirm` in
+ * `Browser/ContentBlocking/ContentBlocking.swift`.
+ */
+internal class CookieBannerClicks(private val now: () -> Long) {
+    private var clickedAt = 0L
+    private var origin: String? = null
+
+    fun reported(message: String?, sourceOrigin: String) {
+        clickedAt = now()
+        origin = if (message == "click") originKey(sourceOrigin) else null
+    }
+
+    fun forget() {
+        origin = null
+    }
+
+    /** Whether the confirm [url]'s frame opens now is the app's to answer; each click answers one. */
+    fun answersConfirm(mode: CookieBannerMode, url: String?): Boolean {
+        val clicked = origin ?: return false
+        if (mode == CookieBannerMode.OFF || clicked != originKey(url)) return false
+        if (now() - clickedAt !in 0..COOKIE_BANNER_CONFIRM_MS) return false
+        origin = null
+        return true
+    }
+}
+
 /**
  * Wraps the autoconsent bundle so it does nothing on the sites in [skip]. The
  * check uses the top page's host, which frames read from `ancestorOrigins`.
@@ -410,5 +458,27 @@ internal fun consentScriptSource(
           host = host.toLowerCase().replace(/^www\./, '');
           if (skip.indexOf(host) !== -1) return;
           var taraCookieMode = "${if (mode == CookieBannerMode.ACCEPT) "accept" else "decline"}";
+          try {
+            // The bundle passes this to every click it makes. The page's own scripts
+            // cannot, so only the app's banner answer is reported.
+            var taraClick = {};
+            var reported = false;
+            // The reader took over: a confirm that follows is theirs.
+            ['pointerdown', 'touchstart', 'mousedown', 'keydown'].forEach(function (t) {
+              window.addEventListener(t, function (ev) {
+                if (!ev.isTrusted || !reported) return;
+                reported = false;
+                try { $COOKIE_BANNER_CLICK_LISTENER.postMessage('input'); } catch (e) {}
+              }, true);
+            });
+            var nativeClick = HTMLElement.prototype.click;
+            HTMLElement.prototype.click = function () {
+              if (arguments[0] === taraClick) {
+                reported = true;
+                try { $COOKIE_BANNER_CLICK_LISTENER.postMessage('click'); } catch (e) {}
+              }
+              return nativeClick.apply(this, arguments);
+            };
+          } catch (e) {}
     """.trimIndent() + "\n" + bundle + "\n})();"
 }

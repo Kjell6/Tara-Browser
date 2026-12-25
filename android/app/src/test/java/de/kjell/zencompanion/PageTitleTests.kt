@@ -79,6 +79,20 @@ class PageTitleTests {
     }
 
     @Test
+    fun addressesJavaRefusesAreStillAddresses() {
+        assertNull(PageTitle.usable("https://bücher.example/a", "https://bücher.example/a"))
+        assertEquals("xn--bcher-kva.example", PageTitle.headline("", "https://bücher.example/a"))
+        assertTrue(PageTitle.sameDocument("https://pin.example/a?x=1|2", "https://pin.example/a?x=1|2#part"))
+        assertEquals("https://pin.example is down", PageTitle.usable("https://pin.example is down", page))
+    }
+
+    @Test
+    fun anotherPortIsAnotherDocument() {
+        assertFalse(PageTitle.sameDocument("http://localhost:3000/app", "http://localhost:8080/app"))
+        assertTrue(PageTitle.sameDocument("https://pin.example:443/page", page))
+    }
+
+    @Test
     fun pickJsPayloadPrefersTheTabTitle() {
         assertEquals("Pinned Page", PageTitle.pickJsPayload("\"Pinned Page\\u001eOther\"", page))
         assertEquals(

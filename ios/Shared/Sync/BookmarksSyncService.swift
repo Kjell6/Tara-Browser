@@ -47,6 +47,8 @@ enum BookmarksSyncError: LocalizedError, Equatable {
 struct BookmarkEditSession {
     private(set) var client: SyncClient
     private let renew: (SyncClient) async throws -> SyncClient
+    /// The sign-in this edit belongs to; another account never finishes it.
+    private let generation = AccountStore.currentGeneration
 
     init(
         client: SyncClient,
@@ -69,6 +71,7 @@ struct BookmarkEditSession {
         do {
             return try await request(client)
         } catch SyncError.unauthorized {
+            guard AccountStore.isCurrent(generation) else { throw SyncError.unauthorized }
             client = try await renew(client)
             return try await request(client)
         }
@@ -152,7 +155,16 @@ enum BookmarksSyncService {
     private static func readCacheFile() -> [BookmarkNode]? {
         cacheLock.lock()
         defer { cacheLock.unlock() }
-        guard let data = try? Data(contentsOf: cacheURL),
+        let url = cacheURL
+        return decodedCache.value(of: url) { decodeCacheFile(at: url) }
+    }
+
+    /// The decoded cache file: every address change of every open page asks
+    /// whether it is bookmarked. Guarded by `cacheLock`.
+    private static let decodedCache = FileValueCache<[BookmarkNode]>()
+
+    private static func decodeCacheFile(at url: URL) -> [BookmarkNode]? {
+        guard let data = try? Data(contentsOf: url),
               let file = try? JSONDecoder().decode(CachedTree.self, from: data),
               file.version >= oldestCacheVersion,
               file.version <= cacheVersion

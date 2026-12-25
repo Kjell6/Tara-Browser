@@ -15,12 +15,19 @@ final class TabGroupTests: XCTestCase {
         return url
     }
 
-    private func store(directory: URL? = nil) -> OpenPagesStore {
-        let preferences = FakePreferences()
-        return OpenPagesStore(
+    private func closedStore() -> ClosedPagesStore {
+        ClosedPagesStore(fileURL: tempDirectory().appendingPathComponent("closed.json"), saveDelay: .zero)
+    }
+
+    private func store(
+        directory: URL? = nil, closed: ClosedPagesStore? = nil,
+        preferences: FakePreferences = FakePreferences(), now: @escaping () -> Date = Date.init
+    ) -> OpenPagesStore {
+        OpenPagesStore(
             directory: directory ?? tempDirectory(),
             preferences: preferences,
-            closedPages: ClosedPagesStore(fileURL: tempDirectory().appendingPathComponent("closed.json"), saveDelay: .zero),
+            now: now,
+            closedPages: closed ?? closedStore(),
             makeModel: { MiniBrowserModel(initialURL: $0, preferences: preferences) }
         )
     }
@@ -43,7 +50,6 @@ final class TabGroupTests: XCTestCase {
         XCTAssertEqual(pages.cards().map(\.id), [second.id, group.id])
         XCTAssertEqual(pages.cards(in: group.id).map(\.id), [first.id, third.id])
         XCTAssertEqual(pages.cards().last?.face.id, third.id)
-        XCTAssertEqual(pages.deckTabs.map(\.id), [first.id, second.id, third.id], "The bar still swipes through every tab")
     }
 
     func testEveryNewGroupHasTheSameName() throws {
@@ -151,5 +157,141 @@ final class TabGroupTests: XCTestCase {
         pages.setStaysOpen(false, tab: try tab(first, in: pages))
         pages.closeAll()
         XCTAssertTrue(pages.groups.isEmpty)
+    }
+
+    // MARK: - The address bar's swipe
+
+    func testTheSwipeStaysInTheGroupAndOutsideSkipsIt() throws {
+        let pages = store()
+        let first = pages.open(url: a)
+        let second = pages.open(url: b)
+        let third = pages.open(url: c)
+        let fourth = pages.open(url: d)
+        let group = pages.makeGroup(with: try tab(second, in: pages))
+        pages.add(try tab(fourth, in: pages), toGroup: group.id)
+
+        XCTAssertEqual(pages.neighbours.previous?.id, second.id)
+        XCTAssertNil(pages.neighbours.next)
+        pages.activate(third.id)
+        XCTAssertEqual(pages.neighbours.previous?.id, first.id)
+        XCTAssertNil(pages.neighbours.next)
+    }
+
+    func testSwipingBackReachesAnOpenerOutsideTheGroup() throws {
+        let pages = store()
+        let opener = pages.open(url: a)
+        pages.openInNewPage(b, from: opener.model)
+        let opened = try XCTUnwrap(pages.active)
+        pages.makeGroup(with: try tab(opened, in: pages))
+        XCTAssertNil(pages.neighbours.previous)
+
+        pages.beginReturning(from: opened.id, to: opener.id)
+        XCTAssertEqual(pages.neighbours.previous?.id, opener.id)
+        pages.cancelReturning()
+        XCTAssertNil(pages.neighbours.previous)
+    }
+
+    // MARK: - The archive
+
+    func testAClosedGroupStaysTogetherAndComesBackWhole() throws {
+        let closed = closedStore()
+        let pages = store(closed: closed)
+        let first = pages.open(url: a)
+        let second = pages.open(url: b)
+        let third = pages.open(url: c)
+        let group = pages.makeGroup(with: try tab(second, in: pages))
+        pages.add(try tab(third, in: pages), toGroup: group.id)
+        pages.renameGroup(group.id, to: "Japan")
+
+        pages.closeTab(group.id)
+        let entry = try XCTUnwrap(ClosedEntry.rows(of: closed.entries).first)
+        XCTAssertEqual(closed.entries.count, 2)
+        XCTAssertEqual(entry.group?.name, "Japan")
+        XCTAssertEqual(entry.pages.map(\.url), [c, b].map(\.absoluteString))
+
+        let addresses = entry.pages.reversed().map { (url: URL(string: $0.url)!, title: $0.title) }
+        let shown = pages.openGroup(name: "Japan", pages: addresses)
+        let card = try XCTUnwrap(pages.cards().last)
+        XCTAssertEqual(pages.cards().first?.id, first.id)
+        XCTAssertEqual(card.group?.name, "Japan")
+        XCTAssertEqual(card.members.map(\.primary.url), [b, c])
+        XCTAssertEqual(pages.activeID, shown?.id)
+        XCTAssertTrue(card.pages.allSatisfy(\.isKept))
+    }
+
+    func testATabClosedOutOfAGroupIsArchivedOnItsOwn() throws {
+        let closed = closedStore()
+        let pages = store(closed: closed)
+        let first = pages.open(url: a)
+        let second = pages.open(url: b)
+        let group = pages.makeGroup(with: try tab(first, in: pages))
+        pages.add(try tab(second, in: pages), toGroup: group.id)
+
+        pages.close(first.id)
+        XCTAssertNil(closed.entries.first?.group)
+        pages.close(second.id)
+        XCTAssertNil(closed.entries.first?.group, "One tab alone is no group to bring back")
+    }
+
+    func testCloseAllKeepsGroupsTogether() throws {
+        let closed = closedStore()
+        let pages = store(closed: closed)
+        let first = pages.open(url: a)
+        pages.open(url: b)
+        let third = pages.open(url: c)
+        let group = pages.makeGroup(with: try tab(first, in: pages))
+        pages.add(try tab(third, in: pages), toGroup: group.id)
+
+        pages.closeAll()
+        XCTAssertEqual(ClosedEntry.rows(of: closed.entries).map(\.pages.count).sorted(), [1, 2])
+    }
+
+    func testAnUnusedGroupIsArchivedOnlyAsAWhole() throws {
+        let closed = closedStore()
+        let preferences = FakePreferences()
+        preferences.setString(KeptPageLifetime.day.rawValue, PreferenceKeys.keptPageLifetime, scope: .standard)
+        var time = Date(timeIntervalSince1970: 1_000_000)
+        let pages = store(closed: closed, preferences: preferences) { time }
+        let first = pages.open(url: a)
+        let second = pages.open(url: b)
+        let group = pages.makeGroup(with: try tab(first, in: pages))
+        pages.add(try tab(second, in: pages), toGroup: group.id)
+        time += 20 * 60 * 60
+        pages.activate(second.id)
+        pages.open(url: c)
+
+        time += 10 * 60 * 60
+        pages.closeExpired()
+        XCTAssertEqual(pages.cards(in: group.id).count, 2, "One of its tabs is still in use")
+        time += 20 * 60 * 60
+        pages.closeExpired()
+        XCTAssertNil(pages.tabGroup(group.id))
+        XCTAssertEqual(closed.entries.map(\.reason), [.automatic, .automatic])
+        XCTAssertEqual(ClosedEntry.rows(of: closed.entries).count, 1)
+    }
+
+    func testTheArchivesLimitNeverCutsAGroup() {
+        let group = ClosedTabGroup(id: UUID(), name: "Japan")
+        let now = Date()
+        let pages = (0..<ClosedPagesStore.maxEntries + 5).map { index in
+            ClosedPage(
+                id: UUID(), url: "https://a.example/\(index)", closedAt: now.addingTimeInterval(-Double(index)),
+                reason: .manual, group: (98...102).contains(index) ? group : nil
+            )
+        }
+        let kept = ClosedPagesStore.pruned(pages, now: now)
+        XCTAssertEqual(kept.count, 103)
+        XCTAssertEqual(kept.filter { $0.group == group }.count, 5)
+    }
+
+    func testGroupsInTheArchiveSurviveARestart() {
+        let file = tempDirectory().appendingPathComponent("closed.json")
+        let closed = ClosedPagesStore(fileURL: file, saveDelay: .seconds(60))
+        closed.record(group: "Japan", pages: [(url: a, title: "A"), (url: b, title: nil)], reason: .manual)
+        closed.saveNow()
+        let restored = ClosedPagesStore(fileURL: file)
+        XCTAssertEqual(restored.entries, closed.entries)
+        restored.remove(ClosedEntry.rows(of: restored.entries)[0])
+        XCTAssertTrue(restored.entries.isEmpty)
     }
 }
