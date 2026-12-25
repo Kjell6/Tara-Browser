@@ -17,7 +17,7 @@ struct SettingsSheet: View {
     /// Called right after the user picks the essentials-per-row count, so the
     /// start-page grid re-renders immediately instead of on dismissal.
     var onEssentialsColumnsChange: (EssentialsColumns) -> Void = { _ in }
-    /// Opens the choice of desktop browser, to set up the first one or switch.
+    /// Opens the choice of desktop browser. Only offered while signed out.
     var onSignIn: () -> Void = {}
     /// The About row asked for the onboarding. The caller brings it up once
     /// this sheet is gone; it leaves every stored setting and flag alone.
@@ -113,11 +113,20 @@ struct SettingsSheet: View {
     /// The connected browser at the top of the page, with the account under it.
     private func browserHeader(_ account: AccountSnapshot) -> some View {
         VStack(spacing: 4) {
-            Image(systemName: "laptopcomputer")
-                .font(.system(size: 52, weight: .regular))
-                .foregroundStyle(Palette.ink(scheme))
-                .padding(.bottom, 8)
-                .accessibilityHidden(true)
+            Group {
+                if account.isDemo {
+                    Image(systemName: "laptopcomputer")
+                        .font(.system(size: 52, weight: .regular))
+                        .foregroundStyle(Palette.ink(scheme))
+                } else {
+                    Image(account.browser.logoAsset)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 64, height: 64)
+                }
+            }
+            .padding(.bottom, 8)
+            .accessibilityHidden(true)
 
             Text(verbatim: account.isDemo ? accountName(account) : account.browser.name)
                 .zenFont(27, weight: .bold, design: .rounded)
@@ -197,39 +206,22 @@ struct SettingsSheet: View {
         }
     }
 
-    /// Changing the browser, the same for every one of them, and leaving it.
-    private func accountActions(_ account: AccountSnapshot) -> some View {
-        VStack(spacing: 0) {
-            if !account.isDemo {
-                Button(action: startSetup) {
-                    SettingsRow(
-                        title: "settings.change_browser",
-                        systemImage: "arrow.left.arrow.right",
-                        scheme: scheme
-                    ) {
-                        SettingsChevron(scheme: scheme)
-                    }
-                }
-                .buttonStyle(PressedButtonStyle())
-                .accessibilityIdentifier("change-browser")
-
-                SettingsHairline(scheme: scheme)
+    /// Leaving the browser. The way to another one: signed out, all of them
+    /// are on offer again.
+    private func signOutRow(_ account: AccountSnapshot) -> some View {
+        Button(role: .destructive) {
+            isShowingSignOutConfirm = true
+        } label: {
+            SettingsRow(
+                title: signOutKey(account, demo: "demo.exit", signOut: "home.sign_out", disconnect: "home.disconnect"),
+                systemImage: "rectangle.portrait.and.arrow.right",
+                scheme: scheme,
+                color: .red
+            ) {
+                EmptyView()
             }
-
-            Button(role: .destructive) {
-                isShowingSignOutConfirm = true
-            } label: {
-                SettingsRow(
-                    title: signOutKey(account, demo: "demo.exit", signOut: "home.sign_out", disconnect: "home.disconnect"),
-                    systemImage: "rectangle.portrait.and.arrow.right",
-                    scheme: scheme,
-                    color: .red
-                ) {
-                    EmptyView()
-                }
-            }
-            .buttonStyle(PressedButtonStyle())
         }
+        .buttonStyle(PressedButtonStyle())
         .groupedCard(scheme)
     }
 
@@ -262,7 +254,7 @@ struct SettingsSheet: View {
                     in: RoundedRectangle(cornerRadius: 14, style: .continuous)
                 )
             }
-            if let account { accountActions(account) }
+            if let account { signOutRow(account) }
         }
     }
 

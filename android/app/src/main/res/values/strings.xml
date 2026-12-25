@@ -244,13 +244,13 @@
     <string name="settings_made_by">Made by Kjell Behrens</string>
     <string name="licenses_intro">Open-source components this app is built with.</string>
     <string name="licenses_zen_icons">Zen Browser icons</string>
-    <string name="licenses_zen_icons_detail">MPL 2.0 · Toolbar and interface icons from the Zen Browser project.</string>
+    <string name="licenses_zen_icons_detail">MPL 2.0 · Logo, toolbar and interface icons from the Zen Browser project.</string>
     <string name="licenses_filter_lists">EasyList and EasyPrivacy</string>
     <string name="licenses_filter_lists_detail">CC BY-SA 3.0 · Ad and tracker filter lists.</string>
     <string name="licenses_autoconsent">DuckDuckGo autoconsent</string>
     <string name="licenses_autoconsent_detail">MPL 2.0 · Cookie banner handling.</string>
     <string name="licenses_ardia">Ardia</string>
-    <string name="licenses_ardia_detail">Apache 2.0 · Sync format, ported from the Ardia browser.</string>
+    <string name="licenses_ardia_detail">Apache 2.0 · Logo and sync format, from the Ardia browser.</string>
     <string name="settings_whats_new">What\'s New</string>
     <string name="settings_sign_out_dialog_title">Sign out?</string>
     <string name="settings_sign_out_dialog_message">Are you sure you want to sign out of your Mozilla account?</string>
@@ -641,14 +641,11 @@
     <!-- Desktop Sync: which browser, then how to connect Ardia -->
     <string name="desktop_sync_title">Desktop Sync</string>
     <string name="desktop_sync_pick_title">Which browser do you use on your computer?</string>
-    <string name="desktop_sync_pick_note">Tara Browser syncs with one browser at a time. You can switch later in Settings.</string>
+    <string name="desktop_sync_pick_note">Tara Browser syncs with one browser at a time. To switch later, disconnect it in Settings first.</string>
     <string name="desktop_sync_zen_subtitle">Sign in with your Mozilla account</string>
     <string name="desktop_sync_ardia_subtitle">Connect with your sync folder and recovery phrase</string>
     <string name="settings_desktop_sync_subtitle">Sync with the browser on your computer.</string>
     <string name="settings_account_ardia">Connected via sync folder</string>
-    <string name="settings_change_browser">Change Desktop Browser</string>
-    <string name="desktop_sync_connected">Connected</string>
-    <string name="desktop_sync_switch_note">%1$s stays connected until the other browser is set up.</string>
     <string name="settings_desktop_sync_connected">Connected with %1$s</string>
     <string name="ardia_setup_intro">On your computer, open Ardia’s Settings › General › Sync and turn sync on. Then choose Connect Another Device and Show Words.</string>
     <string name="ardia_setup_folder">Sync folder</string>

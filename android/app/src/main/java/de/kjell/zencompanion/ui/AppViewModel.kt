@@ -571,8 +571,7 @@ class AppViewModel(
      * failure throws [SyncError.StorageUnavailable] so a real sign-in never
      * leaves a phantom in-memory session.
      *
-     * The app holds one account. Switching browsers keeps the old one until
-     * this moment, so a setup that is given up changes nothing.
+     * The app holds one account: another one still signed in makes way first.
      */
     fun completeSignIn(snapshot: AccountStore.AccountSnapshot) {
         val replaces = _session.value?.let { it.uid != snapshot.uid } == true

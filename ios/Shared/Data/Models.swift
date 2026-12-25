@@ -16,6 +16,15 @@ enum DesktopBrowser: String, Codable, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    /// The browser's own logo in the asset catalog, unaltered. Only to say
+    /// which browser is meant, next to its name; never in ads or store images.
+    var logoAsset: String {
+        switch self {
+        case .zen: "browser-zen"
+        case .ardia: "browser-ardia"
+        }
+    }
+
     // What sets the browsers apart in the app's own screens. Every switch
     // names every browser, so adding one asks for each answer.
 

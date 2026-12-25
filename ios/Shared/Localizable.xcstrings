@@ -1915,7 +1915,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tara Browser syncs with one browser at a time. You can switch later in Settings."
+            "value": "Tara Browser syncs with one browser at a time. To switch later, disconnect it in Settings first."
           }
         }
       }
@@ -1949,39 +1949,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Connected via sync folder"
-          }
-        }
-      }
-    },
-    "settings.change_browser": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Change Desktop Browser"
-          }
-        }
-      }
-    },
-    "desktop_sync.switch.note %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ stays connected until the other browser is set up."
-          }
-        }
-      }
-    },
-    "desktop_sync.connected": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Connected"
           }
         }
       }
@@ -3476,7 +3443,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sync format, ported from the Ardia browser."
+            "value": "Logo and sync format, from the Ardia browser."
           }
         }
       }
@@ -3566,7 +3533,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toolbar and interface icons from the Zen Browser project."
+            "value": "Logo, toolbar and interface icons from the Zen Browser project."
           }
         }
       }

@@ -1066,7 +1066,6 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
 
     if (showDesktopSync) {
         DesktopSyncSheet(
-            connected = session?.browser,
             onZen = {
                 showDesktopSync = false
                 showSignIn = true

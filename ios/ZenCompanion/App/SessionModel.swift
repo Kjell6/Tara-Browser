@@ -93,8 +93,7 @@ final class SessionModel {
     /// comes back instead, so the sign-in sheet can show it and stay open.
     /// Nil means the session is saved and the app is signed in.
     ///
-    /// The app holds one account. Switching browsers keeps the old one until
-    /// this moment, so a setup that is given up changes nothing.
+    /// The app holds one account: another one still signed in makes way first.
     @discardableResult
     func completeSignIn(_ snapshot: AccountSnapshot) -> String? {
         if let account, account.uid != snapshot.uid {

@@ -20,7 +20,6 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -38,6 +37,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -67,14 +68,12 @@ import de.kjell.zencompanion.ui.theme.ZenSheetTopBar
 
 /**
  * Setting up Desktop Sync: which browser runs on the computer, then that
- * browser's own way in. Also where Settings switches to another one; the connected
- * browser goes once that one is set up. Zen's sign-in is a web page with a sheet of its own.
+ * browser's own way in. Only reached while signed out. Zen's sign-in is a web page with a sheet of its own.
  *
  * Port of `DesktopSyncSheet.swift` and `ArdiaSetupView.swift`.
  */
 @Composable
 fun DesktopSyncSheet(
-    connected: DesktopBrowser?,
     onZen: () -> Unit,
     /** Stores the finished Ardia account; throws when that fails. */
     onConnected: (AccountStore.AccountSnapshot) -> Unit,
@@ -124,7 +123,6 @@ fun DesktopSyncSheet(
             } else {
                 ZenSheetTopBar(title = stringResource(R.string.desktop_sync_title), onClose = ::close)
                 BrowserPicker(
-                    connected = connected,
                     onPick = {
                         when (it) {
                             DesktopBrowser.ZEN -> onZen()
@@ -140,7 +138,6 @@ fun DesktopSyncSheet(
 
 @Composable
 private fun BrowserPicker(
-    connected: DesktopBrowser?,
     onPick: (DesktopBrowser) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -157,33 +154,22 @@ private fun BrowserPicker(
             DesktopBrowser.entries.forEach { browser ->
                 ZenListItem(
                     headline = browser.displayName,
-                    supportingText = stringResource(
-                        if (browser == connected) R.string.desktop_sync_connected else DesktopSyncText.howToConnect(browser),
-                    ),
-                    onClick = { onPick(browser) }.takeIf { browser != connected },
+                    supportingText = stringResource(DesktopSyncText.howToConnect(browser)),
+                    onClick = { onPick(browser) },
                     leadingContent = {
-                        Icon(
-                            if (browser.usesMozillaAccount) Icons.Outlined.Person else Icons.Outlined.Folder,
+                        Image(
+                            painter = painterResource(browser.logo),
                             contentDescription = null,
+                            modifier = Modifier.size(40.dp),
                         )
                     },
                     trailingContent = {
-                        if (browser == connected) {
-                            Icon(Icons.Outlined.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        } else {
-                            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null)
-                        }
+                        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null)
                     },
                 )
             }
         }
-        Note(
-            if (connected != null) {
-                stringResource(R.string.desktop_sync_switch_note, connected.displayName)
-            } else {
-                stringResource(R.string.desktop_sync_pick_note)
-            },
-        )
+        Note(stringResource(R.string.desktop_sync_pick_note))
         Note(DesktopSyncText.disclaimer(null))
     }
 }

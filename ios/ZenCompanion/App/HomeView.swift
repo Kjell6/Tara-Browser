@@ -152,7 +152,7 @@ struct HomeView: View {
             // However the sheet closed: if a session got stored, show it now.
             model.reloadIfSignedOut()
         }) {
-            DesktopSyncSheet(connected: model.account?.browser) { snap in
+            DesktopSyncSheet { snap in
                 model.completeSignIn(snap)
             }
             .presentationBackground(Palette.sheet(scheme))

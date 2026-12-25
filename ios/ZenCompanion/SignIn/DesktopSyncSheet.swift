@@ -1,10 +1,8 @@
 import SwiftUI
 
 /// Setting up Desktop Sync: which browser runs on the computer, then that
-/// browser's own way in. Also where Settings switches to another one; the
-/// connected browser goes once that one is set up.
+/// browser's own way in. Only reached while signed out.
 struct DesktopSyncSheet: View {
-    var connected: DesktopBrowser?
     /// Saves the finished account. Returns nil once the app is signed in, or
     /// the message to show when the session could not be stored.
     var onSuccess: (AccountSnapshot) -> String?
@@ -27,18 +25,13 @@ struct DesktopSyncSheet: View {
                         ForEach(DesktopBrowser.allCases) { browser in
                             NavigationLink(value: browser) { row(browser) }
                                 .buttonStyle(PressedButtonStyle())
-                                .disabled(browser == connected)
                                 .groupedCard(scheme)
                                 .accessibilityIdentifier("desktop-sync-\(browser.rawValue)")
                         }
                     }
 
                     VStack(alignment: .leading, spacing: 8) {
-                        if let connected {
-                            Text("desktop_sync.switch.note \(connected.name)")
-                        } else {
-                            Text("desktop_sync.pick.note")
-                        }
+                        Text("desktop_sync.pick.note")
                         Text(DesktopSyncText.disclaimer(for: nil))
                     }
                     .zenFont(14, design: .rounded)
@@ -67,16 +60,31 @@ struct DesktopSyncSheet: View {
     }
 
     private func row(_ browser: DesktopBrowser) -> some View {
-        ListRow(
-            title: Text(verbatim: browser.name),
-            systemImage: browser.usesMozillaAccount ? "person.crop.circle" : "folder",
-            subtitle: browser == connected ? Text("desktop_sync.connected") : Text(DesktopSyncText.howToConnect(browser)),
-            tint: Palette.ink(scheme),
-            secondary: Palette.ink(scheme).opacity(0.65)
-        ) {
-            Image(systemName: browser == connected ? "checkmark" : "chevron.right")
+        HStack(spacing: 14) {
+            Image(browser.logoAsset)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 40, height: 40)
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: browser.name)
+                    .zenFont(17, weight: .semibold, design: .rounded)
+                    .foregroundStyle(Palette.ink(scheme))
+                Text(DesktopSyncText.howToConnect(browser))
+                    .zenFont(14, design: .rounded)
+                    .foregroundStyle(Palette.ink(scheme).opacity(0.7))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .multilineTextAlignment(.leading)
+
+            Spacer(minLength: 8)
+
+            Image(systemName: "chevron.right")
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(browser == connected ? Palette.accent(scheme) : Palette.ink(scheme).opacity(0.3))
+                .foregroundStyle(Palette.ink(scheme).opacity(0.3))
         }
+        .listRowFrame()
+        .contentShape(Rectangle())
     }
 }

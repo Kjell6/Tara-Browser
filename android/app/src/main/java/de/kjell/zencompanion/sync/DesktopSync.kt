@@ -1,6 +1,8 @@
 package de.kjell.zencompanion.sync
 
 import android.content.Context
+import androidx.annotation.DrawableRes
+import de.kjell.zencompanion.R
 import de.kjell.zencompanion.data.AccountStore
 import de.kjell.zencompanion.data.SaveKind
 import de.kjell.zencompanion.sync.ardia.ArdiaSyncProvider
@@ -13,9 +15,14 @@ enum class DesktopBrowser(
     val storageValue: String,
     /** The browser's own name, the same in every language. */
     val displayName: String,
+    /**
+     * The browser's own logo, unaltered. Only to say which browser is meant,
+     * next to its name; never in ads or store images.
+     */
+    @DrawableRes val logo: Int,
 ) {
-    ZEN("zen", "Zen"),
-    ARDIA("ardia", "Ardia"),
+    ZEN("zen", "Zen", R.drawable.browser_zen),
+    ARDIA("ardia", "Ardia", R.drawable.browser_ardia),
     ;
 
     // What sets the browsers apart in the app's own screens. Every `when`

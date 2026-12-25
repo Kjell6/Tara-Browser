@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -32,7 +33,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -116,7 +117,7 @@ fun SettingsSheet(
     normalTabsCapability: ZenSpaces.NormalTabsCapability,
     /** The synced spaces, for the Essentials page's Zen preview and its containers. */
     snapshot: ZenSpaces.ZenSnapshot,
-    /** Opens the choice of desktop browser, to set up the first one or switch. */
+    /** Opens the choice of desktop browser. Only offered while signed out. */
     onSignIn: () -> Unit,
     onSetSearchEngine: (SearchEngine) -> Unit,
     onAddSearchEngine: (String, String) -> SearchEngineValidation?,
@@ -484,12 +485,22 @@ private fun SettingsBrowserHeader(browser: DesktopBrowser, email: String?, isDem
             .fillMaxWidth()
             .padding(vertical = 4.dp),
     ) {
-        Icon(
-            imageVector = Icons.Outlined.LaptopMac,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.size(64.dp),
-        )
+        if (isDemo) {
+            Icon(
+                imageVector = Icons.Outlined.LaptopMac,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(64.dp),
+            )
+        } else {
+            Image(
+                painter = painterResource(browser.logo),
+                contentDescription = null,
+                modifier = Modifier
+                    .padding(bottom = 4.dp)
+                    .size(64.dp),
+            )
+        }
         Text(
             text = if (isDemo) stringResource(R.string.demo_account_name) else browser.displayName,
             style = MaterialTheme.typography.headlineMedium,
@@ -551,25 +562,14 @@ private fun SettingsSyncedCounts(snapshot: ZenSpaces.ZenSnapshot) {
     }
 }
 
-/** Changing the browser, the same for every one of them, and leaving it. */
+/** Leaving the browser. The way to another one: signed out, all of them are on offer again. */
 @Composable
-private fun SettingsAccountActions(
+private fun SettingsSignOutRow(
     browser: DesktopBrowser,
     isDemo: Boolean,
-    onChangeBrowser: () -> Unit,
     onSignOut: () -> Unit,
 ) {
     ZenListGroup {
-        if (!isDemo) {
-            ZenListItem(
-                headline = stringResource(R.string.settings_change_browser),
-                onClick = onChangeBrowser,
-                leadingContent = { Icon(Icons.Outlined.SwapHoriz, contentDescription = null) },
-                trailingContent = {
-                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null)
-                },
-            )
-        }
         ZenListItem(
             headline = stringResource(
                 when {
@@ -685,10 +685,9 @@ private fun SettingsDesktopSyncBody(
         val browser = LocalDesktopBrowser.current ?: DesktopBrowser.ZEN
         SettingsBrowserHeader(browser = browser, email = email, isDemo = isDemo)
         SettingsSyncedCounts(snapshot)
-        SettingsAccountActions(
+        SettingsSignOutRow(
             browser = browser,
             isDemo = isDemo,
-            onChangeBrowser = onSignIn,
             onSignOut = onSignOut,
         )
     } else {
