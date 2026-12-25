@@ -645,6 +645,10 @@ struct ZenFolder: Identifiable, Hashable, Codable {
     /// Live-folder provider metadata (SPEC §3.5.1). Nil for a plain folder.
     var live: ZenLiveFolder?
 
+    var tabCount: Int {
+        tabs.count + (subfolders ?? []).reduce(0) { $0 + $1.tabCount }
+    }
+
     init(
         id: String,
         name: String,
@@ -675,6 +679,15 @@ enum ZenItem: Identifiable, Hashable, Codable {
     case tab(ZenTab)
     case folder(ZenFolder)
     case split(ZenSplit)
+
+    /// Tabs in this entry: a folder counts everything nested in it.
+    var tabCount: Int {
+        switch self {
+        case .tab: return 1
+        case .folder(let folder): return folder.tabCount
+        case .split(let split): return split.tabs.count
+        }
+    }
 
     var id: String {
         switch self {
@@ -886,6 +899,17 @@ struct ZenSnapshot: Equatable, Codable {
     var hasSyncedTabs: Bool {
         spaces.contains { !$0.pinned.isEmpty || !$0.tabs.isEmpty }
             || essentials.values.contains { !$0.isEmpty }
+    }
+
+    /// Pinned and normal tabs of every space; essentials count on their own.
+    var tabCount: Int {
+        spaces.reduce(0) { sum, space in
+            (space.pinned + space.tabs).reduce(sum) { $0 + $1.tabCount }
+        }
+    }
+
+    var essentialCount: Int {
+        essentials.values.reduce(0) { $0 + $1.count }
     }
 
     // MARK: Essentials grouping

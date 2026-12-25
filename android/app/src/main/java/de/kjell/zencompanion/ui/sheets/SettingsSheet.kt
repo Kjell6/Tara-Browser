@@ -1,34 +1,26 @@
 package de.kjell.zencompanion.ui.sheets
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ExitToApp
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.LaptopMac
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Public
@@ -36,19 +28,11 @@ import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.SwapHoriz
-import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,13 +47,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import de.kjell.zencompanion.R
 import de.kjell.zencompanion.sync.DesktopBrowser
 import de.kjell.zencompanion.ui.DesktopSyncText
 import de.kjell.zencompanion.ui.LocalDesktopBrowser
-import de.kjell.zencompanion.ui.components.appShortName
 import de.kjell.zencompanion.data.BookmarksSource
 import de.kjell.zencompanion.data.KeptPageLifetime
 import de.kjell.zencompanion.data.EssentialsColumns
@@ -84,7 +68,6 @@ import de.kjell.zencompanion.data.SearchEngineValidation
 import de.kjell.zencompanion.sync.ZenSpaces
 import de.kjell.zencompanion.ui.PreferencesState
 import de.kjell.zencompanion.ui.theme.LocalZenColors
-import de.kjell.zencompanion.ui.theme.ZenListCardCorner
 import de.kjell.zencompanion.ui.components.DefaultBrowser
 import de.kjell.zencompanion.ui.components.rememberDefaultBrowserRequest
 import de.kjell.zencompanion.ui.components.rememberIsDefaultBrowser
@@ -97,7 +80,7 @@ import de.kjell.zencompanion.ui.theme.ZenMenuCheck
 import de.kjell.zencompanion.ui.theme.ZenMenuGroup
 import de.kjell.zencompanion.ui.theme.ZenSelectableMenuItem
 import de.kjell.zencompanion.ui.theme.ZenSwitchListItem
-import de.kjell.zencompanion.ui.theme.ZenType
+import de.kjell.zencompanion.ui.theme.zenListItemColors
 
 /**
  * Settings rows that only make sense with a Mozilla account. Signed out they
@@ -371,6 +354,7 @@ fun SettingsSheet(
                         isDemo = isDemo,
                         preferences = preferences,
                         normalTabsCapability = normalTabsCapability,
+                        snapshot = snapshot,
                         onSignIn = onSignIn,
                         onSignOut = { showSignOutDialog = true },
                         onSetSaveKind = onSetSaveKind,
@@ -475,94 +459,135 @@ private fun SettingsTopBar(
     ZenSheetTopBar(title = title, onClose = onDone, onBack = onBack)
 }
 
-/**
- * The account on the left, the destructive action as a compact icon button beside it.
- * Signed out, one row that starts the sign-in flow in their place.
- */
+/** Signed out, one row that starts setting up Desktop Sync. */
 @Composable
-private fun SettingsAccountCard(
-    signedIn: Boolean,
-    email: String?,
-    isDemo: Boolean,
-    onSignIn: () -> Unit,
-    onSignOut: () -> Unit,
-) {
-    if (!signedIn) {
-        ZenListGroup(modifier = Modifier.fillMaxWidth()) {
-            ZenListItem(
-                headline = stringResource(R.string.home_sign_in),
-                onClick = onSignIn,
-                leadingContent = {
-                    Icon(
-                        imageVector = Icons.Outlined.Person,
-                        contentDescription = null,
-                    )
-                },
-                trailingContent = {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                        contentDescription = null,
-                    )
-                },
-            )
-        }
-        return
+private fun SettingsSignInCard(onSignIn: () -> Unit) {
+    ZenListGroup(modifier = Modifier.fillMaxWidth()) {
+        ZenListItem(
+            headline = stringResource(R.string.home_sign_in),
+            onClick = onSignIn,
+            leadingContent = { Icon(Icons.Outlined.Person, contentDescription = null) },
+            trailingContent = {
+                Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null)
+            },
+        )
     }
+}
 
-    val browser = LocalDesktopBrowser.current
-    // The button takes the card's height, whatever the card's lines make it.
-    Row(
+/** The connected browser at the top of the page, with the account under it. */
+@Composable
+private fun SettingsBrowserHeader(browser: DesktopBrowser, email: String?, isDemo: Boolean) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .height(IntrinsicSize.Min),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(vertical = 4.dp),
     ) {
-        ZenListGroup(modifier = Modifier.weight(1f)) {
-            ZenListItem(
-                // The address, or how a sync with no account is connected.
-                headline = when {
-                    isDemo -> stringResource(R.string.demo_account_name)
-                    else -> browser?.let(DesktopSyncText::connection)?.let { stringResource(it) } ?: email.orEmpty()
-                },
-                supportingText = if (isDemo) stringResource(R.string.demo_account_caption) else null,
-                leadingContent = {
-                    Icon(
-                        imageVector = if (isDemo || browser?.usesMozillaAccount != false) {
-                            Icons.Outlined.Person
-                        } else {
-                            Icons.Outlined.Folder
-                        },
-                        contentDescription = null,
-                    )
-                },
-            )
-        }
+        Icon(
+            imageVector = Icons.Outlined.LaptopMac,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(64.dp),
+        )
+        Text(
+            text = if (isDemo) stringResource(R.string.demo_account_name) else browser.displayName,
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.semantics { heading() },
+        )
+        Text(
+            // The address, or how a sync with no account is connected.
+            text = if (isDemo) {
+                stringResource(R.string.demo_account_caption)
+            } else {
+                DesktopSyncText.connection(browser)?.let { stringResource(it) } ?: email.orEmpty()
+            },
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
 
-        FilledTonalIconButton(
-            onClick = onSignOut,
-            // Same corner as the account card beside it.
-            shapes = IconButtonDefaults.shapes(),
-            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                containerColor = MaterialTheme.colorScheme.errorContainer,
-                contentColor = MaterialTheme.colorScheme.onErrorContainer,
-            ),
+/** What has arrived from the computer. Gone until something has. */
+@Composable
+private fun SettingsSyncedCounts(snapshot: ZenSpaces.ZenSnapshot) {
+    if (snapshot.spaces.isEmpty()) return
+    ZenListGroup {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier
-                .width(56.dp)
-                .fillMaxHeight(),
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 14.dp),
         ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Outlined.ExitToApp,
-                contentDescription = stringResource(
-                    when {
-                        isDemo -> R.string.demo_exit
-                        browser?.usesMozillaAccount == false -> R.string.home_disconnect
-                        else -> R.string.home_sign_out
-                    },
-                ),
-                modifier = Modifier.size(22.dp),
+            listOf(
+                snapshot.spaces.size to R.string.settings_spaces_section,
+                snapshot.tabCount to R.string.settings_tabs,
+                snapshot.essentialCount to R.string.essentials_title,
+            ).forEach { (count, label) ->
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics(mergeDescendants = true) {},
+                ) {
+                    Text(
+                        text = count.toString(),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = stringResource(label),
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Changing the browser, the same for every one of them, and leaving it. */
+@Composable
+private fun SettingsAccountActions(
+    browser: DesktopBrowser,
+    isDemo: Boolean,
+    onChangeBrowser: () -> Unit,
+    onSignOut: () -> Unit,
+) {
+    ZenListGroup {
+        if (!isDemo) {
+            ZenListItem(
+                headline = stringResource(R.string.settings_change_browser),
+                onClick = onChangeBrowser,
+                leadingContent = { Icon(Icons.Outlined.SwapHoriz, contentDescription = null) },
+                trailingContent = {
+                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null)
+                },
             )
         }
+        ZenListItem(
+            headline = stringResource(
+                when {
+                    isDemo -> R.string.demo_exit
+                    browser.usesMozillaAccount -> R.string.home_sign_out
+                    else -> R.string.home_disconnect
+                },
+            ),
+            onClick = onSignOut,
+            colors = zenListItemColors(headlineColor = MaterialTheme.colorScheme.error),
+            leadingContent = {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.ExitToApp,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                )
+            },
+        )
     }
 }
 
@@ -636,8 +661,8 @@ private fun SettingsDesktopSyncEntry(isDemo: Boolean, onOpen: () -> Unit) {
 }
 
 /**
- * The Desktop Sync page: the account (or sign-in when signed out), the disclaimer
- * straight under it, then the sync and spaces choices that need an account.
+ * The Desktop Sync page: the browser with what it brought and its actions (or
+ * sign-in when signed out), the choices that need an account, the disclaimer.
  */
 @Composable
 private fun SettingsDesktopSyncBody(
@@ -646,6 +671,7 @@ private fun SettingsDesktopSyncBody(
     isDemo: Boolean,
     preferences: PreferencesState,
     normalTabsCapability: ZenSpaces.NormalTabsCapability,
+    snapshot: ZenSpaces.ZenSnapshot,
     onSignIn: () -> Unit,
     onSignOut: () -> Unit,
     onSetSaveKind: (SaveKind) -> Unit,
@@ -655,55 +681,18 @@ private fun SettingsDesktopSyncBody(
     onSetEssentialsColumns: (EssentialsColumns) -> Unit,
     onSetOpenSpaceLinksExternally: (Boolean) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        // The connected browser as the page's heading, above the account card.
-        val browser = LocalDesktopBrowser.current
-        if (signedIn && !isDemo && browser != null) {
-            Text(
-                text = browser.displayName,
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier
-                    .padding(horizontal = 16.dp, vertical = 4.dp)
-                    .semantics { heading() },
-            )
-        }
-        SettingsAccountCard(
-            signedIn = signedIn,
-            email = email,
+    if (signedIn) {
+        val browser = LocalDesktopBrowser.current ?: DesktopBrowser.ZEN
+        SettingsBrowserHeader(browser = browser, email = email, isDemo = isDemo)
+        SettingsSyncedCounts(snapshot)
+        SettingsAccountActions(
+            browser = browser,
             isDemo = isDemo,
-            onSignIn = onSignIn,
+            onChangeBrowser = onSignIn,
             onSignOut = onSignOut,
         )
-        // The not-affiliated note as a segment of its own under the account,
-        // so it reads as part of the page rather than as fine print.
-        ZenListGroup(modifier = Modifier.padding(top = 2.dp)) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .semantics(mergeDescendants = true) {}
-                    .padding(horizontal = 16.dp, vertical = 16.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Info,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(24.dp),
-                )
-                // One line on purpose: a touch smaller and heavier than body
-                // text, and it shrinks a little rather than wrap.
-                Text(
-                    text = DesktopSyncText.disclaimer(),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    autoSize = TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = 13.sp),
-                )
-            }
-        }
+    } else {
+        SettingsSignInCard(onSignIn = onSignIn)
     }
 
     if (AccountOnlySettings.showsSaveKind(signedIn) &&
@@ -770,22 +759,16 @@ private fun SettingsDesktopSyncBody(
                 )
             }
         }
-
-        // Last, and the same for every browser: it opens the choice of all.
-        if (!isDemo) {
-            ZenListGroup {
-                ZenListItem(
-                    headline = stringResource(R.string.settings_change_browser),
-                    supportingText = stringResource(R.string.settings_change_browser_subtitle),
-                    onClick = onSignIn,
-                    leadingContent = { Icon(Icons.Outlined.SwapHoriz, contentDescription = null) },
-                    trailingContent = {
-                        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null)
-                    },
-                )
-            }
-        }
     }
+
+    // The not-affiliated note, a quiet line at the end of the page.
+    Text(
+        text = DesktopSyncText.disclaimer(),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 @Composable

@@ -1975,17 +1975,6 @@
         }
       }
     },
-    "settings.change_browser.subtitle": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choose the browser to sync with"
-          }
-        }
-      }
-    },
     "desktop_sync.connected": {
       "extractionState": "manual",
       "localizations": {

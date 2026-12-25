@@ -30,7 +30,6 @@ struct SettingsSheet: View {
     var onSignOutConfirmed: (@escaping @MainActor () -> Void) -> Void = { $0() }
 
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     /// Read here, not handed in: a sheet is its own presentation and must wear
     /// the appearance it is shown in, like the archive and downloads sheets.
     /// A value captured when the sheet was built could stay behind the system
@@ -111,41 +110,56 @@ struct SettingsSheet: View {
         return LocalizedStringKey(account?.browser.usesMozillaAccount == false ? disconnect : signOut)
     }
 
-    /// The connected browser as the page's heading, above the account card.
-    private func browserHeading(_ browser: DesktopBrowser) -> some View {
-        Text(verbatim: browser.name)
-            .zenFont(28, weight: .bold, design: .rounded)
-            .foregroundStyle(Palette.ink(scheme))
-            .padding(.horizontal, 4)
-            .accessibilityAddTraits(.isHeader)
+    /// The connected browser at the top of the page, with the account under it.
+    private func browserHeader(_ account: AccountSnapshot) -> some View {
+        VStack(spacing: 4) {
+            Image(systemName: "laptopcomputer")
+                .font(.system(size: 52, weight: .regular))
+                .foregroundStyle(Palette.ink(scheme))
+                .padding(.bottom, 8)
+                .accessibilityHidden(true)
+
+            Text(verbatim: account.isDemo ? accountName(account) : account.browser.name)
+                .zenFont(27, weight: .bold, design: .rounded)
+                .foregroundStyle(Palette.ink(scheme))
+                .accessibilityAddTraits(.isHeader)
+
+            Text(verbatim: account.isDemo ? String(localized: "demo.account_caption") : accountName(account))
+                .zenFont(16, weight: .medium, design: .rounded)
+                .foregroundStyle(Palette.ink(scheme).opacity(0.75))
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 4)
     }
 
-    /// The account behind the sync.
-    private func accountBadge(_ account: AccountSnapshot) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: account.isDemo || account.browser.usesMozillaAccount ? "person.crop.circle" : "folder")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(Palette.ink(scheme).opacity(0.6))
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: accountName(account))
-                    .zenFont(16, weight: .medium, design: .rounded)
-                    .foregroundStyle(Palette.ink(scheme))
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.8)
-                if account.isDemo {
-                    Text("demo.account_caption")
-                        .zenFont(14, design: .rounded)
-                        .foregroundStyle(Palette.ink(scheme).opacity(0.7))
-                }
+    /// What has arrived from the computer. Gone until something has.
+    @ViewBuilder
+    private var syncedCounts: some View {
+        if !snapshot.spaces.isEmpty {
+            HStack(alignment: .top, spacing: 8) {
+                syncedCount(snapshot.spaces.count, "settings.spaces")
+                syncedCount(snapshot.tabCount, "settings.tabs")
+                syncedCount(snapshot.essentialCount, "essentials.title")
             }
-
-            Spacer(minLength: 0)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 14)
+            .groupedCard(scheme)
         }
-        // Same inset as every list row, so the demo caption does not sit
-        // tighter than a single-line row's text.
-        .listRowFrame()
-        .groupedCard(scheme)
+    }
+
+    private func syncedCount(_ count: Int, _ label: LocalizedStringKey) -> some View {
+        VStack(spacing: 2) {
+            Text(count, format: .number)
+                .zenFont(23, weight: .bold, design: .rounded)
+            Text(label)
+                .zenFont(14, weight: .medium, design: .rounded)
+                .minimumScaleFactor(0.7)
+        }
+        .lineLimit(1)
+        .foregroundStyle(Palette.ink(scheme))
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
     }
 
     /// Signed out the account card is one row that starts setting up Desktop
@@ -183,64 +197,49 @@ struct SettingsSheet: View {
         }
     }
 
-    /// Last on the page, and the same for every browser: it opens the choice
-    /// of all of them.
-    private var changeBrowserRow: some View {
-        Button(action: startSetup) {
-            SettingsRow(
-                title: "settings.change_browser",
-                systemImage: "arrow.left.arrow.right",
-                scheme: scheme,
-                subtitle: "settings.change_browser.subtitle"
-            ) {
-                SettingsChevron(scheme: scheme)
-            }
-        }
-        .buttonStyle(PressedButtonStyle())
-        .groupedCard(scheme)
-        .accessibilityIdentifier("change-browser")
-    }
-
-    /// The destructive action, square on its own card.
-    private func signOutButton(_ account: AccountSnapshot) -> some View {
-        Button(role: .destructive) {
-            isShowingSignOutConfirm = true
-        } label: {
-            Image(systemName: "rectangle.portrait.and.arrow.right")
-                .font(.system(size: 16.5, weight: .semibold))
-                .foregroundStyle(Color.red)
-                .offset(x: 2.5) // balances the asymmetric glyph
-                .frame(width: 54)
-                // As tall as the account card beside it, however many lines
-                // the card shows.
-                .frame(minHeight: ListRowMetrics.minHeight, maxHeight: .infinity)
-                // Same flat squircle as the account card beside it; only the red tint
-                // sets it apart.
-                .groupedCard(scheme, fill: Color.red.opacity(scheme == .dark ? 0.15 : 0.08))
-        }
-        .buttonStyle(PressedButtonStyle())
-        .accessibilityLabel(Text(signOutKey(account, demo: "demo.exit", signOut: "home.sign_out", disconnect: "home.disconnect")))
-    }
-
-    /// The account on the left, the destructive action as a compact card beside it.
-    /// Signed out both make way for the sign-in row.
-    private var accountCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if let account {
-                // Accessibility sizes give the badge the full width and move
-                // sign-out below it; every other size keeps them side by side.
-                if dynamicTypeSize.isAccessibilitySize {
-                    VStack(alignment: .leading, spacing: 10) {
-                        accountBadge(account)
-                        signOutButton(account)
+    /// Changing the browser, the same for every one of them, and leaving it.
+    private func accountActions(_ account: AccountSnapshot) -> some View {
+        VStack(spacing: 0) {
+            if !account.isDemo {
+                Button(action: startSetup) {
+                    SettingsRow(
+                        title: "settings.change_browser",
+                        systemImage: "arrow.left.arrow.right",
+                        scheme: scheme
+                    ) {
+                        SettingsChevron(scheme: scheme)
                     }
-                } else {
-                    HStack(spacing: 10) {
-                        accountBadge(account)
-                        signOutButton(account)
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
                 }
+                .buttonStyle(PressedButtonStyle())
+                .accessibilityIdentifier("change-browser")
+
+                SettingsHairline(scheme: scheme)
+            }
+
+            Button(role: .destructive) {
+                isShowingSignOutConfirm = true
+            } label: {
+                SettingsRow(
+                    title: signOutKey(account, demo: "demo.exit", signOut: "home.sign_out", disconnect: "home.disconnect"),
+                    systemImage: "rectangle.portrait.and.arrow.right",
+                    scheme: scheme,
+                    color: .red
+                ) {
+                    EmptyView()
+                }
+            }
+            .buttonStyle(PressedButtonStyle())
+        }
+        .groupedCard(scheme)
+    }
+
+    /// The account, what it brought and what can be done with it. Signed out
+    /// all of it makes way for the sign-in row.
+    private var accountSection: some View {
+        VStack(spacing: 16) {
+            if let account {
+                browserHeader(account)
+                syncedCounts
             } else {
                 signInCard
             }
@@ -263,6 +262,7 @@ struct SettingsSheet: View {
                     in: RoundedRectangle(cornerRadius: 14, style: .continuous)
                 )
             }
+            if let account { accountActions(account) }
         }
     }
 
@@ -314,28 +314,14 @@ struct SettingsSheet: View {
         .groupedCard(scheme)
     }
 
-    /// The not-affiliated note as a card of its own under the account, so it
-    /// reads as part of the page rather than as fine print.
-    private var disclaimerCard: some View {
-        HStack(alignment: .firstTextBaseline, spacing: ListRowMetrics.iconSpacing) {
-            Image(systemName: "info.circle")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Palette.ink(scheme).opacity(0.6))
-                .frame(width: ListRowMetrics.iconWidth, alignment: .center)
-
-            // One line on purpose: a touch smaller and heavier than body text,
-            // and it shrinks a little rather than wrap.
-            Text(DesktopSyncText.disclaimer)
-                .zenFont(14, weight: .medium, design: .rounded)
-                .foregroundStyle(Palette.ink(scheme).opacity(0.75))
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, ListRowMetrics.horizontalInset)
-        .padding(.vertical, 16)
-        .groupedCard(scheme)
-        .accessibilityElement(children: .combine)
+    /// The not-affiliated note, a quiet line at the end of the page.
+    private var disclaimerFooter: some View {
+        Text(DesktopSyncText.disclaimer)
+            .zenFont(14, design: .rounded)
+            .foregroundStyle(Palette.ink(scheme).opacity(0.7))
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 4)
     }
 
     /// Signed out the page shows the existing sign-in entry where the account
@@ -343,11 +329,7 @@ struct SettingsSheet: View {
     /// to act on.
     private var desktopSyncPage: some View {
         SettingsSubpage(title: "settings.desktop_sync", scheme: scheme) {
-            VStack(alignment: .leading, spacing: 8) {
-                if let account, !account.isDemo { browserHeading(account.browser) }
-                accountCard
-                disclaimerCard
-            }
+            accountSection
 
             if access.showsSaveKind, normalTabsCapability != .absent {
                 SettingsSection(title: "settings.sync", scheme: scheme) {
@@ -428,7 +410,7 @@ struct SettingsSheet: View {
                 }
             }
 
-            if let account, !account.isDemo { changeBrowserRow }
+            disclaimerFooter
         }
         // On this page, not on the root behind it: the destructive card lives
         // here, and a dialog raised from the root would show behind this page.

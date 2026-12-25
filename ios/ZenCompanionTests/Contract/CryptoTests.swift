@@ -592,6 +592,27 @@ final class ZenSpacesDecoderTests: XCTestCase {
         XCTAssertEqual(snap.spaces[0].pinned.map(\.id), ["tab-a", "tab-b", "tab-c"])
     }
 
+    func testSnapshotCountsNestedTabsAndEssentialsApart() {
+        func tab(_ id: String) -> ZenTab { ZenTab(id: id, url: "https://\(id).de", title: id) }
+        let folder = ZenFolder(id: "f", name: "Docs", tabs: [tab("a")], subfolders: [
+            ZenFolder(id: "g", name: "Inner", tabs: [tab("b"), tab("c")]),
+        ])
+        let snap = ZenSnapshot(
+            spaces: [
+                ZenSpace(id: "s1", name: "Work", pinned: [
+                    .folder(folder),
+                    .split(ZenSplit(id: "p", gridType: nil, tabs: [tab("d"), tab("e")])),
+                ]),
+                ZenSpace(id: "s2", name: "Home", tabs: [.tab(tab("f"))]),
+            ],
+            essentials: ["default": [tab("g")], "work": [tab("h")]],
+            fetchedAt: .distantPast
+        )
+        XCTAssertEqual(snap.tabCount, 6)
+        XCTAssertEqual(snap.essentialCount, 2)
+        XCTAssertEqual(ZenSnapshot.empty.tabCount, 0)
+    }
+
     func testCacheRemoveTabFromFolderAndCollapsesSplit() {
         let a = ZenTab(id: "tab-a", url: "https://a.de", title: "A")
         let b = ZenTab(id: "tab-b", url: "https://b.de", title: "B")
