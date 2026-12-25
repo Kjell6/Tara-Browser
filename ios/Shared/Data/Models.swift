@@ -25,6 +25,11 @@ enum DesktopBrowser: String, Codable, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    /// The one offered by name wherever sync can be set up: nearly every reader
+    /// has it. The rest are one tap further, in `others`.
+    static let suggested = DesktopBrowser.zen
+    static var others: [DesktopBrowser] { allCases.filter { $0 != suggested } }
+
     // What sets the browsers apart in the app's own screens. Every switch
     // names every browser, so adding one asks for each answer.
 

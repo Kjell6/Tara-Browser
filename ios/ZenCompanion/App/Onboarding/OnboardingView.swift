@@ -20,9 +20,9 @@ struct OnboardingView: View {
     let ownEngine: SearchEngine?
     /// Signed in to a desktop browser (the app's session).
     let isSignedIn: Bool
-    /// Opens the app's Desktop Sync sheet; nil in previews, where the
+    /// Opens the way in to a desktop browser; nil in previews, where the
     /// sign-in is played along.
-    let onSignIn: (() -> Void)?
+    let onSignIn: ((DesktopBrowser) -> Void)?
     /// Opens the app's sign-in help.
     let onSignInHelp: () -> Void
     let onFinish: (OnboardingChoices) -> Void
@@ -32,7 +32,7 @@ struct OnboardingView: View {
         choices: OnboardingChoices,
         customEngines: [SearchEngine] = [],
         isSignedIn: Bool,
-        onSignIn: (() -> Void)? = nil,
+        onSignIn: ((DesktopBrowser) -> Void)? = nil,
         onSignInHelp: @escaping () -> Void = {},
         onFinish: @escaping (OnboardingChoices) -> Void
     ) {
@@ -54,11 +54,12 @@ struct OnboardingView: View {
     enum Page: Hashable {
         case welcome, search, privacy, archive, fork, spaces, defaultBrowser, start, more
 
-        /// The pages in order. The default browser comes late: its button
+        /// The pages in order. What the sync brings is shown once it is
+        /// connected. The default browser comes late: its button
         /// leaves the app, and by then the rest is chosen.
-        static func path(usesDesktop: Bool, offersDefaultBrowser: Bool) -> [Page] {
+        static func path(isConnected: Bool, offersDefaultBrowser: Bool) -> [Page] {
             [.welcome, .search, .privacy, .archive, .fork]
-                + (usesDesktop ? [.spaces] : [])
+                + (isConnected ? [.spaces] : [])
                 + (offersDefaultBrowser ? [.defaultBrowser] : [])
                 + [.start, .more]
         }
@@ -69,7 +70,6 @@ struct OnboardingView: View {
     @State private var forward = true
     /// The welcome intro has played: the button and dots may show.
     @State private var welcomeReady = false
-    @State private var usesDesktop = false
     /// Played along in a preview, where there is no account to sign in to.
     @State private var playedSignIn = false
     /// Sign-in was opened once: the help link shows from then on.
@@ -84,7 +84,7 @@ struct OnboardingView: View {
     @State private var returnedFromSettings = false
 
     private var path: [Page] {
-        Page.path(usesDesktop: usesDesktop, offersDefaultBrowser: offersDefaultBrowser)
+        Page.path(isConnected: hasSpaces, offersDefaultBrowser: offersDefaultBrowser)
     }
 
     /// Spaces need Desktop Sync.
@@ -139,9 +139,9 @@ struct OnboardingView: View {
         }
         // Beyond this the choices no longer stand side by side with their names.
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-        // The sheet signed in: on to the start page.
+        // The sheet signed in: on to what the sync brings.
         .onChange(of: isSignedIn) { _, signed in
-            if signed && page == .spaces { next() }
+            if signed && page == .fork { next() }
         }
         .onAppear {
             OrientationLock.portrait(true)
@@ -180,12 +180,12 @@ struct OnboardingView: View {
         if index > 0 { go(path[index - 1]) }
     }
 
-    /// On to the next question: the desktop question first, then (past it) the
-    /// page after its pages, and the last page from everywhere else.
+    /// On to the next question: the desktop question first, then the page after
+    /// it, and the last page from everywhere else.
     private func skip() {
         if let fork = path.firstIndex(of: .fork), index < fork {
             go(.fork)
-        } else if page == .spaces {
+        } else if page == .fork {
             next()
         } else {
             go(.more)
@@ -209,7 +209,17 @@ struct OnboardingView: View {
                 .accessibilityLabel(Text("onboarding.back"))
             }
             Spacer(minLength: 8)
-            if ![Page.welcome, .fork, .spaces, .defaultBrowser, .more].contains(page) {
+            if page == .fork, !hasSpaces {
+                // The word here: it is the "no" to the button below.
+                Button(action: skip) {
+                    Text("onboarding.skip")
+                        .zenFont(17, weight: .medium, design: .rounded)
+                        .foregroundStyle(ink.opacity(0.65))
+                        .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PressedButtonStyle())
+            } else if ![Page.welcome, .fork, .spaces, .defaultBrowser, .more].contains(page) {
                 // Just two chevrons: "skip ahead" without the word.
                 Button(action: skip) {
                     Image(systemName: "chevron.forward.2")
@@ -238,9 +248,6 @@ struct OnboardingView: View {
         switch page {
         case .welcome: opening == .update ? "onboarding.update.start" : "onboarding.welcome.start"
         case .more: "onboarding.more.finish"
-        case .fork: "onboarding.zen.yes"
-        // Signed in already, it simply goes on.
-        case .spaces: isSignedIn ? "onboarding.continue" : "onboarding.zen.sign_in"
         case .defaultBrowser: "onboarding.default.set"
         default: "onboarding.continue"
         }
@@ -248,8 +255,6 @@ struct OnboardingView: View {
 
     private var secondaryTitle: LocalizedStringKey? {
         switch page {
-        case .fork: "onboarding.zen.no"
-        case .spaces: isSignedIn ? nil : "onboarding.zen.later"
         // Before iOS 18.2, or asked too often, the system does not tell
         // whether the choice was made: after the trip it simply goes on.
         case .defaultBrowser: returnedFromSettings ? "onboarding.continue" : "onboarding.default.not_now"
@@ -258,21 +263,7 @@ struct OnboardingView: View {
     }
 
     private func primaryAction() {
-        if page == .fork {
-            usesDesktop = true
-            go(.spaces)
-        } else if page == .spaces {
-            if isSignedIn {
-                next()
-            } else if let onSignIn {
-                signInTried = true
-                onSignIn()
-            } else {
-                // No app around it (previews): play along.
-                playedSignIn = true
-                next()
-            }
-        } else if page == .defaultBrowser {
+        if page == .defaultBrowser {
             guard let url = ExternalBrowser.defaultBrowserSettingsURL else { return next() }
             DefaultBrowser().willChoose()
             choosingDefaultBrowser = true
@@ -282,18 +273,24 @@ struct OnboardingView: View {
         }
     }
 
-    private func secondaryAction() {
-        if page == .fork {
-            usesDesktop = false
-            go(offersDefaultBrowser ? .defaultBrowser : .start)
+    private func connect(_ browser: DesktopBrowser) {
+        if let onSignIn {
+            signInTried = true
+            onSignIn(browser)
         } else {
+            // No app around it (previews): play along.
+            playedSignIn = true
             next()
         }
     }
 
-    private var bottom: some View {
-        VStack(spacing: 0) {
-            Color.clear.frame(height: 24)
+    /// The desktop question's button connects; signed in already, the page
+    /// simply goes on.
+    @ViewBuilder
+    private var primaryButton: some View {
+        if page == .fork, !hasSpaces {
+            ConnectBrowserButton(size: .full, scheme: scheme, onConnect: connect)
+        } else {
             PrimaryCapsuleButton(
                 titleKey: primaryTitle,
                 scheme: scheme,
@@ -301,10 +298,17 @@ struct OnboardingView: View {
                 foreground: page == .welcome ? Color(white: 0.16) : nil,
                 action: primaryAction
             )
+        }
+    }
+
+    private var bottom: some View {
+        VStack(spacing: 0) {
+            Color.clear.frame(height: 24)
+            primaryButton
                 .padding(.horizontal, 24)
                 .padding(.bottom, secondaryTitle == nil ? 12 : 0)
             if let secondaryTitle {
-                OnboardingSecondaryButton(title: secondaryTitle, action: secondaryAction)
+                OnboardingSecondaryButton(title: secondaryTitle, action: next)
                     .padding(.horizontal, 24)
                     .padding(.top, 6)
             }
@@ -314,7 +318,7 @@ struct OnboardingView: View {
     }
 
     /// Only once the sign-in sheet has been open: a way out if it did not work.
-    private var offersSignInHelp: Bool { page == .spaces && signInTried && !isSignedIn }
+    private var offersSignInHelp: Bool { page == .fork && signInTried && !isSignedIn }
 
     private var signInHelp: some View {
         Button(action: onSignInHelp) {
@@ -335,7 +339,7 @@ struct OnboardingView: View {
             Spacer(minLength: 8)
             if offersSignInHelp { signInHelp }
             if let secondaryTitle {
-                Button(action: secondaryAction) {
+                Button(action: next) {
                     Text(secondaryTitle)
                         .zenFont(17, weight: .semibold, design: .rounded)
                         .foregroundStyle(ink.opacity(0.65))
@@ -344,8 +348,8 @@ struct OnboardingView: View {
                 }
                 .buttonStyle(PressedButtonStyle())
             }
-            PrimaryCapsuleButton(titleKey: primaryTitle, scheme: scheme, action: primaryAction)
-                .frame(width: 260)
+            primaryButton
+                .frame(width: page == .fork ? 320 : 260)
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 8)

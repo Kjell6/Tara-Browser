@@ -30,9 +30,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -56,7 +53,6 @@ import de.kjell.zencompanion.data.AccountStore
 import de.kjell.zencompanion.sync.DesktopBrowser
 import de.kjell.zencompanion.sync.ardia.ArdiaPhrase
 import de.kjell.zencompanion.ui.DesktopSyncText
-import de.kjell.zencompanion.ui.sheets.SheetContentBottomSpacing
 import de.kjell.zencompanion.ui.sheets.ZenSheet
 import de.kjell.zencompanion.ui.sheets.settingsSheetPage
 import de.kjell.zencompanion.ui.theme.ZenListGroup
@@ -67,16 +63,13 @@ import de.kjell.zencompanion.ui.theme.ZenPageHeading
 import de.kjell.zencompanion.ui.theme.ZenSheetTopBar
 
 /**
- * Setting up Desktop Sync: which browser runs on the computer, then that
- * browser's own way in. Only reached while signed out. Zen's sign-in is a web page with a sheet of its own.
+ * Connecting Ardia: its folder and its 24 words. Only reached while signed out.
+ * Zen's sign-in is a web page with a sheet of its own.
  *
- * Port of `DesktopSyncSheet.swift` and `ArdiaSetupView.swift`.
+ * Port of `ArdiaSetupView.swift`.
  */
 @Composable
-fun DesktopSyncSheet(
-    /** Chosen in Settings already: the sheet starts with its way in. */
-    start: DesktopBrowser?,
-    onZen: () -> Unit,
+fun ArdiaSetupSheet(
     /** Stores the finished Ardia account; throws when that fails. */
     onConnected: (AccountStore.AccountSnapshot) -> Unit,
     onDismiss: () -> Unit,
@@ -88,7 +81,6 @@ fun DesktopSyncSheet(
         },
     )
     val state by model.state.collectAsState()
-    var showsArdia by rememberSaveable { mutableStateOf(start == DesktopBrowser.ARDIA) }
 
     fun close() {
         model.close()
@@ -96,73 +88,30 @@ fun DesktopSyncSheet(
     }
 
     fun back() {
-        when {
-            state.isConnecting -> model.cancel()
-            start != null -> close()
-            else -> showsArdia = false
-        }
+        if (state.isConnecting) model.cancel() else close()
     }
 
     ZenSheet(
         onDismiss = ::close,
         skipPartiallyExpanded = true,
-        dismissOnBackPress = !showsArdia,
+        dismissOnBackPress = false,
         dismissible = !state.isConnecting,
     ) {
-        BackHandler(enabled = showsArdia, onBack = ::back)
+        BackHandler(onBack = ::back)
         Column(Modifier.settingsSheetPage()) {
-            if (showsArdia) {
-                ZenSheetTopBar(
-                    title = DesktopBrowser.ARDIA.displayName,
-                    onClose = if (start != null) ::back else null,
-                    onBack = if (start != null) null else ::back,
-                )
-                ArdiaSetupPage(
-                    state = state,
-                    model = model,
-                    onConnect = {
-                        model.connect { account ->
-                            onConnected(account)
-                            onDismiss()
-                        }
-                    },
-                    modifier = Modifier.weight(1f),
-                )
-            } else {
-                ZenSheetTopBar(title = stringResource(R.string.desktop_sync_title), onClose = ::close)
-                BrowserPickerPage(
-                    onPick = {
-                        when (it) {
-                            DesktopBrowser.ZEN -> {
-                                // A folder chosen for Ardia before is given back.
-                                model.close()
-                                onZen()
-                            }
-                            DesktopBrowser.ARDIA -> showsArdia = true
-                        }
-                    },
-                    modifier = Modifier.weight(1f),
-                )
-            }
+            ZenSheetTopBar(title = DesktopBrowser.ARDIA.displayName, onClose = ::back)
+            ArdiaSetupPage(
+                state = state,
+                model = model,
+                onConnect = {
+                    model.connect { account ->
+                        onConnected(account)
+                        onDismiss()
+                    }
+                },
+                modifier = Modifier.weight(1f),
+            )
         }
-    }
-}
-
-@Composable
-private fun BrowserPickerPage(
-    onPick: (DesktopBrowser) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp)
-            .padding(top = 8.dp, bottom = SheetContentBottomSpacing),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        DesktopBrowserChoice(onPick)
-        Note(DesktopSyncText.disclaimer(null))
     }
 }
 

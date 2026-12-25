@@ -67,6 +67,13 @@ enum class DesktopBrowser(
         }
 
     companion object {
+        /**
+         * The one offered by name wherever sync can be set up: nearly every
+         * reader has it. The rest are one tap further, in [others].
+         */
+        val suggested = ZEN
+        val others: List<DesktopBrowser> get() = entries - suggested
+
         /** Accounts stored before there was a choice are Zen's; null is a browser this version doesn't know. */
         fun fromStorage(value: String?): DesktopBrowser? =
             if (value.isNullOrEmpty()) ZEN else entries.firstOrNull { it.storageValue == value }

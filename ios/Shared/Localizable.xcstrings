@@ -1919,6 +1919,39 @@
         }
       }
     },
+    "desktop_sync.connect %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connect %@"
+          }
+        }
+      }
+    },
+    "desktop_sync.other": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Other"
+          }
+        }
+      }
+    },
+    "desktop_sync.other.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Other browsers"
+          }
+        }
+      }
+    },
     "desktop_sync.pick.title": {
       "extractionState": "manual",
       "localizations": {
@@ -3148,36 +3181,6 @@
         }
       }
     },
-    "onboarding.zen.later": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Later"
-          }
-        }
-      }
-    },
-    "onboarding.zen.no": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No, I don’t"
-          }
-        }
-      }
-    },
-    "onboarding.zen.sign_in": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Set up Desktop Sync"
-          }
-        }
-      }
-    },
     "onboarding.zen.sign_in_help": {
       "localizations": {
         "en": {
@@ -3193,7 +3196,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tara Browser can bring over your spaces, tabs and bookmarks."
+            "value": "Connect the browser you use there. Its spaces, tabs and bookmarks show up here."
           }
         }
       }
@@ -3203,17 +3206,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Do you use Zen or Ardia on your computer?"
-          }
-        }
-      }
-    },
-    "onboarding.zen.yes": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Yes, I do"
+            "value": "Bring your tabs\nfrom your computer"
           }
         }
       }
@@ -4352,22 +4345,12 @@
         }
       }
     },
-    "signedout.sign_in": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Set up Desktop Sync"
-          }
-        }
-      }
-    },
     "signedout.title": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Your desktop spaces appear here"
+            "value": "Spaces from your computer appear here"
           }
         }
       }

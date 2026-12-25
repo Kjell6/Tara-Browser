@@ -1,59 +1,21 @@
 import SwiftUI
 
-/// Setting up Desktop Sync: which browser runs on the computer, then that
-/// browser's own way in. Only reached while signed out.
+/// Setting up Desktop Sync: the chosen browser's own way in. Only reached while
+/// signed out.
 struct DesktopSyncSheet: View {
-    /// Chosen in Settings already: the sheet starts with its way in.
-    var start: DesktopBrowser?
+    let browser: DesktopBrowser
     /// Saves the finished account. Returns nil once the app is signed in, or
     /// the message to show when the session could not be stored.
     var onSuccess: (AccountSnapshot) -> String?
 
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         NavigationStack {
-            if let start {
-                setup(start, onClose: { dismiss() })
-            } else {
-                picker
+            switch browser {
+            case .zen: MozillaSignInView(onSuccess: onSuccess, onDone: { dismiss() }, onClose: { dismiss() })
+            case .ardia: ArdiaSetupView(onSuccess: onSuccess, onDone: { dismiss() }, onClose: { dismiss() })
             }
-        }
-    }
-
-    private var picker: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                DesktopBrowserChoice(scheme: scheme) { browser, row in
-                    NavigationLink(value: browser) { row }
-                }
-
-                Text(DesktopSyncText.disclaimer(for: nil))
-                    .zenFont(14, design: .rounded)
-                    .foregroundStyle(Palette.ink(scheme).opacity(0.7))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 4)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(20)
-        }
-        .background(Palette.groupedBackground(scheme).ignoresSafeArea())
-        .navigationTitle(Text("desktop_sync.title"))
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                ToolbarIconButton(systemName: "xmark", accessibilityKey: "common.cancel") { dismiss() }
-            }
-        }
-        .navigationDestination(for: DesktopBrowser.self) { setup($0, onClose: nil) }
-    }
-
-    @ViewBuilder
-    private func setup(_ browser: DesktopBrowser, onClose: (() -> Void)?) -> some View {
-        switch browser {
-        case .zen: MozillaSignInView(onSuccess: onSuccess, onDone: { dismiss() }, onClose: onClose)
-        case .ardia: ArdiaSetupView(onSuccess: onSuccess, onDone: { dismiss() }, onClose: onClose)
         }
     }
 }

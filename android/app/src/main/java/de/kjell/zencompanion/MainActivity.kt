@@ -67,7 +67,7 @@ import de.kjell.zencompanion.ui.components.openURLExternally
 import de.kjell.zencompanion.ui.components.openURLInApp
 import de.kjell.zencompanion.sync.DesktopBrowser
 import de.kjell.zencompanion.ui.LocalDesktopBrowser
-import de.kjell.zencompanion.ui.desktopsync.DesktopSyncSheet
+import de.kjell.zencompanion.ui.desktopsync.ArdiaSetupSheet
 import de.kjell.zencompanion.ui.screens.DrawerMotion
 import de.kjell.zencompanion.ui.screens.BrowserLinkAction
 import de.kjell.zencompanion.ui.screens.DrawerReturnStrip
@@ -292,10 +292,15 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
 
     var showSettings by rememberSaveable { mutableStateOf(false) }
     // Saved: choosing Ardia's folder leaves the app, which may be gone after.
-    var showDesktopSync by rememberSaveable { mutableStateOf(false) }
-    // The browser its setup starts with; null asks for it first.
-    var desktopSyncStart by rememberSaveable { mutableStateOf<DesktopBrowser?>(null) }
+    var showArdiaSetup by rememberSaveable { mutableStateOf(false) }
     var showSignIn by remember { mutableStateOf(false) }
+    // Each browser's own way in.
+    val connectBrowser: (DesktopBrowser) -> Unit = { browser ->
+        when (browser) {
+            DesktopBrowser.ZEN -> showSignIn = true
+            DesktopBrowser.ARDIA -> showArdiaSetup = true
+        }
+    }
     var showSignInHelp by remember { mutableStateOf(false) }
     val sessionNotice by viewModel.sessionNotice.collectAsState()
     val context = LocalContext.current
@@ -731,10 +736,7 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
             state = browser,
             essentialsColumns = preferences.essentialsColumns,
             sessionNotice = sessionNotice,
-            onSignIn = {
-                desktopSyncStart = null
-                showDesktopSync = true
-            },
+            onSignIn = connectBrowser,
             onOpenSignInHelp = { showSignInHelp = true },
             onEnterDemo = { viewModel.enterDemo() },
             onSelectSpace = { viewModel.selectSpace(it) },
@@ -834,10 +836,7 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
                 initial = onboardingStart,
                 customEngines = preferences.customSearchEngines,
                 isSignedIn = signedIn,
-                onSignIn = {
-                    desktopSyncStart = null
-                    showDesktopSync = true
-                },
+                onSignIn = connectBrowser,
                 onSignInHelp = { showSignInHelp = true },
                 onOpenChangelog = { openURLExternally(context, Legal.changelogURL) },
                 onFinish = { choices ->
@@ -1029,13 +1028,7 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
             snapshot = browser.snapshot,
             onSignIn = { browser ->
                 showSettings = false
-                when (browser) {
-                    DesktopBrowser.ZEN -> showSignIn = true
-                    DesktopBrowser.ARDIA -> {
-                        desktopSyncStart = browser
-                        showDesktopSync = true
-                    }
-                }
+                connectBrowser(browser)
             },
             onSetSearchEngine = { viewModel.setSearchEngine(it) },
             onAddSearchEngine = { name, template -> viewModel.addSearchEngine(name, template) },
@@ -1079,15 +1072,10 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
         )
     }
 
-    if (showDesktopSync) {
-        DesktopSyncSheet(
-            start = desktopSyncStart,
-            onZen = {
-                showDesktopSync = false
-                showSignIn = true
-            },
+    if (showArdiaSetup) {
+        ArdiaSetupSheet(
             onConnected = viewModel::completeSignIn,
-            onDismiss = { showDesktopSync = false },
+            onDismiss = { showArdiaSetup = false },
         )
     }
 

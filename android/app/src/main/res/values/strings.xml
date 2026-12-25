@@ -4,8 +4,7 @@
          ("Tara Bookmarks"). Full sentences spell out "Tara Browser". -->
     <string name="launcher_label">Tara</string>
 
-    <string name="signed_out_title">Your desktop spaces appear here</string>
-    <string name="signed_out_sign_in">Set up Desktop Sync</string>
+    <string name="signed_out_title">Spaces from your computer appear here</string>
     <string name="home_sign_out">Sign out</string>
     <string name="affiliation_disclaimer">%1$s is not affiliated with Mozilla or Zen.</string>
     <string name="affiliation_disclaimer_any">%1$s is not affiliated with Mozilla, Zen or Ardia.</string>
@@ -592,13 +591,9 @@
     <string name="onboarding_archive_week">1 week</string>
     <string name="onboarding_archive_month">1 month</string>
     <string name="onboarding_archive_never">Never</string>
-    <string name="onboarding_zen_title">Do you use Zen or Ardia on your computer?</string>
-    <string name="onboarding_zen_subtitle">Tara Browser can bring over your spaces, tabs and bookmarks.</string>
+    <string name="onboarding_zen_title">Bring your tabs\nfrom your computer</string>
+    <string name="onboarding_zen_subtitle">Connect the browser you use there. Its spaces, tabs and bookmarks show up here.</string>
     <string name="onboarding_zen_disclaimer">Not affiliated with Mozilla, Zen Browser or Ardia.</string>
-    <string name="onboarding_zen_yes">Yes, I do</string>
-    <string name="onboarding_zen_no">No, I don’t</string>
-    <string name="onboarding_zen_sign_in">Set up Desktop Sync</string>
-    <string name="onboarding_zen_later">Later</string>
     <string name="onboarding_zen_sign_in_help">Need help connecting?</string>
     <string name="onboarding_sync_title">Everything in sync with your computer</string>
     <string name="onboarding_sync_subtitle">Your spaces, pinned tabs, essentials and bookmarks. Tabs you pin here show up on your computer too.</string>
@@ -637,6 +632,9 @@
     <!-- Desktop Sync: which browser, then how to connect Ardia -->
     <string name="desktop_sync_title">Desktop Sync</string>
     <string name="desktop_sync_pick_title">Which browser do you use on your computer?</string>
+    <string name="desktop_sync_connect">Connect %1$s</string>
+    <string name="desktop_sync_other">Other</string>
+    <string name="desktop_sync_other_title">Other browsers</string>
     <string name="desktop_sync_zen_subtitle">Sign in with your Mozilla account</string>
     <string name="desktop_sync_ardia_subtitle">Connect with your sync folder</string>
     <string name="settings_desktop_sync_subtitle">Sync with the browser on your computer.</string>

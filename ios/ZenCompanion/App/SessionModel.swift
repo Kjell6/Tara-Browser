@@ -10,7 +10,7 @@ final class SessionModel {
     var account: AccountSnapshot?
     var showDesktopSync = false
     /// The browser the setup starts with; nil asks for it first.
-    private(set) var desktopSyncStart: DesktopBrowser?
+    private(set) var desktopSyncBrowser = DesktopBrowser.suggested
     var showSignInHelp = false
     /// Explains an automatic sign-out in the signed-out home's sign-in card
     /// (e.g. the Mozilla account password changed on another device).
@@ -161,8 +161,8 @@ final class SessionModel {
         pendingWidgetLink = nil
     }
 
-    func presentSignIn(_ browser: DesktopBrowser? = nil) {
-        desktopSyncStart = browser
+    func presentSignIn(_ browser: DesktopBrowser) {
+        desktopSyncBrowser = browser
         showDesktopSync = true
     }
 

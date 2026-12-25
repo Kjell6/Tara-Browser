@@ -446,6 +446,7 @@
 		D31059D638195BCB17211CDB /* ZenTypography.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D6A676FC45822D334BD2243 /* ZenTypography.swift */; };
 		D3B9DB7836A771CDD311A89E /* SendToDeviceSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B52B5FE1EFF4678943A00039 /* SendToDeviceSheet.swift */; };
 		D49D73B30171C4F5D7962214 /* FaviconLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72542D5E48E7226A116200C6 /* FaviconLoader.swift */; };
+		D53D4A979F5F36B2AA6B4C0D /* ConnectBrowserButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E951E6F9131C057624506A8 /* ConnectBrowserButton.swift */; };
 		D55BBA101CD1A8595519A851 /* ExternalBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 066DB7F2F4C4D3C0593A0A44 /* ExternalBrowser.swift */; };
 		D5C5AA05D09CD793A31D1E61 /* MiniBrowserWebDriver.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD4445F6C1EB63279A6E748E /* MiniBrowserWebDriver.swift */; };
 		D5F9D426569E871F28088F1F /* FaviconView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3EE1F1C68EC0EBC19D94349 /* FaviconView.swift */; };
@@ -697,6 +698,7 @@
 		5C6FB6BA90BAB168BDBAC56A /* AppIconASCII.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = AppIconASCII.icon; sourceTree = "<group>"; };
 		5CB41EB0649AC4CE4CB09B89 /* bookmarks-write-delete.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "bookmarks-write-delete.json"; sourceTree = "<group>"; };
 		5DE9BECA1EE5226AB886EA70 /* EssentialsViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EssentialsViews.swift; sourceTree = "<group>"; };
+		5E951E6F9131C057624506A8 /* ConnectBrowserButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectBrowserButton.swift; sourceTree = "<group>"; };
 		612B9821602485F5AB768102 /* BrowserImportTransfer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserImportTransfer.swift; sourceTree = "<group>"; };
 		61A0A1D1D9B1263A71B9242E /* WebPushECE.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebPushECE.swift; sourceTree = "<group>"; };
 		62DD86E523B1336FD99511B8 /* SearchLayerParts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchLayerParts.swift; sourceTree = "<group>"; };
@@ -1112,6 +1114,7 @@
 			children = (
 				094745BF336B6C2DC52C2D35 /* ArdiaSetupModel.swift */,
 				AE358BA466217BD7A70A954B /* ArdiaSetupView.swift */,
+				5E951E6F9131C057624506A8 /* ConnectBrowserButton.swift */,
 				6794D99D352E63B70D54D0A7 /* DesktopSyncSheet.swift */,
 				E7B456C5790786AE51371D48 /* FxAWebView.swift */,
 				86E5D792269B81E9DFDDF056 /* MozillaSignInView.swift */,
@@ -1929,6 +1932,7 @@
 				7E18988E6E74C77951B3EBF5 /* BrowserSessionCookies.swift in Sources */,
 				6615842BB868A0B207E4B9D0 /* ClosedPages.swift in Sources */,
 				BD774DC3CB5E297C69B0788E /* ClosedPagesView.swift in Sources */,
+				D53D4A979F5F36B2AA6B4C0D /* ConnectBrowserButton.swift in Sources */,
 				E1E5DC96F0372000C7227BAE /* ContainerCornerCompat.swift in Sources */,
 				0DBCFEC9B0D3BE671A4F9618 /* ContentBlocking.swift in Sources */,
 				5C3BA329DDAE6324046840B1 /* ContentBlockingViews.swift in Sources */,

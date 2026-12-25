@@ -98,7 +98,7 @@ final class SessionModelTests: XCTestCase {
             signerOut: signer,
             defaultBrowser: .forTests
         )
-        model.presentSignIn()
+        model.presentSignIn(.zen)
         XCTAssertEqual(signer.announced, [], "opening the setup ends nothing")
 
         XCTAssertNil(model.completeSignIn(snapshot()))

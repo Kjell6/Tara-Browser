@@ -2,10 +2,10 @@ HOW TO REVIEW (sample-data mode — no Mozilla account, no email code)
 
 Tara Browser (formerly Z-Sync) is a web browser. The browser works without any account. Desktop Sync shows the spaces of a desktop browser: Zen Browser through a Mozilla account, or Ardia through the user's own sync folder; to review them without an account, the app has a sample-data mode:
 
-1. Launch the app and go through the welcome screens. Any answers work; on "Do you use Zen or Ardia on your computer?" tap "No, I don't".
+1. Launch the app and go through the welcome screens. Any answers work; on "Bring your tabs from your computer" tap "Skip" at the top right.
 2. Open the tab overview.
 3. Tap the laptop icon at the bottom right of the tab overview. The spaces panel opens.
-4. Tap the bold text "Your desktop spaces appear here" five times quickly, within two seconds. Sample spaces with pinned tabs, folders and essentials appear under the banner "Sample data — not connected to a Mozilla account".
+4. Tap the bold text "Spaces from your computer appear here" five times quickly, within two seconds. Sample spaces with pinned tabs, folders and essentials appear under the banner "Sample data — not connected to a Mozilla account".
 5. To leave it: gear icon (top right of the tab overview) → Settings → Desktop Sync → "Exit sample data" at the end of the page.
 
 BACKGROUND AUDIO (Guideline 2.5.4)
@@ -16,7 +16,7 @@ SIGN-IN (Guideline 4 / 4.8)
 
 Tara Browser contains an unofficial Firefox Sync client. It does not create its own user accounts.
 
-"Set up Desktop Sync" offers two choices. "Ardia" has no account and no sign-in: the user picks a folder in the system's file picker and enters the recovery phrase of their own encrypted sync. "Zen" opens Mozilla's website (accounts.firefox.com) in an in-app browser. Users authenticate with their existing Mozilla account (email and Mozilla password, or passkey). This falls under the 4.8 exception: the feature is a client for a specific third-party service (Mozilla account / Firefox Sync) and users must sign in to that account directly to access their synced content.
+The app connects to one of two desktop browsers: "Connect Zen", or "Ardia" under "Other" beside it. "Ardia" has no account and no sign-in: the user picks a folder in the system's file picker and enters the recovery phrase of their own encrypted sync. "Zen" opens Mozilla's website (accounts.firefox.com) in an in-app browser. Users authenticate with their existing Mozilla account (email and Mozilla password, or passkey). This falls under the 4.8 exception: the feature is a client for a specific third-party service (Mozilla account / Firefox Sync) and users must sign in to that account directly to access their synced content.
 
 The in-app help sheet ("Need help connecting?") is support copy for people who created a Mozilla account on the web through another service. It is not a login option of this app.
 

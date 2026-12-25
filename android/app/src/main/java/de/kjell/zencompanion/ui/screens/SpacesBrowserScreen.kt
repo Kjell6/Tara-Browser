@@ -84,7 +84,7 @@ fun SpacesBrowserScreen(
     state: BrowserState,
     essentialsColumns: EssentialsColumns,
     @StringRes sessionNotice: Int? = null,
-    onSignIn: () -> Unit = {},
+    onSignIn: (DesktopBrowser) -> Unit = {},
     onOpenSignInHelp: () -> Unit = {},
     onEnterDemo: () -> Unit = {},
     onSelectSpace: (Int) -> Unit,

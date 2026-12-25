@@ -22,7 +22,7 @@ struct SpacesBrowserView: View {
     var onConsumeWidgetLink: () -> Void = {}
     /// Starts the existing Mozilla sign-in flow from the signed-out card.
     /// Sets up Desktop Sync, with a browser chosen already or asking for one.
-    var onPresentSignIn: (DesktopBrowser?) -> Void = { _ in }
+    var onPresentSignIn: (DesktopBrowser) -> Void = { _ in }
     /// The sign-in help sheet under the card.
     var onPresentSignInHelp: () -> Void = {}
     /// The hidden demo unlock behind the card's app mark and title.
@@ -119,7 +119,7 @@ struct SpacesBrowserView: View {
         onConsumeIncomingLink: @escaping (URL) -> Void = { _ in },
         incomingWidgetLink: WidgetLink? = nil,
         onConsumeWidgetLink: @escaping () -> Void = {},
-        onPresentSignIn: @escaping (DesktopBrowser?) -> Void = { _ in },
+        onPresentSignIn: @escaping (DesktopBrowser) -> Void = { _ in },
         onPresentSignInHelp: @escaping () -> Void = {},
         onDemoTap: @escaping () -> Void = {},
         isCovered: Bool = false,
@@ -1242,9 +1242,9 @@ struct SpacesBrowserView: View {
         }
     }
 
-    /// The prompt under the skeleton rows: one line of title, a short pill
-    /// button and the help link, centred and each narrower than the last, so
-    /// the three read as one quiet step down instead of three equal blocks.
+    /// The prompt under the skeleton rows: the title, a short pill
+    /// button and the help link, centred, so the three read as one quiet step
+    /// down instead of three equal blocks.
     /// The title keeps the hidden demo unlock.
     private func signInPrompt(scheme: ColorScheme) -> some View {
         VStack(spacing: 0) {
@@ -1265,18 +1265,8 @@ struct SpacesBrowserView: View {
                     .padding(.top, 6)
             }
 
-            Button { onPresentSignIn(nil) } label: {
-                Text("signedout.sign_in")
-                    .zenFont(15, weight: .semibold, design: .rounded)
-                    .lineLimit(1)
-                    .padding(.horizontal, 22)
-                    .padding(.vertical, 11)
-                    .foregroundStyle(Palette.onInk(scheme))
-                    .modifier(DomedFill(shape: Capsule(), scheme: scheme, fill: Palette.ink(scheme)))
-                    .contentShape(Capsule())
-            }
-            .buttonStyle(LiquidPressButtonStyle())
-            .padding(.top, 16)
+            ConnectBrowserButton(size: .compact, scheme: scheme, onConnect: onPresentSignIn)
+                .padding(.top, 16)
 
             Button { onPresentSignInHelp() } label: {
                 Text("signin.help.link")
