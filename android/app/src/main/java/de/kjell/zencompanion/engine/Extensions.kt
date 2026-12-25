@@ -184,6 +184,9 @@ interface ExtensionTabs {
 
     fun hasPrivatePages(): Boolean
 
+    /** The jars of all private tabs, sleeping ones too. */
+    fun privateJars(): Set<String>
+
     /** Whether [page] belongs to a private tab, so that [renewPrivatePages] replaces it. */
     fun canRenew(page: PageView): Boolean
 
@@ -379,9 +382,6 @@ object Extensions {
             // The note was lost, the extensions were not.
             if (own.isNotEmpty() && (apart != true || !remembersApart())) scope.launch { keepPrivateApart(beforeAdding = false) }
             approved -= own.map { it.id }.toSet()
-            // From the next start on private tabs keep their sign-ins again. Only
-            // the engine's own word counts, and not while one is on its way.
-            if (own.isEmpty() && approved.isEmpty() && remembersApart()) rememberApart(false)
             own.forEach(::connect)
             _installed.value = own.map { Extension(it, iconOf(it)) }.sortedBy { it.name.lowercase() }
             val ids = own.map { it.id }.toSet()
@@ -394,7 +394,22 @@ object Extensions {
                 if (_updates.value[id] == null) report(id, ExtensionUpdate.NEEDS_APPROVAL)
             }
             _actionsVersion.update { it + 1 }
+            // From the next start on private tabs keep their sign-ins again. Only
+            // the engine's own word counts, and not while one is on its way.
+            if (own.isEmpty() && approved.isEmpty() && remembersApart() && forgetsEarlierSignIns() && approved.isEmpty()) {
+                rememberApart(false)
+            }
         }.also { listing = it }
+    }
+
+    /**
+     * What private tabs kept on the phone before the first extension came. The
+     * reader was told it is lost, and it would be back from the next start on.
+     */
+    private suspend fun forgetsEarlierSignIns(): Boolean {
+        val context = app ?: return false
+        val jars = tabs?.privateJars() ?: return false
+        return orNull { Engine.clearOutsidePrivateMode(context, jars) } != null
     }
 
     private suspend fun iconOf(extension: WebExtension): Bitmap? {

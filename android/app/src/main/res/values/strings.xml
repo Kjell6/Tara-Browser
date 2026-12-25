@@ -694,7 +694,7 @@
     <string name="extension_add_confirm_restart">Add and restart</string>
     <string name="extension_add_private">It never runs in private tabs.</string>
     <string name="extension_add_private_restart_title">Your private tabs restart now</string>
-    <string name="extension_add_private_restart">Otherwise it could reach them. Sign-ins there are lost, and uploads and forms are cut off. To finish them first, tap Cancel.</string>
+    <string name="extension_add_private_restart">Otherwise it could reach them. Sign-ins and uploads there are lost, and what you typed may be too. To finish first, tap Cancel.</string>
     <string name="extension_update_title">Update %1$s?</string>
     <string name="extension_update_message">The new version also wants to:</string>
     <string name="extension_update_confirm">Update</string>

@@ -310,6 +310,14 @@ object Engine {
         EventDispatcher.getInstance().dispatch("Tara:ClearSince", message)
     }
 
+    /** What [jars] hold on the phone goes; what they hold in private mode, in memory, stays. */
+    suspend fun clearOutsidePrivateMode(context: Context, jars: Set<String>) {
+        val message = GeckoBundle().apply {
+            putStringArray("contextIds", jars.mapNotNull(::engineContextId).toTypedArray())
+        }
+        ask(context, "Tara:ClearOutsidePrivateMode", message)
+    }
+
     /** The `Cookie` header [url] would get from a page in [dataContext]. Blocks; never on the main thread. */
     fun cookies(url: String, dataContext: String? = null): String? {
         check(Looper.myLooper() != Looper.getMainLooper())

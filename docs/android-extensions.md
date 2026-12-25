@@ -62,7 +62,7 @@ an extension. Private tabs are, once:
 | --- | --- | --- |
 | Question open, cancelled, swiped away | nothing | nothing |
 | Download, signature or compatibility fails | nothing | nothing: this comes before the question |
-| First extension, "Add and restart" | nothing | reload; sign-ins, uploads and unsent forms are lost |
+| First extension, "Add and restart" | nothing | reload; sign-ins and uploads are lost, typed text may be |
 | Every further extension, updates, removal | nothing | nothing |
 | First start after the last one is removed | nothing | sign-ins, as they were only in memory |
 
@@ -72,6 +72,8 @@ an extension. Private tabs are, once:
   what a tab was installing when that tab goes.
 - Left over: the engine can still fail after the yes, for example with a full disk.
   Private tabs have restarted by then.
+- What private tabs had stored on the phone before that is deleted once the last
+  extension is gone. Otherwise an old sign-in would be back after the next start.
 - An update restarts the extension and may close its own pages. The daily one waits
   while such a page or its popup is open. One the reader starts does not.
 - Extensions open tabs, some right after being added. As with any new tab, the page

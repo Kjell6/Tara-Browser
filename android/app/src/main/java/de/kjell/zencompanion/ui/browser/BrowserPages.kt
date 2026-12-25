@@ -1034,6 +1034,8 @@ class BrowserPages(
 
         override fun hasPrivatePages(): Boolean = store.pages.value.any { it.isPrivate } || peek?.isPrivate == true
 
+        override fun privateJars() = store.privateProfiles()
+
         override fun renewPrivatePages() = (sessions.values + listOfNotNull(peek))
             .filter { it.isPrivate && it.pageView != null }
             .forEach { it.pageViewGeneration++ }

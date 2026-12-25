@@ -12,6 +12,7 @@ import { GeckoViewPermissionProcessParent } from "resource:///actors/GeckoViewPe
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   AddonManager: "resource://gre/modules/AddonManager.sys.mjs",
+  AddonManagerPrivate: "resource://gre/modules/AddonManager.sys.mjs",
   TranslationsParent: "resource://gre/actors/TranslationsParent.sys.mjs",
 });
 
@@ -85,6 +86,20 @@ const attributesOf = ({ contextId, inPrivate }) => ({
   ...(contextId ? { geckoViewSessionContextId: contextId } : {}),
   ...(inPrivate ? { privateBrowsingId: 1 } : {}),
 });
+
+/** Jars lose what they keep on the phone, not what private mode holds in memory. */
+async function clearOutsidePrivateMode({ contextIds }) {
+  for (const contextId of contextIds || []) {
+    const jar = { geckoViewSessionContextId: contextId, privateBrowsingId: 0 };
+    await new Promise(resolve =>
+      Services.clearData.deleteDataFromOriginAttributesPattern(jar, {
+        onDataDeleted: resolve,
+      })
+    );
+    // As the engine does for a whole jar, around its bug 1537882.
+    Services.qms.clearStoragesForOriginAttributesPattern(JSON.stringify(jar));
+  }
+}
 
 /** The `Cookie` header the engine would send to an address, from one jar. */
 function cookiesFor({ url, contextId, inPrivate }) {
@@ -685,6 +700,7 @@ const COMMANDS = {
   "Tara:AllowHttp": ({ host }) => void plainHosts.add(plainHost(host)),
   "Tara:Notifications": setNotifications,
   "Tara:ClearSince": clearSince,
+  "Tara:ClearOutsidePrivateMode": clearOutsidePrivateMode,
   "Tara:Cookies": cookiesFor,
   "Tara:AddCookies": addCookies,
   "Tara:RefusedCertificate": ({ url }) => refused.get(Services.io.newURI(url).prePath),
@@ -723,11 +739,19 @@ export const TaraEngine = {
         async () => {};
       // "Remove" on the store's page would take an extension and all it saved
       // without a word. The app asks first, and removes it itself.
-      lazy.AddonManager.webAPI.addonUninstall = async (_target, id) =>
-        (await EventDispatcher.instance.sendRequestForResult(
-          "Tara:RemoveExtension",
-          { id }
-        )) === true;
+      lazy.AddonManager.webAPI.addonUninstall = async (_target, id) => {
+        const gone =
+          (await EventDispatcher.instance.sendRequestForResult(
+            "Tara:RemoveExtension",
+            { id }
+          )) === true;
+        const addon = gone ? null : await lazy.AddonManager.getAddonByID(id);
+        // The store does not look at the answer: without this its button waits on.
+        if (addon) {
+          lazy.AddonManagerPrivate.callAddonListeners("onOperationCancelled", addon);
+        }
+        return gone;
+      };
       Services.obs.addObserver(adopt, "geckoview-window-created");
       for (const window of Services.wm.getEnumerator("navigator:geckoview")) {
         adopt(window);
