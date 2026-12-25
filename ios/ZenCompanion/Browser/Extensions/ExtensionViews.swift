@@ -93,6 +93,7 @@ private struct ExtensionSheetPresenter: ViewModifier {
             case .popup(let popup):
                 NavigationStack {
                     ExtensionPopupView(action: popup.action)
+                        .id(popup.id)
                         .ignoresSafeArea(edges: .bottom)
                         .navigationTitle(Text(verbatim: popup.title))
                         .navigationBarTitleDisplayMode(.inline)
@@ -112,12 +113,11 @@ private struct ExtensionSheetPresenter: ViewModifier {
 
 /// "Add to Tara" on an extension listing.
 struct ExtensionOffer: View {
-    @AppStorage(ExtensionStore.installationKey) private var allowsInstallation = false
     let page: URL?
     let scheme: ColorScheme
 
     var body: some View {
-        if #available(iOS 18.4, *), allowsInstallation, let id = ExtensionStore.extensionID(on: page) {
+        if #available(iOS 18.4, *), let id = ExtensionStore.extensionID(on: page) {
             offer(id, installed: ExtensionCenter.shared.installed.first { $0.id == id })
         }
     }
@@ -336,7 +336,6 @@ private struct ExtensionInstallSheet: View {
 @available(iOS 18.4, *)
 struct ExtensionActionRows: View {
     let closeMenu: (@escaping () -> Void) -> Void
-    @AppStorage(ExtensionStore.installationKey) private var allowsInstallation = false
     private let center = ExtensionCenter.shared
     @Environment(\.colorScheme) private var scheme
 
@@ -344,7 +343,7 @@ struct ExtensionActionRows: View {
         VStack(spacing: 0) {
             ForEach(center.enabled) { entry in
                 row(entry)
-                if allowsInstallation, let version = entry.heldVersion {
+                if let version = entry.heldVersion {
                     Button {
                         closeMenu { center.sheet = .install(entry.id) }
                     } label: {
@@ -361,7 +360,7 @@ struct ExtensionActionRows: View {
                 }
             }
         }
-        .groupedCard(scheme)
+        .menuCard(scheme)
     }
 
     private func row(_ entry: InstalledExtension) -> some View {
@@ -376,6 +375,8 @@ struct ExtensionActionRows: View {
                     )
                     VStack(alignment: .leading, spacing: 3) {
                         Text(verbatim: entry.name)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
                             .zenFont(16, weight: .medium, design: .rounded)
                             .foregroundStyle(Palette.ink(scheme))
                             .multilineTextAlignment(.leading)
@@ -474,13 +475,49 @@ struct ExtensionPageSheet: View {
 
 @available(iOS 18.4, *)
 struct ExtensionsSettingsPage: View {
-    @AppStorage(ExtensionStore.installationKey) private var allowsInstallation = false
-    @AppStorage(ExtensionStore.automaticUpdatesKey) private var automaticUpdates = true
     let scheme: ColorScheme
     private var center: ExtensionCenter { .shared }
 
     var body: some View {
         SettingsSubpage(title: "Extensions", scheme: scheme) {
+            if center.unsavedChanges {
+                Text("Extension changes couldn’t be saved and may be lost after restart. Check device storage and try again.")
+            }
+            if center.registryUnreadable {
+                Text("Tara couldn’t read the installed extensions. They are inactive and the saved list won’t be overwritten.")
+            }
+            if !center.installed.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text("Installed")
+                            .zenFont(15, weight: .semibold, design: .rounded)
+                        Spacer()
+                        Button { Task { await center.checkForUpdates() } } label: {
+                            Group {
+                                if center.isCheckingForUpdates { ProgressView().controlSize(.small) }
+                                else { Image(systemName: "arrow.clockwise") }
+                            }
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(PressedButtonStyle())
+                        .accessibilityLabel("Check for updates")
+                        .disabled(center.isCheckingForUpdates || !center.installed.contains(where: { $0.isOn }))
+                    }
+                    .padding(.leading, 14)
+                    .foregroundStyle(Palette.ink(scheme))
+                    installedList
+                    if let notice = center.updateNotice { Text(verbatim: notice).font(.subheadline) }
+                }
+            }
+
+            VStack(spacing: 0) {
+                storeLink("Chrome Web Store", url: ExtensionStore.home)
+                SettingsHairline(scheme: scheme)
+                storeLink("Firefox Add-ons", url: MozillaPackage.home)
+            }
+            .groupedCard(scheme)
+
             NavigationLink {
                 UserScriptsPage(scheme: scheme)
             } label: {
@@ -491,83 +528,36 @@ struct ExtensionsSettingsPage: View {
             .buttonStyle(PressedButtonStyle())
             .groupedCard(scheme)
 
-            if center.unsavedChanges {
-                Text("Extension changes couldn’t be saved and may be lost after restart. Check device storage and try again.")
-            }
-            if center.registryUnreadable {
-                Text("Tara couldn’t read the installed extensions. They are inactive and the saved list won’t be overwritten.")
-            }
-            if !center.installed.isEmpty {
-                VStack(spacing: 0) {
-                    ForEach(center.installed) { entry in
-                        NavigationLink {
-                            ExtensionSettingsPage(id: entry.id, scheme: scheme)
-                        } label: {
-                            row(entry)
-                        }
-                        .buttonStyle(PressedButtonStyle())
-                        if entry.id != center.installed.last?.id { SettingsHairline(scheme: scheme) }
-                    }
-                }
-                .groupedCard(scheme)
-            }
-
-            VStack(alignment: .leading, spacing: 8) {
-                VStack(spacing: 0) {
-                    SettingsToggleRow(
-                        title: "Extension stores", systemImage: "puzzlepiece.extension", scheme: scheme,
-                        subtitle: "Allow Chrome Web Store and Firefox Add-ons", isOn: $allowsInstallation
-                    )
-                    if allowsInstallation {
-                        SettingsHairline(scheme: scheme)
-                        Button { BrowserExtensions.openInBrowser?(ExtensionStore.home) } label: {
-                            SettingsRow(title: "Open Chrome Web Store", systemImage: "plus", scheme: scheme) {
-                                SettingsChevron(scheme: scheme)
-                            }
-                        }
-                        .buttonStyle(PressedButtonStyle())
-                        SettingsHairline(scheme: scheme)
-                        Button { BrowserExtensions.openInBrowser?(MozillaPackage.home) } label: {
-                            SettingsRow(title: "Open Firefox Add-ons", systemImage: "plus", scheme: scheme) {
-                                SettingsChevron(scheme: scheme)
-                            }
-                        }
-                        .buttonStyle(PressedButtonStyle())
-                    }
-
-                    if !center.installed.isEmpty {
-                        SettingsHairline(scheme: scheme)
-                        SettingsToggleRow(
-                            title: "Update automatically", systemImage: "arrow.triangle.2.circlepath", scheme: scheme,
-                            subtitle: "Once a day. An update that wants more access waits for you.",
-                            isOn: $automaticUpdates
-                        )
-                        SettingsHairline(scheme: scheme)
-                        Button { Task { await center.checkForUpdates() } } label: {
-                            SettingsRow(title: "Check for updates", systemImage: "arrow.clockwise", scheme: scheme) {
-                                if center.isCheckingForUpdates { ProgressView().controlSize(.small) }
-                            }
-                        }
-                        .buttonStyle(PressedButtonStyle())
-                        .disabled(center.isCheckingForUpdates)
-                    }
-                }
-                .groupedCard(scheme)
-
-                if let notice = center.updateNotice, !center.installed.isEmpty {
-                    Text(verbatim: notice).font(.subheadline)
-                }
-                Text(verbatim: "Extension support is experimental. Some extensions may install but only work in part or not at all. "
-                    + "Extensions never run in private tabs.\n\n"
-                    + "Turn on Extension stores and tap Add to Tara on an extension’s page. "
-                    + "Downloads and update checks send each extension’s ID to its store (Google or Mozilla). Updates that request more access need your approval. Restoring an older version won’t undo changes to saved extension data.")
-                    .zenFont(12.5, design: .rounded)
-                    .foregroundStyle(Palette.ink(scheme).opacity(0.6))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 4)
-            }
+            Text("Extension support is experimental.")
+                .zenFont(13, design: .rounded)
+                .foregroundStyle(Palette.ink(scheme).opacity(0.65))
+                .padding(.horizontal, 4)
         }
         .task { await center.start() }
+    }
+
+    private func storeLink(_ title: LocalizedStringKey, url: URL) -> some View {
+        Button { BrowserExtensions.openInBrowser?(url) } label: {
+            SettingsRow(title: title, systemImage: "plus", scheme: scheme) {
+                SettingsChevron(scheme: scheme)
+            }
+        }
+        .buttonStyle(PressedButtonStyle())
+    }
+
+    private var installedList: some View {
+        VStack(spacing: 0) {
+            ForEach(center.installed) { entry in
+                NavigationLink {
+                    ExtensionSettingsPage(id: entry.id, scheme: scheme)
+                } label: {
+                    row(entry)
+                }
+                .buttonStyle(PressedButtonStyle())
+                if entry.id != center.installed.last?.id { SettingsHairline(scheme: scheme) }
+            }
+        }
+        .groupedCard(scheme)
     }
 
     private func row(_ entry: InstalledExtension) -> some View {
@@ -575,6 +565,8 @@ struct ExtensionsSettingsPage: View {
             ExtensionIcon(image: center.icon(of: entry.id, size: 28))
             VStack(alignment: .leading, spacing: 3) {
                 Text(verbatim: entry.name)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
                     .zenFont(16, weight: .medium, design: .rounded)
                     .foregroundStyle(Palette.ink(scheme))
                     .multilineTextAlignment(.leading)
@@ -607,7 +599,6 @@ private struct ExtensionSettingsPage: View {
     @Bindable private var center = ExtensionCenter.shared
     @State private var confirmsRemoval = false
     @State private var accessError = false
-    @AppStorage(ExtensionStore.installationKey) private var allowsInstallation = false
     @Environment(\.dismiss) private var dismiss
 
     init(id: String, scheme: ColorScheme) {
@@ -707,16 +698,9 @@ private struct ExtensionSettingsPage: View {
                 .buttonStyle(PressedButtonStyle())
             }
             SettingsHairline(scheme: scheme)
-            if entry.heldVersion != nil && !allowsInstallation {
-                SettingsToggleRow(
-                    title: "Extension stores", systemImage: "bag", scheme: scheme,
-                    subtitle: "Allow installation to review this update", isOn: $allowsInstallation
-                )
-                SettingsHairline(scheme: scheme)
-            }
             Button { BrowserExtensions.openInBrowser?(ExtensionStore.page(of: id)) } label: {
                 SettingsRow(
-                    title: entry.heldVersion == nil || !allowsInstallation || !entry.isOn ? "Show in Store" :
+                    title: entry.heldVersion == nil || !entry.isOn ? "Show in Store" :
                         (entry.failedUpdateVersion == entry.heldVersion ? "Retry Update" : "Review Update"),
                     systemImage: "bag", scheme: scheme
                 ) {

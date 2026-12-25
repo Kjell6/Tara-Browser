@@ -5,8 +5,6 @@ import Security
 /// Extension store addresses: which extension a page is about, where
 /// its package is and which version is current.
 enum ExtensionStore {
-    static let installationKey = "extensions.allowStoreInstallation"
-    static let automaticUpdatesKey = "extensions.automaticUpdates"
     static let home = URL(string: "https://chromewebstore.google.com/category/extensions")!
 
     static func isStore(_ page: URL) -> Bool {

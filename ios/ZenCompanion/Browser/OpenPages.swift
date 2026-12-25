@@ -1483,6 +1483,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
     }
 
     func wakeForExtension(_ page: OpenPage, navigation: MiniBrowserModel.WakeNavigation = .restore) {
+        page.model.protectExtensionLoad()
         wake(page, onScreen: false, navigation: navigation)
         trimLivePages(protecting: page)
     }

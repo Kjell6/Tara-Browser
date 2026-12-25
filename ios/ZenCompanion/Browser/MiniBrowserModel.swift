@@ -1120,8 +1120,18 @@ final class MiniBrowserModel {
 
     @ObservationIgnored private var pendingWake: WakeNavigation?
 
+    // Keep an extension request alive through the gap between load() and
+    // main-frame commit. A cancelled download or a stalled site must not
+    // reserve a live slot indefinitely.
+    @ObservationIgnored private var extensionLoadDeadline: ContinuousClock.Instant?
+
+    func protectExtensionLoad() {
+        extensionLoadDeadline = .now + .seconds(30)
+    }
+
     var hasPendingExtensionNavigation: Bool {
-        switch pendingWake {
+        if let extensionLoadDeadline, .now < extensionLoadDeadline { return true }
+        return switch pendingWake {
         case .navigate, .reload: true
         case .restore, nil: false
         }
@@ -1219,6 +1229,7 @@ final class MiniBrowserModel {
     func sleep() -> Any? {
         guard let webView else { return nil }
         pendingWake = nil
+        extensionLoadDeadline = nil
         let history = webView.interactionState
         webView.stopLoading()
         webView.configuration.userContentController.removeAllScriptMessageHandlers()
@@ -2454,6 +2465,7 @@ final class MiniBrowserModel {
             ? BrowserPageError.forUpgradedLoadFailure(domain: nsError.domain, code: nsError.code)
             : BrowserPageError.forLoadFailure(domain: nsError.domain, code: nsError.code)
         guard let kind = found else { return }
+        extensionLoadDeadline = nil
         pageError = kind
         failedURL = failing ?? webView?.url ?? currentURL
     }
@@ -2511,6 +2523,7 @@ final class MiniBrowserModel {
     /// exception loaded keeps saying its connection is not secure; the next
     /// document's commit says otherwise for itself.
     func pageDidCommit(loadedUnderCertificateException: Bool) {
+        extensionLoadDeadline = nil
         self.loadedUnderCertificateException = loadedUnderCertificateException
         upgradedLoad = nil
         imageSearch = nil

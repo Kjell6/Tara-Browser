@@ -93,7 +93,7 @@ final class ExtensionTests: XCTestCase {
     }
 
     @available(iOS 18.4, *)
-    func testDailyChecksDefaultOnAndRespectOptOutAndManualCheckTime() throws {
+    func testDailyChecksRespectManualCheckTime() throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -101,8 +101,6 @@ final class ExtensionTests: XCTestCase {
         defaults.set(100, forKey: "extensions.lastUpdateCheck")
         XCTAssertFalse(ExtensionCenter.updateDue(in: defaults, now: Date(timeIntervalSince1970: 86499)))
         XCTAssertTrue(ExtensionCenter.updateDue(in: defaults, now: Date(timeIntervalSince1970: 86500)))
-        defaults.set(false, forKey: ExtensionStore.automaticUpdatesKey)
-        XCTAssertFalse(ExtensionCenter.updateDue(in: defaults))
     }
 
     func testUpdateAnswerAndVersions() {
@@ -749,8 +747,13 @@ final class ExtensionTests: XCTestCase {
         let active = pages.activeID
         XCTAssertNil(target.model.webView)
         pages.wakeForExtension(target)
+        XCTAssertTrue(target.model.hasPendingExtensionNavigation)
         XCTAssertNotNil(target.model.webView)
         XCTAssertEqual(pages.activeID, active)
+        _ = pages.open(url: nil)
+        XCTAssertNotNil(target.model.webView)
+        target.model.pageDidCommit(loadedUnderCertificateException: false)
+        XCTAssertFalse(target.model.hasPendingExtensionNavigation)
         XCTAssertLessThanOrEqual(pages.pages.filter { $0.model.webView != nil }.count, OpenPagesStore.liveLimit)
     }
 

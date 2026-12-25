@@ -764,12 +764,7 @@ final class ExtensionCenter: NSObject {
 
     // MARK: - Updates
 
-    static func updatesEnabled(in defaults: UserDefaults = .standard) -> Bool {
-        defaults.object(forKey: ExtensionStore.automaticUpdatesKey) as? Bool ?? true
-    }
-
     static func updateDue(in defaults: UserDefaults = .standard, now: Date = Date()) -> Bool {
-        guard updatesEnabled(in: defaults) else { return false }
         let last = defaults.double(forKey: lastUpdateCheckKey)
         let elapsed = now.timeIntervalSince1970 - last
         return last == 0 || elapsed < 0 || elapsed >= 86_400
@@ -809,7 +804,6 @@ final class ExtensionCenter: NSObject {
         }
         UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Self.lastUpdateCheckKey)
         for entry in installed where entry.isOn && entry.recovery == nil {
-            if automatic && !Self.updatesEnabled() { break }
             guard let current = currentIndex(entry), installed[current].isOn else { continue }
             attempted += 1
             let update: ExtensionCandidate
@@ -820,8 +814,7 @@ final class ExtensionCenter: NSObject {
                 errors += 1
                 continue
             }
-            guard let index = currentIndex(entry), installed[index].isOn,
-                  !automatic || Self.updatesEnabled() else {
+            guard let index = currentIndex(entry), installed[index].isOn else {
                 discard(update)
                 continue
             }
@@ -844,7 +837,7 @@ final class ExtensionCenter: NSObject {
             let listing = try await MozillaPackage.listing(entry.id, session: session)
             guard listing.guid == guid else { throw ExtensionInstallError.damaged }
             guard ExtensionStore.isNewer(listing.currentVersion.version, than: entry.version),
-                  !automatic || Self.updatesEnabled() else { return nil }
+                  !automatic || entry.heldVersion != listing.currentVersion.version else { return nil }
             return try await mozillaCandidate(for: entry.id, listing: listing)
         }
         let (data, response) = try await session.data(from: ExtensionStore.updateCheckURL(of: entry.id))
@@ -853,7 +846,7 @@ final class ExtensionCenter: NSObject {
             throw ExtensionInstallError.download
         }
         guard ExtensionStore.isNewer(version, than: entry.version),
-              !automatic || Self.updatesEnabled() else { return nil }
+              !automatic || entry.heldVersion != version else { return nil }
         return try await candidate(for: entry.id)
     }
 
@@ -916,6 +909,7 @@ final class ExtensionCenter: NSObject {
             controller.didCloseTab(tab, windowIsClosing: false)
         }
         guard activeTab !== previousActive else { return }
+        if case .popup = sheet { sheet = nil }
         if let activeTab {
             if previousActive == nil { controller.didFocusWindow(window) }
             controller.didActivateTab(activeTab, previousActiveTab: previousActive)
@@ -926,6 +920,7 @@ final class ExtensionCenter: NSObject {
 
     func pageDidChange(_ model: MiniBrowserModel, _ properties: WKWebExtension.TabChangedProperties) {
         guard !contexts.isEmpty, let tab = tab(for: model) else { return }
+        if tab === activeTab, (properties.contains(.URL) || (properties.contains(.loading) && model.isLoading)), case .popup = sheet { sheet = nil }
         controller.didChangeTabProperties(properties, for: tab)
     }
 

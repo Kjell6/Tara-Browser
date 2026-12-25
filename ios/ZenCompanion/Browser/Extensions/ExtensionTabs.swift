@@ -56,7 +56,9 @@ final class ExtensionTab: NSObject, WKWebExtensionTab {
                 pages.wakeForExtension(page, navigation: .navigate(sameTab))
             } else {
                 do {
-                    if try !model.queueDuringWake(.navigate(sameTab)) { model.load(url: sameTab) }
+                    let queued = try model.queueDuringWake(.navigate(sameTab))
+                    model.protectExtensionLoad()
+                    if !queued { model.load(url: sameTab) }
                 } catch { return completionHandler(error) }
             }
         }
@@ -72,7 +74,9 @@ final class ExtensionTab: NSObject, WKWebExtensionTab {
             pages.wakeForExtension(page, navigation: .reload(fromOrigin: fromOrigin))
         } else {
             do {
-                if try model.queueDuringWake(.reload(fromOrigin: fromOrigin)) { return completionHandler(nil) }
+                let queued = try model.queueDuringWake(.reload(fromOrigin: fromOrigin))
+                model.protectExtensionLoad()
+                if queued { return completionHandler(nil) }
             } catch { return completionHandler(error) }
             if fromOrigin { model.hardReload() } else { model.reload() }
         }
