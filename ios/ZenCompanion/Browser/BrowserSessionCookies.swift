@@ -397,7 +397,11 @@ final class BrowserSessionCookies: NSObject, WKHTTPCookieStoreObserver {
         } catch {
             Self.log.error("Session cookie removal unavailable: \(String(describing: error), privacy: .public)")
         }
-        await store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
+        // The caches last: a large one takes seconds, and the sign-ins must not
+        // wait for it.
+        for types in [Self.storage.union([WKWebsiteDataTypeCookies]), Self.caches] {
+            await store.removeData(ofTypes: types, modifiedSince: .distantPast)
+        }
         ages.removeAll()
     }
 
