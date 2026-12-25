@@ -149,6 +149,7 @@ private fun ExtensionRow(extension: Extension, button: WebExtension.Action?, onD
         headline = extension.name,
         // What the button says of itself, when that is more than the name.
         supportingText = button?.title?.takeIf { it.isNotBlank() && it != extension.name },
+        singleLine = true,
         enabled = if (button != null) button.enabled != false else extension.optionsUrl != null,
         onClick = {
             onDismiss()

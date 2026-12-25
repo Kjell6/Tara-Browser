@@ -1,10 +1,12 @@
 package de.kjell.zencompanion.ui.sheets
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
@@ -15,7 +17,9 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.outlined.Update
 import androidx.compose.material.icons.outlined.Warning
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,6 +33,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import de.kjell.zencompanion.R
 import de.kjell.zencompanion.engine.Extension
@@ -42,7 +50,7 @@ import de.kjell.zencompanion.ui.theme.ZenListValue
 import de.kjell.zencompanion.ui.theme.ZenSwitchListItem
 import de.kjell.zencompanion.ui.theme.zenListItemColors
 
-/** Every extension, the way to more of them, userscripts and updates. */
+/** Every extension, the way to more of them, and userscripts. */
 @Composable
 internal fun SettingsExtensionsBody(onOpen: (Extension) -> Unit) {
     val installed by Extensions.installed.collectAsState()
@@ -74,11 +82,15 @@ internal fun SettingsExtensionsBody(onOpen: (Extension) -> Unit) {
     }
 
     if (installed != null) {
-        Section(stringResource(R.string.extensions_installed_section)) {
+        Section(
+            stringResource(R.string.extensions_installed_section),
+            action = { if (all.isNotEmpty()) UpdateCheck(updates) },
+        ) {
             if (all.isEmpty()) ZenListItem(headline = stringResource(R.string.extensions_empty))
             all.forEach { extension ->
                 ZenListItem(
                     headline = extension.name,
+                    singleLineHeadline = true,
                     supportingText = when {
                         updates[extension.id] == ExtensionUpdate.NEEDS_APPROVAL ->
                             stringResource(R.string.extension_update_approval)
@@ -101,8 +113,6 @@ internal fun SettingsExtensionsBody(onOpen: (Extension) -> Unit) {
     }
 
     UserscriptsSection(all.firstOrNull { it.id == ExtensionStore.USERSCRIPTS_ID })
-
-    if (all.isNotEmpty()) UpdatesSection(updates)
 
     Footer(stringResource(R.string.extensions_footer))
 }
@@ -130,35 +140,46 @@ private fun UserscriptsSection(manager: Extension?) {
     }
 }
 
+/**
+ * What a check brought, and the button for one. Extensions look for updates
+ * themselves once a day, so this stays small; what one of them needs stands in
+ * its own row.
+ */
 @Composable
-private fun UpdatesSection(updates: Map<String, ExtensionUpdate>) {
-    var auto by remember { mutableStateOf(Extensions.updatesItself) }
-    Section(stringResource(R.string.extensions_updates_section)) {
-        ZenSwitchListItem(
-            headline = stringResource(R.string.extensions_update_auto),
-            supportingText = stringResource(R.string.extensions_update_auto_subtitle),
-            checked = auto,
-            icon = Icons.Outlined.Update,
-            onCheckedChange = {
-                auto = it
-                Extensions.updatesItself = it
-            },
-        )
-        val checking = updates.values.any { it == ExtensionUpdate.CHECKING }
-        ZenListItem(
-            headline = stringResource(R.string.extensions_update_check),
-            supportingText = when {
-                checking -> stringResource(R.string.extension_update_checking)
-                updates.isEmpty() -> null
-                updates.values.any { it == ExtensionUpdate.NEEDS_APPROVAL } -> stringResource(R.string.extension_update_approval)
-                updates.values.any { it == ExtensionUpdate.FAILED } -> stringResource(R.string.extension_update_failed)
-                updates.values.any { it == ExtensionUpdate.UPDATED } -> stringResource(R.string.extension_update_updated)
-                else -> stringResource(R.string.extension_update_current)
-            },
-            enabled = !checking,
-            onClick = Extensions::checkForUpdates,
-            leadingContent = { Icon(Icons.Outlined.Refresh, contentDescription = null) },
-        )
+private fun UpdateCheck(updates: Map<String, ExtensionUpdate>) {
+    val states = updates.values
+    val checking = ExtensionUpdate.CHECKING in states
+    val result = when {
+        checking || states.isEmpty() -> null
+        ExtensionUpdate.FAILED in states -> R.string.extensions_update_failed
+        ExtensionUpdate.UPDATED in states -> R.string.extension_update_updated
+        ExtensionUpdate.CURRENT in states -> R.string.extension_update_current
+        else -> null
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        result?.let {
+            Text(
+                text = stringResource(it),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
+        IconButton(onClick = Extensions::checkForUpdates, enabled = !checking) {
+            if (checking) {
+                val label = stringResource(R.string.extension_update_checking)
+                CircularProgressIndicator(
+                    modifier = Modifier.size(20.dp).semantics { contentDescription = label },
+                    strokeWidth = 2.dp,
+                )
+            } else {
+                Icon(
+                    Icons.Outlined.Refresh,
+                    contentDescription = stringResource(R.string.extensions_update_check),
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
     }
 }
 
@@ -334,9 +355,12 @@ private fun OutsideRow(title: Int, icon: ImageVector, onClick: () -> Unit) {
 }
 
 @Composable
-private fun Section(title: String, rows: @Composable () -> Unit) {
+private fun Section(title: String, action: @Composable () -> Unit = {}, rows: @Composable () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SettingsSectionLabel(title)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { SettingsSectionLabel(title) }
+            action()
+        }
         ZenListGroup(content = rows)
     }
 }

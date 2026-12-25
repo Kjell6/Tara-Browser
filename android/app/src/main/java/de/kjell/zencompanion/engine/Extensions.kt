@@ -205,7 +205,6 @@ object Extensions {
     private const val TAG = "Extensions"
     private const val PREFS = "extensions"
     private const val KEY_APART = "private_apart"
-    private const val KEY_AUTO_UPDATE = "auto_update"
     private const val KEY_CHECKED_AT = "checked_at"
     private const val KEY_APPROVAL = "needs_approval"
     private const val CHECK_EVERY_MS = 24 * 60 * 60 * 1000L
@@ -729,19 +728,13 @@ object Extensions {
 
     // Updates
 
-    var updatesItself: Boolean
-        get() = prefs()?.getBoolean(KEY_AUTO_UPDATE, true) ?: true
-        set(on) {
-            prefs()?.edit { putBoolean(KEY_AUTO_UPDATE, on) }
-        }
-
     /** Once a day at most, for the ones that are on. */
     fun updateIfDue() {
         val prefs = prefs() ?: return
         // An update starts the extension anew, and its open pages with it: a
         // script being written there must not go because a day has passed.
         val on = _installed.value.orEmpty().filter { it.isOn && !isInUse(it) }
-        if (on.isEmpty() || !updatesItself || !isOnline()) return
+        if (on.isEmpty() || !isOnline()) return
         val now = System.currentTimeMillis()
         // A clock set back must not stop updates for good.
         if (now - prefs.getLong(KEY_CHECKED_AT, 0) in 0 until CHECK_EVERY_MS) return

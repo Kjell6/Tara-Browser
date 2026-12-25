@@ -646,13 +646,11 @@
     <string name="extensions_experimental">Experimental</string>
     <string name="extensions_browse">Browse Firefox Add-ons</string>
     <string name="extensions_browse_subtitle">Choose an extension there and tap “Add to Firefox”.</string>
-    <string name="extensions_installed_section">Added</string>
+    <string name="extensions_installed_section">Installed</string>
     <string name="extensions_empty">No extensions yet</string>
-    <string name="extensions_footer">Extensions come from Mozilla’s store and are made by others. Some work only in part, or not at all. They never run in private tabs, and with extensions added, private tabs forget their sign-ins once Tara Browser puts them to sleep.</string>
-    <string name="extensions_updates_section">Updates</string>
-    <string name="extensions_update_auto">Update automatically</string>
-    <string name="extensions_update_auto_subtitle">Once a day. An update that wants more access waits for you.</string>
+    <string name="extensions_footer">Extensions are experimental, so some may not work.</string>
     <string name="extensions_update_check">Check for updates</string>
+    <string name="extensions_update_failed">Update failed</string>
     <string name="extensions_stopped">Extensions stopped working</string>
     <string name="extensions_stopped_subtitle">They ended too often in a row. Tap to start them again.</string>
     <string name="extensions_userscripts_section">Userscripts</string>

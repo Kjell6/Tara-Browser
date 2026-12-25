@@ -19,7 +19,8 @@ and Gecko does not install Chrome's.
 - **Updates never widen access on their own.** Once a day an extension that is on is
   looked up. One that wants more is refused and marked until the reader reviews it;
   the old version keeps running. The engine replaces a version only once the new one
-  is complete, so an update that breaks off changes nothing.
+  is complete, so an update that breaks off changes nothing. There is no switch for
+  this; the small button beside "Installed" in Settings checks at once.
 - **Never in private tabs**, see below. Private mode is never granted, and neither is
   the optional report about how an extension is used.
 - **The engine's own part** (`engine@tara-browser`) is built in: it is left out of the

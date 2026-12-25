@@ -217,10 +217,10 @@ On iOS 18 and later you can leave an optional one-time tip, as often as you like
 
 Extensions are off until you add one. They are made by other people, not by the developer of Tara Browser, and come from Mozilla’s store, Firefox Add-ons.
 
-- **Mozilla.** Opening the store loads Mozilla’s website. Adding an extension downloads it from there. While extensions are added, the browser engine asks Mozilla about new versions and their store entries. Such a request carries the extension’s identifier and version, the engine’s version and your IP address. It also fetches Mozilla’s list of blocked extensions, which it compares on your phone. Tara Browser looks for updates at most once a day; you can turn that off in Settings › Extensions.
+- **Mozilla.** Opening the store loads Mozilla’s website. Adding an extension downloads it from there. While extensions are added, the browser engine asks Mozilla about new versions and their store entries. Such a request carries the extension’s identifier and version, the engine’s version and your IP address. It also fetches Mozilla’s list of blocked extensions, which it compares on your phone. Tara Browser looks for updates once a day at most, and only for extensions that are turned on; one that wants more access waits for your approval.
 - **The extensions themselves.** Depending on the access you allow, an extension can read and change the pages you open, including what you type there, and send data to services its maker chose. Before you add one, Tara Browser shows what it asks for and what data its maker says it collects. The maker’s own privacy terms apply. Removing an extension cannot call back what it already sent.
 - **On this device.** Extensions, their settings and what you allowed them stay in the app’s storage, outside of device backups and of your Mozilla account. Removing an extension deletes what it saved.
-- **Private tabs.** Extensions never run there.
+- **Private tabs.** Extensions never run there. While extensions are added, private tabs forget their sign-ins once Tara Browser puts them to sleep.
 
 - **Legal basis:** Art. 6(1)(b) GDPR — an extension is added, updated and run because you asked for it.
 
