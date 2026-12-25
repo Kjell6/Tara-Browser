@@ -371,14 +371,17 @@ struct SettingsSheet: View {
                 isOn: $model.peekSpaceTabs
             )
 
-            SettingsHairline(scheme: scheme)
+            // The default browser being Tara itself, there is nowhere else to go.
+            if !isDefaultBrowser {
+                SettingsHairline(scheme: scheme)
 
-            SettingsToggleRow(
-                title: "settings.open_space_links",
-                systemImage: "safari",
-                scheme: scheme,
-                isOn: $model.openSpaceLinksExternally
-            )
+                SettingsToggleRow(
+                    title: "settings.open_space_links",
+                    systemImage: "safari",
+                    scheme: scheme,
+                    isOn: $model.openSpaceLinksExternally
+                )
+            }
 
             if access.showsEssentialsColumns(model.essentialsColumns) {
                 SettingsHairline(scheme: scheme)

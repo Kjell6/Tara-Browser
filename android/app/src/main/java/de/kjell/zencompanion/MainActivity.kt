@@ -456,7 +456,7 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
         // Tara Browser is the default browser, and so does a tab sent from another
         // device. While Tara Browser holds the browser role the option has no effect
         // (the system would only return the link to Tara Browser), so it is ignored
-        // then; the Settings row stays as it is and applies again once it doesn't.
+        // then and Settings does not show it; it applies again once it doesn't.
         if (
             openedFromSpace &&
             !fromAnotherApp &&

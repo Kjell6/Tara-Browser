@@ -832,7 +832,9 @@ struct SpacesBrowserView: View {
 
     private func openTab(_ tab: ZenTab, in space: ZenSpace) {
         guard let url = URL(string: tab.url) else { return }
-        if model.openSpaceLinksExternally {
+        // While Tara Browser is the default browser the system would only hand
+        // the link back, and Settings does not offer the choice.
+        if model.openSpaceLinksExternally, !DefaultBrowser().isKnownDefault() {
             ExternalBrowser.open(url)
             return
         }

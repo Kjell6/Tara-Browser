@@ -642,6 +642,7 @@ private fun SettingsDesktopSyncBody(
     onSetEssentialsColumns: (EssentialsColumns) -> Unit,
     onSetOpenSpaceLinksExternally: (Boolean) -> Unit,
 ) {
+    val isDefaultBrowser by rememberIsDefaultBrowser()
     if (signedIn) {
         val browser = LocalDesktopBrowser.current ?: DesktopBrowser.ZEN
         SettingsBrowserHeader(browser = browser, email = email, isDemo = isDemo)
@@ -684,12 +685,15 @@ private fun SettingsDesktopSyncBody(
                     checked = preferences.peekSpaceTabs,
                     onCheckedChange = onSetPeekSpaceTabs,
                 )
-                ZenSwitchListItem(
-                    headline = stringResource(R.string.settings_open_space_links_externally),
-                    icon = Icons.AutoMirrored.Outlined.OpenInNew,
-                    checked = preferences.openSpaceLinksExternally,
-                    onCheckedChange = onSetOpenSpaceLinksExternally,
-                )
+                // The default browser being Tara itself, there is nowhere else to go.
+                if (!isDefaultBrowser) {
+                    ZenSwitchListItem(
+                        headline = stringResource(R.string.settings_open_space_links_externally),
+                        icon = Icons.AutoMirrored.Outlined.OpenInNew,
+                        checked = preferences.openSpaceLinksExternally,
+                        onCheckedChange = onSetOpenSpaceLinksExternally,
+                    )
+                }
                 if (AccountOnlySettings.showsEssentialsColumns(signedIn, preferences.essentialsColumns)) {
                     SettingsEssentialsColumnsRow(
                         preferences = preferences,
