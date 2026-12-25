@@ -133,6 +133,103 @@ final class ExtensionTests: XCTestCase {
     /// A Chrome extension as the store has it: its background is a service
     /// worker, and its script on the page gets an answer from it.
     @available(iOS 18.4, *)
+    func testEmptyControllerIsAttachedOnlyToNormalPages() throws {
+        let pages = makePages()
+        let normal = pages.open(url: nil)
+        let view = try XCTUnwrap(normal.model.webView)
+        XCTAssertTrue(view.configuration.webExtensionController === ExtensionCenter.shared.controller)
+        normal.model.setPrivate(true)
+        let hidden = try XCTUnwrap(normal.model.webView)
+        XCTAssertNil(hidden.configuration.webExtensionController)
+    }
+
+    @available(iOS 18.4, *)
+    func testFirstInstallPreservesDraftAndRunsOnNextNavigation() async throws {
+        let center = makeCenter()
+        let pages = makePages()
+        center.follow(pages)
+        let page = pages.open(url: nil)
+        page.model.sleep()
+        let configuration = WKWebViewConfiguration()
+        configuration.webExtensionController = center.controller
+        let view = MiniBrowserWebDriver.attach(to: page.model, configuration: configuration)
+        let request = URLRequest(url: URL(string: "https://page.example/")!)
+        view.loadSimulatedRequest(request, responseHTML: "<title>Form</title><textarea></textarea>")
+        try await waitUntil { view.title == "Form" && !view.isLoading }
+        _ = try await view.evaluateJavaScript("document.querySelector('textarea').value = 'unsaved'; window.draft = 42")
+        let store = pages.open(url: nil)
+        try center.install(await center.candidate(for: darkReader, archive: chromeExtension(version: "1.0")))
+        try await waitUntil { center.isReady(self.darkReader) }
+        XCTAssertEqual(pages.activeID, store.id)
+        XCTAssertTrue(page.model.webView === view)
+        let draft = try await view.evaluateJavaScript("document.querySelector('textarea').value + window.draft")
+        XCTAssertEqual(draft as? String, "unsaved42")
+        view.loadSimulatedRequest(request, responseHTML: "<title>Next</title>")
+        try await waitUntil { view.title?.hasPrefix("worker says 1.0") == true }
+        try center.remove(darkReader)
+        try await waitUntil { center.installed.isEmpty }
+        XCTAssertTrue(page.model.webView === view)
+    }
+
+    @available(iOS 18.4, *)
+    func testFirstInstallDoesNotCancelPendingPost() async throws {
+        let center = makeCenter()
+        let pages = makePages()
+        center.follow(pages)
+        let page = pages.open(url: nil)
+        page.model.sleep()
+        let upload = PendingPost()
+        let configuration = WKWebViewConfiguration()
+        configuration.webExtensionController = center.controller
+        configuration.setURLSchemeHandler(upload, forURLScheme: "test-upload")
+        let view = WKWebView(frame: .zero, configuration: configuration)
+        page.model.webView = view
+        let url = URL(string: "test-upload://page.example/save")!
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.httpBody = Data("unfinished".utf8)
+        view.load(request)
+        try await waitUntil { upload.task != nil }
+        _ = pages.open(url: nil)
+        try center.install(await center.candidate(for: darkReader, archive: chromeExtension(version: "1.0")))
+        try await waitUntil { center.isReady(self.darkReader) }
+        XCTAssertTrue(page.model.webView === view)
+        let task = try XCTUnwrap(upload.task)
+        XCTAssertEqual(task.request.httpMethod, "POST")
+        let reply = Data("<title>Saved</title>".utf8)
+        task.didReceive(URLResponse(url: url, mimeType: "text/html", expectedContentLength: reply.count, textEncodingName: "utf-8"))
+        task.didReceive(reply)
+        task.didFinish()
+        try await waitUntil { view.title == "Saved" }
+    }
+
+    @MainActor
+    private final class PendingPost: NSObject, WKURLSchemeHandler {
+        var task: (any WKURLSchemeTask)?
+        func webView(_ webView: WKWebView, start urlSchemeTask: any WKURLSchemeTask) { task = urlSchemeTask }
+        func webView(_ webView: WKWebView, stop urlSchemeTask: any WKURLSchemeTask) { task = nil }
+    }
+
+    @available(iOS 18.4, *)
+    func testFirefoxStyleBackgroundScriptsAndPromiseMessagingInWebKit() async throws {
+        // Runtime probe only. No Mozilla store download, trust or update path.
+        let archive = try file(zip([
+            "manifest.json": """
+            {"manifest_version":3,"name":"Firefox-style probe","version":"1.0","description":"Messaging test",
+             "browser_specific_settings":{"gecko":{"id":"probe@example.org"}},
+             "host_permissions":["*://*.example/*"],"background":{"scripts":["background.js"]},
+             "content_scripts":[{"matches":["*://*.example/*"],"js":["page.js"]}]}
+            """,
+            "background.js": "browser.runtime.onMessage.addListener(() => Promise.resolve('worker replied'));",
+            "page.js": "browser.runtime.sendMessage('ping').then(reply => document.title = reply);"
+        ]))
+        let center = makeCenter()
+        try center.install(await center.candidate(for: darkReader, archive: archive))
+        let title = try await titleOfPage(in: center)
+        XCTAssertEqual(title, "worker replied")
+    }
+
+    @available(iOS 18.4, *)
     func testAnUnmodifiedChromeExtensionRunsAndIsRemembered() async throws {
         let center = makeCenter()
         let id = darkReader

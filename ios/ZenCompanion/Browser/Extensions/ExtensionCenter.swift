@@ -505,7 +505,6 @@ final class ExtensionCenter: NSObject {
     /// Installs or updates to a checked package, with everything it asks for
     /// allowed: the reader has just seen the list, or allowed it before.
     func install(_ candidate: ExtensionCandidate) throws {
-        let hadNone = installed.isEmpty
         let webExtension = candidate.webExtension
         var entry = installed.first { $0.id == candidate.id }
             ?? InstalledExtension(id: candidate.id, name: "", version: "", permissions: [], sites: [])
@@ -537,8 +536,6 @@ final class ExtensionCenter: NSObject {
             try? manager.removeItem(at: target)
             throw error
         }
-        // Web views only take the controller when they are made.
-        if hadNone { pages?.remakeWebViews() }
         guard entry.isOn else { return }
         if entry.recovery != nil {
             // The durable registry now describes the replacement. No old
@@ -1089,10 +1086,10 @@ enum BrowserExtensions {
         ExtensionCenter.shared.follow(pages)
     }
 
-    /// A page's web view is about to be made. Without extensions it is made
-    /// exactly as before, and a private page never has them.
+    /// WebKit takes its controller at creation. Attach it even while empty
+    /// so installing the first extension never tears down a live document.
     static func prepare(_ configuration: WKWebViewConfiguration, for model: MiniBrowserModel) {
-        guard #available(iOS 18.4, *), !model.isPrivate, !ExtensionCenter.shared.installed.isEmpty else { return }
+        guard #available(iOS 18.4, *), !model.isPrivate else { return }
         // A window a page opened brings its controller along.
         guard configuration.webExtensionController == nil else { return }
         configuration.webExtensionController = ExtensionCenter.shared.controller

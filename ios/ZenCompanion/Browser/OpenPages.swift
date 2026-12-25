@@ -1485,13 +1485,6 @@ final class OpenPagesStore: MiniBrowserPageHost {
         trimLivePages(protecting: page)
     }
 
-    /// Every page gets a new web view and loads again: one made before the
-    /// first extension was installed cannot run any.
-    func remakeWebViews() {
-        for page in pages where !page.model.isPrivate { putToSleep(page) }
-        for page in activeTab?.pages ?? [] { wake(page, onScreen: page.id == activeID) }
-    }
-
     /// A long press on a link. From a page it peeks the link over the browser;
     /// inside the preview it loads there, so the reader can go on browsing it.
     @discardableResult

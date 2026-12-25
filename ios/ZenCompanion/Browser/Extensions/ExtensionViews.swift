@@ -230,10 +230,8 @@ private struct ExtensionInstallSheet: View {
                     .padding(16)
                     .groupedCard(scheme)
                 }
-                if ExtensionCenter.shared.installed.isEmpty {
-                    Label("Save your work before installing. Adding your first extension reloads normal tabs and can discard unsaved changes even if the extension fails to start.", systemImage: "exclamationmark.triangle")
-                        .font(.subheadline)
-                }
+                Text("Some extensions need a page reload. Save your work before reloading.")
+                    .font(.subheadline)
                 if isUpdate {
                     Text("Updates can change saved extension data. Restoring an older version won’t undo those changes.")
                         .font(.subheadline)
