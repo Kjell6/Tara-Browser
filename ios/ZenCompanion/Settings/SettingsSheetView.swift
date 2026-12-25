@@ -325,16 +325,7 @@ struct SettingsSheet: View {
                 }
 
                 SettingsSection(title: "settings.spaces", scheme: scheme) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        spacesCard
-
-                        if normalTabsCapability == .disabled {
-                            Text(DesktopSyncText.normalTabsOff)
-                                .zenFont(12, design: .rounded)
-                                .foregroundStyle(Palette.ink(scheme).opacity(0.45))
-                                .padding(.horizontal, 4)
-                        }
-                    }
+                    spacesCard
                 }
             }
 
@@ -364,6 +355,12 @@ struct SettingsSheet: View {
 
     private var spacesCard: some View {
         VStack(spacing: 0) {
+            if access.showsSaveKind, normalTabsCapability != .absent {
+                saveKindRow
+
+                SettingsHairline(scheme: scheme)
+            }
+
             SettingsToggleRow(
                 title: "settings.peek_space_tabs",
                 systemImage: "rectangle.portrait.on.rectangle.portrait",
@@ -388,19 +385,17 @@ struct SettingsSheet: View {
 
                 essentialsColumnsRow
             }
-
-            // Last, so the note on normal tabs stands right under it.
-            if access.showsSaveKind, normalTabsCapability != .absent {
-                SettingsHairline(scheme: scheme)
-
-                saveKindRow
-            }
         }
         .groupedCard(scheme)
     }
 
     private var saveKindRow: some View {
-        SettingsRow(title: "settings.save_kind", systemImage: "pin", scheme: scheme) {
+        SettingsRow(
+            title: "settings.save_kind",
+            systemImage: "pin",
+            scheme: scheme,
+            subtitle: normalTabsCapability == .disabled ? "\(DesktopSyncText.normalTabsOff)" : nil
+        ) {
             Menu {
                 ForEach(SaveKind.allCases) { kind in
                     Button {

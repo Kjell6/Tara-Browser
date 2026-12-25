@@ -679,6 +679,15 @@ private fun SettingsDesktopSyncBody(
             SettingsSectionLabel(stringResource(R.string.settings_spaces_section))
 
             ZenListGroup {
+                if (AccountOnlySettings.showsSaveKind(signedIn) &&
+                    normalTabsCapability != ZenSpaces.NormalTabsCapability.ABSENT
+                ) {
+                    SettingsSaveKindRow(
+                        saveKind = preferences.saveKind,
+                        normalTabsCapability = normalTabsCapability,
+                        onSetSaveKind = onSetSaveKind,
+                    )
+                }
                 ZenSwitchListItem(
                     headline = stringResource(R.string.settings_peek_space_tabs),
                     icon = Icons.Outlined.Layers,
@@ -700,24 +709,6 @@ private fun SettingsDesktopSyncBody(
                         onSetEssentialsColumns = onSetEssentialsColumns,
                     )
                 }
-                // Last, so the note on normal tabs stands right under it.
-                if (AccountOnlySettings.showsSaveKind(signedIn) &&
-                    normalTabsCapability != ZenSpaces.NormalTabsCapability.ABSENT
-                ) {
-                    SettingsSaveKindRow(
-                        saveKind = preferences.saveKind,
-                        normalTabsCapability = normalTabsCapability,
-                        onSetSaveKind = onSetSaveKind,
-                    )
-                }
-            }
-            if (normalTabsCapability == ZenSpaces.NormalTabsCapability.DISABLED) {
-                Text(
-                    text = DesktopSyncText.normalTabsOff(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
             }
         }
     }
@@ -756,6 +747,8 @@ private fun SettingsSaveKindRow(
     Box(modifier = Modifier.fillMaxWidth()) {
         ZenListItem(
             headline = stringResource(R.string.settings_save_kind),
+            supportingText = DesktopSyncText.normalTabsOff()
+                .takeIf { normalTabsCapability == ZenSpaces.NormalTabsCapability.DISABLED },
             onClick = { menuExpanded = true },
             leadingContent = {
                 Icon(
