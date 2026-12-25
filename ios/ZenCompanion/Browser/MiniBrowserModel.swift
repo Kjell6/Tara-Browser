@@ -830,8 +830,8 @@ final class MiniBrowserModel {
     private(set) var blockedCount = 0
     /// The page was reloaded once with nothing blocked.
     private(set) var showingOriginal = false
-    /// The site's own blocking switches, as a page inside the open menu.
-    var menuSiteSettings = false
+    enum MenuPage { case main, siteSettings, extensions }
+    var menuPage: MenuPage = .main
     @ObservationIgnored private var originalPage: URL?
     @ObservationIgnored private var countedResources = Set<String>()
     /// Reported addresses of this document, counted or not.
@@ -1799,7 +1799,7 @@ final class MiniBrowserModel {
 
     func collapseMenu() {
         menuExpanded = false
-        menuSiteSettings = false
+        menuPage = .main
     }
 
     /// The minimized bar was tapped: it opens, and the page stops rolling so
@@ -2592,12 +2592,12 @@ final class MiniBrowserModel {
     func openSiteSettings() {
         menuExpanded = true
         countBlockedResources()
-        menuSiteSettings = true
+        menuPage = .siteSettings
     }
 
     /// Back to the menu's own page. The menu stays open.
-    func closeSiteSettings() {
-        menuSiteSettings = false
+    func closeMenuPage() {
+        menuPage = .main
     }
 
     /// A switch changed in Site Settings: the page reloads with it.

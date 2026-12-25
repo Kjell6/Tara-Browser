@@ -10,7 +10,7 @@ Tara Browser (formerly Z-Sync) is a web browser. The browser works without any a
 
 OPTIONAL BROWSER EXTENSIONS AND USERSCRIPTS
 
-Open Settings > Extensions on iOS 18.4 or later. Chrome Web Store installation and automatic update checks are off by default. To test, enable Chrome Web Store, open the store, choose an extension, tap Add to Tara and review its access. Tara Browser checks the package signature and uses WKWebExtension. WebKit supports a subset of Chrome extension APIs. Remove or disable extensions in Settings > Extensions.
+Open Settings > Extensions on iOS 18.4 or later. Installation from the Chrome Web Store and Firefox Add-ons is off by default. Enabled extensions are checked daily while the app is in use unless “Update automatically” is turned off. Updates requesting additional access require approval. To test, enable Extension stores, open either store, choose an extension, tap Add to Tara and review its access. Tara Browser checks the package signature and uses WKWebExtension. WebKit supports a subset of Chrome and Firefox extension APIs. Remove or disable extensions in Settings > Extensions.
 
 For local userscripts, open Userscripts on the same screen (directly in Settings on earlier systems). Choose Write or Paste Script, enter example.com and the code document.title = "Review", then review access and save. Load https://example.com in a regular tab. Tara Browser runs the script in a separate WKContentWorld on matching main pages. Neither feature runs in private tabs.
 

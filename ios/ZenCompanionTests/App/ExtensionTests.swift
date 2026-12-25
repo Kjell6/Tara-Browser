@@ -40,6 +40,27 @@ final class ExtensionTests: XCTestCase {
         }
     }
 
+    func testMozillaListingsStaySeparateFromChrome() throws {
+        for prefix in ["", "en-US/", "de/"] {
+            let page = URL(string: "https://addons.mozilla.org/\(prefix)firefox/addon/darkreader/")
+            XCTAssertEqual(ExtensionStore.extensionID(on: page), "amo-darkreader")
+        }
+        XCTAssertEqual(ExtensionStore.extensionID(on: ExtensionStore.page(of: "amo-darkreader")), "amo-darkreader")
+        for path in ["firefox/addon/../", "firefox/addon/x%2Fy/", "firefox/addon/example/reviews/", "android/addon/example/"] {
+            XCTAssertNil(ExtensionStore.extensionID(on: URL(string: "https://addons.mozilla.org/" + path)))
+        }
+        XCTAssertNil(ExtensionStore.extensionID(on: URL(string: "https://addons.mozilla.org.example/firefox/addon/darkreader/")))
+        XCTAssertNil(MozillaPackage.slug("amo-../evil"))
+    }
+
+    func testMozillaManifestRejectsDuplicatesAndMalformedSignatures() throws {
+        let header = "Manifest-Version: 1.0\n\n"
+        let entry = "Name: manifest.json\nSHA256-Digest: " + Data(repeating: 1, count: 32).base64EncodedString() + "\n\n"
+        XCTAssertEqual(try MozillaPackage.digests(Data((header + entry).utf8)).count, 1)
+        XCTAssertThrowsError(try MozillaPackage.digests(Data((header + entry + entry).utf8)))
+        XCTAssertThrowsError(try MozillaPackage.verifySignature(Data([0xd8, 0x62, 0x84, 0x59, 0xff, 0xff]), manifest: Data(), guid: "probe"))
+    }
+
     func testOtherPagesNameNone() {
         for page in [
             "https://chromewebstore.google.com/detail/\(darkReader)/invalid",
@@ -69,6 +90,19 @@ final class ExtensionTests: XCTestCase {
         XCTAssertFalse(model.requestsDesktopSite)
         model.prepareBlocking(for: URL(string: "https://example.org")!)
         XCTAssertFalse(model.showsDesktopSite)
+    }
+
+    @available(iOS 18.4, *)
+    func testDailyChecksDefaultOnAndRespectOptOutAndManualCheckTime() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        XCTAssertTrue(ExtensionCenter.updateDue(in: defaults))
+        defaults.set(100, forKey: "extensions.lastUpdateCheck")
+        XCTAssertFalse(ExtensionCenter.updateDue(in: defaults, now: Date(timeIntervalSince1970: 86499)))
+        XCTAssertTrue(ExtensionCenter.updateDue(in: defaults, now: Date(timeIntervalSince1970: 86500)))
+        defaults.set(false, forKey: ExtensionStore.automaticUpdatesKey)
+        XCTAssertFalse(ExtensionCenter.updateDue(in: defaults))
     }
 
     func testUpdateAnswerAndVersions() {
@@ -278,6 +312,58 @@ final class ExtensionTests: XCTestCase {
         try await waitUntil { center.installed.isEmpty }
         XCTAssertTrue(center.installed.isEmpty)
         XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appendingPathComponent(filename).path))
+    }
+
+    @available(iOS 18.4, *)
+    func testPersistentBackgroundIsRejectedBeforeInstall() async throws {
+        let center = makeCenter()
+        for flag in ["", ",\"persistent\":true"] {
+            let archive = try file(zip([
+                "manifest.json": """
+                {"manifest_version":2,"name":"Probe","version":"1.0","description":"Probe",
+                 "background":{"scripts":["background.js"]\(flag)}}
+                """,
+                "background.js": "void 0;"
+            ]))
+            do {
+                _ = try await center.candidate(for: "amo-probe", archive: archive)
+                XCTFail("Accepted an unsupported background")
+            } catch {
+                XCTAssertEqual(error as? ExtensionInstallError, .persistentBackground)
+            }
+            XCTAssertFalse(FileManager.default.fileExists(atPath: archive.path))
+            XCTAssertTrue(center.installed.isEmpty)
+        }
+    }
+
+    @available(iOS 18.4, *)
+    func testMozillaUpdateCannotSwitchIdentityOrSilentlyGainAccess() async throws {
+        let center = makeCenter()
+        let id = "amo-probe"
+        var initial = try await center.candidate(for: id, archive: chromeExtension(version: "1.0"))
+        initial.mozillaGUID = "probe@example.org"
+        try center.install(initial)
+        try await waitUntil { center.isReady(id) }
+
+        var other = try await center.candidate(for: id, archive: chromeExtension(version: "1.1"))
+        other.mozillaGUID = "other@example.org"
+        XCTAssertThrowsError(try center.install(other)) { error in
+            XCTAssertEqual(error as? ExtensionInstallError, .damaged)
+        }
+        center.discard(other)
+        var update = try await center.candidate(
+            for: id, archive: chromeExtension(version: "2.0", permissions: ["storage", "cookies"])
+        )
+        update.mozillaGUID = initial.mozillaGUID
+        center.applyUpdate(update)
+        XCTAssertEqual(center.installed.first?.version, "1.0")
+        XCTAssertEqual(center.installed.first?.heldVersion, "2.0")
+        XCTAssertTrue(center.isReady(id))
+        let restored = ExtensionCenter(directory: directory, configuration: .nonPersistent(), newAfter: .zero)
+        await restored.start()
+        XCTAssertEqual(restored.installed.first?.mozillaGUID, initial.mozillaGUID)
+        XCTAssertEqual(restored.installed.first?.heldVersion, "2.0")
+        XCTAssertTrue(restored.isReady(id))
     }
 
     @available(iOS 18.4, *)

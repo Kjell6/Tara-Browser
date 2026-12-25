@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 import Security
 
-/// The Chrome Web Store's addresses: which extension a page is about, where
+/// Extension store addresses: which extension a page is about, where
 /// its package is and which version is current.
 enum ExtensionStore {
     static let installationKey = "extensions.allowStoreInstallation"
@@ -20,6 +20,13 @@ enum ExtensionStore {
         let path = page.path(percentEncoded: true)
         guard !path.contains("//"), !path.lowercased().contains("%2f") else { return nil }
         let parts = page.pathComponents.filter { $0 != "/" }
+        if host == "addons.mozilla.org" {
+            let tail = parts.suffix(3)
+            guard (parts.count == 3 || parts.count == 4 && parts[0].wholeMatch(of: /[a-zA-Z-]{2,16}/) != nil),
+                  tail.starts(with: ["firefox", "addon"]), let name = tail.last,
+                  MozillaPackage.slug("amo-" + name) != nil else { return nil }
+            return "amo-" + name
+        }
         let isDetail = switch host {
         case "chromewebstore.google.com": parts.first == "detail"
         case "chrome.google.com": parts.starts(with: ["webstore", "detail"])
@@ -37,8 +44,15 @@ enum ExtensionStore {
         text.utf8.count == 32 && text.utf8.allSatisfy { (UInt8(ascii: "a")...UInt8(ascii: "p")).contains($0) }
     }
 
+    static func name(for id: String) -> String {
+        MozillaPackage.slug(id) == nil ? "Chrome Web Store" : "Firefox Add-ons"
+    }
+
     static func page(of id: String) -> URL {
-        URL(string: "https://chromewebstore.google.com/detail/\(id)")!
+        if let name = MozillaPackage.slug(id) {
+            return URL(string: "https://addons.mozilla.org/firefox/addon/\(name)/")!
+        }
+        return URL(string: "https://chromewebstore.google.com/detail/\(id)")!
     }
 
     static func packageURL(of id: String) -> URL {

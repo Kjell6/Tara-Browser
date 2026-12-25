@@ -7,6 +7,7 @@ struct InstalledExtension: Codable, Identifiable, Equatable {
     let id: String
     var name: String
     var version: String
+    var mozillaGUID: String?
     var isOn = true
     /// What the extension asked for when it was installed, all of it allowed.
     var permissions: Set<String>
@@ -74,6 +75,7 @@ struct ExtensionCandidate {
     let archive: URL
     let webExtension: WKWebExtension
     let access: [ExtensionAccess]
+    var mozillaGUID: String?
 
     var warnings: [String] {
         var issues = webExtension.errors.map(\.localizedDescription)
@@ -97,6 +99,7 @@ enum ExtensionInstallError: Error, Equatable {
     case damaged
     /// WebKit on iPhone cannot run what the package asks for.
     case unsupported
+    case persistentBackground
     /// A theme or a Chrome app: nothing a page could use.
     case notAnExtension
 
@@ -107,6 +110,7 @@ enum ExtensionInstallError: Error, Equatable {
         case .outdated: "This version is already installed or another update is in progress."
         case .download: "The extension couldn't be downloaded. Check your connection and try again."
         case .damaged: "The download didn't match the extension in the store, so it wasn't installed."
+        case .persistentBackground: "This extension needs a persistent background page, which iOS and iPadOS don’t support. Try a version from the other store."
         case .unsupported: "This extension needs features that aren't available on iPhone and iPad."
         case .notAnExtension: "This is a theme or an app for Chrome, not an extension."
         }
@@ -117,14 +121,13 @@ enum ExtensionInstallError: Error, Equatable {
 @available(iOS 18.4, *)
 enum ExtensionSheet: Identifiable {
     case install(String)
-    /// The extensions of the page on screen, one tap from the page menu.
-    case actions
+    case popup(ExtensionPopup)
     case page(ExtensionPage)
 
     var id: String {
         switch self {
         case .install(let id): "install-\(id)"
-        case .actions: "actions"
+        case .popup(let popup): "popup-\(popup.id)"
         case .page(let page): "page-\(ObjectIdentifier(page).hashValue)"
         }
     }
@@ -173,7 +176,6 @@ final class ExtensionCenter: NSObject {
     /// Bumped when an extension changes its icon, badge or title.
     private(set) var actionChanges = 0
     var sheet: ExtensionSheet?
-    var popup: ExtensionPopup?
     /// An options page opened from Settings, over that sheet.
     var settingsPage: ExtensionPage?
 
@@ -227,9 +229,10 @@ final class ExtensionCenter: NSObject {
         do {
             let entries = try JSONDecoder().decode([InstalledExtension].self, from: Data(contentsOf: registry))
             guard entries.allSatisfy({ entry in
-                guard ExtensionStore.isExtensionID(entry.id), entry.pendingRemoval != true || !entry.isOn else { return false }
+                guard (ExtensionStore.isExtensionID(entry.id) && entry.mozillaGUID == nil ||
+                       MozillaPackage.slug(entry.id) != nil && entry.mozillaGUID?.isEmpty == false), entry.pendingRemoval != true || !entry.isOn else { return false }
                 guard case .previous(let previous) = entry.recovery else { return true }
-                return previous.id == entry.id && previous.archiveID != entry.archiveID &&
+                return previous.id == entry.id && previous.mozillaGUID == entry.mozillaGUID && previous.archiveID != entry.archiveID &&
                     previous.recovery == nil && previous.pendingRemoval != true
             }),
                   Set(entries.map(\.id)).count == entries.count else { throw ExtensionInstallError.storage }
@@ -316,7 +319,6 @@ final class ExtensionCenter: NSObject {
         }
         starting = task
         await task.value
-        checkForUpdatesIfDue()
     }
 
     private func archive(of entry: InstalledExtension) -> URL {
@@ -446,10 +448,34 @@ final class ExtensionCenter: NSObject {
 
     // MARK: - Installing
 
+    private func mozillaCandidate(for id: String, listing: MozillaPackage.Listing) async throws -> ExtensionCandidate {
+        let (file, response) = try await session.download(from: listing.currentVersion.file.url)
+        defer { try? FileManager.default.removeItem(at: file) }
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw ExtensionInstallError.download }
+        let archive = FileManager.default.temporaryDirectory.appendingPathComponent("extension-\(UUID().uuidString).zip")
+        do {
+            try await Task.detached(priority: .userInitiated) {
+                try MozillaPackage.verify(file, listing: listing, to: archive)
+            }.value
+            var candidate = try await candidate(for: id, archive: archive)
+            guard candidate.webExtension.version == listing.currentVersion.version else { throw ExtensionInstallError.damaged }
+            candidate.mozillaGUID = listing.guid
+            return candidate
+        } catch {
+            try? FileManager.default.removeItem(at: archive)
+            throw (error as? ExtensionInstallError) ?? .damaged
+        }
+    }
+
     /// Downloads and checks an extension. Nothing of it runs before `install`.
     func candidate(for id: String) async throws -> ExtensionCandidate {
         // Old enough by the time the reader has decided.
         _ = controller
+        if MozillaPackage.slug(id) != nil {
+            let listing = try await MozillaPackage.listing(id, session: session)
+            return try await mozillaCandidate(for: id, listing: listing)
+        }
+        guard ExtensionStore.isExtensionID(id) else { throw ExtensionInstallError.unsupported }
         let package: Data
         do {
             let (file, response) = try await session.download(from: ExtensionStore.packageURL(of: id))
@@ -484,6 +510,14 @@ final class ExtensionCenter: NSObject {
             guard webExtension.manifest["theme"] == nil, webExtension.manifest["app"] == nil else {
                 throw ExtensionInstallError.notAnExtension
             }
+            // WebKit can parse a persistent background page but refuses to
+            // load it on iOS. Manifest v2 defaults to persistent when omitted.
+            if let background = webExtension.manifest["background"] as? [String: Any] {
+                let legacy = (webExtension.manifest["manifest_version"] as? Int) == 2
+                if webExtension.hasPersistentBackgroundContent || (background["persistent"] as? Bool ?? legacy) {
+                    throw ExtensionInstallError.persistentBackground
+                }
+            }
             // The browser waits at most three seconds for a page. Finish
             // WebKit's installation grace period before publishing the entry
             // or recreating web views, so it never consumes that budget.
@@ -508,6 +542,14 @@ final class ExtensionCenter: NSObject {
         let webExtension = candidate.webExtension
         var entry = installed.first { $0.id == candidate.id }
             ?? InstalledExtension(id: candidate.id, name: "", version: "", permissions: [], sites: [])
+        if MozillaPackage.slug(candidate.id) != nil {
+            guard let guid = candidate.mozillaGUID, !guid.isEmpty,
+                  entry.mozillaGUID == nil || entry.mozillaGUID == guid,
+                  !installed.contains(where: { $0.id != candidate.id && $0.mozillaGUID == guid }) else {
+                throw ExtensionInstallError.damaged
+            }
+            entry.mozillaGUID = guid
+        }
         entry.name = webExtension.displayName ?? candidate.id
         entry.version = webExtension.version ?? "0"
         entry.permissions = Self.permissions(of: webExtension)
@@ -722,20 +764,32 @@ final class ExtensionCenter: NSObject {
 
     // MARK: - Updates
 
-    /// Once a day, a while after the start so it never competes with a page.
-    private func checkForUpdatesIfDue() {
-        guard !installed.isEmpty, UserDefaults.standard.bool(forKey: ExtensionStore.automaticUpdatesKey) else { return }
-        let last = UserDefaults.standard.double(forKey: Self.lastUpdateCheckKey)
-        guard Date().timeIntervalSince1970 - last > 86_400 else { return }
-        Task {
-            try? await Task.sleep(for: .seconds(20))
-            guard UserDefaults.standard.bool(forKey: ExtensionStore.automaticUpdatesKey) else { return }
-            await checkForUpdates(automatic: true)
+    static func updatesEnabled(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: ExtensionStore.automaticUpdatesKey) as? Bool ?? true
+    }
+
+    static func updateDue(in defaults: UserDefaults = .standard, now: Date = Date()) -> Bool {
+        guard updatesEnabled(in: defaults) else { return false }
+        let last = defaults.double(forKey: lastUpdateCheckKey)
+        let elapsed = now.timeIntervalSince1970 - last
+        return last == 0 || elapsed < 0 || elapsed >= 86_400
+    }
+
+    /// The scene owns the timer. Recheck on foregrounding even when the app
+    /// survived overnight. An update already in progress may finish in peace.
+    func runAutomaticUpdates() async {
+        while !Task.isCancelled {
+            if installed.contains(where: { $0.isOn && $0.recovery == nil }), Self.updateDue() {
+                await start()
+                guard !Task.isCancelled else { return }
+                await Task { await checkForUpdates(automatic: true) }.value
+            }
+            do { try await Task.sleep(for: .seconds(3600)) } catch { return }
         }
     }
 
     func checkForUpdates(automatic: Bool = false) async {
-        guard !isCheckingForUpdates else { return }
+        guard !isCheckingForUpdates, !automatic || Self.updateDue() else { return }
         if unsavedChanges { save() }
         isCheckingForUpdates = true
         updateNotice = nil
@@ -755,23 +809,19 @@ final class ExtensionCenter: NSObject {
         }
         UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Self.lastUpdateCheckKey)
         for entry in installed where entry.isOn && entry.recovery == nil {
-            if automatic && !UserDefaults.standard.bool(forKey: ExtensionStore.automaticUpdatesKey) { break }
+            if automatic && !Self.updatesEnabled() { break }
             guard let current = currentIndex(entry), installed[current].isOn else { continue }
             attempted += 1
-            guard let (data, response) = try? await session.data(from: ExtensionStore.updateCheckURL(of: entry.id)),
-                  (response as? HTTPURLResponse)?.statusCode == 200,
-                  let version = ExtensionStore.currentVersion(in: String(decoding: data, as: UTF8.self)) else {
-                errors += 1
-                continue
-            }
-            guard ExtensionStore.isNewer(version, than: entry.version) else { continue }
-            if automatic && !UserDefaults.standard.bool(forKey: ExtensionStore.automaticUpdatesKey) { break }
-            guard let update = try? await candidate(for: entry.id) else {
+            let update: ExtensionCandidate
+            do {
+                guard let available = try await availableUpdate(for: entry, automatic: automatic) else { continue }
+                update = available
+            } catch {
                 errors += 1
                 continue
             }
             guard let index = currentIndex(entry), installed[index].isOn,
-                  !automatic || UserDefaults.standard.bool(forKey: ExtensionStore.automaticUpdatesKey) else {
+                  !automatic || Self.updatesEnabled() else {
                 discard(update)
                 continue
             }
@@ -787,6 +837,24 @@ final class ExtensionCenter: NSObject {
             case .ignored: break
             }
         }
+    }
+
+    private func availableUpdate(for entry: InstalledExtension, automatic: Bool) async throws -> ExtensionCandidate? {
+        if let guid = entry.mozillaGUID {
+            let listing = try await MozillaPackage.listing(entry.id, session: session)
+            guard listing.guid == guid else { throw ExtensionInstallError.damaged }
+            guard ExtensionStore.isNewer(listing.currentVersion.version, than: entry.version),
+                  !automatic || Self.updatesEnabled() else { return nil }
+            return try await mozillaCandidate(for: entry.id, listing: listing)
+        }
+        let (data, response) = try await session.data(from: ExtensionStore.updateCheckURL(of: entry.id))
+        guard (response as? HTTPURLResponse)?.statusCode == 200,
+              let version = ExtensionStore.currentVersion(in: String(decoding: data, as: UTF8.self)) else {
+            throw ExtensionInstallError.download
+        }
+        guard ExtensionStore.isNewer(version, than: entry.version),
+              !automatic || Self.updatesEnabled() else { return nil }
+        return try await candidate(for: entry.id)
     }
 
     enum UpdateResult { case applied, held, failed, ignored }
@@ -951,8 +1019,8 @@ extension ExtensionCenter: WKWebExtensionControllerDelegate {
     ) -> (any WKWebExtensionTab)? {
         if let url, Self.isExtensionPage(url) { return showPage(url, of: context) }
         guard let url = BrowserNavigationPolicy.sameTabURL(url) else { return nil }
-        // A popup or an action list would stay over the page it just opened.
-        if inFront, case .actions = sheet { sheet = nil }
+        // A popup would stay over the page it just opened.
+        if inFront, case .popup = sheet { sheet = nil }
         return pages?.openFromExtension(url, after: opener?.model, inFront: inFront).flatMap { tab(for: $0.model) }
     }
 
@@ -1048,8 +1116,7 @@ extension ExtensionCenter: WKWebExtensionControllerDelegate {
         for context: WKWebExtensionContext,
         completionHandler: @escaping ((any Error)?) -> Void
     ) {
-        if case .actions = sheet {} else { sheet = .actions }
-        popup = ExtensionPopup(title: context.webExtension.displayName ?? "", action: action)
+        sheet = .popup(ExtensionPopup(title: context.webExtension.displayName ?? "", action: action))
         completionHandler(nil)
     }
 }
@@ -1073,11 +1140,6 @@ enum BrowserExtensions {
     static var hasRunning: Bool {
         guard #available(iOS 18.4, *) else { return false }
         return !ExtensionCenter.shared.enabled.isEmpty
-    }
-
-    static func showActions() {
-        guard #available(iOS 18.4, *) else { return }
-        ExtensionCenter.shared.sheet = .actions
     }
 
     /// Follows the app's own pages. The tests' stores stay out of it.

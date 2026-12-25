@@ -397,16 +397,29 @@ final class MiniBrowserModelTests: XCTestCase {
 
         model.openSiteSettings()
         XCTAssertTrue(model.menuExpanded)
-        XCTAssertTrue(model.menuSiteSettings)
+        XCTAssertEqual(model.menuPage, .siteSettings)
 
-        model.closeSiteSettings()
+        model.closeMenuPage()
         XCTAssertTrue(model.menuExpanded)
-        XCTAssertFalse(model.menuSiteSettings)
+        XCTAssertEqual(model.menuPage, .main)
 
         model.openSiteSettings()
         model.collapseMenu()
         XCTAssertFalse(model.menuExpanded)
-        XCTAssertFalse(model.menuSiteSettings)
+        XCTAssertEqual(model.menuPage, .main)
+    }
+
+    func testExtensionsBackAndDismissResetTheMenuPage() {
+        let (model, _) = makeModel(initialURL: URL(string: "https://example.com")!)
+        model.toggleMenu()
+        model.menuPage = .extensions
+        model.closeMenuPage()
+        XCTAssertTrue(model.menuExpanded)
+        XCTAssertEqual(model.menuPage, .main)
+        model.menuPage = .extensions
+        model.collapseMenu()
+        XCTAssertFalse(model.menuExpanded)
+        XCTAssertEqual(model.menuPage, .main)
     }
 
     func testZoomClampsToHalfAndDouble() {

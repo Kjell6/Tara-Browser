@@ -16,6 +16,7 @@ enum Legal {
 /// same screen with the account's content as a placeholder and a sign-in card.
 struct HomeView: View {
     @State private var model = SessionModel()
+    @AppStorage(ExtensionStore.automaticUpdatesKey) private var updateExtensions = true
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorScheme) private var scheme
     /// The onboarding: up from the first frame while it is due, so the home
@@ -121,6 +122,10 @@ struct HomeView: View {
         .onAppear {
             model.load()
             if let link = WidgetLinkInbox.take() { model.pendingWidgetLink = link }
+        }
+        .task(id: scenePhase == .active && updateExtensions) {
+            guard #available(iOS 18.4, *), scenePhase == .active, updateExtensions else { return }
+            await ExtensionCenter.shared.runAutomaticUpdates()
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { model.reloadIfSignedOut() }

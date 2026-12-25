@@ -84,14 +84,25 @@ private struct ExtensionSheetPresenter: ViewModifier {
     init(model: MiniBrowserModel) { self.model = model }
 
     func body(content: Content) -> some View {
-        content.sheet(item: $center.sheet, onDismiss: { center.popup = nil }) { sheet in
+        content.sheet(item: $center.sheet) { sheet in
             switch sheet {
             case .install(let id):
                 ExtensionInstallSheet(id: id) { notice in
                     model.showNotice(notice, symbol: "puzzlepiece.extension")
                 }
-            case .actions:
-                ExtensionActionsSheet()
+            case .popup(let popup):
+                NavigationStack {
+                    ExtensionPopupView(action: popup.action)
+                        .ignoresSafeArea(edges: .bottom)
+                        .navigationTitle(Text(verbatim: popup.title))
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                ExtensionCloseButton { center.sheet = nil }
+                            }
+                        }
+                }
+                .presentationDetents([.large])
             case .page(let page):
                 ExtensionPageSheet(page: page) { center.close(page) }
             }
@@ -99,7 +110,7 @@ private struct ExtensionSheetPresenter: ViewModifier {
     }
 }
 
-/// "Add to Tara" over a page of the Chrome Web Store.
+/// "Add to Tara" on an extension listing.
 struct ExtensionOffer: View {
     @AppStorage(ExtensionStore.installationKey) private var allowsInstallation = false
     let page: URL?
@@ -121,7 +132,7 @@ struct ExtensionOffer: View {
             HStack(spacing: 10) {
                 Image(systemName: "puzzlepiece.extension")
                     .font(.system(size: 15, weight: .semibold))
-                Text(verbatim: isUpdate ? updateTitle : "Chrome Web Store")
+                Text(verbatim: isUpdate ? updateTitle : ExtensionStore.name(for: id))
                     .zenFont(15, weight: .semibold, design: .rounded)
                     .lineLimit(1)
                 Spacer(minLength: 4)
@@ -206,6 +217,8 @@ private struct ExtensionInstallSheet: View {
                     .zenFont(20, weight: .bold, design: .rounded)
                     .foregroundStyle(Palette.ink(scheme))
                     .multilineTextAlignment(.center)
+                Text(verbatim: ExtensionStore.name(for: id) + " · " + (candidate.webExtension.version ?? ""))
+                    .zenFont(13, design: .rounded)
                 if let text = candidate.webExtension.displayDescription {
                     Text(verbatim: text)
                         .zenFont(14, design: .rounded)
@@ -318,48 +331,37 @@ private struct ExtensionInstallSheet: View {
     }
 }
 
-/// Every running extension with its button, as the toolbar has them on a
-/// computer. One with a popup opens it right here.
+/// Only the action itself leaves the menu. A WebKit popup or options page
+/// waits for dismissal so it can present over the browser.
 @available(iOS 18.4, *)
-private struct ExtensionActionsSheet: View {
-    @Bindable private var center = ExtensionCenter.shared
-    @State private var detent: PresentationDetent = .medium
-    @Environment(\.dismiss) private var dismiss
+struct ExtensionActionRows: View {
+    let closeMenu: (@escaping () -> Void) -> Void
+    @AppStorage(ExtensionStore.installationKey) private var allowsInstallation = false
+    private let center = ExtensionCenter.shared
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 0) {
-                    ForEach(center.enabled) { entry in
-                        row(entry)
-                        if entry.id != center.enabled.last?.id {
-                            Rectangle().fill(Palette.separator(scheme)).frame(height: 0.5).padding(.leading, 56)
-                        }
+        VStack(spacing: 0) {
+            ForEach(center.enabled) { entry in
+                row(entry)
+                if allowsInstallation, let version = entry.heldVersion {
+                    Button {
+                        closeMenu { center.sheet = .install(entry.id) }
+                    } label: {
+                        Text(verbatim: entry.failedUpdateVersion == version ? "Retry update" : "Review update")
+                            .font(.subheadline.weight(.medium))
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .padding(.leading, 56)
+                            .contentShape(Rectangle())
                     }
+                    .accessibilityLabel(Text(verbatim: "Review update for \(entry.name)"))
                 }
-                .groupedCard(scheme)
-                .padding(20)
-            }
-            .background(Palette.groupedBackground(scheme).ignoresSafeArea())
-            .navigationTitle(Text(verbatim: "Extensions"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { ExtensionCloseButton { dismiss() } }
-            }
-            .navigationDestination(item: $center.popup) { popup in
-                ExtensionPopupView(action: popup.action)
-                    .ignoresSafeArea(edges: .bottom)
-                    .navigationTitle(Text(verbatim: popup.title))
-                    .navigationBarTitleDisplayMode(.inline)
+                if entry.id != center.enabled.last?.id {
+                    Rectangle().fill(Palette.separator(scheme)).frame(height: 0.5).padding(.leading, 56)
+                }
             }
         }
-        .presentationDetents([.medium, .large], selection: $detent)
-        .presentationDragIndicator(.visible)
-        // Popups are laid out for a full window, not half a screen.
-        .onChange(of: center.popup != nil) { _, open in
-            if open { detent = .large }
-        }
+        .groupedCard(scheme)
     }
 
     private func row(_ entry: InstalledExtension) -> some View {
@@ -367,15 +369,21 @@ private struct ExtensionActionsSheet: View {
         _ = center.actionChanges
         let action = center.action(of: entry.id)
         return HStack(spacing: 0) {
-            Button { center.perform(entry.id) } label: {
+            Button { closeMenu { center.perform(entry.id) } } label: {
                 HStack(spacing: 12) {
                     ExtensionIcon(
                         image: action?.icon(for: CGSize(width: 28, height: 28)) ?? center.icon(of: entry.id, size: 28)
                     )
-                    Text(verbatim: entry.name)
-                        .zenFont(16, weight: .medium, design: .rounded)
-                        .foregroundStyle(Palette.ink(scheme))
-                        .multilineTextAlignment(.leading)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(verbatim: entry.name)
+                            .zenFont(16, weight: .medium, design: .rounded)
+                            .foregroundStyle(Palette.ink(scheme))
+                            .multilineTextAlignment(.leading)
+                        if center.enabled.contains(where: { $0.id != entry.id && $0.name == entry.name }) {
+                            Text(verbatim: ExtensionStore.name(for: entry.id))
+                                .zenFont(13, design: .rounded)
+                        }
+                    }
                     Spacer(minLength: 8)
                     if let badge = action?.badgeText, !badge.isEmpty {
                         Text(verbatim: badge)
@@ -395,7 +403,9 @@ private struct ExtensionActionsSheet: View {
 
             if center.context(of: entry.id)?.optionsPageURL != nil {
                 Button {
-                    if let page = center.optionsPage(of: entry.id) { center.sheet = .page(page) }
+                    closeMenu {
+                        if let page = center.optionsPage(of: entry.id) { center.sheet = .page(page) }
+                    }
                 } label: {
                     Image(systemName: "gearshape")
                         .font(.system(size: 16, weight: .semibold))
@@ -465,7 +475,7 @@ struct ExtensionPageSheet: View {
 @available(iOS 18.4, *)
 struct ExtensionsSettingsPage: View {
     @AppStorage(ExtensionStore.installationKey) private var allowsInstallation = false
-    @AppStorage(ExtensionStore.automaticUpdatesKey) private var automaticUpdates = false
+    @AppStorage(ExtensionStore.automaticUpdatesKey) private var automaticUpdates = true
     let scheme: ColorScheme
     private var center: ExtensionCenter { .shared }
 
@@ -505,8 +515,8 @@ struct ExtensionsSettingsPage: View {
             VStack(alignment: .leading, spacing: 8) {
                 VStack(spacing: 0) {
                     SettingsToggleRow(
-                        title: "Chrome Web Store", systemImage: "puzzlepiece.extension", scheme: scheme,
-                        subtitle: "Allow installation from store pages", isOn: $allowsInstallation
+                        title: "Extension stores", systemImage: "puzzlepiece.extension", scheme: scheme,
+                        subtitle: "Allow Chrome Web Store and Firefox Add-ons", isOn: $allowsInstallation
                     )
                     if allowsInstallation {
                         SettingsHairline(scheme: scheme)
@@ -516,17 +526,25 @@ struct ExtensionsSettingsPage: View {
                             }
                         }
                         .buttonStyle(PressedButtonStyle())
+                        SettingsHairline(scheme: scheme)
+                        Button { BrowserExtensions.openInBrowser?(MozillaPackage.home) } label: {
+                            SettingsRow(title: "Open Firefox Add-ons", systemImage: "plus", scheme: scheme) {
+                                SettingsChevron(scheme: scheme)
+                            }
+                        }
+                        .buttonStyle(PressedButtonStyle())
                     }
 
                     if !center.installed.isEmpty {
                         SettingsHairline(scheme: scheme)
                         SettingsToggleRow(
-                            title: "Automatic Updates", systemImage: "arrow.triangle.2.circlepath", scheme: scheme,
+                            title: "Update automatically", systemImage: "arrow.triangle.2.circlepath", scheme: scheme,
+                            subtitle: "Once a day. An update that wants more access waits for you.",
                             isOn: $automaticUpdates
                         )
                         SettingsHairline(scheme: scheme)
                         Button { Task { await center.checkForUpdates() } } label: {
-                            SettingsRow(title: "Check for Updates", systemImage: "arrow.clockwise", scheme: scheme) {
+                            SettingsRow(title: "Check for updates", systemImage: "arrow.clockwise", scheme: scheme) {
                                 if center.isCheckingForUpdates { ProgressView().controlSize(.small) }
                             }
                         }
@@ -541,8 +559,8 @@ struct ExtensionsSettingsPage: View {
                 }
                 Text(verbatim: "Extension support is experimental. Some extensions may install but only work in part or not at all. "
                     + "Extensions never run in private tabs.\n\n"
-                    + "Turn on Chrome Web Store and tap Add to Tara on an extension’s page. "
-                    + "Downloads and update checks send extension IDs to Google. Updates that request more access need your approval. Restoring an older version won’t undo changes to saved extension data.")
+                    + "Turn on Extension stores and tap Add to Tara on an extension’s page. "
+                    + "Downloads and update checks send each extension’s ID to its store (Google or Mozilla). Updates that request more access need your approval. Restoring an older version won’t undo changes to saved extension data.")
                     .zenFont(12.5, design: .rounded)
                     .foregroundStyle(Palette.ink(scheme).opacity(0.6))
                     .fixedSize(horizontal: false, vertical: true)
@@ -560,7 +578,7 @@ struct ExtensionsSettingsPage: View {
                     .zenFont(16, weight: .medium, design: .rounded)
                     .foregroundStyle(Palette.ink(scheme))
                     .multilineTextAlignment(.leading)
-                Text(verbatim: state(of: entry))
+                Text(verbatim: state(of: entry) + " · " + ExtensionStore.name(for: entry.id))
                     .zenFont(12.5, design: .rounded)
                     .foregroundStyle(Palette.ink(scheme).opacity(0.6))
             }
@@ -691,7 +709,7 @@ private struct ExtensionSettingsPage: View {
             SettingsHairline(scheme: scheme)
             if entry.heldVersion != nil && !allowsInstallation {
                 SettingsToggleRow(
-                    title: "Chrome Web Store", systemImage: "bag", scheme: scheme,
+                    title: "Extension stores", systemImage: "bag", scheme: scheme,
                     subtitle: "Allow installation to review this update", isOn: $allowsInstallation
                 )
                 SettingsHairline(scheme: scheme)
