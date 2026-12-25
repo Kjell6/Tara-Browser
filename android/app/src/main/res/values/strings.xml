@@ -523,9 +523,8 @@
     <string name="clear_data_yesterday">Today and yesterday</string>
     <string name="clear_data_7_days">Last 7 days</string>
     <string name="clear_data_all">All time</string>
-    <string name="clear_data_all_title">Clear all browsing data?</string>
-    <string name="clear_data_all_message">Removes all history, closed tabs, cookies, site data and site permissions. You will be signed out of websites. Open pages and your Zen data stay.</string>
-    <string name="clear_data_confirm">Clear</string>
+    <string name="clear_data_question">Clear browsing data?</string>
+    <string name="clear_data_message">Removes history, closed tabs, cookies and site data.</string>
 
     <!-- Playback that outlasts the app's screen -->
     <string name="browser_media_channel">Browser playback</string>
