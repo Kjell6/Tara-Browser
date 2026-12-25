@@ -3,10 +3,12 @@ package de.kjell.zencompanion.engine
 import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Bitmap
+import android.net.ConnectivityManager
 import android.util.Log
 import androidx.annotation.StringRes
 import androidx.core.content.edit
 import de.kjell.zencompanion.R
+import de.kjell.zencompanion.ui.screens.hasValidatedNetwork
 import java.lang.ref.WeakReference
 import java.util.Collections
 import java.util.WeakHashMap
@@ -29,6 +31,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import org.mozilla.gecko.EventDispatcher
+import org.mozilla.gecko.util.BundleEventListener
 import org.mozilla.geckoview.AllowOrDeny
 import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoRuntime
@@ -117,6 +121,9 @@ class ExtensionQuestion internal constructor(
     }
 }
 
+/** The store's page wants an extension gone. It waits for the reader's word. */
+class ExtensionRemoval internal constructor(val extension: Extension, internal val done: (Boolean) -> Unit)
+
 /** Something that ended while the reader may be looking elsewhere. */
 sealed interface ExtensionNews {
     data class Added(val id: String, val name: String) : ExtensionNews
@@ -169,7 +176,16 @@ interface ExtensionTabs {
     /** Every tab with a page of an extension that is gone, sleeping ones too. */
     fun closePagesOf(baseUrl: String)
 
+    /** Whether one of its pages is open right now, with what was typed there. */
+    fun showsPagesOf(baseUrl: String): Boolean
+
+    /** The store is open in a private tab, and not in the normal one in front. */
+    fun usesStorePrivately(): Boolean
+
     fun hasPrivatePages(): Boolean
+
+    /** Whether [page] belongs to a private tab, so that [renewPrivatePages] replaces it. */
+    fun canRenew(page: PageView): Boolean
 
     /** Every private page gets a new view, and with it a new session. */
     fun renewPrivatePages()
@@ -192,6 +208,7 @@ object Extensions {
     private const val CHECK_EVERY_MS = 24 * 60 * 60 * 1000L
     private const val UPDATE_TIMEOUT_MS = 90_000L
     private const val APART_TIMEOUT_MS = 5_000L
+    private const val LEAVING_MS = 1_000L
     private const val ICON_PX = 128
 
     private val scope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) }
@@ -204,6 +221,9 @@ object Extensions {
     private val _question = MutableStateFlow<ExtensionQuestion?>(null)
     val question: StateFlow<ExtensionQuestion?> = _question.asStateFlow()
     private val waitingQuestions = ArrayDeque<ExtensionQuestion>()
+
+    private val _removal = MutableStateFlow<ExtensionRemoval?>(null)
+    val removal: StateFlow<ExtensionRemoval?> = _removal.asStateFlow()
 
     private val _news = MutableStateFlow<ExtensionNews?>(null)
     val news: StateFlow<ExtensionNews?> = _news.asStateFlow()
@@ -266,6 +286,12 @@ object Extensions {
         controller = started
         started.promptDelegate = Questions
         started.setAddonManagerDelegate(Changes)
+        EventDispatcher.getInstance().registerUiThreadListener(
+            BundleEventListener { _, message, callback ->
+                askToRemove(message.getString("id").orEmpty()) { callback?.sendSuccess(it) }
+            },
+            "Tara:RemoveExtension",
+        )
         started.setExtensionProcessDelegate(
             object : WebExtensionController.ExtensionProcessDelegate {
                 override fun onDisabledProcessSpawning() {
@@ -317,8 +343,14 @@ object Extensions {
     }
 
     /** From here on no extension reaches a private page. False when one would not let go in time. */
-    private suspend fun keepPrivateApart(): Boolean {
-        if (!rememberApart(true)) return false
+    private suspend fun keepPrivateApart(beforeAdding: Boolean): Boolean {
+        // One that no tab holds, such as the sign-in page, cannot be built anew.
+        // Seen before any tab has lost something for nothing.
+        val replaceable = !beforeAdding || withTimeoutOrNull(LEAVING_MS) {
+            while (exposed.any { isReachable(it) && tabs?.canRenew(it) != true }) delay(50)
+            true
+        } == true
+        if (!replaceable || !rememberApart(true)) return false
         apart = true
         if (exposed.any(::isReachable)) tabs?.renewPrivatePages()
         return withTimeoutOrNull(APART_TIMEOUT_MS) {
@@ -345,7 +377,7 @@ object Extensions {
             val all = orNull { controller?.list()?.await() } ?: return@launch
             val own = all.filter { !it.isBuiltIn }
             // The note was lost, the extensions were not.
-            if (own.isNotEmpty() && (apart != true || !remembersApart())) scope.launch { keepPrivateApart() }
+            if (own.isNotEmpty() && (apart != true || !remembersApart())) scope.launch { keepPrivateApart(beforeAdding = false) }
             approved -= own.map { it.id }.toSet()
             // From the next start on private tabs keep their sign-ins again. Only
             // the engine's own word counts, and not while one is on its way.
@@ -461,13 +493,19 @@ object Extensions {
                 refuse(ExtensionFailure.NOT_FROM_STORE)
                 return answer
             }
+            // The first one builds private tabs anew, and the engine gives up
+            // what a tab was installing once that tab is gone.
+            if (apart != true && tabs?.usesStorePrivately() == true) {
+                refuse(ExtensionFailure.PRIVATE_STORE)
+                return answer
+            }
             question(ExtensionQuestion.Kind.ADD, extension, permissions, origins, dataCollectionPermissions) { yes ->
                 if (!yes) {
                     reply(false)
                 } else {
                     scope.launch {
                         approved += extension.id
-                        if (keepPrivateApart()) {
+                        if (keepPrivateApart(beforeAdding = true)) {
                             reply(true)
                         } else {
                             approved -= extension.id
@@ -559,7 +597,11 @@ object Extensions {
         override fun onReady(extension: WebExtension) = changed(extension)
         override fun onEnabled(extension: WebExtension) = changed(extension)
         override fun onDisabled(extension: WebExtension) = changed(extension)
-        override fun onUninstalled(extension: WebExtension) = changed(extension)
+        override fun onUninstalled(extension: WebExtension) {
+            _installed.value.orEmpty().firstOrNull { it.id == extension.id }?.let(::forget)
+            changed(extension)
+        }
+
         override fun onOptionalPermissionsChanged(extension: WebExtension) = changed(extension)
 
         private fun changed(extension: WebExtension) {
@@ -569,13 +611,19 @@ object Extensions {
 
     // Managing
 
-    private fun change(extension: Extension, work: suspend WebExtensionController.() -> Unit) {
-        val controller = controller ?: return
-        if (extension.id in _busy.value) return
+    private fun change(
+        extension: Extension,
+        done: (Boolean) -> Unit = {},
+        work: suspend WebExtensionController.() -> Unit,
+    ) {
+        val controller = controller
+        if (controller == null || extension.id in _busy.value) return done(false)
         _busy.update { it + extension.id }
         scope.launch {
+            var worked = false
             try {
                 controller.work()
+                worked = true
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -584,6 +632,7 @@ object Extensions {
             } finally {
                 _busy.update { it - extension.id }
                 refresh()
+                done(worked)
             }
         }
     }
@@ -598,12 +647,30 @@ object Extensions {
     }
 
     /** The extension goes with everything it stored, and its own pages with it. */
-    fun remove(extension: Extension) = change(extension) {
+    fun remove(extension: Extension, done: (Boolean) -> Unit = {}) = change(extension, done) {
         closePopup(extension.id)
         uninstall(extension.engine).await()
+        forget(extension)
+    }
+
+    private fun forget(extension: Extension) {
+        closePopup(extension.id)
         if (extension.baseUrl.isNotEmpty()) tabs?.closePagesOf(extension.baseUrl)
         needsApproval(extension.id, false)
         icons.keys.removeAll { it.startsWith(extension.id + "|") }
+    }
+
+    private fun askToRemove(id: String, done: (Boolean) -> Unit) {
+        val extension = _installed.value.orEmpty().firstOrNull { it.id == id }
+        if (extension == null || screens == 0 || _removal.value != null) return done(false)
+        _removal.value = ExtensionRemoval(extension, done)
+    }
+
+    /** The reader's answer to the store's wish. */
+    fun answer(removal: ExtensionRemoval, yes: Boolean) {
+        if (_removal.value !== removal) return
+        _removal.value = null
+        if (yes) remove(removal.extension, removal.done) else removal.done(false)
     }
 
     fun allowPermission(extension: Extension, permission: String, allowed: Boolean) =
@@ -646,14 +713,21 @@ object Extensions {
     /** Once a day at most, for the ones that are on. */
     fun updateIfDue() {
         val prefs = prefs() ?: return
-        val on = _installed.value.orEmpty().filter { it.isOn }
-        if (on.isEmpty() || !updatesItself) return
+        // An update starts the extension anew, and its open pages with it: a
+        // script being written there must not go because a day has passed.
+        val on = _installed.value.orEmpty().filter { it.isOn && !isInUse(it) }
+        if (on.isEmpty() || !updatesItself || !isOnline()) return
         val now = System.currentTimeMillis()
         // A clock set back must not stop updates for good.
         if (now - prefs.getLong(KEY_CHECKED_AT, 0) in 0 until CHECK_EVERY_MS) return
         prefs.edit { putLong(KEY_CHECKED_AT, now) }
         scope.launch { on.forEach { update(it, asks = false, quiet = true) } }
     }
+
+    private fun isInUse(extension: Extension) = _popup.value?.id == extension.id ||
+        extension.baseUrl.isNotEmpty() && tabs?.showsPagesOf(extension.baseUrl) == true
+
+    private fun isOnline() = hasValidatedNetwork(app?.getSystemService(ConnectivityManager::class.java))
 
     /** The reader wants to know now: every one is looked up, and what needs more access is only marked. */
     fun checkForUpdates() {
@@ -670,6 +744,11 @@ object Extensions {
         val id = extension.id
         if (_updates.value[id] == ExtensionUpdate.CHECKING) return
         val before = _updates.value[id]
+        // The engine takes a store it cannot reach for one without news.
+        if (!isOnline()) {
+            if (!quiet) report(id, ExtensionUpdate.FAILED)
+            return
+        }
         report(id, ExtensionUpdate.CHECKING)
         if (asks) asking += id
         val outcome = try {

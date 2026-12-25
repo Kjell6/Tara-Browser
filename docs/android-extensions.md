@@ -26,6 +26,7 @@ and Gecko does not install Chrome's.
   list, so nothing here can turn it off or remove it.
 - **Removing** takes the extension's storage and permissions (the engine) and its open
   pages, sleeping ones too (the app). Clearing website data leaves extensions alone.
+  "Remove" on the store's page removes at once in Firefox; here it asks first.
 
 ## Private tabs
 
@@ -52,6 +53,30 @@ a restart.
 A private tab in front is never reported as the active one: extensions go on seeing
 the normal tab that was used last. A tab an extension opens then stays in the background.
 
+## What can be lost, and when
+
+Normal tabs are never reloaded or closed by adding, updating, turning off or removing
+an extension. Private tabs are, once:
+
+| Moment | Normal tabs | Private tabs |
+| --- | --- | --- |
+| Question open, cancelled, swiped away | nothing | nothing |
+| Download, signature or compatibility fails | nothing | nothing: this comes before the question |
+| First extension, "Add and restart" | nothing | reload; sign-ins, uploads and unsent forms are lost |
+| Every further extension, updates, removal | nothing | nothing |
+| First start after the last one is removed | nothing | sign-ins, as they were only in memory |
+
+- The question warns only when there are private tabs, and says so on its button.
+- A page that cannot be rebuilt (the Mozilla sign-in) stops the installation before
+  any private tab is touched. So does a store open in a private tab: the engine drops
+  what a tab was installing when that tab goes.
+- Left over: the engine can still fail after the yes, for example with a full disk.
+  Private tabs have restarted by then.
+- An update restarts the extension and may close its own pages. The daily one waits
+  while such a page or its popup is open. One the reader starts does not.
+- Extensions open tabs, some right after being added. As with any new tab, the page
+  used longest ago goes to sleep beyond four; an upload there ends.
+
 ## Next to the app's own blocker
 
 `TaraEngine.onRequest` holds a request while the app decides. It suspends the
@@ -73,6 +98,9 @@ list of scripts. A runner of the app's own would repeat that with less.
 - Access an older extension (Manifest V2) requires can only be taken back by turning
   it off. Newer ones, and everything optional, have a switch for each site.
 - A popup cannot open the phone's file picker; the options page, a normal tab, can.
+- An update check the store does not answer looks like "Up to date" to the app; only
+  being offline is told apart.
+- Themes cannot be added; the store's button does nothing.
 - The store's word "works on Android" is about Firefox. The app promises nothing.
 
 ## Open before a release

@@ -1115,7 +1115,6 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
             settingsExtension = id.orEmpty()
             showSettings = true
         },
-        onReload = { Extensions.tabs?.front()?.reload() },
     )
     // An extension opened a tab, or the reader one of its pages.
     DisposableEffect(pages) {

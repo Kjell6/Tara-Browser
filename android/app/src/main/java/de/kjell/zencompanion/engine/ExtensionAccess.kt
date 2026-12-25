@@ -118,6 +118,7 @@ enum class ExtensionFailure(@StringRes val text: Int) {
     NOT_AN_EXTENSION(R.string.extension_error_not_an_extension),
     NOT_FROM_STORE(R.string.extension_error_not_from_store),
     PRIVATE_TABS(R.string.extension_error_private_tabs),
+    PRIVATE_STORE(R.string.extension_error_private_store),
     TIMEOUT(R.string.extension_error_timeout),
     OTHER(R.string.extension_error_other);
 

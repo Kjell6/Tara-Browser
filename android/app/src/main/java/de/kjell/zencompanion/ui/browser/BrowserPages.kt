@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import de.kjell.zencompanion.data.BrowserHistory
 import de.kjell.zencompanion.data.ClosedPages
 import de.kjell.zencompanion.data.BrowserSettings
+import de.kjell.zencompanion.engine.ExtensionStore
 import de.kjell.zencompanion.engine.ExtensionTabs
 import de.kjell.zencompanion.engine.Extensions
 import de.kjell.zencompanion.engine.PageView
@@ -1021,6 +1022,15 @@ class BrowserPages(
         override fun closePagesOf(baseUrl: String) = store.pages.value
             .filter { page -> (sessions[page.id]?.pageView?.url ?: page.url).startsWith(baseUrl) }
             .forEach { discard(it.id) }
+
+        override fun showsPagesOf(baseUrl: String): Boolean =
+            sessions.values.any { it.pageView?.url?.startsWith(baseUrl) == true }
+
+        override fun usesStorePrivately(): Boolean = !ExtensionStore.isFrom(front()?.url) &&
+            (sessions.values + listOfNotNull(peek)).any { it.isPrivate && ExtensionStore.isFrom(it.pageView?.url) }
+
+        override fun canRenew(page: PageView): Boolean =
+            (sessions.values + listOfNotNull(peek)).any { it.isPrivate && it.pageView === page }
 
         override fun hasPrivatePages(): Boolean = store.pages.value.any { it.isPrivate } || peek?.isPrivate == true
 

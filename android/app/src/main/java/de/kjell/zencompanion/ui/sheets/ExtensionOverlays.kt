@@ -20,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
@@ -71,7 +72,6 @@ fun ExtensionOverlays(
     onHideList: () -> Unit,
     /** The extensions' settings: one extension's page, or all of them for null. */
     onManage: (id: String?) -> Unit,
-    onReload: () -> Unit,
 ) {
     DisposableEffect(Unit) {
         Extensions.screenAppeared()
@@ -80,6 +80,7 @@ fun ExtensionOverlays(
     val question by Extensions.question.collectAsState()
     val news by Extensions.news.collectAsState()
     val popup by Extensions.popup.collectAsState()
+    val removal by Extensions.removal.collectAsState()
 
     if (showsList) {
         ExtensionListSheet(
@@ -92,7 +93,35 @@ fun ExtensionOverlays(
     }
     popup?.let { shown -> key(shown) { ExtensionPopupSheet(shown) } }
     question?.let { asked -> key(asked) { ExtensionQuestionSheet(asked) } }
-    news?.let { ExtensionNewsDialog(it, onManage, onReload) }
+    removal?.let { asked ->
+        RemoveExtensionDialog(
+            name = asked.extension.name,
+            onRemove = { Extensions.answer(asked, true) },
+            onDismiss = { Extensions.answer(asked, false) },
+        )
+    }
+    news?.let { ExtensionNewsDialog(it, onManage) }
+}
+
+/** Asked wherever an extension is removed: what it saved does not come back. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun RemoveExtensionDialog(name: String, onRemove: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.extension_remove_title, name)) },
+        text = { Text(stringResource(R.string.extension_remove_message)) },
+        confirmButton = {
+            TextButton(onClick = onRemove, shapes = ButtonDefaults.shapes()) {
+                Text(stringResource(R.string.extension_remove_confirm), color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) {
+                Text(stringResource(R.string.common_cancel))
+            }
+        },
+    )
 }
 
 @Composable
@@ -277,15 +306,25 @@ private fun ExtensionQuestionSheet(question: ExtensionQuestion) {
                 if (question.data.isNotEmpty()) {
                     QuestionSection(stringResource(R.string.extension_data_section), question.data.map { dataText(it) })
                 }
+                if (question.restartsPrivateTabs) {
+                    // Something is lost with this yes: not to be overlooked.
+                    ZenListGroup {
+                        ZenListItem(
+                            headline = stringResource(R.string.extension_add_private_restart_title),
+                            supportingText = stringResource(R.string.extension_add_private_restart),
+                            leadingContent = {
+                                Icon(
+                                    Icons.Outlined.Warning,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error,
+                                )
+                            },
+                        )
+                    }
+                }
                 if (question.kind == ExtensionQuestion.Kind.ADD) {
                     Text(
-                        text = stringResource(
-                            if (question.restartsPrivateTabs) {
-                                R.string.extension_add_private_restart
-                            } else {
-                                R.string.extension_add_private
-                            },
-                        ),
+                        text = stringResource(R.string.extension_add_private),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -312,7 +351,12 @@ private fun ExtensionQuestionSheet(question: ExtensionQuestion) {
                     Text(
                         stringResource(
                             when (question.kind) {
-                                ExtensionQuestion.Kind.ADD -> R.string.extension_add_confirm
+                                ExtensionQuestion.Kind.ADD ->
+                                    if (question.restartsPrivateTabs) {
+                                        R.string.extension_add_confirm_restart
+                                    } else {
+                                        R.string.extension_add_confirm
+                                    }
                                 ExtensionQuestion.Kind.UPDATE -> R.string.extension_update_confirm
                                 ExtensionQuestion.Kind.MORE_ACCESS -> R.string.extension_more_confirm
                             },
@@ -336,7 +380,7 @@ private fun QuestionSection(title: String, lines: List<String>) {
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ExtensionNewsDialog(news: ExtensionNews, onManage: (String?) -> Unit, onReload: () -> Unit) {
+private fun ExtensionNewsDialog(news: ExtensionNews, onManage: (String?) -> Unit) {
     val (title, text) = when (news) {
         is ExtensionNews.Added ->
             stringResource(R.string.extension_added_title, news.name) to stringResource(R.string.extension_added_message)
@@ -350,13 +394,10 @@ private fun ExtensionNewsDialog(news: ExtensionNews, onManage: (String?) -> Unit
         text = { Text(text) },
         confirmButton = {
             TextButton(
-                onClick = {
-                    Extensions.newsSeen()
-                    if (news is ExtensionNews.Added) onReload()
-                },
+                onClick = Extensions::newsSeen,
                 shapes = ButtonDefaults.shapes(),
             ) {
-                Text(stringResource(if (news is ExtensionNews.Added) R.string.browser_reload else R.string.common_done))
+                Text(stringResource(R.string.common_done))
             }
         },
         dismissButton = if (news is ExtensionNews.Added) {

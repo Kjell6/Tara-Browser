@@ -15,13 +15,9 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.outlined.Update
 import androidx.compose.material.icons.outlined.Warning
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -167,7 +163,6 @@ private fun UpdatesSection(updates: Map<String, ExtensionUpdate>) {
 }
 
 /** One extension: its switch, what it may do, its options, its update and its end. */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun SettingsExtensionBody(id: String, onGone: () -> Unit) {
     val installed by Extensions.installed.collectAsState()
@@ -252,24 +247,13 @@ internal fun SettingsExtensionBody(id: String, onGone: () -> Unit) {
     }
 
     if (asksToRemove) {
-        AlertDialog(
-            onDismissRequest = { asksToRemove = false },
-            title = { Text(stringResource(R.string.extension_remove_title, extension.name)) },
-            text = { Text(stringResource(R.string.extension_remove_message)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        asksToRemove = false
-                        Extensions.remove(extension)
-                    },
-                    shapes = ButtonDefaults.shapes(),
-                ) { Text(stringResource(R.string.extension_remove_confirm), color = MaterialTheme.colorScheme.error) }
+        RemoveExtensionDialog(
+            name = extension.name,
+            onRemove = {
+                asksToRemove = false
+                Extensions.remove(extension)
             },
-            dismissButton = {
-                TextButton(onClick = { asksToRemove = false }, shapes = ButtonDefaults.shapes()) {
-                    Text(stringResource(R.string.common_cancel))
-                }
-            },
+            onDismiss = { asksToRemove = false },
         )
     }
 }

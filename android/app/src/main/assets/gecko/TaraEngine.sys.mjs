@@ -11,6 +11,7 @@ import { GeckoViewPermissionProcessParent } from "resource:///actors/GeckoViewPe
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
+  AddonManager: "resource://gre/modules/AddonManager.sys.mjs",
   TranslationsParent: "resource://gre/actors/TranslationsParent.sys.mjs",
 });
 
@@ -720,6 +721,13 @@ export const TaraEngine = {
       // both in its own order once the site's question comes.
       GeckoViewPermissionProcessParent.prototype.askDevicePermission =
         async () => {};
+      // "Remove" on the store's page would take an extension and all it saved
+      // without a word. The app asks first, and removes it itself.
+      lazy.AddonManager.webAPI.addonUninstall = async (_target, id) =>
+        (await EventDispatcher.instance.sendRequestForResult(
+          "Tara:RemoveExtension",
+          { id }
+        )) === true;
       Services.obs.addObserver(adopt, "geckoview-window-created");
       for (const window of Services.wm.getEnumerator("navigator:geckoview")) {
         adopt(window);
