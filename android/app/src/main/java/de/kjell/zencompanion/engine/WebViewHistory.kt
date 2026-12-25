@@ -25,6 +25,13 @@ internal object WebViewHistory {
     /** More than any WebView keeps; a larger number means the file is not what it seems. */
     private const val MAX_ENTRIES = 500
 
+    /**
+     * Who opened the page, in the engine's words: the browser itself. Without
+     * it the page counts as opened by a stranger and misses the sign-in
+     * cookies sites keep to themselves.
+     */
+    private const val OPENED_BY_READER = """{"3":{}}"""
+
     private class Entry(val url: String, val title: String)
 
     /** The list in [file] for the engine, or null when it is not one of the WebView's. */
@@ -76,7 +83,15 @@ internal object WebViewHistory {
                     .put("requestedIndex", 0)
                     .put(
                         "entries",
-                        JSONArray(kept.map { JSONObject().put("url", it.url).put("title", it.title).put("persist", true) }),
+                        JSONArray(
+                            kept.map {
+                                JSONObject()
+                                    .put("url", it.url)
+                                    .put("title", it.title)
+                                    .put("persist", true)
+                                    .put("triggeringPrincipal_base64", OPENED_BY_READER)
+                            },
+                        ),
                     ),
             )
             .toString()

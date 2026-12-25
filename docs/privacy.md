@@ -2,7 +2,7 @@
 
 **Controller:** Kjell Behrends, Dorfstraße 7, 23701 Eutin, Germany  
 **Contact:** [Support@Kjell.cc](mailto:Support@Kjell.cc)  
-**Last updated:** 23 December 2026
+**Last updated:** 25 December 2026
 
 Tara Browser ("the app") is an independent mobile app. It lets you view the spaces and tabs of your own Mozilla account Sync and send links into them. This policy explains which data the app processes, where it goes, and what rights you have.
 
@@ -15,7 +15,7 @@ Tara Browser ("the app") is an independent mobile app. It lets you view the spac
 - Sync content is **encrypted on your device** before it ever leaves it; Mozilla's servers store only ciphertext.
 - To display favicon previews, the app asks **the website of the synced tab** for its own icon, sending the address without its query string. Only when a site offers no reachable icon does the bare domain go to Google's public favicon service (see section 5.2).
 - While you type in the mini-browser address field, that text is sent to the **suggestion service of the search engine you chose** (DuckDuckGo, Google, Ecosia, Brave, or Bing). An engine you added yourself has no suggestion service, so nothing is sent until you submit. Tara Browser does not run a suggestion server.
-- **Page translation runs on your device.** iPhone uses Apple's Translation, Android uses Google ML Kit. Only the language packs are downloaded from Apple or Google; the page's text stays on the phone (see section 5.7).
+- **Page translation runs on your device.** iPhone uses Apple's Translation, Android uses the translation of Mozilla Firefox, which is part of the browser engine. Only the language packs are downloaded from Apple or Mozilla; the page's text stays on the phone (see section 5.7).
 - The mini-browser's ad and tracker lists are **checked once a day** with the **EasyList project** and the other list projects named in section 5.4. The check names the copy the app already holds, so a new copy is downloaded only when the list changed; on first use it asks for the full list. The browser engine (the system web view on iPhone, Mozilla’s Gecko inside the app on Android) checks pages against a list of unsafe sites (see sections 5.4 and 5.5).
 - All remaining data stays **on your device**: Keychain / Android Keystore and local app storage.
 - Signing out removes the account's local data — the stored credentials, the cached preview data, the cached website icons, the cached Zen bookmark tree, and the Send Tab keys with the tabs received — and clears the Mozilla sign-in page's own web session. It also asks Mozilla's server to end the session; if the phone is offline, that request fails and the local sign-out still completes. The mini-browser's open pages, history, website data and site permissions belong to the device, not to the account, and stay until you remove them or delete the app.
@@ -32,7 +32,7 @@ The app contains:
 - **No social plug-ins**
 - **No developer-operated endpoints** of any kind
 
-Nothing about you is transmitted to, stored by, or visible to the developer. Data that leaves the device goes only to the recipients named in sections 5 and 6: Mozilla; the websites whose tabs you sync, the websites you open in the mini-browser and the other hosts their pages load from; Google (its public favicon service, and on Android the translation models and the language-identification model); Apple (the translation language packs on iPhone, and the payment when you leave a tip on iPhone); the EasyList project, Peter Lowe, AdGuard, GitHub (for HaGeZi's, uBlock Origin's and, when it is on, RU AdList's list) and, for regional lists that are on, eyeo (Adblock Plus) for the daily list downloads; and, while you type a search, the suggestion endpoint of the search engine you selected.
+Nothing about you is transmitted to, stored by, or visible to the developer. Data that leaves the device goes only to the recipients named in sections 5 and 6: Mozilla (sync, and on Android the browser engine's security data and the translation models); the websites whose tabs you sync, the websites you open in the mini-browser and the other hosts their pages load from; Google (its public favicon service); Apple (the translation language packs on iPhone, and the payment when you leave a tip on iPhone); the EasyList project, Peter Lowe, AdGuard, GitHub (for HaGeZi's, uBlock Origin's and, when it is on, RU AdList's list) and, for regional lists that are on, eyeo (Adblock Plus) for the daily list downloads; and, while you type a search, the suggestion endpoint of the search engine you selected.
 
 The app also shows the store's own review prompt: StoreKit on iPhone and Google Play In-App Review on Android. The store shows it and decides when; nothing about it reaches the developer.
 
@@ -193,14 +193,14 @@ When another app hands a link to Tara Browser, the app fetches the start of that
 
 ### 5.7 Page translation
 
-Pages are translated on your device. The text of a page is never sent to Apple, to Google or to the developer.
+Pages are translated on your device. The text of a page is never sent to Apple, to Mozilla or to the developer.
 
 - **iPhone:** Apple's Translation framework. If the language pair is not already on the phone, iOS shows its own download sheet and fetches the language pack from Apple. The app only learns whether the pair is available.
-- **Android:** Google ML Kit. The translation model for a language is downloaded from Google the first time you translate that language (about 30 MB), and the app asks Google Play services to deliver the small language-identification model at installation, whether or not you ever translate; Google Play decides when it actually arrives. Both run on the phone.
-- **What reaches those companies is the download itself:** your device and IP address, the language pair, and the identifiers Google Play services uses for a download. The ML Kit SDK also keeps its own usage data, which it may send to Google. The app has no setting for that and does not control it.
+- **Android:** the translation of Mozilla Firefox, part of the Gecko engine the app brings along. The first time you translate a language, the app asks before it downloads the models for it from Mozilla (about 15 to 75 MB, depending on the languages). Recognizing a page's language and translating it both happen on the phone. While you use translation, the engine also fetches the list of available models from Mozilla.
+- **What reaches those companies is the download itself:** your device and IP address, and the languages of the pack.
 - **Not transmitted:** the page's text, its address, or your Mozilla account.
 
-**Legal basis:** performance of the feature you are using — Art. 6(1)(b) GDPR. You asked for the translation, and the language pack is what makes it work. If you never translate a page, no translation model is downloaded; the app still requests the language-identification model at installation, as described above.
+**Legal basis:** performance of the feature you are using — Art. 6(1)(b) GDPR. You asked for the translation, and the language pack is what makes it work. If you never translate a page, no translation model is downloaded.
 
 ### 5.8 Tips (iOS)
 
@@ -235,7 +235,7 @@ Their notices:
 - [Brave Privacy Policy](https://brave.com/privacy/)
 - [Ecosia Privacy Policy](https://www.ecosia.org/privacy)
 
-Page translation downloads language packs: on iPhone from Apple Inc., on Android from Google LLC and Google Play services. Both are US companies that state they participate in the EU–U.S. Data Privacy Framework. The download carries the language pair and the usual connection data; the page's text stays on the device (section 5.7).
+Page translation downloads language packs: on iPhone from Apple Inc., on Android from Mozilla Corporation. Both are US companies that state they participate in the EU–U.S. Data Privacy Framework. The download carries the languages and the usual connection data; the page's text stays on the device (section 5.7).
 
 The daily list download goes to `easylist.to` (the EasyList project), `pgl.yoyo.org` (Peter Lowe), `filters.adtidy.org` (AdGuard Software Ltd, Cyprus), and `raw.githubusercontent.com` and `ublockorigin.github.io` (GitHub, serving HaGeZi's list, uBlock Origin's list and, when it is on, RU AdList). Regional lists that are on also go to `easylist-downloads.adblockplus.org` (eyeo GmbH, Germany). Each receives only the request for its list file and your IP address. GitHub is run by Microsoft, a US company that states it participates in the EU–U.S. Data Privacy Framework.
 
@@ -265,7 +265,7 @@ If you are in the EU/EEA, you have the right to:
 
 Because the developer holds **no data about you** (nothing ever reaches him), most requests concern data held by **Apple, Google, or Mozilla**, by **the search engine you selected**, or by a website whose icon the app loaded — please direct such requests to those companies. Anything genuinely local to the app you control yourself: clear it under Settings › Clear Website Data, delete history entries, close pages, or delete the app.
 
-**Objection (Art. 21):** the developer receives none of the data described here, so an objection is carried out on your own device, and how depends on the feature. To stop the daily list download, turn ad and tracker blocking off in Settings. To stop favicon lookups, remove the tab from your Sync account and the page from the mini-browser history, or delete the app. To stop search suggestions, choose an engine you added yourself or type addresses instead of searches. To stop translation model downloads, do not translate a page; the small language-identification model on Android is requested at installation and can only be avoided by not installing the app. The app has no further switch for these.
+**Objection (Art. 21):** the developer receives none of the data described here, so an objection is carried out on your own device, and how depends on the feature. To stop the daily list download, turn ad and tracker blocking off in Settings. To stop favicon lookups, remove the tab from your Sync account and the page from the mini-browser history, or delete the app. To stop search suggestions, choose an engine you added yourself or type addresses instead of searches. To stop translation model downloads, do not translate a page. The app has no further switch for these.
 
 Questions or objections: Support@Kjell.cc
 

@@ -35,9 +35,13 @@ class GeckoPageTranslation(context: Context) {
 
     /** A translator for one language pair. The engine keeps its models a while and lets them go itself. */
     fun translator(source: String, target: String): PageTextTranslating = object : PageTextTranslating {
-        override suspend fun translate(text: String): String =
-            Engine.ask(app, "Tara:Translate", pair(source, target).apply { putString("text", text) })
-                ?: error("The engine did not translate.")
+        override suspend fun translate(text: String): String = MarkedText.translate(text) { part, html ->
+            val message = pair(source, target).apply {
+                putString("text", part)
+                putBoolean("html", html)
+            }
+            Engine.ask(app, "Tara:Translate", message) ?: error("The engine did not translate.")
+        }
     }
 
     private fun pair(source: String, target: String) = GeckoBundle().apply {
