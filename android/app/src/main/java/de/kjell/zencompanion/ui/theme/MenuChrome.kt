@@ -1,10 +1,15 @@
 package de.kjell.zencompanion.ui.theme
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -24,6 +29,7 @@ import androidx.compose.material3.MenuItemColors
 import androidx.compose.material3.MenuItemShapes
 import androidx.compose.material3.SelectableDropdownMenuItem
 import androidx.compose.material3.SelectableMenuItemColors
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
@@ -33,12 +39,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -46,6 +61,7 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.round
 import androidx.compose.ui.window.PopupProperties
 
 /**
@@ -158,6 +174,106 @@ private class AnchoredMenuPositionProvider(
     }
 }
 
+/** The finger on a surface whose long press opens a menu, and where it opened one. */
+internal class MenuTouch {
+    var coordinates: LayoutCoordinates? = null
+
+    /** Where the finger now on the surface came down, in the window. */
+    var finger: Offset? = null
+
+    /** Where the last menu was opened; null when no finger did it (TalkBack). */
+    var opened: Offset? = null
+        private set
+
+    fun open() {
+        opened = finger
+    }
+}
+
+/** Follows every touch in [touch] without taking it from anyone. */
+internal fun Modifier.notesMenuTouch(touch: MenuTouch): Modifier = this
+    .onPlaced { touch.coordinates = it }
+    .pointerInput(touch) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            touch.finger = touch.coordinates?.takeIf { it.isAttached }?.localToWindow(down.position)
+            try {
+                do {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                } while (event.changes.any { it.pressed })
+            } finally {
+                touch.finger = null
+            }
+        }
+    }
+
+/**
+ * The placement of a long press's menu: at the finger, as Android's own context
+ * menus open. Opened without a touch on the anchor (TalkBack), it sits in the
+ * anchor's middle.
+ */
+@Composable
+internal fun rememberTouchMenuPositionProvider(
+    touch: MenuTouch,
+    expanded: Boolean,
+): DropdownMenuPopupPositionProvider {
+    val density = LocalDensity.current
+    // One per opening, kept while the menu fades out, so it never moves.
+    val opening = remember(touch, density) { MenuOpening() }
+    val provider = opening.provider.takeUnless { expanded && !opening.expanded }
+        ?: TouchMenuPositionProvider(touch.opened?.round(), with(density) { MenuEdgeMargin.roundToPx() })
+    opening.provider = provider
+    opening.expanded = expanded
+    return provider
+}
+
+private class MenuOpening {
+    var expanded = false
+    var provider: TouchMenuPositionProvider? = null
+}
+
+private class TouchMenuPositionProvider(
+    private val touch: IntOffset?,
+    private val margin: Int,
+) : DropdownMenuPopupPositionProvider {
+    /** The menu grows out of the finger. */
+    override var transformOrigin: TransformOrigin by mutableStateOf(TransformOrigin(0f, 0f))
+        private set
+
+    /** Settled once: the anchor may shrink under the open menu. */
+    private var origin: IntOffset? = null
+
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize,
+    ): IntOffset {
+        val point = origin
+            ?: (touch?.takeIf { anchorBounds.contains(it) } ?: anchorBounds.center).also { origin = it }
+        val x = menuStart(point.x, popupContentSize.width, windowSize.width, margin)
+        val y = menuStart(point.y, popupContentSize.height, windowSize.height, margin)
+        transformOrigin = TransformOrigin(
+            ((point.x - x) / popupContentSize.width.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f),
+            ((point.y - y) / popupContentSize.height.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f),
+        )
+        return IntOffset(x, y)
+    }
+}
+
+/**
+ * Where a menu of [size] starts along one axis of a [window] when opened at
+ * [touch]: after the finger when it fits there, else before it, else around it
+ * and pushed inside the window. One too long for the margins gives them up
+ * evenly, so its last row stays on screen.
+ */
+internal fun menuStart(touch: Int, size: Int, window: Int, margin: Int): Int = when {
+    size > window - 2 * margin -> ((window - size) / 2).coerceAtLeast(0)
+    touch >= margin && touch + size <= window - margin -> touch
+    touch <= window - margin && touch - size >= margin -> touch - size
+    else -> (touch - size / 2).coerceIn(margin, window - margin - size)
+}
+
 /** Air between an anchored menu and the window's edges. */
 private val MenuEdgeMargin = 16.dp
 
@@ -231,6 +347,28 @@ internal fun ZenMenuGroup(
 @Composable
 internal fun ZenMenuGroupGap() {
     Spacer(Modifier.height(MenuDefaults.GroupSpacing))
+}
+
+/** Quick actions side by side, icon over label, as the only content of a [ZenMenuGroup]. */
+@Composable
+internal fun ZenMenuTiles(tiles: List<ZenTile>) {
+    Row {
+        tiles.forEach { tile ->
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(MaterialTheme.shapes.medium)
+                    .clickable(enabled = tile.enabled, role = Role.Button, onClick = tile.onClick)
+                    .graphicsLayer { alpha = if (tile.enabled) 1f else 0.38f }
+                    .padding(horizontal = 10.dp, vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(imageVector = tile.icon, contentDescription = null)
+                Text(text = tile.label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            }
+        }
+    }
 }
 
 /** An action row: icon, label, optional second line and trailing content. */

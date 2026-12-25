@@ -539,6 +539,8 @@ fun MiniBrowserScreen(
      */
     var pillPageId by remember { mutableStateOf<String?>(null) }
     var overviewControls by remember { mutableStateOf(showOverview) }
+    /** A card's menu is up in the overview. */
+    var cardMenuShown by remember { mutableStateOf(false) }
     /** The page is above the deck, moving with the finger or landing on its card. */
     var pageFloats by remember { mutableStateOf(false) }
     /** How far a private page's cover has come over it in the move. */
@@ -1434,6 +1436,7 @@ fun MiniBrowserScreen(
                         onSendToDevice = { page ->
                             cardSendTarget = page.url to PageTitle.headline(page.title, page.url)
                         },
+                        onMenuShown = { cardMenuShown = it },
                     )
                 }
             }
@@ -1467,6 +1470,21 @@ fun MiniBrowserScreen(
                         .graphicsLayer { alpha = if (excludedCardId != null) 1f - newPageFade.value else 1f },
                 )
             }
+        }
+
+        // A card's menu stands out from everything behind it, the dock included.
+        val cardMenuScrim by animateFloatAsState(
+            targetValue = if (cardMenuShown) 1f else 0f,
+            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+            label = "cardMenuScrim",
+        )
+        if (cardMenuScrim > 0f) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .zIndex(5f)
+                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f * cardMenuScrim)),
+            )
         }
 
         // A tap on the page while it lands takes it back.
