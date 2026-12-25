@@ -113,6 +113,8 @@ class PendingWindow internal constructor(
     /** The reader's tap opened it, not the page on its own. */
     val hasGesture: Boolean,
     private val dataContext: String?,
+    /** Both sides of a window are private or neither is: the engine insists. */
+    internal val inPrivateMode: Boolean,
     private val answer: GeckoResult<GeckoSession>,
 ) {
     private var answered = false
@@ -140,7 +142,7 @@ class PendingWindow internal constructor(
             found(url)
             return
         }
-        val shim = PageView.newSession(dataContext)
+        val shim = PageView.newSession(dataContext, inPrivateMode)
         val main = Handler(Looper.getMainLooper())
         val close = Runnable { if (shim.isOpen) shim.close() }
         shim.navigationDelegate = object : GeckoSession.NavigationDelegate {

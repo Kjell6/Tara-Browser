@@ -55,6 +55,7 @@ import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.DesktopWindows
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.FormatSize
 import androidx.compose.material.icons.outlined.GppMaybe
 import androidx.compose.material.icons.outlined.LocationOn
@@ -175,6 +176,8 @@ internal fun BrowserPageMenu(
     onShare: () -> Unit,
     onPrint: () -> Unit,
     onOpenDownloads: () -> Unit,
+    /** Null while no extension could do anything here: none is on, or the page is private. */
+    onOpenExtensions: (() -> Unit)?,
     onPin: () -> Unit,
     /** "Add to Essentials": the row is on and shows the custom set. */
     canAddEssential: Boolean = false,
@@ -274,6 +277,7 @@ internal fun BrowserPageMenu(
                             onShare = onShare,
                             onPrint = onPrint,
                             onOpenDownloads = onOpenDownloads,
+                            onOpenExtensions = onOpenExtensions,
                             onOpenSiteSettings = onOpenSiteSettings,
                             canOpenSiteSettings = host != null,
                             onPin = onPin,
@@ -315,6 +319,8 @@ private fun MenuPage(
     onShare: () -> Unit,
     onPrint: () -> Unit,
     onOpenDownloads: () -> Unit,
+    /** Null while no extension could do anything here: none is on, or the page is private. */
+    onOpenExtensions: (() -> Unit)?,
     onOpenSiteSettings: () -> Unit,
     canOpenSiteSettings: Boolean,
     onPin: () -> Unit,
@@ -347,6 +353,17 @@ private fun MenuPage(
                     onOpenDownloads()
                 },
             )
+            if (onOpenExtensions != null) {
+                MenuRow(
+                    icon = Icons.Outlined.Extension,
+                    title = stringResource(R.string.extensions_title),
+                    trailing = chevron(),
+                    onClick = {
+                        onDismiss()
+                        onOpenExtensions()
+                    },
+                )
+            }
             MenuRow(
                 icon = Icons.Outlined.Tune,
                 title = stringResource(R.string.browser_site_settings),

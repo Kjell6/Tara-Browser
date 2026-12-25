@@ -437,6 +437,7 @@ internal fun MiniBrowserBar(
     /** The browser's downloads list. */
     onPrint: () -> Unit,
     onOpenDownloads: () -> Unit,
+    onOpenExtensions: (() -> Unit)?,
     onPin: () -> Unit,
     /** The site's own switches, on the menu's second page. */
     blockingSettings: ContentBlockingSettings,
@@ -700,6 +701,7 @@ internal fun MiniBrowserBar(
                 onShare = onShare,
                 onPrint = onPrint,
                 onOpenDownloads = onOpenDownloads,
+                onOpenExtensions = onOpenExtensions,
                 onPin = onPin,
                 canAddEssential = canAddEssential,
                 isEssential = isEssential,

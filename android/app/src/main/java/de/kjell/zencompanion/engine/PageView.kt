@@ -51,7 +51,10 @@ open class PageView(
     val dataContext: String? = null,
 ) : GeckoView(context) {
 
-    val page: GeckoSession = newSession(dataContext)
+    /** The engine's own private mode, on top of the jar (see [Extensions.keepsPrivateApart]). */
+    val inPrivateMode: Boolean = dataContext != null && Extensions.keepsPrivateApart(context)
+
+    val page: GeckoSession = newSession(dataContext, inPrivateMode)
 
     var client: PageClient = NoClient
 
@@ -162,6 +165,7 @@ open class PageView(
         // A texture moves, scales and fades with the app's own layout; the
         // default surface sits behind the window and does none of it.
         setViewBackend(BACKEND_TEXTURE_VIEW)
+        if (dataContext != null && !inPrivateMode) Extensions.watchExposed(this)
         texture(this)?.let {
             it.isOpaque = false
             it.surfaceTextureListener = it.surfaceTextureListener?.let(::SurfaceNews)
@@ -183,7 +187,7 @@ open class PageView(
 
     /** Opens the page, at once or as soon as the engine is up. */
     fun open() {
-        if (isDestroyed || opened || page.isOpen) return
+        if (isDestroyed || opened || page.isOpen || isTooOpen()) return
         // Opened at once, so the engine starts its processes while its part of
         // the app is still loading. Only the first address waits for that part.
         page.open(Engine.runtime(context))
@@ -196,9 +200,19 @@ open class PageView(
         }
     }
 
+    /** Made before private pages had to be apart: the one that takes its place opens instead. */
+    private fun isTooOpen() = dataContext != null && !inPrivateMode && Extensions.keepsPrivateApart(context)
+
     /** Shows the window a page asked for: the engine opens and loads it itself. */
     fun open(pending: PendingWindow) {
-        if (isDestroyed || opened) return
+        if (isDestroyed || opened || isTooOpen()) return
+        if (pending.inPrivateMode != inPrivateMode) {
+            // Its opener was of the other kind and is gone by now.
+            pending.drop()
+            pending.url?.let(::loadUrl)
+            open()
+            return
+        }
         opened = true
         // Said before the engine opens the session, so it knows them by then.
         sendScripts()
@@ -214,6 +228,7 @@ open class PageView(
 
     private fun shown() {
         setSession(page)
+        Extensions.attach(this)
         while (beforeOpen.isNotEmpty()) beforeOpen.removeFirst().invoke()
         updateActive()
     }
@@ -594,7 +609,7 @@ open class PageView(
 
         override fun onNewSession(session: GeckoSession, uri: String): GeckoResult<GeckoSession> {
             val answer = GeckoResult<GeckoSession>()
-            val pending = PendingWindow(uri.takeIf { it.isNotEmpty() }, askedGesture, dataContext, answer)
+            val pending = PendingWindow(uri.takeIf { it.isNotEmpty() }, askedGesture, dataContext, inPrivateMode, answer)
             askedGesture = false
             if (!client.onNewWindow(pending)) pending.drop()
             return answer
@@ -905,6 +920,7 @@ open class PageView(
         page.promptDelegate = null
         page.permissionDelegate = null
         client = NoClient
+        Extensions.detach(this)
         releaseSession()
         if (!page.isOpen) return
         // Going to rest, it says where it was one last time; then it may go.
@@ -950,9 +966,10 @@ open class PageView(
             target.onApplyWindowInsets(insets)
         }
 
-        fun newSession(dataContext: String?): GeckoSession = GeckoSession(
+        fun newSession(dataContext: String?, inPrivateMode: Boolean): GeckoSession = GeckoSession(
             GeckoSessionSettings.Builder()
                 .contextId(dataContext)
+                .usePrivateMode(inPrivateMode)
                 .suspendMediaWhenInactive(false)
                 .allowJavascript(true)
                 .build(),

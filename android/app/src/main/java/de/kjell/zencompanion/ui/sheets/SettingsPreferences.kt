@@ -29,6 +29,7 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Contrast
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.ImageSearch
 import androidx.compose.material.icons.outlined.DesktopWindows
 import androidx.compose.material.icons.outlined.GridView
@@ -132,6 +133,7 @@ internal fun SettingsBrowserSection(
     onOpenSearch: () -> Unit,
     onOpenPrivacy: () -> Unit,
     onOpenGlobal: () -> Unit,
+    onOpenExtensions: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SettingsSectionLabel(stringResource(R.string.settings_browsing_section))
@@ -151,6 +153,19 @@ internal fun SettingsBrowserSection(
                 title = stringResource(R.string.settings_global_site_settings),
                 icon = Icons.Outlined.Public,
                 onClick = onOpenGlobal,
+            )
+            ZenListItem(
+                headline = stringResource(R.string.extensions_title),
+                supportingText = stringResource(R.string.extensions_experimental),
+                onClick = onOpenExtensions,
+                leadingContent = { Icon(Icons.Outlined.Extension, contentDescription = null) },
+                trailingContent = {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                    )
+                },
             )
         }
     }

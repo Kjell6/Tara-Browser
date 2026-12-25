@@ -101,12 +101,17 @@ object Engine {
             // The app's own dialogs and the system's password manager do this.
             .loginAutofillEnabled(false)
             .allowInsecureConnections(insecureConnections(BrowserSettings.httpsOnly(context)))
+            // What the reader adds runs in a process of its own, and the store's
+            // own button adds it (see [Extensions]).
+            .extensionsProcessEnabled(true)
+            .extensionsWebAPIEnabled(true)
             .contentBlocking(
                 ContentBlocking.Settings.Builder()
                     // The app has a blocker of its own, with its own switches.
                     .antiTracking(ContentBlocking.AntiTracking.NONE)
                     // Logins set up on one site often read their cookie from another.
                     .cookieBehavior(ContentBlocking.CookieBehavior.ACCEPT_ALL)
+                    .cookieBehaviorPrivateMode(ContentBlocking.CookieBehavior.ACCEPT_ALL)
                     .safeBrowsing(ContentBlocking.SafeBrowsing.DEFAULT)
                     .build(),
             )
@@ -141,6 +146,7 @@ object Engine {
             { },
             { error -> Log.e(TAG, "The engine's extension did not start", error) },
         )
+        Extensions.start(context, started)
         main.postDelayed({ becameReady() }, READY_TIMEOUT_MS)
         return started
     }
@@ -242,7 +248,7 @@ object Engine {
     fun trustCertificate(url: String, dataContext: String?, certificate: X509Certificate, done: () -> Unit) {
         val message = GeckoBundle().apply {
             putString("url", url)
-            putString("contextId", engineContextId(dataContext))
+            putJar(dataContext)
             putString("certificate", Base64.encodeToString(certificate.encoded, Base64.NO_WRAP))
         }
         EventDispatcher.getInstance().queryVoid("Tara:TrustCertificate", message).accept({ done() }, { })
@@ -315,12 +321,18 @@ object Engine {
             }
             val message = GeckoBundle().apply {
                 putString("url", url)
-                putString("contextId", engineContextId(dataContext))
+                putJar(dataContext)
             }
             EventDispatcher.getInstance().queryString("Tara:Cookies", message)
                 .accept({ answer.complete(it) }, { answer.complete(null) })
         }
         return runCatching { answer.get(COOKIE_TIMEOUT_MS, TimeUnit.MILLISECONDS) }.getOrNull()?.takeIf { it.isNotEmpty() }
+    }
+
+    /** Where a page with [dataContext] keeps its data. */
+    private fun GeckoBundle.putJar(dataContext: String?) {
+        putString("contextId", engineContextId(dataContext))
+        putBoolean("inPrivate", dataContext != null && Extensions.keepsPrivateApart(GeckoAppShell.getApplicationContext()))
     }
 
     /** Makes a script known to every page and answers the key pages name it by. */

@@ -82,13 +82,18 @@ function post(window, { url, type, body }) {
   });
 }
 
+/** Where a page's data lives: its jar, and in memory only for one in private mode. */
+const attributesOf = ({ contextId, inPrivate }) => ({
+  ...(contextId ? { geckoViewSessionContextId: contextId } : {}),
+  ...(inPrivate ? { privateBrowsingId: 1 } : {}),
+});
+
 /** The `Cookie` header the engine would send to an address, from one jar. */
-function cookiesFor({ url, contextId }) {
+function cookiesFor({ url, contextId, inPrivate }) {
   const uri = Services.io.newURI(url);
   const now = Date.now();
-  const attributes = contextId ? { geckoViewSessionContextId: contextId } : {};
   return Services.cookies
-    .getCookiesFromHost(uri.host, attributes)
+    .getCookiesFromHost(uri.host, attributesOf({ contextId, inPrivate }))
     .filter(cookie => {
       const domain = cookie.host.startsWith(".")
         ? uri.host === cookie.host.slice(1) || uri.host.endsWith(cookie.host)
@@ -198,7 +203,7 @@ function onStop(subject) {
 }
 
 /** Lets one site through with the very certificate the reader accepted. */
-function trustCertificate({ url, contextId, certificate }) {
+function trustCertificate({ url, contextId, inPrivate, certificate }) {
   const uri = Services.io.newURI(url);
   const cert = Cc["@mozilla.org/security/x509certdb;1"]
     .getService(Ci.nsIX509CertDB)
@@ -206,7 +211,7 @@ function trustCertificate({ url, contextId, certificate }) {
   overrides().rememberValidityOverride(
     uri.asciiHost,
     uri.port,
-    contextId ? { geckoViewSessionContextId: contextId } : {},
+    attributesOf({ contextId, inPrivate }),
     cert,
     /* until the app ends */ true
   );
@@ -344,6 +349,16 @@ function watchWindows(window) {
   };
 }
 
+/**
+ * What an extension loads for its own pages, or from its script in a website.
+ * That is between the reader and the extension: the app's blocker and its
+ * link cleaning are for what websites do.
+ */
+function isExtensions(loadInfo) {
+  const principal = loadInfo?.loadingPrincipal;
+  return !!(principal?.addonPolicy || principal?.contentScriptAddonPolicy);
+}
+
 /** Every request a page makes, asked of the app before it leaves. */
 function onRequest(subject) {
   if (!(subject instanceof Ci.nsIHttpChannel)) {
@@ -366,7 +381,7 @@ function onRequest(subject) {
   }
   const window = channel.browserElement?.documentGlobal;
   const page = pages.get(window);
-  if (!window || !page?.filters) {
+  if (!window || !page?.filters || isExtensions(subject.loadInfo)) {
     return;
   }
   // An address the app itself loads was decided before: it leaves at once,
@@ -387,7 +402,9 @@ function onRequest(subject) {
       return;
     }
   }
-  channel.suspend("Tara");
+  // On the request itself, not on the wrapper: extensions share that one, and
+  // whoever resumes it first would let the request go before the other's answer.
+  subject.suspend();
   dispatcherOf(window)
     .sendRequestForResult("Tara:Request", {
       // The lists speak of a web socket's address as they do of any other.
@@ -400,22 +417,21 @@ function onRequest(subject) {
         // Before it goes on, or the request would still leave.
         try {
           if (answer === "block") {
-            channel.cancel(
-              Cr.NS_ERROR_ABORT,
-              Ci.nsILoadInfo.BLOCKING_REASON_EXTENSION_WEBREQUEST
-            );
+            subject.loadInfo.requestBlockingReason =
+              Ci.nsILoadInfo.BLOCKING_REASON_EXTENSION_WEBREQUEST;
+            subject.cancel(Cr.NS_ERROR_ABORT);
           } else if (answer?.startsWith("stand-in ")) {
-            channel.channel.transparentRedirectTo(
+            subject.transparentRedirectTo(
               Services.io.newURI(answer.slice("stand-in ".length))
             );
           } else if (answer) {
-            channel.redirectTo(Services.io.newURI(answer));
+            subject.redirectTo(Services.io.newURI(answer));
           }
         } finally {
-          channel.resume();
+          subject.resume();
         }
       },
-      () => channel.resume()
+      () => subject.resume()
     )
     .catch(e => console.error("Tara: request", e));
 }

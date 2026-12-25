@@ -40,6 +40,7 @@ import de.kjell.zencompanion.data.SitePermissionStore
 import de.kjell.zencompanion.data.certificateFingerprint
 import de.kjell.zencompanion.data.documentLoadedUnderCertificateException
 import de.kjell.zencompanion.engine.Engine
+import de.kjell.zencompanion.engine.Extensions
 import de.kjell.zencompanion.engine.PageClient
 import de.kjell.zencompanion.engine.PageNavigation
 import de.kjell.zencompanion.engine.PagePermissions
@@ -1029,7 +1030,7 @@ internal fun MiniBrowserPageView(
                 setGround(ground)
                 setDesktopSite(desktopSite)
                 onPageViewCreated(this)
-                val loadTarget = formatBrowserInput(initialUrl ?: "")
+                val loadTarget = initialUrl?.takeIf(Extensions::isExtensionPage) ?: formatBrowserInput(initialUrl ?: "")
                 if (popup != null) {
                     open(popup)
                 } else {
@@ -1466,9 +1467,14 @@ private const val SCROLL_BINDING_SCRIPT = """
 """
 
 internal fun addressDisplay(url: String): String {
+    // An extension's own page has no host anyone could read.
+    if (Extensions.isExtensionPage(url)) return Extensions.nameAt(url) ?: EXTENSION_PAGE
     val host = runCatching { Uri.parse(url).host?.removePrefix("www.") }.getOrNull()
     return if (!host.isNullOrEmpty()) host else url
 }
+
+/** What the bar shows for an extension's page while its name is not known. */
+private const val EXTENSION_PAGE = "Extension"
 
 /**
  * The cookie banner script added to every document. Swapped whenever the
