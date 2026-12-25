@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.kjell.zencompanion.R
@@ -125,7 +126,12 @@ internal fun ConnectBrowserButton(
             DropdownMenu(
                 expanded = open,
                 onDismissRequest = { open = false },
+                offset = DpOffset(0.dp, 6.dp),
                 shape = RoundedCornerShape(20.dp),
+                // In the dark it opens on a page of the menu's own tone: a step lighter.
+                containerColor = MaterialTheme.colorScheme.run {
+                    if (zen.isDark) surfaceContainerHighest else surfaceContainer
+                },
             ) {
                 Text(
                     text = others,
