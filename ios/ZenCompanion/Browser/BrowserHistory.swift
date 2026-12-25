@@ -31,7 +31,7 @@ struct BrowserVisit: Codable, Equatable, Identifiable {
 /// The pages opened in the browser, on this phone only: it never enters Zen's
 /// data and stays out of device backups. It is the phone's, not the account's,
 /// so signing out keeps it; entries go one at a time from the history list, or
-/// by period with the archive's bin.
+/// by period with the bin above it.
 ///
 /// Android port: `BrowserHistory` in `data/BrowserHistory.kt`.
 @MainActor

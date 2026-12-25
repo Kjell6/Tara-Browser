@@ -20,6 +20,8 @@ struct CookieAges {
     /// Nil until the first update: the cookies found by the very first one
     /// were there before anybody wrote down when, so they count as old.
     private var record: Record?
+    /// The last write failed: the next save tries again, changed or not.
+    private var isUnsaved = false
 
     /// Without a file the record lasts as long as the value.
     init(fileURL: URL?) {
@@ -68,9 +70,10 @@ struct CookieAges {
     }
 
     private mutating func save(_ updated: Record) {
-        guard updated != record else { return }
+        guard updated != record || isUnsaved else { return }
         record = updated
         guard let fileURL else { return }
+        isUnsaved = true
         do {
             try FileManager.default.createDirectory(
                 at: fileURL.deletingLastPathComponent(),
@@ -78,6 +81,7 @@ struct CookieAges {
             )
             try JSONEncoder().encode(updated)
                 .write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            isUnsaved = false
             var values = URLResourceValues()
             values.isExcludedFromBackup = true
             var url = fileURL

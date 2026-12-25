@@ -3,7 +3,7 @@ import XCTest
 
 @testable import ZenCompanion
 
-/// The archive's bin: where each period starts, and that a clearing takes what
+/// The history's bin: where each period starts, and that a clearing takes what
 /// came in within it and nothing older, also after a restart.
 @MainActor
 final class ClearBrowsingDataTests: XCTestCase {
@@ -148,6 +148,19 @@ final class ClearBrowsingDataTests: XCTestCase {
         XCTAssertEqual(try file.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
     }
 
+    func testAFailedWriteIsMadeUpForByTheNextSave() throws {
+        let file = makeFile("ages.json")
+        let folder = file.deletingLastPathComponent()
+        // A file where the folder belongs: nothing can be written.
+        try Data().write(to: folder)
+        var ages = CookieAges(fileURL: file)
+        ages.update(with: [try cookie("login")])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        try FileManager.default.removeItem(at: folder)
+        ages.update(with: [try cookie("login")])
+        XCTAssertTrue(try String(contentsOf: file, encoding: .utf8).contains("login"))
+    }
+
     // MARK: - Clearing the store
 
     func testOlderCookiesStayAndNewOnesGoAlsoAfterARestart() async throws {
@@ -219,15 +232,17 @@ final class ClearBrowsingDataTests: XCTestCase {
         let since = now.addingTimeInterval(-60)
         let web = StoragePage(store: store)
         for host in ["www.known.example", "app.fresh.example", "signedin.example", "unvisited.example"] {
-            await web.write(on: host)
+            try await web.write(on: host)
         }
+        var left = await web.sites()
+        XCTAssertEqual(left, ["fresh.example", "known.example", "signedin.example", "unvisited.example"])
 
         await session.clear(since: since, firstVisits: [
             "known.example": since.addingTimeInterval(-60),
             "app.fresh.example": now,
             "signedin.example": now,
         ])
-        var left = await web.sites()
+        left = await web.sites()
         XCTAssertEqual(left, ["known.example", "signedin.example", "unvisited.example"])
 
         // The history that knew the old site went with the first clearing; a
@@ -239,6 +254,27 @@ final class ClearBrowsingDataTests: XCTestCase {
         await session.clear(since: since.addingTimeInterval(-3_600), firstVisits: [:])
         left = await web.sites()
         XCTAssertFalse(left.contains("known.example"))
+    }
+
+    func testStorageAnOlderCookieKeptGoesOnceAPeriodCoversBoth() async throws {
+        let store = WKWebsiteDataStore.nonPersistent()
+        let session = BrowserSessionCookies(store: store, vault: MemoryVault())
+        await session.restore()
+        let web = StoragePage(store: store)
+        try await web.write(on: "site.example")
+        await store.httpCookieStore.setCookie(try cookie("login"))
+        await session.checkpointNow()
+
+        // The cookie is older than this period, the visit is not.
+        let visit = Date().addingTimeInterval(20)
+        await session.clear(since: Date().addingTimeInterval(10), firstVisits: ["site.example": visit])
+        var left = await web.sites()
+        XCTAssertEqual(left, ["site.example"])
+
+        // Its history is gone by now, its date is not.
+        await session.clear(since: Date().addingTimeInterval(-60), firstVisits: [:])
+        left = await web.sites()
+        XCTAssertEqual(left, [])
     }
 }
 
@@ -256,12 +292,12 @@ private final class StoragePage: NSObject, WKNavigationDelegate {
         view.navigationDelegate = self
     }
 
-    func write(on host: String) async {
+    func write(on host: String) async throws {
         await withCheckedContinuation { continuation in
             loaded = continuation
             view.loadHTMLString("<p>", baseURL: URL(string: "https://\(host)/"))
         }
-        _ = try? await view.evaluateJavaScript("localStorage.setItem('key', 'value'); 1")
+        _ = try await view.evaluateJavaScript("localStorage.setItem('key', 'value'); 1")
     }
 
     func sites() async -> [String] {

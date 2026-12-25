@@ -386,11 +386,12 @@ final class BrowserSessionCookies: NSObject, WKHTTPCookieStoreObserver {
             for record in await store.dataRecords(ofTypes: storage) {
                 let site = record.displayName.lowercased()
                 if let known = ages.firstVisit(ofSite: site) { sites[site] = min(sites[site] ?? known, known) }
-                guard let first = sites[site] else { continue }
-                if first < since {
-                    staying[site] = first
-                } else if !signedIn.contains(site) {
+                // Nothing tells when an unknown one began: it counts as old.
+                let first = sites[site] ?? .distantPast
+                if first >= since, !signedIn.contains(site) {
                     gone.append(record)
+                } else {
+                    staying[site] = first
                 }
             }
             ages.rememberSites(staying)

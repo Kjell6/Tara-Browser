@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// How far back the archive's bin goes.
+/// How far back the history's bin goes.
 ///
 /// Android port: `ClearPeriod` in `ui/sheets/ClearDataButton.kt`.
 enum ClearPeriod: CaseIterable, Identifiable {
@@ -56,7 +56,7 @@ enum BrowserWebsiteData {
     }
 }
 
-/// The archive's bin: a menu of periods, each cleared by the tap on it. Older
+/// The history's bin, in the warning colour: a menu of periods, each cleared by the tap on it. Older
 /// sign-ins survive every period but the last, so only that one asks first.
 struct ClearDataButton: View {
     @State private var confirmsAll = false
@@ -75,6 +75,7 @@ struct ClearDataButton: View {
         } label: {
             Image(systemName: "trash")
                 .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(.red)
         }
         .accessibilityLabel(Text("clear_data.title"))
         .alert("clear_data.all.title", isPresented: $confirmsAll) {
