@@ -91,11 +91,14 @@ const attributesOf = ({ contextId, inPrivate }) => ({
 async function clearOutsidePrivateMode({ contextIds }) {
   for (const contextId of contextIds || []) {
     const jar = { geckoViewSessionContextId: contextId, privateBrowsingId: 0 };
-    await new Promise(resolve =>
+    const failed = await new Promise(resolve =>
       Services.clearData.deleteDataFromOriginAttributesPattern(jar, {
         onDataDeleted: resolve,
       })
     );
+    if (failed) {
+      throw new Error(`Not all of a jar went: ${failed}`);
+    }
     // As the engine does for a whole jar, around its bug 1537882.
     Services.qms.clearStoragesForOriginAttributesPattern(JSON.stringify(jar));
   }

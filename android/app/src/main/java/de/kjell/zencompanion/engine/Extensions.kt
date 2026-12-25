@@ -184,7 +184,7 @@ interface ExtensionTabs {
 
     fun hasPrivatePages(): Boolean
 
-    /** The jars of all private tabs, sleeping ones too. */
+    /** The jars of all private tabs, sleeping ones too, and of a private preview. */
     fun privateJars(): Set<String>
 
     /** Whether [page] belongs to a private tab, so that [renewPrivatePages] replaces it. */
@@ -597,6 +597,8 @@ object Extensions {
             val isNew = _installed.value.orEmpty().none { it.id == extension.id }
             needsApproval(extension.id, false)
             refresh()
+            // An update that took longer than the app waited for it.
+            if (_updates.value[extension.id] == ExtensionUpdate.FAILED) report(extension.id, ExtensionUpdate.UPDATED)
             if (!isNew) return
             scope.launch {
                 // Its settings are one tap away from the news, so the list has to know it by then.
