@@ -48,7 +48,9 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.withResumed
+import androidx.lifecycle.lifecycleScope
 import de.kjell.zencompanion.review.PlayInAppReview
+import de.kjell.zencompanion.supporter.SupporterStore
 import de.kjell.zencompanion.sync.ZenSpaces
 import de.kjell.zencompanion.ui.AppViewModel
 import de.kjell.zencompanion.ui.browser.AppOffer
@@ -210,6 +212,9 @@ class MainActivity : FragmentActivity() {
         // A playback service the system refused to start in the background
         // gets its second chance now that the app is in front.
         BackgroundPlayback.appResumed()
+        // A pending tip approved while the app was in the background, or a
+        // tip found after launching offline, is picked up on coming back.
+        SupporterStore.shared(this).refreshOnResume(lifecycleScope)
     }
 
     /**

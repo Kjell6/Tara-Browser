@@ -75,6 +75,7 @@ import de.kjell.zencompanion.data.LaunchDestination
 import de.kjell.zencompanion.data.SaveKind
 import de.kjell.zencompanion.data.SearchEngine
 import de.kjell.zencompanion.data.SearchEngineValidation
+import de.kjell.zencompanion.supporter.SupporterStore
 import de.kjell.zencompanion.sync.ZenSpaces
 import de.kjell.zencompanion.ui.PreferencesState
 import de.kjell.zencompanion.ui.theme.LocalZenColors
@@ -376,6 +377,17 @@ fun SettingsSheet(
                 }
                 return@ZenSheet
             }
+            SettingsPage.SUPPORT -> {
+                SettingsSubpage(
+                    scrollState = scrollStates.getValue(page),
+                    title = stringResource(R.string.settings_support_section),
+                    onBack = { page = page.parent },
+                    onDone = onDone,
+                ) {
+                    SupporterBody(store = SupporterStore.shared(LocalContext.current))
+                }
+                return@ZenSheet
+            }
         }
 
         Column(Modifier.settingsSheetPage()) {
@@ -429,6 +441,8 @@ fun SettingsSheet(
                 onOpenPrivacy = { page = SettingsPage.PRIVACY },
                 onOpenGlobal = { page = SettingsPage.GLOBAL },
             )
+
+            SettingsSupportSection(onOpenSupport = { page = SettingsPage.SUPPORT })
 
             SettingsFeedbackSection()
 
@@ -881,7 +895,7 @@ private fun SettingsLaunchDestinationRow(
 
 /** Which screen the sheet shows; [parent] is where Back leads. */
 private enum class SettingsPage {
-    MAIN, SEARCH, ESSENTIALS, BOOKMARKS, TABS, GLOBAL, PRIVACY, REGIONAL_FILTERS, ADD_ENGINE, ZEN_SYNC, LICENSES,
+    MAIN, SEARCH, ESSENTIALS, BOOKMARKS, TABS, GLOBAL, PRIVACY, REGIONAL_FILTERS, ADD_ENGINE, ZEN_SYNC, LICENSES, SUPPORT,
 
     /** The Essentials page opened from Zen Sync. */
     ZEN_ESSENTIALS;

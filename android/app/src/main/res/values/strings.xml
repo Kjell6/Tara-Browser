@@ -248,6 +248,38 @@
     <string name="settings_sign_out_dialog_message">Are you sure you want to sign out of your Mozilla account?</string>
     <string name="settings_sign_out_confirm">Sign out</string>
 
+    <!-- Support: one-time tips that unlock the supporter app icons. -->
+    <string name="settings_support_section">Support</string>
+    <string name="settings_support">Support Tara Browser</string>
+    <string name="settings_support_subtitle">Tips and supporter app icons</string>
+    <string name="supporter_title">Support Tara Browser</string>
+    <string name="supporter_thanks_title">Thank you!</string>
+    <string name="supporter_detail">A tip unlocks no features, but it helps me keep developing Tara Browser. As a thank-you, everyone who tips, whatever the amount, gets these extra app icons.</string>
+    <string name="supporter_detail_thanks">Your support really means a lot. The extra app icons are yours now.</string>
+    <string name="supporter_icon_classic">Classic</string>
+    <string name="supporter_icon_halftone">Halftone</string>
+    <string name="supporter_icon_plain">Plain</string>
+    <string name="supporter_icon_ascii">ASCII</string>
+    <string name="supporter_icon_embossed">Embossed</string>
+    <string name="supporter_icon_spray">Spray</string>
+    <string name="supporter_icon_fluted">Fluted Glass</string>
+    <string name="supporter_icon_glow">Glow</string>
+    <string name="supporter_icon_pixel">Pixel</string>
+    <string name="supporter_locked">Locked</string>
+    <string name="supporter_in_use">In Use</string>
+    <string name="supporter_use_icon">Use This Icon</string>
+    <string name="supporter_unavailable">Tips can\'t be loaded right now.</string>
+    <string name="supporter_try_again">Try Again</string>
+    <string name="supporter_awaiting_approval">Your tip is waiting for approval. The icons unlock once it\'s approved.</string>
+    <string name="supporter_no_subscription">No subscription, just a one-off tip.</string>
+    <string name="supporter_restore">Restore</string>
+    <string name="supporter_nothing_to_restore">No earlier tip was found on this Google account.</string>
+    <string name="supporter_given">Given</string>
+    <string name="supporter_icon_hint">Shows this icon in the middle.</string>
+    <string name="supporter_state_in_use">In use</string>
+    <string name="supporter_state_locked">Locked, unlocks with any tip</string>
+    <string name="supporter_state_unlocked">Unlocked</string>
+
     <string name="browser_search_placeholder">Search…</string>
     <string name="browser_pin_to_space">Pin Tab</string>
     <string name="browser_save_to_space">Save Tab</string>
