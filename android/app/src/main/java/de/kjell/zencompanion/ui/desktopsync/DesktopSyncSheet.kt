@@ -125,7 +125,11 @@ fun DesktopSyncSheet(
                 BrowserPicker(
                     onPick = {
                         when (it) {
-                            DesktopBrowser.ZEN -> onZen()
+                            DesktopBrowser.ZEN -> {
+                                // A folder chosen for Ardia before is given back.
+                                model.close()
+                                onZen()
+                            }
                             DesktopBrowser.ARDIA -> showsArdia = true
                         }
                     },

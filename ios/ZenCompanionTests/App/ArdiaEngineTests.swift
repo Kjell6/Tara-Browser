@@ -197,6 +197,22 @@ final class ArdiaEngineTests: XCTestCase {
         XCTAssertTrue(queue.queued().isEmpty)
     }
 
+    /// The screens show a queued tab at once, so it can be deleted before any
+    /// sync, and then it must not come back.
+    func testAQueuedTabCanBeDeletedBeforeTheNextSync() async throws {
+        let engine = engine()
+        _ = try await engine.join(account, folder: desktop.folder, deviceName: "Phone")
+        let queue = ArdiaStorage(uid: account.uid, in: storage)
+        try queue.enqueue(.addTab(
+            key: "new", url: "https://n.example/", title: "New", profile: "P1", folder: nil, normal: false
+        ))
+        let (_, replica) = try await engine.edit(account) { $0.deleteTab("new") }
+        XCTAssertEqual(urls(replica), ["https://a.example/"])
+        XCTAssertTrue(queue.queued().isEmpty)
+        _ = try await engine.sync(account, deviceName: "Phone")
+        XCTAssertEqual(urls(try desktop.read().replica), ["https://a.example/"])
+    }
+
     /// It shows up at the top of the Ardia Bookmarks page, not in a folder.
     func testBookmarkWithoutAFolderGoesIntoTheBar() async throws {
         let engine = engine()
@@ -245,6 +261,18 @@ final class ArdiaEngineTests: XCTestCase {
         } catch {
             XCTAssertEqual(storedFiles(), [])
         }
+    }
+
+    func testLaunchRemovesOnlyWhatASignOutLeftBehind() async throws {
+        let engine = engine()
+        let other = ArdiaAccount(uid: "other", entropy: entropy)
+        for account in [account, other] {
+            _ = try await engine.join(account, folder: desktop.folder, deviceName: "Phone")
+        }
+        ArdiaStorage(uid: other.uid, in: storage).markEnded()
+        await self.engine().clearLeftovers()
+        XCTAssertNotNil(try ArdiaStorage(uid: account.uid, in: storage).loadReplica())
+        XCTAssertNil(try ArdiaStorage(uid: other.uid, in: storage).loadReplica())
     }
 
     // MARK: The account

@@ -3,9 +3,11 @@ package de.kjell.zencompanion.sync.ardia
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.io.InputStream
 
 /** What can go wrong between this phone and an Ardia sync folder. */
 sealed class ArdiaSyncException : Exception() {
@@ -83,8 +85,20 @@ class DocumentDirectory private constructor(
     override fun read(file: String): ByteArray? = runCatching {
         if (fileIds == null) list()
         val id = fileIds?.get(file) ?: return null
-        context.contentResolver.openInputStream(uri(id))?.use { it.readBytes() }
+        context.contentResolver.openInputStream(uri(id))?.use(::readCapped)
     }.getOrNull()
+
+    /** Null for a file no sync would write: it could be too large for the memory. */
+    private fun readCapped(stream: InputStream): ByteArray? {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(64 shl 10)
+        while (true) {
+            val count = stream.read(buffer)
+            if (count < 0) return out.toByteArray()
+            if (out.size() + count > MOST_BYTES) return null
+            out.write(buffer, 0, count)
+        }
+    }
 
     override fun create(file: String, data: ByteArray) = guarded {
         val resolver = context.contentResolver
@@ -93,15 +107,23 @@ class DocumentDirectory private constructor(
         val draft = DocumentsContract.createDocument(resolver, uri(id), MIME, "$file$DRAFT") ?: throw IOException("not created")
         try {
             write(draft, data)
-            val renamed = runCatching { DocumentsContract.renameDocument(resolver, draft, file) }
-            if (renamed.isSuccess) return@guarded
+            // Null as well as an exception means it did not happen.
+            val renamed = runCatching { DocumentsContract.renameDocument(resolver, draft, file) }.getOrNull()
+            if (renamed != null) return@guarded
         } catch (error: Exception) {
             runCatching { DocumentsContract.deleteDocument(resolver, draft) }
             throw error
         }
         // This storage can't rename.
         runCatching { DocumentsContract.deleteDocument(resolver, draft) }
-        write(DocumentsContract.createDocument(resolver, uri(id), MIME, file) ?: throw IOException("not created"), data)
+        val created = DocumentsContract.createDocument(resolver, uri(id), MIME, file) ?: throw IOException("not created")
+        try {
+            write(created, data)
+        } catch (error: Exception) {
+            // Half a file under this name would pass for the finished one.
+            runCatching { DocumentsContract.deleteDocument(resolver, created) }
+            throw error
+        }
     }
 
     private fun write(document: Uri, data: ByteArray) {
@@ -128,6 +150,7 @@ class DocumentDirectory private constructor(
     companion object {
         private const val MIME = "application/octet-stream"
         private const val DRAFT = ".tmp"
+        private const val MOST_BYTES = 64 shl 20
 
         fun open(context: Context, tree: Uri): DocumentDirectory {
             val id = DocumentsContract.getTreeDocumentId(tree)

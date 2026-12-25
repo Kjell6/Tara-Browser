@@ -357,6 +357,7 @@ struct LiveSessionSigningOut: SessionSigningOut {
         ) {}
         if let account = AccountStore.load(), !account.isDemo {
             if let ardia = account.ardia {
+                ArdiaStorage(uid: ardia.uid).markEnded()
                 Task.detached(priority: .utility) { await ArdiaEngine.shared.leave(ardia) }
             } else {
                 let transport = AccountStore.transport

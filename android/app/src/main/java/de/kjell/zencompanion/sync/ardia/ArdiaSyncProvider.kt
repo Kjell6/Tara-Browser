@@ -29,6 +29,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** The sign-in as the Ardia engine needs it; null for any other browser. */
 val AccountStore.AccountSnapshot.ardia: ArdiaAccount?
@@ -66,6 +67,17 @@ object ArdiaSync {
     suspend fun leave(context: Context, account: ArdiaAccount) {
         engine(context).leave(account)?.let { giveBackAccess(context, Uri.parse(it)) }
     }
+
+    /** Before [leave], which may not get to finish. */
+    fun markEnded(context: Context, account: ArdiaAccount) =
+        ArdiaStorage(context.applicationContext.noBackupFilesDir, account.uid).markEnded()
+
+    /** Finishes at launch what a sign-out could not. */
+    fun clearLeftovers(context: Context) {
+        CoroutineScope(Dispatchers.IO).launch {
+            engine(context).clearLeftovers().forEach { giveBackAccess(context, Uri.parse(it)) }
+        }
+    }
 }
 
 /** Ardia, through its encrypted sync folder. Port of `ArdiaSyncProvider.swift`. */
@@ -75,13 +87,13 @@ class ArdiaSyncProvider(private val context: Context) : DesktopSyncProvider {
     private fun account(): ArdiaAccount = AccountStore.load(context)?.ardia ?: throw SyncError.NotSignedIn
 
     /** Shows what the local copy holds, unless the sign-in ended meanwhile. */
-    private fun publish(replica: ArdiaReplica, generation: Int): ZenSpaces.ZenSnapshot {
+    private suspend fun publish(replica: ArdiaReplica, generation: Int): ZenSpaces.ZenSnapshot = withContext(publishing) {
         if (!AccountStore.isCurrent(generation)) throw SyncError.NotSignedIn
         val view = ArdiaView(replica)
         val snapshot = view.snapshot(System.currentTimeMillis())
         SnapshotCache.cache(snapshot)
         BookmarksSyncService.publish(context, view.bookmarks(), generation)
-        return snapshot
+        snapshot
     }
 
     private suspend fun sync(): Pair<ArdiaReplica, ZenSpaces.ZenSnapshot> {
@@ -136,7 +148,10 @@ class ArdiaSyncProvider(private val context: Context) : DesktopSyncProvider {
     // MARK: Bookmarks
 
     /** The spaces refresh reads the same files; its tree is this one. */
-    override suspend fun fetchBookmarks(): List<BookmarkNode> = ArdiaView(sync().first).bookmarks()
+    override suspend fun fetchBookmarks(): List<BookmarkNode> {
+        val replica = sync().first
+        return withContext(Dispatchers.Default) { ArdiaView(replica).bookmarks() }
+    }
 
     override suspend fun addBookmark(url: String, title: String, parentId: String?): BookmarkSaveResult {
         val key = ArdiaKeys.newId()
@@ -163,17 +178,24 @@ class ArdiaSyncProvider(private val context: Context) : DesktopSyncProvider {
 
     // MARK: History
 
-    override suspend fun activity(): SyncedActivityService.Activity =
-        SyncedActivityService.Activity(
-            ArdiaView(sync().first).history(MOST_HISTORY).map {
-                SyncedActivityService.HistoryEntry(title = it.title, url = it.url, lastVisit = it.lastVisit)
-            },
-        )
+    override suspend fun activity(): SyncedActivityService.Activity {
+        val replica = sync().first
+        return withContext(Dispatchers.Default) {
+            SyncedActivityService.Activity(
+                ArdiaView(replica).history(MOST_HISTORY).map {
+                    SyncedActivityService.HistoryEntry(title = it.title, url = it.url, lastVisit = it.lastVisit)
+                },
+            )
+        }
+    }
 
     override val sendTab: SendTabProvider get() = ArdiaSendTabProvider(context)
 
     private companion object {
         const val MOST_HISTORY = 400
+
+        /** One at a time, so an older copy never lands on a newer one. */
+        val publishing = Dispatchers.IO.limitedParallelism(1)
     }
 }
 
@@ -233,7 +255,8 @@ class ArdiaSendTabProvider(private val context: Context) : SendTabProvider {
 
     override suspend fun drainInbox(sessionHash: String?): List<ReceivedTab> {
         val account = runCatching { account() }.getOrNull() ?: return emptyList()
-        if (sessionHash != null && sessionHash != account.uid) return emptyList()
+        // Taking a tab deletes its record, so only this account's own poll may.
+        if (sessionHash != account.uid) return emptyList()
         val (taken, _) = engine.edit(account) { editor ->
             ArdiaView(editor.replica).arrivals().onEach(editor::acknowledge)
         }

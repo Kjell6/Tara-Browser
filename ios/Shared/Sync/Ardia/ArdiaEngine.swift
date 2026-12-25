@@ -72,6 +72,24 @@ struct ArdiaStorage {
         try? FileManager.default.removeItem(at: directory)
     }
 
+    private static let endedMark = "ended"
+
+    /// Notes that the sign-in is over, for `removeEnded`: the files themselves
+    /// go only after the folder was told, and the app may be closed before.
+    func markEnded() {
+        guard FileManager.default.fileExists(atPath: directory.path) else { return }
+        try? Data().write(to: directory.appendingPathComponent(Self.endedMark))
+    }
+
+    static func removeEnded(in container: URL) {
+        let all = container.appendingPathComponent("ardia", isDirectory: true)
+        let folders = (try? FileManager.default.contentsOfDirectory(at: all, includingPropertiesForKeys: nil)) ?? []
+        for folder in folders
+        where FileManager.default.fileExists(atPath: folder.appendingPathComponent(endedMark).path) {
+            try? FileManager.default.removeItem(at: folder)
+        }
+    }
+
     /// Tab titles and addresses stay on this device and out of its backups.
     private func write(_ data: Data, to file: URL) throws {
         try FileManager.default.createDirectory(
@@ -216,6 +234,17 @@ actor ArdiaEngine {
         return listing.waiting
     }
 
+    /// The local copy with the share sheet's edits in it. They leave the queue
+    /// once the copy that holds them is on disk.
+    private func takingQueued(_ account: ArdiaAccount, _ storage: ArdiaStorage) throws -> ArdiaReplica {
+        let before = try replica(account, storage)
+        var replica = before
+        let queued = applyQueued(storage, to: &replica)
+        if replica != before { try keep(replica, account, storage) }
+        for file in queued { try? FileManager.default.removeItem(at: file) }
+        return replica
+    }
+
     private func applyQueued(_ storage: ArdiaStorage, to replica: inout ArdiaReplica) -> [URL] {
         storage.queued().map { file, edit in
             var editor = ArdiaEditor(replica: replica, now: now())
@@ -266,7 +295,9 @@ actor ArdiaEngine {
         _ change: @Sendable (inout ArdiaEditor) throws -> T
     ) throws -> (result: T, replica: ArdiaReplica) {
         let storage = try storage(account)
-        let before = try replica(account, storage)
+        // The screens already show what the share sheet saved, so an edit may
+        // be about just that.
+        let before = try takingQueued(account, storage)
         var editor = ArdiaEditor(replica: before, now: now())
         let result = try change(&editor)
         var replica = editor.replica
@@ -300,6 +331,12 @@ actor ArdiaEngine {
     /// so only the local files go.
     func abandon(_ account: ArdiaAccount) {
         forget(account)
+    }
+
+    /// At launch: what a sign-out left behind because the app was closed
+    /// before it was done.
+    func clearLeftovers() {
+        ArdiaStorage.removeEnded(in: container)
     }
 
     private func forget(_ account: ArdiaAccount) {

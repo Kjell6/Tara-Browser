@@ -14,6 +14,7 @@ import de.kjell.zencompanion.sync.ardia.ArdiaPhrase
 import de.kjell.zencompanion.sync.ardia.ArdiaPhraseException
 import de.kjell.zencompanion.sync.ardia.ArdiaReplica
 import de.kjell.zencompanion.sync.ardia.ArdiaSyncException
+import de.kjell.zencompanion.sync.ardia.ArdiaStorage
 import de.kjell.zencompanion.sync.ardia.ArdiaView
 import de.kjell.zencompanion.sync.ardia.FileDirectory
 import de.kjell.zencompanion.sync.ardia.ardia
@@ -266,6 +267,19 @@ class ArdiaEngineTests {
         assertEquals(listOf("mac"), desktop.read().replica.scopes.getValue("app").live("dev:").keys.toList())
         assertTrue(storage.walk().none { it.isFile })
         assertFails<SyncError.NotSignedIn> { engine.sync(account, "Phone") }
+    }
+
+    @Test
+    fun launchRemovesOnlyWhatASignOutLeftBehind() = runBlocking {
+        val engine = engine()
+        val other = ArdiaAccount("other", entropy)
+        for (each in listOf(account, other)) engine.join(each, desktop.folder.path, "Phone")
+        ArdiaStorage(storage, other.uid).markEnded()
+        assertEquals("the folder is still in use", emptyList<String>(), engine().clearLeftovers())
+        assertNotNull(ArdiaStorage(storage, account.uid).loadReplica())
+        assertNull(ArdiaStorage(storage, other.uid).loadReplica())
+        ArdiaStorage(storage, account.uid).markEnded()
+        assertEquals(listOf(desktop.folder.path), engine().clearLeftovers())
     }
 
     // MARK: The account

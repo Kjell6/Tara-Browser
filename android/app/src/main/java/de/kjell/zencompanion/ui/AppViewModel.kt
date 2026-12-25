@@ -696,9 +696,10 @@ class AppViewModel(
         _launchPending.value = null
         _sessionNotice.value = null
         if (account != null) {
+            val ardia = account.ardia
+            if (ardia != null) ArdiaSync.markEnded(appContext, ardia)
             // Best effort, and not tied to this screen's lifetime.
             CoroutineScope(Dispatchers.IO).launch {
-                val ardia = account.ardia
                 runCatching {
                     if (ardia != null) ArdiaSync.leave(appContext, ardia) else revokeSession(account.sessionTokenHex)
                 }

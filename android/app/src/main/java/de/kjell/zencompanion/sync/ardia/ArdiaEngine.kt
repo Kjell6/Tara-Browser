@@ -37,6 +37,29 @@ class ArdiaStorage(root: File, uid: String) {
         directory.deleteRecursively()
     }
 
+    /**
+     * Notes that the sign-in is over, for [removeEnded]: the files themselves
+     * go only after the folder was told, and the app may be closed before.
+     */
+    fun markEnded() {
+        if (directory.exists()) runCatching { File(directory, ENDED).createNewFile() }
+    }
+
+    companion object {
+        private const val ENDED = "ended"
+
+        /** Returns the addresses of the folders no other sign-in uses. */
+        fun removeEnded(root: File): List<String> =
+            File(root, "ardia").listFiles().orEmpty().filter { File(it, ENDED).exists() }.mapNotNull {
+                val storage = ArdiaStorage(root, it.name)
+                storage.folder().also { storage.removeAll() }
+            }.filterNot { isInUse(root, it) }
+
+        /** Whether a sign-in that is still here works on this folder. */
+        fun isInUse(root: File, folder: String): Boolean =
+            File(root, "ardia").listFiles().orEmpty().any { ArdiaStorage(root, it.name).folder() == folder }
+    }
+
     private fun write(text: String, file: File) {
         val temp = File(directory, "${file.name}.tmp")
         val isWritten = runCatching {
@@ -201,17 +224,23 @@ class ArdiaEngine(
     /**
      * Takes this phone off the desktop's device list, best effort, and deletes
      * everything the sign-in kept here. Returns the folder's address, so the
-     * caller can give its permission back.
+     * caller can give its permission back, unless a newer sign-in uses it.
      */
     suspend fun leave(account: ArdiaAccount): String? = alone {
         runCatching { editLocked(account) { it.retire() } }
         val folder = ArdiaStorage(root, account.uid).folder()
         forget(account)
-        folder
+        folder?.takeUnless { ArdiaStorage.isInUse(root, it) }
     }
 
     /** A join that did not become a sign-in: the desktop never saw this phone, so only the local files go. */
     suspend fun abandon(account: ArdiaAccount) = alone { forget(account) }
+
+    /**
+     * At launch: what a sign-out left behind because the app was closed before
+     * it was done. Returns the addresses of the folders.
+     */
+    suspend fun clearLeftovers(): List<String> = alone { ArdiaStorage.removeEnded(root) }
 
     private fun forget(account: ArdiaAccount) {
         ended += account.uid
