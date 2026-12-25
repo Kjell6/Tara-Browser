@@ -233,9 +233,8 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
         // colour, so the page keeps Safari's blue, readable on light and dark pages.
         webView.tintColor = .systemBlue
 
-        // No auto-insets and no scroll-view content inset: the page fills the
-        // web view exactly, and the chrome is reserved through
-        // `obscuredContentInsets` instead (see MiniBrowserWebView).
+        // No auto-insets: the page fills the web view exactly, and the web
+        // view itself reserves the chrome's space (see MiniBrowserWebView).
         webView.scrollView.contentInsetAdjustmentBehavior = .never
         webView.scrollView.contentInset = .zero
         webView.scrollView.automaticallyAdjustsScrollIndicatorInsets = false
@@ -907,7 +906,12 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// status bar the page runs under on iOS 26) puts that edge below zero
     /// in the scroll view's own offset.
     private static func pageScrollY(_ scrollView: UIScrollView) -> CGFloat {
-        scrollView.contentOffset.y + scrollView.adjustedContentInset.top
+        MiniBrowserBarScroll.pageScrollY(
+            offset: scrollView.contentOffset.y,
+            insets: scrollView.adjustedContentInset,
+            viewportHeight: scrollView.bounds.height,
+            contentHeight: scrollView.contentSize.height
+        )
     }
 
     private func updateBarVisibility(scrollY: CGFloat, viewport: CGFloat, contentHeight: CGFloat, isUserDriven: Bool) {
