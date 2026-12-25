@@ -2031,7 +2031,7 @@ private final class FakeHaptics: HapticsPlaying {
 }
 
 /// One tall page over HTTP on this machine, counting how often it is asked for.
-private final class LocalPageServer: @unchecked Sendable {
+final class LocalPageServer: @unchecked Sendable {
     private let listener: NWListener
     private let lock = NSLock()
     private var count = 0

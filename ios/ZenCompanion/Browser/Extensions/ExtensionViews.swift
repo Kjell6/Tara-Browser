@@ -479,7 +479,7 @@ struct ExtensionsSettingsPage: View {
     private var center: ExtensionCenter { .shared }
 
     var body: some View {
-        SettingsSubpage(title: "Extensions", scheme: scheme) {
+        SettingsSubpage(title: "Extensions (Experimental)", scheme: scheme) {
             if center.unsavedChanges {
                 Text("Extension changes couldn’t be saved and may be lost after restart. Check device storage and try again.")
             }
@@ -527,11 +527,6 @@ struct ExtensionsSettingsPage: View {
             }
             .buttonStyle(PressedButtonStyle())
             .groupedCard(scheme)
-
-            Text("Extension support is experimental.")
-                .zenFont(13, design: .rounded)
-                .foregroundStyle(Palette.ink(scheme).opacity(0.65))
-                .padding(.horizontal, 4)
         }
         .task { await center.start() }
     }

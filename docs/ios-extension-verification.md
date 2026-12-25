@@ -1,6 +1,6 @@
 # iOS extension verification
 
-Tested on December 25, 2026 using iOS and iPadOS 27 simulators. Results describe the listed versions. WebKit accepting a package and starting its background page does not certify every feature. In particular, no video playback, password vault or tracker-blocking effectiveness test was performed.
+Tested on December 25, 2026 using iOS and iPadOS 27 simulators. Results describe the listed versions. WebKit accepting a package and starting its background page does not certify every feature. In particular, video playback and password vaults were not tested. The network checks below cover four specific requests.
 
 ## Store and menu
 
@@ -43,7 +43,9 @@ A separate run installed three earlier signed Mozilla packages, then called the 
 
 ## Functional comparison
 
-Two request probes targeted Google’s advertising and analytics scripts. In an isolated WKWebView with Tara’s own blocking rules absent, fetch completed for both probes and the example.com control both with and without uBO Lite, Ghostery and AdGuard from each store. A successful fetch does not prove that the script ran. The probe did not demonstrate effective blocking. The comparison with a regular website data store was interrupted after Ghostery. No conclusion about real YouTube segment skipping, credential autofill, spelling correction or CDN substitution follows from startup alone.
+On December 26, both store builds of uBO Lite 2026.1223.54 stopped all four test connections on the iPadOS 27 simulator. A local page used fetch with omitted credentials in a regular WKWebView with persistent website and extension storage and no Tara filter lists. A local proxy recorded CONNECT attempts without forwarding traffic. Without an extension it saw pagead2.googlesyndication.com, www.google-analytics.com, adservice.google.com, ads.pubmatic.com and example.com. With either build it saw only example.com in four rounds, including after Tara reapplied its empty filter configuration. This checks network connections, not cosmetic filtering or physical devices.
+
+An earlier probe only checked whether fetch resolved. Both original script URLs have uBO Lite redirect rules for local replacements, so success alone cannot establish network access. The earlier Ghostery and AdGuard fetch results remain inconclusive. No conclusion about real YouTube segment skipping, credential autofill, spelling correction or CDN substitution follows from startup alone.
 
 Chrome Bitwarden started with scripting and notification errors. Chrome Privacy Badger started with a WebSocket match pattern error. Their Firefox builds required persistent backgrounds. Chrome Violentmonkey and LanguageTool did not report readiness within the test window. The Chrome download endpoint returned HTTP 204 for the tested ClearURLs and classic uBlock Origin IDs. Both Decentraleyes versions reported missing privacy and runtime APIs.
 

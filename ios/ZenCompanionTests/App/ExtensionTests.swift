@@ -7,6 +7,53 @@ import XCTest
 
 @MainActor
 final class ExtensionTests: XCTestCase {
+    @available(iOS 18.4, *)
+    func testExtensionBlockSurvivesSiteSettingsChange() async throws {
+        let center = makeCenter()
+        let archive = try file(zip([
+            "manifest.json": """
+            {"manifest_version":3,"name":"Block page","version":"1.0","description":"Probe",
+             "permissions":["declarativeNetRequest"],"host_permissions":["<all_urls>"],
+             "declarative_net_request":{"rule_resources":[{"id":"probe","enabled":true,"path":"rules.json"}]}}
+            """,
+            "rules.json": """
+            [{"id":1,"action":{"type":"block"},"condition":{"urlFilter":"/page","resourceTypes":["xmlhttprequest"]}}]
+            """
+        ]))
+        let candidate = try await center.candidate(for: darkReader, archive: archive)
+        try center.install(candidate)
+        let server = try LocalPageServer()
+        defer { server.stop() }
+        let url = try await server.start()
+        let configuration = WKWebViewConfiguration()
+        configuration.webExtensionController = center.controller
+        let view = WKWebView(frame: .zero, configuration: configuration)
+        view.load(URLRequest(url: url))
+        try await waitUntil(attempts: 600) { view.title == "Tall" }
+        func canFetch() async throws -> Bool {
+            let result = try await view.callAsyncJavaScript("""
+                try { return (await fetch('/page', {cache:'no-store'})).ok } catch { return false }
+                """, arguments: [:], in: nil, contentWorld: .page)
+            return try XCTUnwrap(result as? Bool)
+        }
+        // WebKit compiles the extension rules asynchronously.
+        for _ in 0..<50 {
+            if try await !canFetch() { break }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        let before = server.requests
+        let initial = try await canFetch()
+        XCTAssertFalse(initial)
+        ContentBlocker.shared.apply(BlockingConfiguration(ruleLists: []), to: configuration.userContentController)
+        let after = try await canFetch()
+        XCTAssertFalse(after)
+        XCTAssertEqual(server.requests, before)
+        try center.setOn(false, darkReader)
+        let disabled = try await canFetch()
+        XCTAssertTrue(disabled)
+        XCTAssertEqual(server.requests, before + 1)
+    }
+
     private let darkReader = "eimadpbcbfnmbkopoojfekhnkhdbieeh"
 
     func testRollbackKeepsOnlyOptionalAccessSharedByBothVersions() throws {
@@ -963,8 +1010,8 @@ final class ExtensionTests: XCTestCase {
         return webView.title
     }
 
-    private func waitUntil(_ condition: @escaping @MainActor () -> Bool) async throws {
-        for _ in 0..<100 {
+    private func waitUntil(attempts: Int = 100, _ condition: @escaping @MainActor () -> Bool) async throws {
+        for _ in 0..<attempts {
             if condition() { return }
             try await Task.sleep(for: .milliseconds(100))
         }
