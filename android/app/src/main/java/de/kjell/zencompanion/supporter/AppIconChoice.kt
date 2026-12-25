@@ -29,14 +29,14 @@ data class AppIconChoice(
 
         /** The extra icons, in carousel order. Must match the manifest aliases. */
         val extras: List<AppIconChoice> = listOf(
-            extra("halftone", R.string.supporter_icon_halftone, "LauncherHalftone"),
-            extra("plain", R.string.supporter_icon_plain, "LauncherPlain"),
-            extra("ascii", R.string.supporter_icon_ascii, "LauncherASCII"),
-            extra("embossed", R.string.supporter_icon_embossed, "LauncherEmbossed"),
-            extra("spray", R.string.supporter_icon_spray, "LauncherSpray"),
-            extra("fluted", R.string.supporter_icon_fluted, "LauncherFluted"),
-            extra("glow", R.string.supporter_icon_glow, "LauncherGlow"),
-            extra("pixel", R.string.supporter_icon_pixel, "LauncherPixel"),
+            extra("halftone", R.string.supporter_icon_halftone, R.drawable.icon_preview_halftone, "LauncherHalftone"),
+            extra("plain", R.string.supporter_icon_plain, R.drawable.icon_preview_plain, "LauncherPlain"),
+            extra("ascii", R.string.supporter_icon_ascii, R.drawable.icon_preview_ascii, "LauncherASCII"),
+            extra("embossed", R.string.supporter_icon_embossed, R.drawable.icon_preview_embossed, "LauncherEmbossed"),
+            extra("spray", R.string.supporter_icon_spray, R.drawable.icon_preview_spray, "LauncherSpray"),
+            extra("fluted", R.string.supporter_icon_fluted, R.drawable.icon_preview_fluted, "LauncherFluted"),
+            extra("glow", R.string.supporter_icon_glow, R.drawable.icon_preview_glow, "LauncherGlow"),
+            extra("pixel", R.string.supporter_icon_pixel, R.drawable.icon_preview_pixel, "LauncherPixel"),
         )
 
         /** What the carousel shows, in order. */
@@ -44,21 +44,16 @@ data class AppIconChoice(
 
         fun byId(id: String?): AppIconChoice? = all.firstOrNull { it.id == id }
 
-        private fun extra(id: String, @StringRes title: Int, alias: String) =
-            AppIconChoice(
-                id = id,
-                title = title,
-                alias = alias,
-                preview = when (id) {
-                    "halftone" -> R.drawable.icon_preview_halftone
-                    "plain" -> R.drawable.icon_preview_plain
-                    "ascii" -> R.drawable.icon_preview_ascii
-                    "embossed" -> R.drawable.icon_preview_embossed
-                    "spray" -> R.drawable.icon_preview_spray
-                    "fluted" -> R.drawable.icon_preview_fluted
-                    "glow" -> R.drawable.icon_preview_glow
-                    else -> R.drawable.icon_preview_pixel
-                },
-            )
+        private fun extra(
+            id: String,
+            @StringRes title: Int,
+            @DrawableRes preview: Int,
+            alias: String,
+        ) = AppIconChoice(
+            id = id,
+            title = title,
+            alias = alias,
+            preview = preview,
+        )
     }
 }

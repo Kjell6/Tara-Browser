@@ -6,12 +6,38 @@ debug build shows the stand-in price tiles and a release build shows "Tips can't
 be loaded right now." – the real purchase, acknowledgement, pending-payment and
 restore paths can only be tested after this setup.
 
-## 1. Create the six one-time products
+## 1. Prerequisites before products can be created
 
-In Play Console, select the Tara Browser app (`de.kjell.zencompanion`) and go to
-**Monetize with Play → Products → One-time products → Create product**.
+Google's current setup guide for Play Billing requires both of these before the
+one-time products page can be used for selling:
 
-Create one product per row, exactly with these IDs, titles and prices:
+1. **Payments profile.** A payments profile must be set up in the Google Payments
+   Center and linked to the Play developer account (Play Console → payments
+   settings; create it if the account has none yet). Google requires it to sell
+   in-app purchases.
+2. **An uploaded build that contains the Billing Library.** Google's guide
+   ("Enable billing-related features in the Google Play Console") says you must
+   publish a version of the app with the Google Play Billing Library to any
+   track — the internal test track is enough — before Play Console enables the
+   billing features such as configuring products. This branch adds the library
+   (`com.android.vending.BILLING` comes from its manifest) and the Support
+   screen, so the shipped 2.1.1 has neither. **Order: build the signed AAB from
+   this branch with a version code higher than anything already on Play
+   (versionName/versionCode are maintainer-only), publish it to internal
+   testing first, then create the products below.** Nothing in this branch
+   uploads or publishes anything.
+
+Sources: [getting ready](https://developer.android.com/google/play/billing/getting-ready)
+and [link a payments profile](https://support.google.com/googleplay/android-developer/answer/3092739).
+
+## 2. Create the six one-time products
+
+Once the billing-enabled build is on a track and the payments profile is
+linked, select the Tara Browser app (`de.kjell.zencompanion`) in Play Console and
+go to **Monetize with Play → Products → One-time products → Create one-time
+product**.
+
+Create one product per row, exactly with these IDs, names and prices:
 
 | Product ID | Title | Price (EUR) | Description |
 |---|---|---|---|
@@ -39,7 +65,7 @@ Rules that matter:
 - The six products use the same IDs as on iOS; they are separate store products
   on Play.
 
-## 2. Add license testers
+## 3. Add license testers
 
 In Play Console go to **Manage account → Play apps settings → Monetization
 settings → License testing** and add the Google account used on the test device
@@ -64,26 +90,39 @@ purchase after **3 minutes** if the app does not acknowledge it. A production
 purchase has 3 days. This makes acknowledgement easy to verify in Play Console
 Orders.
 
-## 3. Test track (for the release-like check)
+## 4. Test track and the existing emulators
 
 1. Build the signed bundle (`cd android && ./gradlew bundleRelease`; needs
-   `android/keystore.properties`).
+   `android/keystore.properties`) with a version code above the latest Play
+   release (`docs/release.md`; version bumps are maintainer-only).
 2. Play Console → **Test and release → Testing → Internal testing**. Create an
    internal test release, upload the AAB, review and roll it out. Add the
    license tester email list under **Testers**, save and copy the opt-in link.
-   The first internal release can take a little while to appear.
+   The first internal release can take a little while to appear. This upload is
+   also the prerequisite that enables product configuration (section 1).
 3. On the test device, open the opt-in link with the license tester Google
    account, install Tara Browser from the Play Store link, and keep that same
    account signed in to the Play Store app. Play uses the account that
    downloaded the app (if several accounts are present), so check the account
    in the purchase dialog.
-4. For the quick debug-build check, sideload
-   `android/app/build/outputs/apk/debug/app-debug.apk` on a device signed in to
-   the Play Store as a license tester instead. After creating/activating
-   products, if they do not appear yet, close/reopen the app or clear the Play
-   Store cache; activation can take a moment to reach the device.
+4. **Using an emulator instead of a phone:** one of the existing AVDs already
+   has the Play Store: **Galaxy_S25_API_34** (`google_apis_playstore` image,
+   `PlayStore.enabled=true`). It can run the real Play purchase flow with a
+   license tester account signed in to the Play Store — no phone and no new AVD
+   needed. `PB_Test_Pixel8` has `PlayStore.enabled=no`, so it is fine for UI
+   checks but not for purchases. Install the internal test build from the Play
+   Store on the emulator (same license tester account), or sideload the debug
+   APK with the license tester account signed in for the quicker local check.
+   Emulator purchases use Play's test cards (no charge); real-money payment
+   methods are not available there.
+5. For the quick debug-build check, sideload
+   `android/app/build/outputs/apk/debug/app-debug.apk` on a device or the
+   Galaxy emulator signed in to the Play Store as a license tester instead.
+   After creating/activating products, if they do not appear yet, close/reopen
+   the app or clear the Play Store cache; activation can take a moment to reach
+   the device.
 
-## 4. Manual test script
+## 5. Manual test script
 
 Open **Settings → Support Tara Browser** on a build with the real products
 loaded. The six tiles must show the Play names and localized prices (no
