@@ -318,7 +318,6 @@
     <string name="kept_close_page">Close tab</string>
     <string name="kept_current_page">Current page</string>
     <string name="browser_copy_link">Copy Link</string>
-    <string name="browser_copied">Copied</string>
     <string name="browser_reader">Reader</string>
     <string name="browser_reader_unavailable">No article found on this page.</string>
     <string name="browser_scheme_unavailable">No app can open this link.</string>
