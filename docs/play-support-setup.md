@@ -1,45 +1,33 @@
 # Play Store setup for the Support tips (Android)
 
+**Status, 26 December 2026:** the payments profile is linked, version code 19
+is on the internal test track (nowhere else), and the six products below exist
+and are active. Still open: a real test purchase (sections 3 to 5).
+
 Everything here happens in Google Play Console, and only after the maintainer's
-go. The app never creates, uploads or publishes products. Until the six products exist and are active, a
-debug build shows the stand-in price tiles and a release build shows "Tips can't
-be loaded right now." – the real purchase, acknowledgement, pending-payment and
-restore paths can only be tested after this setup.
+go. The app never creates, uploads or publishes products. Without active
+products a debug build shows the stand-in price tiles and a release build shows
+"Tips can't be loaded right now."
 
-## 1. Prerequisites before products can be created
+## 1. Prerequisites (done)
 
-Google requires both of these before products can be set up. Checked on 25
-December 2026: the one-time products page is locked with "set up a Google
-Payments merchant account", and no payments profile exists yet.
-
-1. **Payments profile.** A payments profile must be set up in the Google Payments
-   Center and linked to the Play developer account (Play Console → Manage
-   account → Payments profile). Only the maintainer does this. **It can be
-   linked only once and never changed or unlinked**, so pick the right profile.
-2. **An uploaded build that contains the Billing Library.** Google's guide
-   ("Enable billing-related features in the Google Play Console") says you must
-   publish a version of the app with the Google Play Billing Library to any
-   track, "including the internal test track", before Play Console enables the
-   billing features such as configuring products. This branch adds the library
-   (`com.android.vending.BILLING` comes from its manifest) and the Support
-   screen, so the shipped 2.1.1 has neither. **Order: build the signed AAB from
-   this branch with a version code higher than anything already on Play
-   (18 is the last one in `docs/release.md`, so at least 19; the next production
-   release then needs a higher one again), publish it to internal
-   testing first, then create the products below.** Nothing in this branch
-   uploads or publishes anything.
+1. **Payments profile.** Linked to the Play developer account by the
+   maintainer. It can be linked only once and never changed or unlinked.
+2. **An uploaded build that contains the Billing Library.** Version code 19
+   (2.1.1, this branch) was published to internal testing for this. **The number
+   is used up, so the next production release needs at least 20.**
 
 Sources: [getting ready](https://developer.android.com/google/play/billing/getting-ready)
 and [link a payments profile](https://support.google.com/googleplay/android-developer/answer/3092739).
 
-## 2. Create the six one-time products
+## 2. The six one-time products (created and active)
 
-Once the billing-enabled build is on a track and the payments profile is
-linked, select the Tara Browser app (`de.kjell.zencompanion`) in Play Console and
+How they were created, in case one has to be added: select the Tara Browser app (`de.kjell.zencompanion`) in Play Console and
 go to **Monetize with Play → Products → One-time products → Create one-time
 product**.
 
-Create one product per row, exactly with these IDs, names and prices:
+One product per row, exactly with these IDs, names and prices, purchase option
+ID `buy`, type "Buy":
 
 | Product ID | Title | Price (EUR) | Description |
 |---|---|---|---|
@@ -56,10 +44,12 @@ Rules that matter:
   after creation and must not start with `android.test`.
 - Leave **Multi-quantity** off. The app shows one tip at a time and treats every
   tip as owned for good; it never consumes a purchase.
-- Set the price in the account's base currency to the EUR amount in the table
-  and let Play fill or edit the other countries. The app displays the
-  localized formatted price Play returns (`ProductDetails`), not a hard-coded
-  amount.
+- The table shows what a buyer in Germany pays, including VAT. Play's bulk price
+  dialog adds the tax on top of the amount entered (1.99 became 2.39 €), so
+  enter the net amounts: 1.67, 3.35, 5.87, 12.60, 25.20 and 42.01. Play converts
+  and rounds the other countries itself, so some differ slightly (Italy 4.09 €
+  for the second tip, the US $1.79 to $44.99). The app displays the formatted
+  price Play returns (`ProductDetails`), not a hard-coded amount.
 - Save and then **Activate** each product. Only active products can be queried
   and bought, and their names and formatted prices come from Play Console, not
   from the app (`TipProducts.defaultName` is only a fallback for an empty name,
