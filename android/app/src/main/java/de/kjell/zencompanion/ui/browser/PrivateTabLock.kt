@@ -126,8 +126,8 @@ object PrivateTabLock {
 
     /**
      * The tab switcher, or the app leaving. A prompt that paused the app is
-     * not leaving; `left` is the app really gone from the screen, which
-     * locks even while a prompt is up.
+     * not leaving; `left` is the page or the app really gone from the screen,
+     * which locks even while a prompt is up.
      */
     fun lock(left: Boolean = false) {
         val current = _state.value

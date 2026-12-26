@@ -1968,8 +1968,10 @@ private fun BrowserPageScreen(
             }
         }
     }
+    // On its way to its card the cover is a picture, not a button.
+    val canUnlock by rememberUpdatedState(pageVisible)
     val unlockPage: () -> Unit = {
-        context.fragmentActivity()?.let { activity ->
+        context.fragmentActivity()?.takeIf { canUnlock }?.let { activity ->
             scope.launch { unlockFront(activity, pages, session) }
         }
     }
@@ -1980,7 +1982,7 @@ private fun BrowserPageScreen(
             scope.launch {
                 // Coming to the front calls off any prompt, so this one waits.
                 repeat(2) { withFrameNanos { } }
-                unlockFront(activity, pages, target)
+                if (canUnlock) unlockFront(activity, pages, target)
             }
         }
     }
@@ -6173,7 +6175,8 @@ private fun PrivateLockEvents(
         if (showOverview) PrivateTabLock.cancelUnlockPrompt()
     }
     LaunchedEffect(overviewSettled) {
-        if (overviewSettled) PrivateTabLock.lock()
+        // A prompt tapped open on the way there does not hold the lock off.
+        if (overviewSettled) PrivateTabLock.lock(left = true)
     }
     // A split coming apart changes what is in front as well.
     val splits by pages.store.splits.collectAsState()
