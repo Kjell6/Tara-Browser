@@ -246,6 +246,7 @@ struct AddTabsSheet: View {
     var onAdd: ([OpenTab]) -> Void
 
     @State private var chosen: Set<String> = []
+    @State private var pictures = PickerPictures()
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
 
@@ -309,7 +310,7 @@ struct AddTabsSheet: View {
                 ) {
                     ForEach(tabs) { tab in
                         PickableTabCard(
-                            tab: tab, store: store, splitLayout: splitLayout,
+                            tab: tab, store: store, splitLayout: splitLayout, pictures: pictures,
                             isChosen: chosen.contains(tab.id)
                         ) {
                             AppServices.haptics.selectionChanged()
@@ -339,17 +340,23 @@ struct AddTabsSheet: View {
     }
 }
 
+/// The pictures the sheet's cards brought into memory. Others belong to the
+/// switcher under the sheet, which shows them still.
+@MainActor
+private final class PickerPictures {
+    var loaded: Set<String> = []
+    let cells = MountedCells()
+}
+
 /// A grid card that is picked with a tap.
 private struct PickableTabCard: View {
     let tab: OpenTab
     let store: OpenPagesStore
     let splitLayout: SplitCardLayout
+    let pictures: PickerPictures
     let isChosen: Bool
     var onTap: () -> Void
 
-    /// The pictures this card brought into memory. Others belong to the
-    /// switcher under the sheet, which shows them still.
-    @State private var loaded: [OpenPage] = []
     @Environment(\.colorScheme) private var scheme
 
     /// The ring lies around the picture with a gap, so it shows on every page.
@@ -387,14 +394,17 @@ private struct PickableTabCard: View {
         .task(id: tab.pages.map(\.id)) {
             for page in tab.pages where page.shot == nil {
                 guard !Task.isCancelled else { return }
-                loaded.append(page)
+                pictures.loaded.insert(page.id)
                 await store.loadShot(of: page)
             }
         }
+        .onAppear { pictures.cells.appeared(tab.id) }
         .onDisappear {
-            // A tab that was added is the group's card to show now.
-            for page in loaded where page.groupID == nil { store.dropShot(of: page) }
-            loaded = []
+            guard pictures.cells.disappeared(tab.id) else { return }
+            for page in tab.pages where pictures.loaded.remove(page.id) != nil {
+                // A tab that was added is the group's card to show now.
+                if page.groupID == nil { store.dropShot(of: page) }
+            }
         }
     }
 

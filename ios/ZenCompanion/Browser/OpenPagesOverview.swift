@@ -1124,6 +1124,7 @@ struct OpenPagesOverview: View {
             for page in tab.shownPages { await pages.loadShot(of: page) }
             await pages.dropHiddenShots(of: tab)
         }
+        .onAppear { gridFrames.cells.appeared(tab.id) }
         // A cell the scroll leaves behind lets go of its picture, the way the
         // deck's cards far from the focus do (see `pages.dropShot`): the store
         // keeps it only when the page is the active one, lives in a web view or
@@ -1131,6 +1132,7 @@ struct OpenPagesOverview: View {
         // deck takes every cell with it, and there the deck wants the pictures
         // its cards need: only a cell the grid itself leaves behind lets go.
         .onDisappear {
+            guard gridFrames.cells.disappeared(tab.id) else { return }
             gridFrames.frames[tab.id] = nil
             guard TabLayout.stored(in: AppServices.preferences) == .grid else { return }
             // Gone into a group, out of one or to another level: the card that
@@ -2584,6 +2586,24 @@ struct GridPageLabel: View {
 @MainActor
 final class GridCardFrames {
     var frames: [String: CGRect] = [:]
+    let cells = MountedCells()
+}
+
+/// Which cards of a lazy grid are there. A grid that opens scrolled down
+/// builds its first cells twice, and the first one can go after the second
+/// has come: what it lets go of then is still needed.
+@MainActor
+final class MountedCells {
+    private var counts: [String: Int] = [:]
+
+    func appeared(_ id: String) { counts[id, default: 0] += 1 }
+
+    /// True when that was the card's last cell.
+    func disappeared(_ id: String) -> Bool {
+        let left = (counts[id] ?? 1) - 1
+        counts[id] = left > 0 ? left : nil
+        return left <= 0
+    }
 }
 
 /// A tapped grid card growing out of its cell into the whole page. The
