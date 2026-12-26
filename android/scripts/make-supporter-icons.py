@@ -111,12 +111,12 @@ def main() -> None:
         light_colors.append((choice_id, edge_color(Image.open(art))))
 
         art_dark = assets / "Art-dark.png"
+        night_foreground = RES / "drawable-night-xxxhdpi" / f"ic_launcher_{choice_id}_foreground.png"
         if art_dark.exists():
-            export_foreground(
-                art_dark,
-                RES / "drawable-night-xxxhdpi" / f"ic_launcher_{choice_id}_foreground.png",
-            )
+            export_foreground(art_dark, night_foreground)
             night_colors.append((choice_id, edge_color(Image.open(art_dark))))
+        else:
+            night_foreground.unlink(missing_ok=True)
 
         adaptive = RES / "mipmap-anydpi-v26" / f"ic_launcher_{choice_id}.xml"
         adaptive.parent.mkdir(parents=True, exist_ok=True)

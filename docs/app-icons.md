@@ -44,13 +44,15 @@ previews converted to WebP.
 
 ## Swap an icon's artwork
 
+Run the commands from the repository root.
+
 1. Save the new square 1024 × 1024 PNG over
    `ios/AppIcons/<Name>.icon/Assets/Art.png` (or change the bundle in Icon
    Composer). It must have no transparent corners; extend the background
    into them first. If the icon has a Dark Mode picture (ASCII, Halftone,
    Spray, Glow), replace `Assets/Art-dark.png` the same way, or the old dark
    artwork stays.
-2. `cd ios && swift scripts/make-icon-previews.swift`
+2. `(cd ios && swift scripts/make-icon-previews.swift)`
 3. `python3 android/scripts/make-supporter-icons.py`
 
 ## Add an icon
@@ -60,7 +62,7 @@ previews converted to WebP.
 2. Add `extra("AppIcon<Name>", "<Title>")` to `AppIconChoice.extras` on iOS.
 3. Add `AppIcon<Name>` to `ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES` in
    `ios/project.yml`.
-4. `cd ios && xcodegen` (a new file), then run `SupporterStoreTests`: they fail
+4. `(cd ios && xcodegen)` (a new file), then run `SupporterStoreTests`: they fail
    when the list, `project.yml` and the pictures disagree.
 5. Add the lowercase id to `AppIconChoice.extras` on Android, and a matching
    `<activity-alias>` (`.Launcher<Name>`, disabled by default, same icon as
@@ -87,7 +89,9 @@ To remove one, undo those steps and run the preview and icon scripts again.
   own. Play Billing 8 removed the old purchase-history query. The chosen icon
   switches between launcher activity-aliases (`LauncherDefault`,
   `LauncherHalftone`, …), which Android keeps per app; the app also stores
-  the choice and re-applies it at launch in case an update resets the aliases.
+  the choice. The switch happens as the app is left, never while it is open:
+  Android removes the task of an app whose launcher alias gets disabled. That
+  same step puts the icon back if an update reset the aliases.
 - A refunded tip does not lock the icons again on a device that already
   unlocked them. Restore on a new phone or after a reinstall skips refunded
   tips, so a refunded tip alone does not unlock them there.

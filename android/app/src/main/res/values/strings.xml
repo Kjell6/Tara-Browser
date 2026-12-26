@@ -267,6 +267,7 @@
     <string name="supporter_icon_pixel">Pixel</string>
     <string name="supporter_locked">Locked</string>
     <string name="supporter_in_use">In Use</string>
+    <string name="supporter_icon_pending">Your home screen shows it once you leave Tara.</string>
     <string name="supporter_use_icon">Use This Icon</string>
     <string name="supporter_unavailable">Tips can\'t be loaded right now.</string>
     <string name="supporter_try_again">Try Again</string>

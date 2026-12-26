@@ -34,8 +34,10 @@ data class SupporterState(
     /** Tips already owned on this Google account; each tier can be given once. */
     val ownedTipIds: Set<String> = emptySet(),
     val isRestoring: Boolean = false,
-    val isChangingIcon: Boolean = false,
+    /** The chosen icon; the launcher follows once the app is left. */
     val currentIconId: String = AppIconChoice.standard.id,
+    /** The launcher still shows another icon than the chosen one. */
+    val isIconPending: Boolean = false,
     val notice: SupporterNotice? = null,
     /**
      * A tip waits for approval (delayed payment). Kept apart from [notice], so
@@ -85,12 +87,16 @@ class SupporterStore(
     private val _state = MutableStateFlow(
         SupporterState(
             hasTipped = preferences.isUnlocked,
-            currentIconId = iconSwitcher.currentIconId()
-                ?: AppIconChoice.byId(preferences.savedIconId)?.id
-                ?: AppIconChoice.standard.id,
+            currentIconId = iconSwitcher.currentIconId() ?: AppIconChoice.standard.id,
         ),
     )
     val state: StateFlow<SupporterState> = _state.asStateFlow()
+
+    init {
+        // An update can reset the launcher aliases, and the app can end before
+        // a new choice reached the launcher.
+        savedIcon()?.let(::showChosen)
+    }
 
     private var started = false
 
@@ -104,9 +110,8 @@ class SupporterStore(
 
     /**
      * Runs once at launch: listens for tips that complete outside the purchase
-     * flow (for example a pending tip approved later), finds an earlier tip on
-     * this Google account, and puts the chosen icon back if an update reset
-     * the launcher aliases.
+     * flow (for example a pending tip approved later), and finds an earlier tip
+     * on this Google account.
      */
     fun start() = start(ownScope)
 
@@ -116,10 +121,7 @@ class SupporterStore(
         scope.launch {
             billing.updates.collect(::addArrived)
         }
-        scope.launch {
-            refreshOwnership()
-            reapplySavedIcon()
-        }
+        scope.launch { refreshOwnership() }
     }
 
     /**
@@ -208,34 +210,44 @@ class SupporterStore(
         }
     }
 
-    /**
-     * Sets the app icon. Returns whether [choice] is the icon in use
-     * afterwards: false when it is still locked or Android refused the change.
-     */
-    suspend fun choose(choice: AppIconChoice): Boolean {
+    /** Picks the app icon. Returns whether [choice] is the chosen one now: false while locked. */
+    fun choose(choice: AppIconChoice): Boolean {
         if (isLocked(choice)) return false
-        if (isCurrent(choice)) return true
-        if (_state.value.isChangingIcon) return false
-        _state.update { it.copy(isChangingIcon = true, notice = null) }
+        preferences.savedIconId = choice.id
+        _state.update { it.copy(notice = null) }
+        showChosen(choice)
+        return true
+    }
+
+    /**
+     * Brings the launcher in line with the chosen icon. Only while the app is
+     * being left: Android removes the task it was started in. Returns whether
+     * the launcher entry changed.
+     */
+    fun applyChosenIcon(): Boolean {
+        // Before Android 13 the entries switch one by one, so an interrupted
+        // change can leave two of them in the launcher.
+        val isBroken = !iconSwitcher.hasSingleEntry()
+        val wanted = savedIcon() ?: if (isBroken) AppIconChoice.standard else return false
+        if (iconSwitcher.currentIconId() == wanted.id && !isBroken) return false
         return try {
-            iconSwitcher.setIcon(choice)
-            val current = iconSwitcher.currentIconId() ?: choice.id
-            if (current == choice.id) preferences.savedIconId = choice.id
-            _state.update { it.copy(currentIconId = current) }
-            current == choice.id
-        } catch (e: CancellationException) {
-            throw e
+            iconSwitcher.setIcon(wanted)
+            showChosen(wanted)
+            true
         } catch (_: Exception) {
-            _state.update {
-                it.copy(
-                    currentIconId = iconSwitcher.currentIconId() ?: it.currentIconId,
-                    notice = SupporterNotice.Failed("The app icon couldn't be changed."),
-                )
-            }
+            val current = AppIconChoice.byId(iconSwitcher.currentIconId()) ?: AppIconChoice.standard
+            preferences.savedIconId = current.id
+            _state.update { it.copy(notice = SupporterNotice.Failed("The app icon couldn't be changed.")) }
+            showChosen(current)
             false
-        } finally {
-            _state.update { it.copy(isChangingIcon = false) }
         }
+    }
+
+    private fun savedIcon(): AppIconChoice? =
+        AppIconChoice.byId(preferences.savedIconId)?.takeUnless(::isLocked)
+
+    private fun showChosen(choice: AppIconChoice) = _state.update {
+        it.copy(currentIconId = choice.id, isIconPending = iconSwitcher.currentIconId() != choice.id)
     }
 
     /** Debug builds only: the preview's stand-in for a purchase. */
@@ -306,20 +318,6 @@ class SupporterStore(
                 notice = if (it.notice == SupporterNotice.NothingToRestore) null else it.notice,
             )
         }
-    }
-
-    private suspend fun reapplySavedIcon() {
-        val saved = AppIconChoice.byId(preferences.savedIconId) ?: return
-        if (_state.value.currentIconId == saved.id || isLocked(saved)) return
-        try {
-            iconSwitcher.setIcon(saved)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            return
-        }
-        val current = iconSwitcher.currentIconId() ?: saved.id
-        _state.update { it.copy(currentIconId = current) }
     }
 
     companion object {

@@ -151,7 +151,17 @@ class PlayTipBilling internal constructor(
         }
         val purchases = result.purchasesList.orEmpty()
         acknowledgePaid(purchases)
-        return ownedTipsIn(purchases)
+        val owned = ownedTipsIn(purchases)
+        // Play can miss reporting a purchase when the connection drops while
+        // its sheet is open; then this query is what ends the wait.
+        openFlow?.let { flow -> outcomeIn(owned, flow.productId)?.let(flow.outcome::complete) }
+        return owned
+    }
+
+    private fun outcomeIn(owned: OwnedTips, productId: String): PurchaseOutcome? = when (productId) {
+        in owned.productIds -> PurchaseOutcome.Purchased
+        in owned.pendingIds -> PurchaseOutcome.Pending
+        else -> null
     }
 
     private fun onPurchasesUpdated(result: BillingResult, purchases: List<Purchase>?) {
@@ -166,13 +176,9 @@ class PlayTipBilling internal constructor(
         acknowledgePaid(purchases.orEmpty())
         // Play also calls this for a tip from elsewhere, such as a pending one
         // approved just now; that one is not the outcome of the open sheet.
-        val outcome = when {
-            flow == null -> return
-            flow.productId in owned.productIds -> PurchaseOutcome.Purchased
-            flow.productId in owned.pendingIds -> PurchaseOutcome.Pending
-            purchases.isNullOrEmpty() -> PurchaseOutcome.Cancelled
-            else -> return
-        }
+        if (flow == null) return
+        val outcome = outcomeIn(owned, flow.productId)
+            ?: if (purchases.isNullOrEmpty()) PurchaseOutcome.Cancelled else return
         openFlow = null
         flow.outcome.complete(outcome)
     }
@@ -276,11 +282,9 @@ class PlayTipBilling internal constructor(
         } catch (e: TipBillingException) {
             return PurchaseOutcome.Failed(e.message ?: PurchaseFailedMessage)
         }
-        return when (productId) {
-            in owned.productIds -> PurchaseOutcome.Purchased
-            in owned.pendingIds -> PurchaseOutcome.Pending
-            else -> PurchaseOutcome.Failed(PurchaseFailedMessage)
-        }
+        // The answer may hold other paid tips too; those unlock on their own.
+        if (owned.productIds.isNotEmpty()) _updates.tryEmit(owned)
+        return outcomeIn(owned, productId) ?: PurchaseOutcome.Failed(PurchaseFailedMessage)
     }
 
     private fun messageFor(result: BillingResult, fallback: String): String = when (result.responseCode) {

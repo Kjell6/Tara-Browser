@@ -285,11 +285,7 @@ internal fun SupporterBody(store: SupporterStore) {
                 state = state,
                 selected = selected,
                 onClick = {
-                    scope.launch {
-                        if (store.choose(selected)) {
-                            Haptics.perform(context, Haptics.Kind.CONFIRM)
-                        }
-                    }
+                    if (store.choose(selected)) Haptics.perform(context, Haptics.Kind.CONFIRM)
                 },
             )
         }
@@ -762,12 +758,15 @@ private fun UseIconButton(
     val zen = LocalZenColors.current
     val isCurrent = store.isCurrent(selected)
     val isLocked = store.isLocked(selected)
-    val disabled = isCurrent || isLocked || state.isChangingIcon
     val quiet = isCurrent || isLocked
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
         Button(
             onClick = onClick,
-            enabled = !disabled,
+            enabled = !quiet,
             shape = CircleShape,
             colors = ButtonDefaults.buttonColors(
                 containerColor = if (quiet) zen.lift else zen.accent,
@@ -810,6 +809,15 @@ private fun UseIconButton(
                     fontWeight = FontWeight.SemiBold,
                 )
             }
+        }
+        if (isCurrent && state.isIconPending) {
+            Text(
+                text = stringResource(R.string.supporter_icon_pending),
+                fontSize = 14.sp,
+                lineHeight = 19.sp,
+                color = zen.ink.copy(alpha = 0.8f),
+                textAlign = TextAlign.Center,
+            )
         }
     }
 }

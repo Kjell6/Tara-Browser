@@ -109,6 +109,35 @@ class PlayTipBillingTests {
         assertEquals(listOf("token-$first"), play.acknowledged)
     }
 
+    @Test
+    fun aPurchasePlayNeverReportedEndsWithTheNextQuery() = runTest(dispatcher) {
+        play.owned = listOf(purchase(first))
+        val outcome = buy(first) { launch { billing.ownedTips() } }
+        assertEquals(PurchaseOutcome.Purchased, outcome)
+    }
+
+    @Test
+    fun aQueryWithoutTheTipLeavesTheSheetOpen() = runTest(dispatcher) {
+        play.owned = listOf(purchase(second))
+        val outcome = buy(first) {
+            launch { billing.ownedTips() }
+            play.answer(BillingResponseCode.USER_CANCELED)
+        }
+        assertEquals(PurchaseOutcome.Cancelled, outcome)
+    }
+
+    @Test
+    fun anotherPaidTipFoundForAPendingOneIsReported() = runTest(dispatcher) {
+        val updates = mutableListOf<OwnedTips>()
+        backgroundScope.launch(dispatcher) { billing.updates.collect { updates += it } }
+        play.owned = listOf(purchase(first, pending = true), purchase(second))
+
+        val outcome = buy(first) { play.answer(BillingResponseCode.ITEM_ALREADY_OWNED) }
+
+        assertEquals(PurchaseOutcome.Pending, outcome)
+        assertEquals(listOf(OwnedTips(setOf(second), setOf(first))), updates)
+    }
+
     // MARK: - Owned tips
 
     @Test

@@ -134,6 +134,13 @@ Open **Settings → Support Tara Browser** on a build with the real products
 loaded. The six tiles must show the Play names and localized prices (no
 "preview" IDs).
 
+The first paid tip unlocks the icons on that device for good, and clearing the
+app's storage alone does not lock them again: the launch check finds the tip on
+the Google account. So run the checks that expect locked icons (1, 3, 4, 5)
+**before** the approved purchase (2). To repeat them later, refund and revoke
+every test tip first, then clear the app's storage. In 5, start with the card
+that declines; the one that approves unlocks the icons.
+
 1. **Product query:** the six tiles appear from Play. "Try Again" reloads them;
    with airplane mode on and the Play Store cache cleared, a release build shows "Tips can't be loaded right
    now." instead of any debug prices.
@@ -143,11 +150,9 @@ loaded. The six tiles must show the Play names and localized prices (no
    management the order appears; it is not auto-refunded after the 3-minute
    license-tester acknowledgement window (an unacknowledged test purchase is
    refunded automatically after 3 minutes).
-3. **Declined payment:** tap another tile, choose "Test instrument, always declines".
+3. **Declined payment:** tap a tile, choose "Test instrument, always declines".
    Expected: Play reports the declined payment, still locked, no order granted.
-   The app adds an orange notice unless Play reports the sheet as cancelled. (Each
-   non-consumable tier can only be bought once, so use another tier or refund
-   and revoke the first test purchase as described below.)
+   The app adds an orange notice unless Play reports the sheet as cancelled.
 4. **Cancel:** open the Play sheet and dismiss it. Expected: nothing changes,
    no notice.
 5. **Pending payment:** use "Slow test card, approves after a few minutes".
@@ -180,7 +185,8 @@ loaded. The six tiles must show the Play names and localized prices (no
    next purchase query (coming back to the app or opening the page) and can be
    bought again; Play itself can take a moment to drop the revoked purchase.
 9. **Icon change:** with a tip owned, swipe to another icon and tap "Use This
-   Icon"; the Home Screen/launcher icon switches and survives an app restart.
+   Icon"; the app stays open. After going Home, the launcher icon switches
+   within seconds and survives an app restart; open tabs are still there.
    "Classic" is always free and can always be chosen back. Check dark mode too.
 
 Debug builds only: when products cannot be loaded, six stand-in tiles

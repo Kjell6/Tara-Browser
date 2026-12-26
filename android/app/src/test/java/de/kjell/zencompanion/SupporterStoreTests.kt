@@ -66,10 +66,15 @@ private class FakeIconSwitcher : AppIconSwitching {
     val requested = mutableListOf<String>()
     var failure: Exception? = null
 
+    var singleEntry = true
+
     override fun currentIconId(): String? = current
 
-    override suspend fun setIcon(choice: AppIconChoice) {
+    override fun hasSingleEntry(): Boolean = singleEntry
+
+    override fun setIcon(choice: AppIconChoice) {
         failure?.let { throw it }
+        singleEntry = true
         requested += choice.id
         current = choice.id
     }
@@ -156,6 +161,7 @@ class SupporterStoreTests {
         val applied = store.choose(AppIconChoice.standard)
 
         assertTrue(applied)
+        assertTrue(store.applyChosenIcon())
         assertEquals(listOf(AppIconChoice.standard.id), switcher.requested)
         assertTrue(store.isCurrent(AppIconChoice.standard))
     }
@@ -216,6 +222,13 @@ class SupporterStoreTests {
 
         val applied = store.choose(extraIcon)
         assertTrue(applied)
+        assertTrue("the launcher must not change while the app is open", switcher.requested.isEmpty())
+        assertTrue(store.state.value.isIconPending)
+        assertEquals(extraIcon.id, store.state.value.currentIconId)
+
+        assertTrue(store.applyChosenIcon())
+        assertFalse(store.state.value.isIconPending)
+        assertFalse("nothing left to change", store.applyChosenIcon())
         assertEquals(listOf(extraIcon.id), switcher.requested)
         assertEquals(setOf(smallest.id), store.state.value.ownedTipIds)
     }
@@ -371,6 +384,8 @@ class SupporterStoreTests {
         store.start(backgroundScope)
         runCurrent()
 
+        assertTrue("not while the app starts", switcher.requested.isEmpty())
+        store.applyChosenIcon()
         assertEquals(listOf("glow"), switcher.requested)
         assertEquals("glow", store.state.value.currentIconId)
     }
@@ -381,12 +396,12 @@ class SupporterStoreTests {
         val preferences = FakeSupporterPreferences().apply { isUnlocked = true }
         val store = store(switcher = switcher, preferences = preferences)
 
-        val applied = store.choose(extraIcon)
+        store.choose(extraIcon)
 
-        assertFalse(applied)
+        assertFalse(store.applyChosenIcon())
         assertEquals(AppIconChoice.standard.id, store.state.value.currentIconId)
         assertTrue(store.state.value.notice is SupporterNotice.Failed)
-        assertFalse(store.state.value.isChangingIcon)
+        assertFalse(store.state.value.isIconPending)
     }
 
     @Test
@@ -444,7 +459,19 @@ class SupporterStoreTests {
     }
 
     @Test
-    fun startNeverAppliesALockedIcon() = runTest {
+    fun leavingRepairsAnInterruptedIconChange() = runTest {
+        for (saved in listOf(null, AppIconChoice.standard.id, extraIcon.id)) {
+            val switcher = FakeIconSwitcher().apply { singleEntry = false }
+            val preferences = FakeSupporterPreferences().apply { savedIconId = saved }
+            store(switcher = switcher, preferences = preferences).applyChosenIcon()
+
+            assertEquals("locked or unsaved falls back to the free icon", listOf(AppIconChoice.standard.id), switcher.requested)
+            assertTrue(switcher.singleEntry)
+        }
+    }
+
+    @Test
+    fun aLockedIconIsNeverApplied() = runTest {
         val switcher = FakeIconSwitcher()
         val preferences = FakeSupporterPreferences().apply { savedIconId = "glow" }
         val store = store(switcher = switcher, preferences = preferences)
@@ -452,6 +479,7 @@ class SupporterStoreTests {
         store.start(backgroundScope)
         runCurrent()
 
+        assertFalse(store.applyChosenIcon())
         assertTrue(switcher.requested.isEmpty())
     }
 

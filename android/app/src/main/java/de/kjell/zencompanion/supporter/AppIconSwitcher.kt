@@ -10,14 +10,19 @@ interface AppIconSwitching {
     /** The id of the launcher alias that is enabled now. */
     fun currentIconId(): String?
 
+    /** False when an interrupted switch left several launcher entries, or none. */
+    fun hasSingleEntry(): Boolean
+
     /** Switches the launcher to [choice]'s alias. Throws when Android refuses. */
-    suspend fun setIcon(choice: AppIconChoice)
+    fun setIcon(choice: AppIconChoice)
 }
 
 /**
  * Switches between the manifest's launcher activity-aliases: the chosen alias
- * is enabled and every other one disabled. `DONT_KILL_APP` keeps the running
- * app and its open settings sheet alive; the launcher redraws on its own.
+ * is enabled and every other one disabled; the launcher redraws on its own.
+ * `DONT_KILL_APP` keeps the process, but Android still removes a task that was
+ * started through an alias now disabled, open or not. So the switch only
+ * happens as the app is left (see [SupporterStore.applyChosenIcon]).
  */
 class LiveAppIconSwitcher(context: Context) : AppIconSwitching {
     private val appContext = context.applicationContext
@@ -26,20 +31,19 @@ class LiveAppIconSwitcher(context: Context) : AppIconSwitching {
     private fun component(choice: AppIconChoice): ComponentName =
         ComponentName(appContext.packageName, "$ManifestNamespace.${choice.alias}")
 
-    override fun currentIconId(): String? {
-        for (choice in AppIconChoice.all) {
-            val state = packageManager.getComponentEnabledSetting(component(choice))
-            val enabled = when (state) {
-                PackageManager.COMPONENT_ENABLED_STATE_ENABLED -> true
-                PackageManager.COMPONENT_ENABLED_STATE_DEFAULT -> choice.isFree
-                else -> false
-            }
-            if (enabled) return choice.id
+    private fun isEnabled(choice: AppIconChoice): Boolean =
+        when (packageManager.getComponentEnabledSetting(component(choice))) {
+            PackageManager.COMPONENT_ENABLED_STATE_ENABLED -> true
+            PackageManager.COMPONENT_ENABLED_STATE_DEFAULT -> choice.isFree
+            else -> false
         }
-        return AppIconChoice.standard.id
-    }
 
-    override suspend fun setIcon(choice: AppIconChoice) {
+    override fun currentIconId(): String? =
+        (AppIconChoice.all.firstOrNull(::isEnabled) ?: AppIconChoice.standard).id
+
+    override fun hasSingleEntry(): Boolean = AppIconChoice.all.count(::isEnabled) == 1
+
+    override fun setIcon(choice: AppIconChoice) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             // All at once, so the launcher sees a single change.
             packageManager.setComponentEnabledSettings(
