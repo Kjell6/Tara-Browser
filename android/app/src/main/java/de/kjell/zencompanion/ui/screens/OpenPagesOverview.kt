@@ -127,6 +127,7 @@ import de.kjell.zencompanion.data.OpenTab
 import de.kjell.zencompanion.data.SaveKind
 import de.kjell.zencompanion.data.TabLayout
 import de.kjell.zencompanion.sync.ZenSpaces
+import de.kjell.zencompanion.ui.LocalDesktopBrowser
 import de.kjell.zencompanion.ui.browser.BrowserPages
 import de.kjell.zencompanion.ui.browser.PageSession
 import de.kjell.zencompanion.ui.browser.PrivateTabLock
@@ -2510,10 +2511,18 @@ private fun heldCardScale(menuOpen: Boolean): State<Float> {
 }
 
 /** The card's "Send to Device", where the page menu would offer it too. */
-private fun sendToDevice(page: OpenPage, signedIn: Boolean, send: () -> Unit): (() -> Unit)? =
-    send.takeIf {
-        SendToDeviceMenu.isVisible(signedIn = signedIn, isPrivate = page.privateProfile != null, url = page.url)
+@Composable
+private fun sendToDevice(page: OpenPage, signedIn: Boolean, send: () -> Unit): (() -> Unit)? {
+    val browser = LocalDesktopBrowser.current
+    return send.takeIf {
+        SendToDeviceMenu.isVisible(
+            signedIn = signedIn,
+            isPrivate = page.privateProfile != null,
+            url = page.url,
+            browser = browser,
+        )
     }
+}
 
 /**
  * Long press. What saves or shares the page sits side by side on top, the rest

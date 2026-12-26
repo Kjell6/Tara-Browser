@@ -11,12 +11,14 @@ import androidx.compose.ui.graphics.Canvas as ComposeCanvas
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.content.ContextCompat
 import de.kjell.zencompanion.data.SearchEssential
 import de.kjell.zencompanion.favicon.FaviconLoader
 import de.kjell.zencompanion.sync.ZenSpaces
+import de.kjell.zencompanion.ui.components.ArdiaSymbols
 import de.kjell.zencompanion.ui.components.ZenThemeDotColor
 import de.kjell.zencompanion.ui.components.assetName
 import de.kjell.zencompanion.ui.components.calcOpacity
@@ -184,6 +186,7 @@ object WidgetPublisher {
     private fun zenIcon(context: Context, raw: String): Pair<Bitmap, Boolean>? {
         val clean = raw.trim()
         emojiFromDataUrl(clean)?.let { return emoji(it) to false }
+        ArdiaSymbols.icon(clean)?.let { return symbol(it) to true }
         if (clean.startsWith("data:")) {
             val bytes = dataUrlBytes(clean) ?: return null
             val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
@@ -204,6 +207,14 @@ object WidgetPublisher {
             return emoji(clean) to false
         }
         return null
+    }
+
+    private fun symbol(icon: ImageVector): Bitmap {
+        val bitmap = Bitmap.createBitmap(ICON_PX, ICON_PX, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.scale(ICON_PX / icon.viewportWidth, ICON_PX / icon.viewportHeight)
+        canvas.drawPath(ArdiaSymbols.outline(icon), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.BLACK })
+        return bitmap
     }
 
     private fun emoji(text: String): Bitmap {

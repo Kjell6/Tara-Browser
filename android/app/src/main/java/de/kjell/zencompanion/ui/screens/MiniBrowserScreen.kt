@@ -2,6 +2,7 @@ package de.kjell.zencompanion.ui.screens
 
 import androidx.compose.material3.FilledTonalIconButton
 import de.kjell.zencompanion.BuildConfig
+import de.kjell.zencompanion.ui.LocalDesktopBrowser
 import de.kjell.zencompanion.ui.browser.rememberImageSearchPicker
 import de.kjell.zencompanion.ui.browser.PlaybackWebView
 import de.kjell.zencompanion.ui.browser.ImageSearchOutcome
@@ -208,6 +209,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.WebViewFeature
 import de.kjell.zencompanion.R
 import de.kjell.zencompanion.util.FriendlyError
+import de.kjell.zencompanion.sync.DesktopSync
 import de.kjell.zencompanion.sync.BookmarksReadOnlyException
 import de.kjell.zencompanion.sync.BookmarksSyncService
 import de.kjell.zencompanion.sync.BookmarkNode
@@ -1698,7 +1700,7 @@ internal fun liveBookmarkStore(appContext: Context): BookmarkStore = object : Bo
                 // ever opened): read the folders now, so the sheet offers the
                 // account's places. A failed read keeps the root fallback.
                 if (cached[BookmarksSource.ZEN]?.isEmpty() == true) {
-                    runCatching { BookmarksSyncService.fetchTree(appContext) }.getOrNull()
+                    runCatching { DesktopSync.current(appContext).fetchBookmarks() }.getOrNull()
                         ?.let { cached + (BookmarksSource.ZEN to it) }
                         ?: cached
                 } else {
@@ -4067,6 +4069,7 @@ private fun BrowserPageScreen(
                             signedIn = signedIn,
                             isPrivate = session.isPrivate,
                             url = effectiveUrl,
+                            browser = LocalDesktopBrowser.current,
                         ),
                         onSendToDevice = {
                             Haptics.perform(context, Haptics.Kind.SELECTION)

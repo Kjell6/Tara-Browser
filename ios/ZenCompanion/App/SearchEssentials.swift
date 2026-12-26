@@ -184,20 +184,18 @@ final class SearchEssentialsStore {
         return snapshot.essentials(for: Self.space(forContainer: resolvedContainer(in: snapshot), in: snapshot))
     }
 
-    /// The stored container, or the default one once it is gone from Zen.
+    /// The stored container, or the first one once it is gone from the desktop.
     func resolvedContainer(in snapshot: ZenSnapshot) -> String {
         let keys = Self.containers(in: snapshot).map(\.key)
-        return keys.contains(zenContainer) ? zenContainer : ZenEssentialsContainer.defaultKey
+        return keys.contains(zenContainer) ? zenContainer : keys.first ?? ZenEssentialsContainer.defaultKey
     }
 
     /// The containers to pick from: the default one first, then each
     /// container a space uses, in space order. Empty when Zen shares one set.
+    /// No default one where every space has its own and nothing else is left,
+    /// as always in Ardia.
     static func containers(in snapshot: ZenSnapshot) -> [ZenEssentialsContainer] {
         guard snapshot.isContainerSpecific else { return [] }
-        var result = [ZenEssentialsContainer(
-            key: ZenEssentialsContainer.defaultKey,
-            title: String(localized: "essentials.container.default")
-        )]
         var order: [String] = []
         var names: [String: [String]] = [:]
         for space in snapshot.spaces {
@@ -205,10 +203,16 @@ final class SearchEssentialsStore {
             if names[guid] == nil { order.append(guid) }
             names[guid, default: []].append(space.name)
         }
-        for guid in order {
-            result.append(ZenEssentialsContainer(key: guid, title: names[guid, default: []].joined(separator: ", ")))
+        let containers = order.map {
+            ZenEssentialsContainer(key: $0, title: names[$0, default: []].joined(separator: ", "))
         }
-        return result
+        let isDefaultUsed = snapshot.spaces.contains { ($0.containerGuid ?? "").isEmpty }
+            || !snapshot.essentials(for: .fallback).isEmpty
+        guard isDefaultUsed || containers.isEmpty else { return containers }
+        return [ZenEssentialsContainer(
+            key: ZenEssentialsContainer.defaultKey,
+            title: String(localized: "essentials.container.default")
+        )] + containers
     }
 
     /// A space that reads the container's bucket: one that uses the
