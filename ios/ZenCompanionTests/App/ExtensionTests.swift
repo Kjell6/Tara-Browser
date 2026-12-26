@@ -20,7 +20,7 @@ final class ExtensionTests: XCTestCase {
             [{"id":1,"action":{"type":"block"},"condition":{"urlFilter":"/page","resourceTypes":["xmlhttprequest"]}}]
             """
         ]))
-        let candidate = try await center.candidate(for: darkReader, archive: archive)
+        let candidate = try await center.candidate(for: probeID, archive: archive)
         try center.install(candidate)
         let server = try LocalPageServer()
         defer { server.stop() }
@@ -48,7 +48,7 @@ final class ExtensionTests: XCTestCase {
         let after = try await canFetch()
         XCTAssertFalse(after)
         XCTAssertEqual(server.requests, before)
-        try center.setOn(false, darkReader)
+        try center.setOn(false, probeID)
         let disabled = try await canFetch()
         XCTAssertTrue(disabled)
         XCTAssertEqual(server.requests, before + 1)
@@ -82,7 +82,7 @@ final class ExtensionTests: XCTestCase {
         XCTAssertEqual(makeCenter().installed, center.installed)
         XCTAssertEqual(try Data(contentsOf: source), bytes)
         do {
-            _ = try await center.localCandidate(from: source, replacing: darkReader)
+            _ = try await center.localCandidate(from: source, replacing: probeID)
             XCTFail("Local files must never replace a store package")
         } catch { XCTAssertEqual(error as? ExtensionInstallError, .wrongFile) }
     }
@@ -127,6 +127,9 @@ final class ExtensionTests: XCTestCase {
         XCTAssertTrue(center.installed.isEmpty)
     }
 
+    // WebKit can share worker origins with the host app. Give each test its
+    // own Chrome ID, stable across updates and relaunches within that test.
+    private let probeID = String((0..<32).map { _ in "abcdefghijklmnop".randomElement()! })
     private let darkReader = "eimadpbcbfnmbkopoojfekhnkhdbieeh"
 
     func testRollbackKeepsOnlyOptionalAccessSharedByBothVersions() throws {
@@ -310,15 +313,15 @@ final class ExtensionTests: XCTestCase {
         try await waitUntil { view.title == "Form" && !view.isLoading }
         _ = try await view.evaluateJavaScript("document.querySelector('textarea').value = 'unsaved'; window.draft = 42")
         let store = pages.open(url: nil)
-        try center.install(await center.candidate(for: darkReader, archive: chromeExtension(version: "1.0")))
-        try await waitUntil { center.isReady(self.darkReader) }
+        try center.install(await center.candidate(for: probeID, archive: chromeExtension(version: "1.0")))
+        try await waitUntil { center.isReady(self.probeID) }
         XCTAssertEqual(pages.activeID, store.id)
         XCTAssertTrue(page.model.webView === view)
         let draft = try await view.evaluateJavaScript("document.querySelector('textarea').value + window.draft")
         XCTAssertEqual(draft as? String, "unsaved42")
         view.loadSimulatedRequest(request, responseHTML: "<title>Next</title>")
         try await waitUntil { view.title?.hasPrefix("worker says 1.0") == true }
-        try center.remove(darkReader)
+        try center.remove(probeID)
         try await waitUntil { center.installed.isEmpty }
         XCTAssertTrue(page.model.webView === view)
     }
@@ -343,8 +346,8 @@ final class ExtensionTests: XCTestCase {
         view.load(request)
         try await waitUntil { upload.task != nil }
         _ = pages.open(url: nil)
-        try center.install(await center.candidate(for: darkReader, archive: chromeExtension(version: "1.0")))
-        try await waitUntil { center.isReady(self.darkReader) }
+        try center.install(await center.candidate(for: probeID, archive: chromeExtension(version: "1.0")))
+        try await waitUntil { center.isReady(self.probeID) }
         XCTAssertTrue(page.model.webView === view)
         let task = try XCTUnwrap(upload.task)
         XCTAssertEqual(task.request.httpMethod, "POST")
@@ -376,7 +379,7 @@ final class ExtensionTests: XCTestCase {
             "page.js": "browser.runtime.sendMessage('ping').then(reply => document.title = reply);"
         ]))
         let center = makeCenter()
-        try center.install(await center.candidate(for: darkReader, archive: archive))
+        try center.install(await center.candidate(for: probeID, archive: archive))
         let title = try await titleOfPage(in: center)
         XCTAssertEqual(title, "worker replied")
     }
@@ -384,7 +387,7 @@ final class ExtensionTests: XCTestCase {
     @available(iOS 18.4, *)
     func testAnUnmodifiedChromeExtensionRunsAndIsRemembered() async throws {
         let center = makeCenter()
-        let id = darkReader
+        let id = probeID
         try center.install(await center.candidate(for: id, archive: try chromeExtension(version: "1.0")))
         XCTAssertEqual(center.installed.map(\.name), ["Probe"])
 
@@ -402,12 +405,12 @@ final class ExtensionTests: XCTestCase {
     @available(iOS 18.4, *)
     func testOnlyAnInstallationCountsAsOne() async throws {
         let center = ExtensionCenter(directory: directory, configuration: .nonPersistent())
-        try center.install(await center.candidate(for: darkReader, archive: try chromeExtension(version: "1.0")))
+        try center.install(await center.candidate(for: probeID, archive: try chromeExtension(version: "1.0")))
         let first = try await titleOfPage(in: center)
         XCTAssertEqual(first?.hasSuffix("told install"), true, first ?? "-")
 
         // One process never has the same extension running twice.
-        try center.controller.unload(XCTUnwrap(center.context(of: darkReader)))
+        try center.controller.unload(XCTUnwrap(center.context(of: probeID)))
         let relaunched = ExtensionCenter(directory: directory, configuration: .nonPersistent())
         relaunched.follow(makePages())
         try await Task.sleep(for: .seconds(6))
@@ -419,14 +422,14 @@ final class ExtensionTests: XCTestCase {
     @available(iOS 18.4, *)
     func testTurnedOffItNoLongerRuns() async throws {
         let center = makeCenter()
-        try center.install(await center.candidate(for: darkReader, archive: try chromeExtension(version: "1.0")))
-        try await waitUntil { center.context(of: self.darkReader) != nil }
-        try center.setOn(false, darkReader)
-        XCTAssertNil(center.context(of: darkReader))
+        try center.install(await center.candidate(for: probeID, archive: try chromeExtension(version: "1.0")))
+        try await waitUntil { center.context(of: self.probeID) != nil }
+        try center.setOn(false, probeID)
+        XCTAssertNil(center.context(of: probeID))
         XCTAssertTrue(center.enabled.isEmpty)
 
         let filename = try XCTUnwrap(center.installed.first?.archiveID).uuidString + ".zip"
-        try center.remove(darkReader)
+        try center.remove(probeID)
         try await waitUntil { center.installed.isEmpty }
         XCTAssertTrue(center.installed.isEmpty)
         XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appendingPathComponent(filename).path))
@@ -488,14 +491,14 @@ final class ExtensionTests: XCTestCase {
     @available(iOS 18.4, *)
     func testAnUpdateThatWantsMoreWaitsForTheReader() async throws {
         let center = makeCenter()
-        try center.install(await center.candidate(for: darkReader, archive: try chromeExtension(version: "1.0")))
+        try center.install(await center.candidate(for: probeID, archive: try chromeExtension(version: "1.0")))
 
-        center.applyUpdate(try await center.candidate(for: darkReader, archive: try chromeExtension(version: "1.1")))
+        center.applyUpdate(try await center.candidate(for: probeID, archive: try chromeExtension(version: "1.1")))
         XCTAssertEqual(center.installed[0].version, "1.1")
         XCTAssertNil(center.installed[0].heldVersion)
 
         center.applyUpdate(try await center.candidate(
-            for: darkReader, archive: try chromeExtension(version: "2.0", permissions: ["storage", "cookies"])
+            for: probeID, archive: try chromeExtension(version: "2.0", permissions: ["storage", "cookies"])
         ))
         XCTAssertEqual(center.installed[0].version, "1.1")
         XCTAssertEqual(center.installed[0].heldVersion, "2.0")
@@ -521,7 +524,7 @@ final class ExtensionTests: XCTestCase {
         try bytes.write(to: registry)
         let center = makeCenter()
         XCTAssertTrue(center.registryUnreadable)
-        let candidate = try await center.candidate(for: darkReader, archive: try chromeExtension(version: "1.0"))
+        let candidate = try await center.candidate(for: probeID, archive: try chromeExtension(version: "1.0"))
         XCTAssertThrowsError(try center.install(candidate))
         XCTAssertTrue(center.installed.isEmpty)
         XCTAssertEqual(try Data(contentsOf: registry), bytes)
@@ -530,25 +533,22 @@ final class ExtensionTests: XCTestCase {
     @available(iOS 18.4, *)
     func testFailedSaveDoesNotChangeTheRunningExtension() async throws {
         let center = makeCenter()
-        try center.install(await center.candidate(for: darkReader, archive: try chromeExtension(version: "1.0")))
-        try await waitUntil { center.isReady(self.darkReader) }
+        try center.install(await center.candidate(for: probeID, archive: try chromeExtension(version: "1.0")))
+        try await waitUntil { center.isReady(self.probeID) }
         let registry = directory.appendingPathComponent("installed.json")
         try FileManager.default.moveItem(at: registry, to: directory.appendingPathComponent("backup.json"))
         try FileManager.default.createDirectory(at: registry, withIntermediateDirectories: false)
-        let update = try await center.candidate(for: darkReader, archive: try chromeExtension(version: "1.1"))
+        let update = try await center.candidate(for: probeID, archive: try chromeExtension(version: "1.1"))
         XCTAssertEqual(center.applyUpdate(update), .failed)
         XCTAssertEqual(center.installed.first?.version, "1.0")
-        XCTAssertThrowsError(try center.setOn(false, darkReader))
-        XCTAssertThrowsError(try center.remove(darkReader))
-        XCTAssertTrue(center.isReady(darkReader))
+        XCTAssertThrowsError(try center.setOn(false, probeID))
+        XCTAssertThrowsError(try center.remove(probeID))
+        XCTAssertTrue(center.isReady(probeID))
         XCTAssertEqual(center.installed.first?.isOn, true)
     }
 
     @available(iOS 18.4, *)
     func testAllWebsitesControlRevokesBothPatternsOnLoadedPages() async throws {
-        // A real Dark Reader installation can be running in the host app.
-        // Keep the worker's origin separate across context reloads.
-        let probeID = String(repeating: "p", count: 32)
         let center = makeCenter()
         let archive = try chromeExtension(version: "1.0", host: "<all_urls>", match: "*://*/*")
         try center.install(await center.candidate(for: probeID, archive: archive))
@@ -571,21 +571,21 @@ final class ExtensionTests: XCTestCase {
     @available(iOS 18.4, *)
     func testWebsiteAccessCanBeRevokedAndRestored() async throws {
         let center = makeCenter()
-        try center.install(await center.candidate(for: darkReader, archive: try chromeExtension(version: "1.0")))
-        try await waitUntil { center.isReady(self.darkReader) }
+        try center.install(await center.candidate(for: probeID, archive: try chromeExtension(version: "1.0")))
+        try await waitUntil { center.isReady(self.probeID) }
         let site = try XCTUnwrap(center.installed.first?.sites.first)
         let pattern = try WKWebExtension.MatchPattern(string: site)
-        try center.setAccess(false, to: site, for: darkReader)
-        XCTAssertEqual(center.context(of: darkReader)?.permissionStatus(for: pattern), .deniedExplicitly)
+        try center.setAccess(false, to: site, for: probeID)
+        XCTAssertEqual(center.context(of: probeID)?.permissionStatus(for: pattern), .deniedExplicitly)
         XCTAssertEqual(makeCenter().installed.first?.allowedSites, [])
-        try center.setOn(false, darkReader)
-        try center.setOn(true, darkReader)
-        try await waitUntil { center.isReady(self.darkReader) }
-        XCTAssertEqual(center.context(of: darkReader)?.permissionStatus(for: pattern), .deniedExplicitly)
-        try center.setAccess(true, to: site, for: darkReader)
-        XCTAssertEqual(center.context(of: darkReader)?.permissionStatus(for: pattern), .grantedExplicitly)
+        try center.setOn(false, probeID)
+        try center.setOn(true, probeID)
+        try await waitUntil { center.isReady(self.probeID) }
+        XCTAssertEqual(center.context(of: probeID)?.permissionStatus(for: pattern), .deniedExplicitly)
+        try center.setAccess(true, to: site, for: probeID)
+        XCTAssertEqual(center.context(of: probeID)?.permissionStatus(for: pattern), .grantedExplicitly)
         XCTAssertEqual(makeCenter().installed.first?.allowedSites, [site])
-        try center.remove(darkReader)
+        try center.remove(probeID)
         try await waitUntil { center.installed.isEmpty }
     }
 
@@ -593,16 +593,16 @@ final class ExtensionTests: XCTestCase {
     func testRevokedOptionalAccessDoesNotReturnOrAuthorizeAnUpdate() async throws {
         let site = "https://optional.example.org/*"
         let entry = InstalledExtension(
-            id: darkReader, name: "Probe", version: "1.0", permissions: ["storage"], sites: ["*://*.example/*"],
+            id: probeID, name: "Probe", version: "1.0", permissions: ["storage"], sites: ["*://*.example/*"],
             laterPermissions: ["cookies"], laterSites: [site]
         )
         try JSONEncoder().encode([entry]).write(to: directory.appendingPathComponent("installed.json"))
         try FileManager.default.moveItem(
-            at: chromeExtension(version: "1.0"), to: directory.appendingPathComponent("\(darkReader).zip")
+            at: chromeExtension(version: "1.0"), to: directory.appendingPathComponent("\(probeID).zip")
         )
         let center = makeCenter()
         await center.start()
-        let context = try XCTUnwrap(center.context(of: darkReader))
+        let context = try XCTUnwrap(center.context(of: probeID))
         context.setPermissionStatus(.unknown, for: WKWebExtension.Permission("cookies"))
         context.setPermissionStatus(.unknown, for: try WKWebExtension.MatchPattern(string: site))
         try await waitUntil {
@@ -610,10 +610,10 @@ final class ExtensionTests: XCTestCase {
         }
         XCTAssertEqual(makeCenter().installed, center.installed)
         let update = try await center.candidate(
-            for: darkReader, archive: try chromeExtension(version: "1.1", permissions: ["storage", "cookies"])
+            for: probeID, archive: try chromeExtension(version: "1.1", permissions: ["storage", "cookies"])
         )
         XCTAssertEqual(center.applyUpdate(update), .held)
-        try center.remove(darkReader)
+        try center.remove(probeID)
         try await waitUntil { center.installed.isEmpty }
     }
 
@@ -637,12 +637,12 @@ final class ExtensionTests: XCTestCase {
             );
             """
         ]))
-        try original.install(await original.candidate(for: darkReader, archive: archive))
-        try await waitUntil { original.isReady(self.darkReader) }
+        try original.install(await original.candidate(for: probeID, archive: archive))
+        try await waitUntil { original.isReady(self.probeID) }
         // Querying dataRecords while WebKit creates the database can race
         // the first write. Wait for storage.local.set to resolve first.
         do {
-            let page = try XCTUnwrap(original.optionsPage(of: darkReader))
+            let page = try XCTUnwrap(original.optionsPage(of: probeID))
             try await waitUntil {
                 page.webView.title == "stored" || page.webView.title?.hasPrefix("failed: ") == true
             }
@@ -651,19 +651,19 @@ final class ExtensionTests: XCTestCase {
         let types = WKWebExtensionController.allExtensionDataTypes
         func storedBytes(_ center: ExtensionCenter) async -> Int {
             let records = await center.controller.dataRecords(ofTypes: types)
-            return Int(records.first { $0.uniqueIdentifier == darkReader }?.totalSizeInBytes ?? 0)
+            return Int(records.first { $0.uniqueIdentifier == probeID }?.totalSizeInBytes ?? 0)
         }
         let bytes = await storedBytes(original)
         XCTAssertGreaterThan(bytes, 0)
-        try original.remove(darkReader)
+        try original.remove(probeID)
         try await waitUntil { original.removing.isEmpty }
         XCTAssertEqual(original.installed.first?.pendingRemoval, true)
         let retained = await storedBytes(original)
         XCTAssertGreaterThan(retained, 0)
         let center = ExtensionCenter(directory: directory, configuration: .init(identifier: identifier))
-        try center.setOn(true, darkReader)
+        try center.setOn(true, probeID)
         XCTAssertTrue(center.enabled.isEmpty)
-        XCTAssertTrue(center.removing.contains(darkReader))
+        XCTAssertTrue(center.removing.contains(probeID))
         try await waitUntil { center.installed.isEmpty }
         let after = await storedBytes(center)
         XCTAssertEqual(after, 0)
@@ -673,10 +673,10 @@ final class ExtensionTests: XCTestCase {
     @available(iOS 18.4, *)
     func testDisableDuringUpdateRestoresDisabledOriginal() async throws {
         let center = makeCenter()
-        try center.install(await center.candidate(for: darkReader, archive: try chromeExtension(version: "1.0")))
-        try await waitUntil { center.isReady(self.darkReader) }
-        try center.install(await center.candidate(for: darkReader, archive: try chromeExtension(version: "2.0")))
-        try center.setOn(false, darkReader)
+        try center.install(await center.candidate(for: probeID, archive: try chromeExtension(version: "1.0")))
+        try await waitUntil { center.isReady(self.probeID) }
+        try center.install(await center.candidate(for: probeID, archive: try chromeExtension(version: "2.0")))
+        try center.setOn(false, probeID)
         XCTAssertEqual(center.installed.first?.version, "1.0")
         XCTAssertNil(center.installed.first?.recovery)
         XCTAssertTrue(center.enabled.isEmpty)
@@ -689,14 +689,14 @@ final class ExtensionTests: XCTestCase {
             directory: directory, configuration: .nonPersistent(), newAfter: .zero,
             deleteArchive: { _ in throw CocoaError(.fileWriteNoPermission) }
         )
-        try center.install(await center.candidate(for: darkReader, archive: try chromeExtension(version: "1.0")))
-        try await waitUntil { center.isReady(self.darkReader) }
+        try center.install(await center.candidate(for: probeID, archive: try chromeExtension(version: "1.0")))
+        try await waitUntil { center.isReady(self.probeID) }
         let old = try XCTUnwrap(center.installed.first?.archiveID)
         let file = directory.appendingPathComponent(old.uuidString + ".zip")
-        try center.install(await center.candidate(for: darkReader, archive: try chromeExtension(version: "2.0")))
+        try center.install(await center.candidate(for: probeID, archive: try chromeExtension(version: "2.0")))
         try await waitUntil { center.installed.first?.recovery == nil }
         XCTAssertEqual(center.installed.first?.retiredArchiveIDs, [old])
-        try center.setOn(false, darkReader)
+        try center.setOn(false, probeID)
         XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
         let retry = ExtensionCenter(
             directory: directory, configuration: .nonPersistent(),
@@ -705,7 +705,7 @@ final class ExtensionTests: XCTestCase {
                 try FileManager.default.removeItem(at: url)
             }
         )
-        try retry.remove(darkReader)
+        try retry.remove(probeID)
         try await waitUntil { retry.removing.isEmpty }
         XCTAssertEqual(retry.installed.first?.pendingRemoval, true)
         XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
@@ -717,9 +717,9 @@ final class ExtensionTests: XCTestCase {
     @available(iOS 18.4, *)
     func testRollbackRunsEvenIfRegistryCannotBeWritten() async throws {
         let center = makeCenter()
-        try center.install(await center.candidate(for: darkReader, archive: try chromeExtension(version: "1.0")))
-        try await waitUntil { center.isReady(self.darkReader) }
-        try center.install(await center.candidate(for: darkReader, archive: try chromeExtension(version: "2.0")))
+        try center.install(await center.candidate(for: probeID, archive: try chromeExtension(version: "1.0")))
+        try await waitUntil { center.isReady(self.probeID) }
+        try center.install(await center.candidate(for: probeID, archive: try chromeExtension(version: "2.0")))
         let registry = directory.appendingPathComponent("installed.json")
         let manager = FileManager.default
         let staged = try Data(contentsOf: registry)
@@ -728,7 +728,7 @@ final class ExtensionTests: XCTestCase {
         let stagedID = try XCTUnwrap(center.installed.first?.archiveID)
         let filename = stagedID.uuidString + ".zip"
         try manager.removeItem(at: directory.appendingPathComponent(filename))
-        try await waitUntil { center.installed.first?.version == "1.0" && center.isReady(self.darkReader) }
+        try await waitUntil { center.installed.first?.version == "1.0" && center.isReady(self.probeID) }
         XCTAssertTrue(center.unsavedChanges)
         try manager.removeItem(at: registry)
         try staged.write(to: registry)
@@ -738,7 +738,7 @@ final class ExtensionTests: XCTestCase {
         XCTAssertEqual(expected.retiredArchiveIDs, [stagedID])
         expected.retiredArchiveIDs = nil
         XCTAssertEqual(makeCenter().installed, [expected])
-        try center.setOn(false, darkReader)
+        try center.setOn(false, probeID)
         XCTAssertFalse(center.unsavedChanges)
         XCTAssertNil(center.installed.first?.retiredArchiveIDs)
     }
@@ -750,56 +750,56 @@ final class ExtensionTests: XCTestCase {
         let first = try file(zip(["manifest.json": """
             {"manifest_version":3,"name":"No background","version":"1.0","host_permissions":["\(site)"]}
             """]))
-        try center.install(await center.candidate(for: darkReader, archive: first))
-        try await waitUntil { center.isReady(self.darkReader) }
+        try center.install(await center.candidate(for: probeID, archive: first))
+        try await waitUntil { center.isReady(self.probeID) }
         let original = try XCTUnwrap(center.installed.first?.archiveID)
-        let update = try await center.candidate(for: darkReader, archive: chromeExtension(version: "2.0"))
+        let update = try await center.candidate(for: probeID, archive: chromeExtension(version: "2.0"))
         try center.install(update)
         // No suspension between staging, revocation and damage to the
         // replacement. Its asynchronous archive read has not started yet.
-        try center.setAccess(false, to: site, for: darkReader)
+        try center.setAccess(false, to: site, for: probeID)
         let staged = try XCTUnwrap(center.installed.first)
         XCTAssertNotNil(staged.recovery)
         XCTAssertTrue(FileManager.default.fileExists(atPath: directory.appendingPathComponent(original.uuidString + ".zip").path))
         let replacement = try XCTUnwrap(staged.archiveID)
         try FileManager.default.removeItem(at: directory.appendingPathComponent(replacement.uuidString + ".zip"))
-        try await waitUntil { center.installed.first?.archiveID == original && center.isReady(self.darkReader) }
-        XCTAssertEqual(center.context(of: darkReader)?.webExtension.version, "1.0")
+        try await waitUntil { center.installed.first?.archiveID == original && center.isReady(self.probeID) }
+        XCTAssertEqual(center.context(of: probeID)?.webExtension.version, "1.0")
         XCTAssertEqual(makeCenter().installed.first?.allowedSites, [])
         let pattern = try WKWebExtension.MatchPattern(string: site)
-        XCTAssertEqual(center.context(of: darkReader)?.permissionStatus(for: pattern), .deniedExplicitly)
+        XCTAssertEqual(center.context(of: probeID)?.permissionStatus(for: pattern), .deniedExplicitly)
     }
 
     @available(iOS 18.4, *)
     func testBrokenUpdateRestoresLastWorkingArchiveAndRights() async throws {
         let center = makeCenter()
-        try center.install(await center.candidate(for: darkReader, archive: try chromeExtension(version: "1.0")))
-        try await waitUntil { center.isReady(self.darkReader) }
+        try center.install(await center.candidate(for: probeID, archive: try chromeExtension(version: "1.0")))
+        try await waitUntil { center.isReady(self.probeID) }
         let previous = try XCTUnwrap(center.installed.first)
         let update = try await center.candidate(
-            for: darkReader, archive: try chromeExtension(version: "2.0", permissions: ["storage", "cookies"])
+            for: probeID, archive: try chromeExtension(version: "2.0", permissions: ["storage", "cookies"])
         )
         try center.install(update)
         let staged = try XCTUnwrap(center.installed.first)
         let filename = try XCTUnwrap(center.installed.first?.archiveID).uuidString + ".zip"
         try FileManager.default.removeItem(at: directory.appendingPathComponent(filename))
-        try await waitUntil { center.installed.first?.version == "1.0" && center.isReady(self.darkReader) }
+        try await waitUntil { center.installed.first?.version == "1.0" && center.isReady(self.probeID) }
         let reportedSuccess = await center.didStart(staged)
         XCTAssertFalse(reportedSuccess)
         XCTAssertEqual(center.installed.first?.permissions, previous.permissions)
         XCTAssertEqual(center.installed.first?.heldVersion, "2.0")
         XCTAssertEqual(center.installed.first?.failedUpdateVersion, "2.0")
         XCTAssertEqual(makeCenter().installed, center.installed)
-        let stale = try await center.candidate(for: darkReader, archive: try chromeExtension(version: "0.9"))
+        let stale = try await center.candidate(for: probeID, archive: try chromeExtension(version: "0.9"))
         XCTAssertThrowsError(try center.install(stale))
         center.discard(stale)
-        try center.install(await center.candidate(for: darkReader, archive: try chromeExtension(version: "3.0")))
-        try center.setOn(false, darkReader)
+        try center.install(await center.candidate(for: probeID, archive: try chromeExtension(version: "3.0")))
+        try center.setOn(false, probeID)
         XCTAssertEqual(makeCenter().installed.first?.failedUpdateVersion, "2.0")
-        try center.setOn(true, darkReader)
-        try await waitUntil { center.isReady(self.darkReader) }
-        try center.install(await center.candidate(for: darkReader, archive: try chromeExtension(version: "3.0")))
-        try await waitUntil { center.installed.first?.recovery == nil && center.isReady(self.darkReader) }
+        try center.setOn(true, probeID)
+        try await waitUntil { center.isReady(self.probeID) }
+        try center.install(await center.candidate(for: probeID, archive: try chromeExtension(version: "3.0")))
+        try await waitUntil { center.installed.first?.recovery == nil && center.isReady(self.probeID) }
         let confirmed = await center.didStart(try XCTUnwrap(center.installed.first))
         XCTAssertTrue(confirmed)
         XCTAssertEqual(center.installed.first?.version, "3.0")
@@ -810,7 +810,7 @@ final class ExtensionTests: XCTestCase {
     func testUnsupportedPermissionsShownBeforeInstall() async throws {
         let center = makeCenter()
         let candidate = try await center.candidate(
-            for: darkReader, archive: try chromeExtension(version: "1.0", permissions: ["storage", "userScripts", "offscreen"])
+            for: probeID, archive: try chromeExtension(version: "1.0", permissions: ["storage", "userScripts", "offscreen"])
         )
         XCTAssertTrue(candidate.warnings.contains { $0.contains("offscreen") })
         center.discard(candidate)
@@ -822,7 +822,7 @@ final class ExtensionTests: XCTestCase {
     func testAThemeIsNotAnExtension() async throws {
         let archive = try file(zip(["manifest.json": #"{"manifest_version":3,"name":"T","version":"1","theme":{}}"#]))
         do {
-            _ = try await makeCenter().candidate(for: darkReader, archive: archive)
+            _ = try await makeCenter().candidate(for: probeID, archive: archive)
             XCTFail("A theme was taken")
         } catch {
             XCTAssertEqual(error as? ExtensionInstallError, .notAnExtension)
@@ -848,7 +848,7 @@ final class ExtensionTests: XCTestCase {
     @available(iOS 18.4, *)
     func testClosingPreviewFromExtensionKeepsOpener() async throws {
         let center = makeCenter()
-        let candidate = try await center.candidate(for: darkReader, archive: chromeExtension(version: "1"))
+        let candidate = try await center.candidate(for: probeID, archive: chromeExtension(version: "1"))
         let context = WKWebExtensionContext(for: candidate.webExtension)
         defer { center.discard(candidate) }
         let pages = makePages()
@@ -883,9 +883,9 @@ final class ExtensionTests: XCTestCase {
     @available(iOS 18.4, *)
     func testExtensionReloadWakesSleepingTabWithoutActivatingIt() async throws {
         let center = makeCenter()
-        try center.install(await center.candidate(for: darkReader, archive: try chromeExtension(version: "1.0")))
-        try await waitUntil { center.isReady(self.darkReader) }
-        let context = try XCTUnwrap(center.context(of: darkReader))
+        try center.install(await center.candidate(for: probeID, archive: try chromeExtension(version: "1.0")))
+        try await waitUntil { center.isReady(self.probeID) }
+        let context = try XCTUnwrap(center.context(of: probeID))
         let pages = makePages()
         center.follow(pages)
         for fromOrigin in [false, true] {
