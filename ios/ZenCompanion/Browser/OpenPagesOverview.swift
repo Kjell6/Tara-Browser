@@ -1072,6 +1072,7 @@ struct OpenPagesOverview: View {
 
     private func gridCard(_ tab: OpenTab, screenWidth: CGFloat) -> some View {
         let swipe = gridSwipeOffset(of: tab, screenWidth: screenWidth)
+        let level = shownGroup?.id
         return VStack(alignment: .leading, spacing: PageGridGeometry.labelGap) {
             TabPicture(tab: tab.face, store: pages, splitLayout: splitLayout, corner: Self.gridCorner)
                 .aspectRatio(gridAspect(of: tab), contentMode: .fit)
@@ -1135,7 +1136,7 @@ struct OpenPagesOverview: View {
             // Gone into a group, out of one or to another level: the card that
             // shows the page from now on needs its picture.
             let cards = visibleTabs
-            let scrolledAway = cards.contains { $0.id == tab.id }
+            let scrolledAway = shownGroup?.id == level && cards.contains { $0.id == tab.id }
             let shown = scrolledAway ? [] : Set(cards.flatMap(\.shownPages).map(\.id))
             for page in tab.pages where !shown.contains(page.id) { pages.dropShot(of: page) }
         }
