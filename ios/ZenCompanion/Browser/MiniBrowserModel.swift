@@ -1182,13 +1182,13 @@ final class MiniBrowserModel {
             return
         }
         let cookies = session ?? BrowserSessionCookies.shared
-        guard !cookies.hasRestored || BrowserExtensions.isStarting else {
+        guard !cookies.isReady || BrowserExtensions.isStarting else {
             startLoading(view, history: history, navigation: navigation)
             return
         }
         pendingWake = navigation
         Task { @MainActor [weak self] in
-            await cookies.restore()
+            await cookies.getReady()
             await BrowserExtensions.waitForStart()
             guard let self, self.webView === view, let pending = self.pendingWake else { return }
             self.pendingWake = nil

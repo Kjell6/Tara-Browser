@@ -1417,7 +1417,7 @@ final class MiniBrowserModelTests: XCTestCase {
             XCTAssertNil(view.interactionState)
             XCTAssertTrue(view.loaded.isEmpty)
             try await waitUntil("deferred reload") { !view.loaded.isEmpty }
-            XCTAssertTrue(cookies.hasRestored)
+            XCTAssertTrue(cookies.isReady)
             XCTAssertEqual(view.interactionState as? String, "saved")
             XCTAssertEqual(view.originReloads, fromOrigin ? 1 : 0)
             XCTAssertEqual(view.reloads, fromOrigin ? 0 : 1)
@@ -1458,10 +1458,10 @@ final class MiniBrowserModelTests: XCTestCase {
         }
         let latest = URL(string: "https://page.example/c")!
         XCTAssertTrue(try model.queueDuringWake(.navigate(latest)))
-        XCTAssertFalse(cookies.hasRestored)
+        XCTAssertFalse(cookies.isReady)
         XCTAssertTrue(view.loaded.isEmpty)
         try await waitUntil("extension destination") { !view.loaded.isEmpty }
-        XCTAssertTrue(cookies.hasRestored)
+        XCTAssertTrue(cookies.isReady)
         XCTAssertNil(view.interactionState)
         XCTAssertEqual(view.loaded, [latest])
         XCTAssertFalse(try model.queueDuringWake(.navigate(destination)))
@@ -1499,7 +1499,7 @@ final class MiniBrowserModelTests: XCTestCase {
             XCTAssertEqual(($0 as? URLError)?.code, .cancelled)
         }
         XCTAssertFalse(model.hasPendingExtensionNavigation)
-        try await waitUntil("cookie restoration") { cookies.hasRestored }
+        try await waitUntil("cookie restoration") { cookies.isReady }
         XCTAssertTrue(view.loaded.isEmpty)
     }
 
