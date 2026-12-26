@@ -835,8 +835,8 @@ async function saved(task) {
 
 /** One after the other: two at once would write the same file. */
 let keeping = Promise.resolve();
-function keepExtension(id) {
-  const done = keeping.then(() => writeExtensions(id));
+function keepExtensions() {
+  const done = keeping.then(writeExtensions);
   keeping = done.catch(() => {});
   return done;
 }
@@ -846,13 +846,17 @@ function keepExtension(id) {
  * 1.5 seconds: an app that ends before then comes back with an extension that
  * counts as on but does not run, or the other way round.
  */
-async function writeExtensions(id) {
+async function writeExtensions() {
   const { XPIDatabase, XPIInternal } = lazy.XPIExports;
   const { XPIStates } = XPIInternal;
-  const entry = await XPIDatabase.getVisibleAddonForID(id);
-  // Missing there after such an end: without this it would be gone again next time.
-  if (entry && !entry.location.has(id)) {
-    XPIStates.addAddon(entry);
+  // Missing there after such an end: the engine would drop them at the next start,
+  // also those that nobody turned on again.
+  for (const entry of await XPIDatabase.getVisibleAddons(new Set(["extension"]))) {
+    // Removed while the list was being read.
+    const isLeft = XPIDatabase.addonDB.has(entry._key) && !entry.pendingUninstall;
+    if (isLeft && !entry.location.has(entry.id)) {
+      XPIStates.addAddon(entry);
+    }
   }
   XPIStates.save();
   const file = XPIStates._jsonFile;
@@ -887,12 +891,12 @@ async function turnExtension({ id, on }) {
       XPIDatabase.updateXPIStates(entry);
     }
   }
-  await keepExtension(id);
+  await keepExtensions();
 }
 
 const onExtensionChanged = addon => {
   if (addon.type === "extension" && !addon.isBuiltin) {
-    keepExtension(addon.id).catch(e => console.error("Tara:", addon.id, e));
+    keepExtensions().catch(e => console.error("Tara:", addon.id, e));
   }
 };
 

@@ -112,8 +112,9 @@ came back with an extension that was "on" and did not run. Now
   it has started it. One that should run and does not shows "Off" and "It didn’t
   start. Turn it on again."; when the engine has given up on the extensions' process,
   all that are on show "Stopped",
-- `TaraEngine.keepExtension` writes the list at once after every change, and puts back
-  an entry that is missing there, so that turning it on again lasts.
+- `TaraEngine.keepExtensions` writes the list at once after every change, and puts back
+  every entry that is missing there: turning one on again lasts, and the engine does
+  not drop the others at the next start.
 
 It relies on the engine's internals (`XPIStates`), as other parts of `TaraEngine` do:
 check it with every new version of the engine.
