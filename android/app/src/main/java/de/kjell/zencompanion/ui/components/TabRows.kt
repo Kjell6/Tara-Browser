@@ -59,7 +59,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import de.kjell.zencompanion.R
+import de.kjell.zencompanion.sync.DesktopBrowser
 import de.kjell.zencompanion.sync.ZenSpaces
+import de.kjell.zencompanion.ui.LocalDesktopBrowser
 import de.kjell.zencompanion.ui.theme.ZenLoadingIndicator
 import de.kjell.zencompanion.ui.theme.ZenMenu
 import de.kjell.zencompanion.ui.theme.rememberAnchoredMenuPositionProvider
@@ -295,6 +297,8 @@ fun TabRow(
     var showMove by remember { mutableStateOf(false) }
     val deleteText = stringResource(R.string.tabs_delete)
     val renameText = stringResource(R.string.tabs_rename)
+    // Ardia names an open tab after its page.
+    val offersRename = !isNormalTab || (LocalDesktopBrowser.current ?: DesktopBrowser.ZEN).renamesNormalTabs
     val moveText = stringResource(R.string.tabs_move)
     val pinText = stringResource(R.string.tabs_pin)
     val shareText = stringResource(R.string.browser_share)
@@ -330,7 +334,7 @@ fun TabRow(
             .semantics {
                 customActions = buildList {
                     if (TabPin.offersPin(isNormalTab)) add(CustomAccessibilityAction(pinText) { onPin(); true })
-                    add(CustomAccessibilityAction(renameText) { showRename = true; true })
+                    if (offersRename) add(CustomAccessibilityAction(renameText) { showRename = true; true })
                     if (offersMove) add(CustomAccessibilityAction(moveText) { showMove = true; true })
                     if (offersShare) {
                         add(CustomAccessibilityAction(shareText) { shareUrl(context, tab.url, tab.displayTitle); true })
@@ -372,7 +376,7 @@ fun TabRow(
             positionProvider = rememberAnchoredMenuPositionProvider(),
         ) {
             val offersPin = TabPin.offersPin(isNormalTab)
-            val itemCount = (if (offersPin) 1 else 0) + 1 +
+            val itemCount = (if (offersPin) 1 else 0) + (if (offersRename) 1 else 0) +
                 (if (offersMove) 1 else 0) + (if (offersShare) 1 else 0) + (if (deletable) 1 else 0)
             ZenMenuGroup(index = 0, count = 1) {
                 var itemIndex = 0
@@ -400,28 +404,30 @@ fun TabRow(
                         count = itemCount,
                     )
                 }
-                ZenMenuItem(
-                    text = {
-                        Text(
-                            renameText,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Outlined.Edit,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    },
-                    onClick = {
-                        menuOpen = false
-                        showRename = true
-                    },
-                    index = itemIndex++,
-                    count = itemCount,
-                )
+                if (offersRename) {
+                    ZenMenuItem(
+                        text = {
+                            Text(
+                                renameText,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Outlined.Edit,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        },
+                        onClick = {
+                            menuOpen = false
+                            showRename = true
+                        },
+                        index = itemIndex++,
+                        count = itemCount,
+                    )
+                }
                 if (offersMove) {
                     ZenMenuItem(
                         text = {

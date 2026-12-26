@@ -89,5 +89,5 @@ private final class FakeColumnsSearchEngine: SearchEngineProviding {
 @MainActor
 private final class FakeColumnsSignerOut: SessionSigningOut {
     nonisolated init() {}
-    func signOut() {}
+    func signOut(announces: Bool) {}
 }

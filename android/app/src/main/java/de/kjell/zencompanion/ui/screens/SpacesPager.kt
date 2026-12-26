@@ -150,7 +150,7 @@ internal fun SpacesPager(
         }
     }
 
-    // A new width (a rotation, a fold, full-screen spaces coming on) puts every
+    // A new width (a rotation, a fold) puts every
     // page back through measure, and an offset measured against the old width
     // is a page out: iOS rebuilds the pager on a width change for exactly that
     // reason (`SpacesBrowserView`). The same reset here is an instant jump to
@@ -333,6 +333,14 @@ internal fun shouldApplySettledPage(
     return settledPage != selectedPage
 }
 
+/**
+ * How far [page] is from the position on screen, in pages. Not
+ * `getOffsetDistanceInPages`: that throws for a page that is just leaving,
+ * when signing out takes the spaces away.
+ */
+internal fun PagerState.distanceInPages(page: Int): Float =
+    page - currentPage - currentPageOffsetFraction
+
 private suspend fun PagerState.animateToSpace(page: Int) {
     val spec = spring<Float>(
         dampingRatio = DampingSwitchSelect,
@@ -377,7 +385,7 @@ internal fun SpacePageContainer(
 ) {
     // Both only read while placing and drawing: read here, every frame of a
     // swipe would compose each page on screen again, its bookmark list included.
-    fun minX() = pagerState.getOffsetDistanceInPages(index) * pageWidthPx
+    fun minX() = pagerState.distanceInPages(index) * pageWidthPx
     fun gridOffsetPx(): Float {
         val minX = minX()
         val isPinning = minX < -0.5f && minX > -pageWidthPx + 0.5f && nextSharesEssentials
