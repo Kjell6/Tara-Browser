@@ -20,11 +20,15 @@ import kotlin.coroutines.resume
  * Keeps private tabs behind the phone's biometrics when "Lock with
  * biometrics" is on (iOS `PrivateTabLock`).
  *
- * An unlock opens one private tab while it is in front, and nothing else.
- * Leaving it locks it again at once: the tab switcher, a swipe to another
- * tab, or the app leaving the screen even for a moment. A tab made private
- * right here, or opened from the one in front, is open while it stays there.
- * A split is one tab: its private halves open and lock together.
+ * An unlock opens the private tabs for as long as one of them stays in front:
+ * going from one to another, by a swipe, the way back or closing one, asks
+ * nothing. Leaving them locks them all again at once: the tab switcher, a
+ * normal tab, or the app leaving the screen even for a moment.
+ *
+ * A tab made private right here is open without the prompt, as the one who
+ * made it is holding the phone, and so are the tabs opened from it. That
+ * proves nothing about the owner, so every other private tab stays locked.
+ *
  * Off by default. Android has no separate question for using biometrics: the
  * system prompt shown when the setting is turned on stands in for it, and the
  * screen lock (PIN, pattern, password) is always the way back.
@@ -32,7 +36,13 @@ import kotlin.coroutines.resume
 object PrivateTabLock {
     data class State(
         val enabled: Boolean = false,
-        /** The tab open now, and one opened from it, by lock ID (see `PageSession.privateLockId`). */
+        /** The owner unlocked, and a private tab has been in front ever since: all are open. */
+        val open: Boolean = false,
+        /**
+         * The tabs open without the prompt, by lock ID (see
+         * `PageSession.privateLockId`): made private here, or opened from one
+         * that was open.
+         */
         val unlocked: Set<String> = emptySet(),
         /** Counts the locks, so a page asks by itself once each time it comes to the front. */
         val lockCount: Int = 0,
@@ -49,7 +59,21 @@ object PrivateTabLock {
         val inFront: Boolean = true,
     ) {
         fun isLocked(page: String?): Boolean =
-            enabled && page != null && page !in unlocked
+            enabled && page != null && !open && page !in unlocked
+
+        /** Nothing is open any more, and the page in front may ask by itself again. */
+        fun locked(): State = copy(open = false, unlocked = emptySet(), lockCount = lockCount + 1)
+
+        /** The prompt knew the owner. */
+        fun ownerUnlocked(): State = if (enabled) copy(open = true) else this
+
+        /** [page] was made private here, or opened from [opener]. */
+        fun openedPrivately(page: String, opener: String?): State =
+            if (!enabled || (opener != null && isLocked(opener))) this else copy(unlocked = unlocked + page)
+
+        /** Whether the private pages now on screen leave something open that has to lock. */
+        fun locksWithFront(onScreen: Set<String>): Boolean =
+            enabled && (open || unlocked.isNotEmpty()) && onScreen.all(::isLocked)
     }
 
     private val _state = MutableStateFlow(State())
@@ -83,28 +107,18 @@ object PrivateTabLock {
 
     /** A tab was made private here, or opened from the open one. */
     fun didOpenPrivately(page: String, opener: String? = null) {
-        val current = _state.value
-        if (!current.enabled || (opener != null && current.isLocked(opener))) return
-        _state.value = current.copy(unlocked = current.unlocked + page)
+        _state.value = _state.value.openedPrivately(page, opener)
     }
 
     /**
-     * Another page came to the front: the open one locks, unless it is that
-     * page or shares the split on screen with it ([tab]).
+     * Another page came to the front. With an open private page on screen,
+     * itself or beside it in its split ([tab]), nothing locks. A normal tab,
+     * a locked one or none at all locks everything.
      */
     fun frontPageChanged(page: String?, tab: Set<String> = emptySet()) {
         // Another page in front: a prompt for the one before goes.
         cancelUnlockPrompt()
-        val current = _state.value
-        if (!current.enabled || current.unlocked.isEmpty()) return
-        val staying = current.unlocked.intersect(tab + setOfNotNull(page))
-        if (staying.isNotEmpty()) {
-            _state.value = current.copy(unlocked = staying)
-            // The page left behind locked: whatever it plays stops too.
-            onLock?.invoke()
-        } else {
-            lock()
-        }
+        if (_state.value.locksWithFront(tab + setOfNotNull(page))) lock()
     }
 
     /** Told of every lock: the open pages stop the private ones' sound. */
@@ -112,14 +126,14 @@ object PrivateTabLock {
 
     /**
      * The tab switcher, or the app leaving. A prompt that paused the app is
-     * not leaving; `left` is the app really gone from the screen, which
-     * locks even while a prompt is up.
+     * not leaving; `left` is the page or the app really gone from the screen,
+     * which locks even while a prompt is up.
      */
     fun lock(left: Boolean = false) {
         val current = _state.value
         if (!current.enabled || (current.authenticating && !left)) return
         cancelUnlockPrompt()
-        _state.value = current.copy(unlocked = emptySet(), lockCount = current.lockCount + 1)
+        _state.value = current.locked()
         onLock?.invoke()
     }
 
@@ -127,15 +141,18 @@ object PrivateTabLock {
     fun isAvailable(context: Context): Boolean =
         BiometricManager.from(context).canAuthenticate(AUTHENTICATORS) == BiometricManager.BIOMETRIC_SUCCESS
 
-    /** Opens [page], along with the other private half of its split ([tab]). */
-    suspend fun unlock(activity: FragmentActivity, page: String?, tab: Set<String> = emptySet()): Boolean {
+    /**
+     * Asks to open [page], and with it the private tabs while one of them is
+     * in front.
+     */
+    suspend fun unlock(activity: FragmentActivity, page: String?): Boolean {
         val current = _state.value
-        if (!current.enabled || page == null || page in current.unlocked) return true
+        if (!current.isLocked(page)) return true
         val generation = current.lockCount
         val ok = authenticate(activity, activity.getString(R.string.private_lock_reason_unlock), opensPage = true)
         // The app left while the prompt was up: that lock stands.
         if (!ok || _state.value.lockCount != generation) return false
-        _state.value = _state.value.copy(unlocked = tab + page)
+        _state.value = _state.value.ownerUnlocked()
         return true
     }
 
@@ -146,7 +163,7 @@ object PrivateTabLock {
         // the owner with, so turning it off cannot ask and need not.
         if (!on && !isAvailable(activity)) {
             BrowserSettings.setLockPrivateTabs(activity, false)
-            _state.value = _state.value.copy(enabled = false, unlocked = emptySet(), lockCount = _state.value.lockCount + 1)
+            _state.value = _state.value.locked().copy(enabled = false)
             return true
         }
         val reason = activity.getString(
@@ -155,7 +172,7 @@ object PrivateTabLock {
         if (!authenticate(activity, reason)) return false
         BrowserSettings.setLockPrivateTabs(activity, on)
         // A fresh lock: the page in front asks by itself again.
-        _state.value = _state.value.copy(enabled = on, unlocked = emptySet(), lockCount = _state.value.lockCount + 1)
+        _state.value = _state.value.locked().copy(enabled = on)
         // On: the private tabs open now lock as any lock does, sound and all.
         if (on) onLock?.invoke()
         return true

@@ -293,7 +293,7 @@ its card would otherwise show the half's picture, cropped and far too large.
 - With the private tab lock on, a split locks and unlocks as one tab: its
   private halves open together and stay open while the bar moves between them.
   Only a locked half is covered, in its own pane. Pulled apart, the half that
-  goes to the background locks again. On the way to its card a private half is
+  goes to the background stays open while a private tab is in front. On the way to its card a private half is
   covered whichever half has the bar; Android's Recents hides the split then too.
 - Between deck and grid (`TabLayoutPinch`) a split card morphs like a page's.
   Its grid cell is lower sideways, so the rows below it move up.
