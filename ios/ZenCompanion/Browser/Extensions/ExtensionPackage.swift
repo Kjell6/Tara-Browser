@@ -42,8 +42,13 @@ enum ExtensionStore {
         text.utf8.count == 32 && text.utf8.allSatisfy { (UInt8(ascii: "a")...UInt8(ascii: "p")).contains($0) }
     }
 
+    static func isLocal(_ id: String) -> Bool {
+        id.hasPrefix("local-") && UUID(uuidString: String(id.dropFirst(6))) != nil
+    }
+
     static func name(for id: String) -> String {
-        MozillaPackage.slug(id) == nil ? "Chrome Web Store" : "Firefox Add-ons"
+        if isLocal(id) { return "Local file" }
+        return MozillaPackage.slug(id) == nil ? "Chrome Web Store" : "Firefox Add-ons"
     }
 
     static func page(of id: String) -> URL {
@@ -99,7 +104,7 @@ enum ExtensionPackage {
     /// The archive inside [package], byte for byte as its developer signed it.
     /// An extension's id is the hash of the key that signs it, so a package
     /// that passes is the one the store page showed.
-    static func archive(in package: Data, for id: String) throws -> Data {
+    static func archive(in package: Data, for id: String?) throws -> Data {
         let package = Data(package)
         guard package.count > 12, package.prefix(4) == Data("Cr24".utf8), littleEndian(package, at: 4) == 3 else {
             throw ExtensionPackageError.notAPackage
@@ -113,6 +118,7 @@ enum ExtensionPackage {
         guard let signedHeader = header.first(where: { $0.number == 10000 })?.bytes else {
             throw ExtensionPackageError.untrusted
         }
+        let signedID = try fields(of: signedHeader).first { $0.number == 1 }?.bytes
         var size = UInt32(signedHeader.count).littleEndian
         var message = Data("CRX3 SignedData\0".utf8)
         message.append(Data(bytes: &size, count: 4))
@@ -123,7 +129,8 @@ enum ExtensionPackage {
             let parts = try fields(of: proof.bytes)
             guard let key = parts.first(where: { $0.number == 1 })?.bytes,
                   let signature = parts.first(where: { $0.number == 2 })?.bytes,
-                  extensionID(ofKey: key) == id else { continue }
+                  Data(SHA256.hash(data: key).prefix(16)) == signedID,
+                  id == nil || extensionID(ofKey: key) == id else { continue }
             guard isSigned(message, signature: signature, key: key) else { break }
             return archive
         }

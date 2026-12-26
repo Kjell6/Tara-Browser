@@ -54,6 +54,55 @@ final class ExtensionTests: XCTestCase {
         XCTAssertEqual(server.requests, before + 1)
     }
 
+    @available(iOS 18.4, *)
+    func testLocalFileReload() async throws {
+        let center = makeCenter()
+        let source = try chromeExtension(version: "1.0")
+        let bytes = try Data(contentsOf: source)
+        let first = try await center.localCandidate(from: source)
+        XCTAssertTrue(ExtensionStore.isLocal(first.id))
+        XCTAssertFalse(first.access.isEmpty)
+        XCTAssertTrue(center.installed.isEmpty)
+        try center.install(first)
+        try await waitUntil { center.isReady(first.id) }
+        XCTAssertFalse(center.installed[0].checksStore)
+        await center.checkForUpdates()
+        XCTAssertEqual(center.updateNotice, "No enabled extensions to check.")
+        let again = try await center.localCandidate(from: source)
+        XCTAssertEqual(first.id, again.id)
+        try center.install(again)
+        try await waitUntil { center.installed.first?.recovery == nil }
+        XCTAssertEqual(center.installed.count, 1)
+        XCTAssertNil(center.installed[0].failedUpdateVersion)
+        let replacement = try chromeExtension(version: "1.0", permissions: ["tabs"])
+        let update = try await center.localCandidate(from: replacement, replacing: first.id)
+        try center.install(update)
+        try await waitUntil { center.installed.first?.recovery == nil }
+        XCTAssertTrue(center.installed[0].permissions.contains("tabs"))
+        XCTAssertEqual(makeCenter().installed, center.installed)
+        XCTAssertEqual(try Data(contentsOf: source), bytes)
+        do {
+            _ = try await center.localCandidate(from: source, replacing: darkReader)
+            XCTFail("Local files must never replace a store package")
+        } catch { XCTAssertEqual(error as? ExtensionInstallError, .wrongFile) }
+    }
+
+    @available(iOS 18.4, *)
+    func testLocalBadFiles() async throws {
+        let center = makeCenter()
+        let valid = #"{"manifest_version":3,"name":"Probe","version":"1"}"#
+        for bytes in [Data("broken".utf8), zip(["manifest.json": "{"]),
+                      zip(["folder/manifest.json": valid]), zip(["manifest.json": valid, "../bad": "x"])] {
+            let source = try file(bytes)
+            do {
+                _ = try await center.localCandidate(from: source)
+                XCTFail("Invalid file accepted")
+            } catch { XCTAssertEqual(error as? ExtensionInstallError, .invalidFile) }
+            XCTAssertEqual(try Data(contentsOf: source), bytes)
+        }
+        XCTAssertTrue(center.installed.isEmpty)
+    }
+
     private let darkReader = "eimadpbcbfnmbkopoojfekhnkhdbieeh"
 
     func testRollbackKeepsOnlyOptionalAccessSharedByBothVersions() throws {

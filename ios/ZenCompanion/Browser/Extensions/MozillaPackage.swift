@@ -61,43 +61,83 @@ enum MozillaPackage {
         guard file.hash == "sha256:" + hash.map({ String(format: "%02x", $0) }).joined() else {
             throw ExtensionInstallError.damaged
         }
-        let input = try Archive(url: source, accessMode: .read)
+        try rebuild(Archive(url: source, accessMode: .read), to: destination, signedBy: listing.guid)
+    }
+
+    /// The picker grants temporary access. Read a bounded snapshot and never
+    /// pass the user's original URL to the installer's move/delete paths.
+    static func importFile(_ file: URL, to destination: URL) throws -> Data {
+        let scoped = file.startAccessingSecurityScopedResource()
+        defer { if scoped { file.stopAccessingSecurityScopedResource() } }
+        let format = file.pathExtension.lowercased()
+        guard ["zip", "xpi", "crx"].contains(format), file.isFileURL,
+              try file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+            throw ExtensionInstallError.invalidFile
+        }
+        let handle = try FileHandle(forReadingFrom: file)
+        defer { try? handle.close() }
+        guard let data = try handle.read(upToCount: 200_000_001), data.count <= 200_000_000 else {
+            throw ExtensionInstallError.invalidFile
+        }
+        let zip = format == "crx" ? try ExtensionPackage.archive(in: data, for: nil) : data
+        try rebuild(Archive(data: zip, accessMode: .read), to: destination, signedBy: nil)
+        return Data(SHA256.hash(data: zip))
+    }
+
+    /// Only AMO downloads carry a trusted listing. Local packages share the
+    /// path, size and integrity checks but never acquire a store identity.
+    private static func rebuild(_ input: Archive, to destination: URL, signedBy guid: String?) throws {
         var remaining = 200_000_000
         func read(_ entry: Entry, limit: Int) throws -> Data {
             var bytes = Data()
             guard entry.type == .file, entry.uncompressedSize <= limit else { throw ExtensionInstallError.damaged }
-            _ = try input.extract(entry) { chunk in
+            let checksum = try input.extract(entry) { chunk in
                 guard chunk.count <= remaining, bytes.count + chunk.count <= limit else { throw ExtensionInstallError.damaged }
                 remaining -= chunk.count
                 bytes.append(chunk)
             }
-            guard bytes.count == entry.uncompressedSize else { throw ExtensionInstallError.damaged }
+            guard checksum == entry.checksum, bytes.count == entry.uncompressedSize else { throw ExtensionInstallError.damaged }
             return bytes
         }
-        guard let manifest = input["META-INF/cose.manifest"], let signature = input["META-INF/cose.sig"] else {
-            throw ExtensionInstallError.damaged
+        var hashes = [String: Data]()
+        if let guid {
+            guard let manifest = input["META-INF/cose.manifest"], let signature = input["META-INF/cose.sig"] else {
+                throw ExtensionInstallError.damaged
+            }
+            let data = try read(manifest, limit: 4_000_000)
+            try verifySignature(try read(signature, limit: 64_000), manifest: data, guid: guid)
+            hashes = try digests(data)
         }
-        let data = try read(manifest, limit: 4_000_000)
-        try verifySignature(try read(signature, limit: 64_000), manifest: data, guid: listing.guid)
-        var hashes = try digests(data)
         let output = try Archive(url: destination, accessMode: .create)
         var seen = Set<String>()
+        var hasManifest = false
         for entry in input {
             try Task.checkCancellation()
             let path = entry.path
             guard seen.count < 20_000, seen.insert(path.lowercased()).inserted else { throw ExtensionInstallError.damaged }
+            if guid == nil, entry.type == .directory { continue }
             if ["META-INF/cose.manifest", "META-INF/cose.sig", "META-INF/manifest.mf",
                 "META-INF/mozilla.sf", "META-INF/mozilla.rsa"].contains(path) { continue }
             guard !path.contains("\\"), !path.contains("\0"),
-                  path.split(separator: "/", omittingEmptySubsequences: false).allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }),
-                  let expected = hashes.removeValue(forKey: path) else { throw ExtensionInstallError.damaged }
+                  path.split(separator: "/", omittingEmptySubsequences: false).allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }) else { throw ExtensionInstallError.damaged }
             let bytes = try read(entry, limit: 50_000_000)
-            guard Data(SHA256.hash(data: bytes)) == expected else { throw ExtensionInstallError.damaged }
+            if guid != nil, Data(SHA256.hash(data: bytes)) != hashes.removeValue(forKey: path) {
+                throw ExtensionInstallError.damaged
+            }
+            if path == "manifest.json" { hasManifest = true }
+            if guid == nil, path == "manifest.json" {
+                guard let manifest = try JSONSerialization.jsonObject(with: bytes) as? [String: Any],
+                      let version = manifest["manifest_version"] as? Int, [2, 3].contains(version),
+                      let name = manifest["name"] as? String, !name.isEmpty,
+                      let release = manifest["version"] as? String, !release.isEmpty else {
+                    throw ExtensionInstallError.invalidFile
+                }
+            }
             try output.addEntry(with: path, type: .file, uncompressedSize: Int64(bytes.count), compressionMethod: .deflate) {
                 offset, count in bytes.subdata(in: Int(offset)..<(Int(offset) + count))
             }
         }
-        guard hashes.isEmpty, seen.contains("manifest.json") else { throw ExtensionInstallError.damaged }
+        guard hashes.isEmpty, hasManifest else { throw ExtensionInstallError.damaged }
     }
 
     static func digests(_ data: Data) throws -> [String: Data] {

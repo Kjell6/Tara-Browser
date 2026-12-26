@@ -1,5 +1,6 @@
 import SwiftUI
 import WebKit
+import UniformTypeIdentifiers
 
 /// An extension's own icon on the app's row, or a puzzle piece without one.
 struct ExtensionIcon: View {
@@ -162,8 +163,14 @@ struct ExtensionOffer: View {
 @available(iOS 18.4, *)
 private struct ExtensionInstallSheet: View {
     let id: String
+    var file: URL? = nil
     let onInstalled: (String) -> Void
-    private var isUpdate: Bool { ExtensionCenter.shared.installed.contains { $0.id == id } }
+    private var isUpdate: Bool {
+        if case .ready(let candidate) = stage {
+            return ExtensionCenter.shared.installed.contains { $0.id == candidate.id }
+        }
+        return ExtensionCenter.shared.installed.contains { $0.id == id }
+    }
 
     private enum Stage {
         case loading
@@ -217,7 +224,7 @@ private struct ExtensionInstallSheet: View {
                     .zenFont(20, weight: .bold, design: .rounded)
                     .foregroundStyle(Palette.ink(scheme))
                     .multilineTextAlignment(.center)
-                Text(verbatim: ExtensionStore.name(for: id) + " · " + (candidate.webExtension.version ?? ""))
+                Text(verbatim: ExtensionStore.name(for: candidate.id) + " · " + (candidate.webExtension.version ?? ""))
                     .zenFont(13, design: .rounded)
                 if let text = candidate.webExtension.displayDescription {
                     Text(verbatim: text)
@@ -242,6 +249,11 @@ private struct ExtensionInstallSheet: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(16)
                     .groupedCard(scheme)
+                }
+                if file != nil {
+                    Text(isUpdate ? "Only reload files you trust. This file can access the extension’s saved data." :
+                        "Only load files you trust. Local extensions don’t update automatically.")
+                        .font(.subheadline)
                 }
                 Text("Some extensions need a page reload. Save your work before reloading.")
                     .font(.subheadline)
@@ -276,7 +288,7 @@ private struct ExtensionInstallSheet: View {
         switch stage {
         case .loading: EmptyView()
         case .ready(let candidate):
-            wideButton(ExtensionCenter.shared.installed.contains { $0.id == id } ? "Update Extension" : "Add to Tara") {
+            wideButton(isUpdate ? (file == nil ? "Update Extension" : "Reload Extension") : "Add to Tara") {
                 install(candidate)
             }
         case .failed(let error):
@@ -302,7 +314,12 @@ private struct ExtensionInstallSheet: View {
     private func prepare() async {
         stage = .loading
         do {
-            let candidate = try await ExtensionCenter.shared.candidate(for: id)
+            let candidate: ExtensionCandidate
+            if let file {
+                candidate = try await ExtensionCenter.shared.localCandidate(from: file, replacing: id.isEmpty ? nil : id)
+            } else {
+                candidate = try await ExtensionCenter.shared.candidate(for: id)
+            }
             if Task.isCancelled { ExtensionCenter.shared.discard(candidate) } else { stage = .ready(candidate) }
         } catch {
             stage = .failed((error as? ExtensionInstallError) ?? .download)
@@ -314,7 +331,7 @@ private struct ExtensionInstallSheet: View {
             let updating = isUpdate
             let center = ExtensionCenter.shared
             try center.install(candidate)
-            guard let staged = center.installed.first(where: { $0.id == id }) else { return }
+            guard let staged = center.installed.first(where: { $0.id == candidate.id }) else { return }
             AppServices.haptics.selectionChanged()
             dismiss()
             Task { @MainActor in
@@ -474,6 +491,39 @@ struct ExtensionPageSheet: View {
 // MARK: - Settings
 
 @available(iOS 18.4, *)
+private struct LocalExtensionButton: View {
+    let scheme: ColorScheme
+    var replacing: String? = nil
+    @State private var choosing = false
+    @State private var selection: Selection?
+    @State private var failed = false
+
+    private struct Selection: Identifiable {
+        let id = UUID()
+        let url: URL
+    }
+
+    var body: some View {
+        Button { choosing = true } label: {
+            SettingsRow(title: replacing == nil ? "Load from File" : "Reload from File",
+                        systemImage: "folder", scheme: scheme) {
+                SettingsChevron(scheme: scheme)
+            }
+        }
+        .buttonStyle(PressedButtonStyle())
+        .fileImporter(isPresented: $choosing, allowedContentTypes: [.zip] +
+            ["crx", "xpi"].compactMap { UTType(filenameExtension: $0) }) { result in
+            do { selection = Selection(url: try result.get()) }
+            catch { failed = true }
+        }
+        .alert("Couldn’t open this file", isPresented: $failed) { Button("OK") {} }
+        .sheet(item: $selection) { item in
+            ExtensionInstallSheet(id: replacing ?? "", file: item.url) { _ in }
+        }
+    }
+}
+
+@available(iOS 18.4, *)
 struct ExtensionsSettingsPage: View {
     let scheme: ColorScheme
     private var center: ExtensionCenter { .shared }
@@ -502,7 +552,7 @@ struct ExtensionsSettingsPage: View {
                         }
                         .buttonStyle(PressedButtonStyle())
                         .accessibilityLabel("Check for updates")
-                        .disabled(center.isCheckingForUpdates || !center.installed.contains(where: { $0.isOn }))
+                        .disabled(center.isCheckingForUpdates || !center.installed.contains(where: { $0.checksStore }))
                     }
                     .padding(.leading, 14)
                     .foregroundStyle(Palette.ink(scheme))
@@ -515,6 +565,8 @@ struct ExtensionsSettingsPage: View {
                 storeLink("Chrome Web Store", url: ExtensionStore.home)
                 SettingsHairline(scheme: scheme)
                 storeLink("Firefox Add-ons", url: MozillaPackage.home)
+                SettingsHairline(scheme: scheme)
+                LocalExtensionButton(scheme: scheme)
             }
             .groupedCard(scheme)
 
@@ -637,7 +689,7 @@ private struct ExtensionSettingsPage: View {
                 problems
                 Link(destination: Legal.supportURL.appending(queryItems: [
                     URLQueryItem(name: "subject", value: "Tara Browser extension report"),
-                    URLQueryItem(name: "body", value: "Extension: " + ExtensionStore.page(of: id).absoluteString + "\n\n")
+                    URLQueryItem(name: "body", value: "Extension: " + (ExtensionStore.isLocal(id) ? "Local file" : ExtensionStore.page(of: id).absoluteString) + "\n\n")
                 ])) {
                     SettingsRow(title: "Report Extension", systemImage: "flag", scheme: scheme) {
                         Image(systemName: "envelope")
@@ -693,16 +745,20 @@ private struct ExtensionSettingsPage: View {
                 .buttonStyle(PressedButtonStyle())
             }
             SettingsHairline(scheme: scheme)
-            Button { BrowserExtensions.openInBrowser?(ExtensionStore.page(of: id)) } label: {
-                SettingsRow(
-                    title: entry.heldVersion == nil || !entry.isOn ? "Show in Store" :
-                        (entry.failedUpdateVersion == entry.heldVersion ? "Retry Update" : "Review Update"),
-                    systemImage: "bag", scheme: scheme
-                ) {
-                    SettingsChevron(scheme: scheme)
+            if ExtensionStore.isLocal(id) {
+                LocalExtensionButton(scheme: scheme, replacing: id).disabled(!entry.isOn)
+            } else {
+                Button { BrowserExtensions.openInBrowser?(ExtensionStore.page(of: id)) } label: {
+                    SettingsRow(
+                        title: entry.heldVersion == nil || !entry.isOn ? "Show in Store" :
+                            (entry.failedUpdateVersion == entry.heldVersion ? "Retry Update" : "Review Update"),
+                        systemImage: "bag", scheme: scheme
+                    ) {
+                        SettingsChevron(scheme: scheme)
+                    }
                 }
+                .buttonStyle(PressedButtonStyle())
             }
-            .buttonStyle(PressedButtonStyle())
         }
         .groupedCard(scheme)
     }

@@ -8,7 +8,9 @@ struct InstalledExtension: Codable, Identifiable, Equatable {
     var name: String
     var version: String
     var mozillaGUID: String?
+    var localDigest: Data?
     var isOn = true
+    var checksStore: Bool { isOn && recovery == nil && !ExtensionStore.isLocal(id) }
     /// What the extension asked for when it was installed, all of it allowed.
     var permissions: Set<String>
     var sites: Set<String>
@@ -61,7 +63,7 @@ struct InstalledExtension: Codable, Identifiable, Equatable {
         previous.deniedSites = deniedSites
         previous.laterPermissions.formIntersection(laterPermissions)
         previous.laterSites.formIntersection(laterSites)
-        previous.heldVersion = version
+        previous.heldVersion = ExtensionStore.isLocal(id) ? nil : version
         previous.retiredArchiveIDs = retiredArchiveIDs
         if failed { previous.failedUpdateVersion = version }
         return previous
@@ -76,6 +78,7 @@ struct ExtensionCandidate {
     let webExtension: WKWebExtension
     let access: [ExtensionAccess]
     var mozillaGUID: String?
+    var localDigest: Data?
 
     var warnings: [String] {
         var issues = webExtension.errors.map(\.localizedDescription)
@@ -92,6 +95,8 @@ struct ExtensionCandidate {
 }
 
 enum ExtensionInstallError: Error, Equatable {
+    case invalidFile
+    case wrongFile
     case download
     case storage
     case disabled
@@ -105,6 +110,8 @@ enum ExtensionInstallError: Error, Equatable {
 
     var message: String {
         switch self {
+        case .invalidFile: "Choose a valid ZIP, CRX3 or XPI extension under 200 MB with manifest.json at the top level."
+        case .wrongFile: "Choose the same extension to reload it. To add a different one, use Load from File."
         case .storage: "Tara couldn’t save this extension. Check your available storage and try again."
         case .disabled: "Turn on this extension before updating it."
         case .outdated: "This version is already installed or another update is in progress."
@@ -229,7 +236,7 @@ final class ExtensionCenter: NSObject {
         do {
             let entries = try JSONDecoder().decode([InstalledExtension].self, from: Data(contentsOf: registry))
             guard entries.allSatisfy({ entry in
-                guard (ExtensionStore.isExtensionID(entry.id) && entry.mozillaGUID == nil ||
+                guard ((ExtensionStore.isExtensionID(entry.id) || ExtensionStore.isLocal(entry.id)) && entry.mozillaGUID == nil ||
                        MozillaPackage.slug(entry.id) != nil && entry.mozillaGUID?.isEmpty == false), entry.pendingRemoval != true || !entry.isOn else { return false }
                 guard case .previous(let previous) = entry.recovery else { return true }
                 return previous.id == entry.id && previous.mozillaGUID == entry.mozillaGUID && previous.archiveID != entry.archiveID &&
@@ -467,6 +474,31 @@ final class ExtensionCenter: NSObject {
         }
     }
 
+    func localCandidate(from file: URL, replacing target: String? = nil) async throws -> ExtensionCandidate {
+        _ = controller
+        let archive = FileManager.default.temporaryDirectory.appendingPathComponent("extension-\(UUID()).zip")
+        do {
+            let digest = try await Task.detached(priority: .userInitiated) {
+                try MozillaPackage.importFile(file, to: archive)
+            }.value
+            try Task.checkCancellation()
+            let duplicate = installed.first { ExtensionStore.isLocal($0.id) && $0.localDigest == digest }
+            let id = target ?? duplicate?.id ?? "local-\(UUID().uuidString)"
+            guard ExtensionStore.isLocal(id), target == nil || installed.contains(where: { $0.id == id }),
+                  duplicate == nil || duplicate?.id == id else { throw ExtensionInstallError.wrongFile }
+            var result = try await candidate(for: id, archive: archive)
+            result.localDigest = digest
+            if let previous = installed.first(where: { $0.id == id }), previous.name != result.webExtension.displayName {
+                throw ExtensionInstallError.wrongFile
+            }
+            return result
+        } catch {
+            try? FileManager.default.removeItem(at: archive)
+            if let failure = error as? ExtensionInstallError, failure != .damaged { throw failure }
+            throw ExtensionInstallError.invalidFile
+        }
+    }
+
     /// Downloads and checks an extension. Nothing of it runs before `install`.
     func candidate(for id: String) async throws -> ExtensionCandidate {
         // Old enough by the time the reader has decided.
@@ -550,6 +582,13 @@ final class ExtensionCenter: NSObject {
             }
             entry.mozillaGUID = guid
         }
+        if ExtensionStore.isLocal(candidate.id) {
+            guard let digest = candidate.localDigest else { throw ExtensionInstallError.invalidFile }
+            entry.localDigest = digest
+            // A replacement may be unsigned. Never inherit optional grants.
+            entry.laterPermissions = []
+            entry.laterSites = []
+        }
         entry.name = webExtension.displayName ?? candidate.id
         entry.version = webExtension.version ?? "0"
         entry.permissions = Self.permissions(of: webExtension)
@@ -562,7 +601,7 @@ final class ExtensionCenter: NSObject {
         if let index = currentIndex(entry) {
             let previous = installed[index]
             guard previous.isOn, previous.pendingRemoval != true else { throw ExtensionInstallError.disabled }
-            guard previous.recovery == nil, ExtensionStore.isNewer(entry.version, than: previous.version) else {
+            guard previous.recovery == nil, ExtensionStore.isLocal(entry.id) || ExtensionStore.isNewer(entry.version, than: previous.version) else {
                 throw ExtensionInstallError.outdated
             }
             entry.recovery = .previous(previous)
@@ -774,7 +813,7 @@ final class ExtensionCenter: NSObject {
     /// survived overnight. An update already in progress may finish in peace.
     func runAutomaticUpdates() async {
         while !Task.isCancelled {
-            if installed.contains(where: { $0.isOn && $0.recovery == nil }), Self.updateDue() {
+            if installed.contains(where: { $0.checksStore }), Self.updateDue() {
                 await start()
                 guard !Task.isCancelled else { return }
                 await Task { await checkForUpdates(automatic: true) }.value
@@ -802,8 +841,9 @@ final class ExtensionCenter: NSObject {
                 else { updateNotice = "Enabled extensions are up to date." }
             }
         }
+        guard installed.contains(where: { $0.checksStore }) else { return }
         UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Self.lastUpdateCheckKey)
-        for entry in installed where entry.isOn && entry.recovery == nil {
+        for entry in installed where entry.checksStore {
             guard let current = currentIndex(entry), installed[current].isOn else { continue }
             attempted += 1
             let update: ExtensionCandidate
