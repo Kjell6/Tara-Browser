@@ -1,0 +1,89 @@
+import WebKit
+import XCTest
+
+@testable import ZenCompanion
+
+/// A player's fullscreen button makes WebKit move the whole web view into a
+/// window of its own. The browser updates meanwhile, and must leave it there.
+@MainActor
+final class PageHostFullscreenTests: XCTestCase {
+    private var window: UIWindow?
+
+    override func tearDown() async throws {
+        window?.isHidden = true
+        window = nil
+    }
+
+    func testUpdatesLeaveAFullscreenPageToWebKitAndTakeItBackAfterwards() async throws {
+        let (host, webView) = try await fullscreenPage()
+        let fullscreenParent = webView.superview
+        let fullscreenFrame = webView.frame
+        XCTAssertFalse(fullscreenParent === host)
+
+        // The browser underneath updates, as it does when the phone turns.
+        host.show(current: webView, previous: nil, next: nil, slidingColor: nil, topOverflow: 59)
+        host.frame.size = CGSize(width: 390, height: 500)
+        host.layoutIfNeeded()
+        webView.setBottomClearance(80)
+
+        XCTAssertTrue(webView.superview === fullscreenParent)
+        XCTAssertEqual(webView.frame, fullscreenFrame)
+        XCTAssertEqual(webView.scrollView.contentInset.bottom, 0)
+
+        try await leaveFullscreen(webView)
+
+        XCTAssertTrue(webView.superview === host)
+        XCTAssertEqual(webView.frame.width, 390)
+        XCTAssertEqual(webView.scrollView.contentInset.bottom, 80)
+    }
+
+    /// The host moved on to another page while the video filled the screen.
+    func testAPageNoHostShowsAnyMoreDoesNotComeBack() async throws {
+        let (host, webView) = try await fullscreenPage()
+        let other = MiniBrowserWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        host.show(current: other, previous: nil, next: nil, slidingColor: nil, topOverflow: 0)
+
+        try await leaveFullscreen(webView)
+
+        XCTAssertFalse(webView.superview === host)
+        XCTAssertTrue(other.superview === host)
+    }
+
+    private func fullscreenPage() async throws -> (PageHostView, MiniBrowserWebView) {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIViewController()
+        window.makeKeyAndVisible()
+        self.window = window
+        let host = PageHostView(frame: CGRect(x: 0, y: 59, width: 402, height: 700))
+        window.rootViewController?.view.addSubview(host)
+
+        let configuration = WKWebViewConfiguration()
+        configuration.preferences.isElementFullscreenEnabled = true
+        let webView = MiniBrowserWebView(frame: .zero, configuration: configuration)
+        host.show(current: webView, previous: nil, next: nil, slidingColor: nil, topOverflow: 0)
+        webView.loadHTMLString(
+            "<body><div id='player' style='background:green;height:200px'>Player</div></body>",
+            baseURL: URL(string: "https://example.com/")
+        )
+        try await wait("the page loads") { !webView.isLoading && webView.url != nil }
+        _ = try? await webView.evaluateJavaScript("document.getElementById('player').requestFullscreen(); true")
+        try await wait("fullscreen starts") { webView.fullscreenState == .inFullscreen }
+        return (host, webView)
+    }
+
+    private func leaveFullscreen(_ webView: WKWebView) async throws {
+        _ = try? await webView.evaluateJavaScript("document.exitFullscreen(); true")
+        try await wait("fullscreen ends") { webView.fullscreenState == .notInFullscreen }
+        // What follows the state change runs a turn later.
+        try await Task.sleep(for: .milliseconds(200))
+    }
+
+    private func wait(_ what: String, until done: () -> Bool) async throws {
+        for _ in 0..<100 where !done() { try await Task.sleep(for: .milliseconds(100)) }
+        guard done() else {
+            XCTFail("Timed out before \(what)")
+            throw CancellationError()
+        }
+    }
+}

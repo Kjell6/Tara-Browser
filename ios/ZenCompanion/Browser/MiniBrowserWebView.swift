@@ -419,7 +419,25 @@ final class MiniBrowserWebView: WKWebView {
 
     private var topEdgeHidden = false
 
+    private var fullscreenObservation: NSKeyValueObservation?
+
+    /// In fullscreen the web view belongs to WebKit; once back, it goes to
+    /// the host that shows it and takes on what changed meanwhile.
+    private func observeFullscreen() {
+        guard fullscreenObservation == nil else { return }
+        fullscreenObservation = observe(\.fullscreenState) { [weak self] _, _ in
+            // WebKit restores its own state in the same turn, so ours follows.
+            DispatchQueue.main.async {
+                guard let self, self.fullscreenState == .notInFullscreen else { return }
+                PageHostView.fullscreenEnded(self)
+                self.applyClearances()
+            }
+        }
+    }
+
     private func applyClearances() {
+        // A fullscreen player has no chrome over it to stay clear of.
+        guard fullscreenState == .notInFullscreen else { return }
         scrollClearanceIsChanging = true
         if #available(iOS 26.0, *) { applyObscuredInsets() }
         if abs(scrollView.contentInset.bottom - bottomClearance) > 0.5 {
@@ -478,6 +496,7 @@ final class MiniBrowserWebView: WKWebView {
     override func didMoveToWindow() {
         super.didMoveToWindow()
         if linkPress.view == nil { addGestureRecognizer(linkPress) }
+        observeFullscreen()
         configureScrollEdgeEffects()
         installKeyboardAccessory()
         syncRefreshControl()
