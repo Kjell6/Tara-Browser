@@ -236,7 +236,7 @@ class SupporterStore(
             true
         } catch (_: Exception) {
             val current = AppIconChoice.byId(iconSwitcher.currentIconId()) ?: AppIconChoice.standard
-            preferences.savedIconId = current.id
+            // The choice stays saved: the next time the app is left tries again.
             _state.update { it.copy(notice = SupporterNotice.Failed("The app icon couldn't be changed.")) }
             showChosen(current)
             false

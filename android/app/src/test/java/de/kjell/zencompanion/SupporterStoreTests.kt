@@ -400,6 +400,7 @@ class SupporterStoreTests {
 
         assertFalse(store.applyChosenIcon())
         assertEquals(AppIconChoice.standard.id, store.state.value.currentIconId)
+        assertEquals("tried again next time", extraIcon.id, preferences.savedIconId)
         assertTrue(store.state.value.notice is SupporterNotice.Failed)
         assertFalse(store.state.value.isIconPending)
     }

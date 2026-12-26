@@ -253,7 +253,11 @@ class MainActivity : FragmentActivity() {
      * The open pages are saved and return with the next start.
      */
     private fun applyChosenIcon() {
-        if (isChangingConfigurations || isFinishing) return
+        if (isChangingConfigurations) return
+        if (isFinishing) {
+            SupporterStore.shared(this).applyChosenIcon()
+            return
+        }
         // Not left for good: the screen went dark, sound plays on, or a file
         // picker or the like is open on top. The next time will do.
         if (!getSystemService(PowerManager::class.java).isInteractive) return

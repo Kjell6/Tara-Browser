@@ -23,6 +23,7 @@ import kotlinx.coroutines.test.setMain
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
@@ -119,11 +120,15 @@ class PlayTipBillingTests {
     @Test
     fun aQueryWithoutTheTipLeavesTheSheetOpen() = runTest(dispatcher) {
         play.owned = listOf(purchase(second))
-        val outcome = buy(first) {
-            launch { billing.ownedTips() }
-            play.answer(BillingResponseCode.USER_CANCELED)
-        }
-        assertEquals(PurchaseOutcome.Cancelled, outcome)
+        play.products = listOf(product(first))
+        billing.loadTips(listOf(first))
+        val outcome = async { billing.purchase(Activity(), first) }
+        billing.ownedTips()
+        runCurrent()
+        assertFalse(outcome.isCompleted)
+
+        play.answer(BillingResponseCode.USER_CANCELED)
+        assertEquals(PurchaseOutcome.Cancelled, outcome.await())
     }
 
     @Test
