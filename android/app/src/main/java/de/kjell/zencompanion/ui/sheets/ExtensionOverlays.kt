@@ -253,6 +253,7 @@ private fun ExtensionQuestionSheet(question: ExtensionQuestion) {
                     text = stringResource(
                         when (question.kind) {
                             ExtensionQuestion.Kind.ADD -> R.string.extension_add_title
+                            ExtensionQuestion.Kind.RELOAD -> R.string.extension_reload_title
                             ExtensionQuestion.Kind.UPDATE -> R.string.extension_update_title
                             ExtensionQuestion.Kind.MORE_ACCESS -> R.string.extension_more_title
                         },
@@ -261,12 +262,21 @@ private fun ExtensionQuestionSheet(question: ExtensionQuestion) {
                     style = MaterialTheme.typography.headlineSmall,
                     textAlign = TextAlign.Center,
                 )
+                if (question.isLocal) {
+                    Text(
+                        text = question.replaces?.let {
+                            stringResource(R.string.extension_local_replaces, question.version, it)
+                        } ?: stringResource(R.string.extension_local_version, question.version),
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = TextAlign.Center,
+                    )
+                }
                 val lines = accessLines(question.sites, question.permissions, namesUnknown = true)
                 if (lines.isNotEmpty()) {
                     QuestionSection(
                         stringResource(
                             when (question.kind) {
-                                ExtensionQuestion.Kind.ADD -> R.string.extension_access_section
+                                ExtensionQuestion.Kind.ADD, ExtensionQuestion.Kind.RELOAD -> R.string.extension_access_section
                                 ExtensionQuestion.Kind.UPDATE -> R.string.extension_update_message
                                 ExtensionQuestion.Kind.MORE_ACCESS -> R.string.extension_more_message
                             },
@@ -293,6 +303,14 @@ private fun ExtensionQuestionSheet(question: ExtensionQuestion) {
                         )
                     }
                 }
+                if (question.isLocal) {
+                    Text(
+                        text = stringResource(R.string.extension_local_trust),
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                    )
+                }
                 if (question.kind == ExtensionQuestion.Kind.ADD) {
                     Text(
                         text = stringResource(R.string.extension_add_private),
@@ -311,7 +329,7 @@ private fun ExtensionQuestionSheet(question: ExtensionQuestion) {
                     Text(
                         stringResource(
                             when (question.kind) {
-                                ExtensionQuestion.Kind.ADD -> R.string.common_cancel
+                                ExtensionQuestion.Kind.ADD, ExtensionQuestion.Kind.RELOAD -> R.string.common_cancel
                                 ExtensionQuestion.Kind.UPDATE -> R.string.extension_update_later
                                 ExtensionQuestion.Kind.MORE_ACCESS -> R.string.extension_more_deny
                             },
@@ -328,6 +346,7 @@ private fun ExtensionQuestionSheet(question: ExtensionQuestion) {
                                     } else {
                                         R.string.extension_add_confirm
                                     }
+                                ExtensionQuestion.Kind.RELOAD -> R.string.extension_reload_confirm
                                 ExtensionQuestion.Kind.UPDATE -> R.string.extension_update_confirm
                                 ExtensionQuestion.Kind.MORE_ACCESS -> R.string.extension_more_confirm
                             },

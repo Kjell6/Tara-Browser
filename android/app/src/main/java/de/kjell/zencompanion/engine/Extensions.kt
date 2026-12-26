@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.net.ConnectivityManager
+import android.net.Uri
 import android.util.Log
 import androidx.annotation.StringRes
 import androidx.core.content.edit
@@ -40,7 +41,6 @@ import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.WebExtension
 import org.mozilla.geckoview.WebExtension.DisabledFlags
 import org.mozilla.geckoview.WebExtensionController
-import org.mozilla.geckoview.WebExtensionController.EnableSource
 
 /** An extension the reader added, as it is right now. */
 class Extension(
@@ -53,11 +53,16 @@ class Extension(
     val version: String = data.version
     val description: String? = data.description?.takeIf { it.isNotBlank() }
     val developer: String? = data.creatorName?.takeIf { it.isNotBlank() }
-    val isOn: Boolean = data.enabled
+
+    /** Whether it runs. The engine's own "enabled" can be left over from an app that was ended. */
+    val isOn: Boolean = isRunning(data.baseUrl)
 
     /** Why it is off for another reason than the reader's own choice. */
     @StringRes
-    val offReason: Int? = offReason(data.disabledFlags)
+    val offReason: Int? = offReason(data.disabledFlags, enabled = data.enabled, running = isOn)
+
+    /** The reader loaded this version from a file of their own. */
+    val isLocal: Boolean = isLocal(data.downloadUrl)
 
     /** Mozilla blocked it, or this browser cannot run it: there is nothing to switch on. */
     val canTurnOn: Boolean = canTurnOn(data.disabledFlags)
@@ -81,12 +86,18 @@ class Extension(
     val grantedData: Set<String> = data.grantedOptionalDataCollectionPermissions.toSet()
 
     companion object {
+        /** Only one that runs has an address for its own pages. */
+        internal fun isRunning(baseUrl: String?): Boolean = !baseUrl.isNullOrEmpty()
+
+        internal fun isLocal(source: String?): Boolean = source?.startsWith("file:", ignoreCase = true) == true
+
         @StringRes
-        internal fun offReason(flags: Int): Int? = when {
+        internal fun offReason(flags: Int, enabled: Boolean = false, running: Boolean = false): Int? = when {
             flags and DisabledFlags.BLOCKLIST != 0 -> R.string.extension_off_blocked
             flags and DisabledFlags.SOFT_BLOCKLIST != 0 -> R.string.extension_off_restricted
             flags and DisabledFlags.SIGNATURE != 0 -> R.string.extension_off_unsigned
             flags and DisabledFlags.APP_VERSION != 0 -> R.string.extension_off_incompatible
+            enabled && !running -> R.string.extension_off_not_started
             else -> null
         }
 
@@ -108,9 +119,13 @@ class ExtensionQuestion internal constructor(
     val data: List<String>,
     /** Adding this one starts the private tabs anew (see [Extensions.keepsPrivateApart]). */
     val restartsPrivateTabs: Boolean,
+    /** It comes from a file of the reader's own, not from the store. */
+    val isLocal: Boolean,
+    /** The version it takes the place of, for [Kind.RELOAD]. */
+    val replaces: String?,
     private val done: (Boolean) -> Unit,
 ) {
-    enum class Kind { ADD, UPDATE, MORE_ACCESS }
+    enum class Kind { ADD, RELOAD, UPDATE, MORE_ACCESS }
 
     private var answered = false
 
@@ -195,7 +210,7 @@ interface ExtensionTabs {
 }
 
 /**
- * The extensions the reader adds from Firefox Add-ons. The engine installs,
+ * The extensions the reader adds, from Firefox Add-ons or a file. The engine installs,
  * checks, updates and runs them; here the app answers its questions and gives
  * it tabs. The engine's own built-in part (see [Engine]) never shows up.
  *
@@ -247,6 +262,15 @@ object Extensions {
     /** Counts up whenever a button's title, badge or state may have changed. */
     private val _actionsVersion = MutableStateFlow(0)
     val actionsVersion: StateFlow<Int> = _actionsVersion.asStateFlow()
+
+    /** A file the reader chose is on its way into the engine. */
+    private val _loadingFile = MutableStateFlow(false)
+    val loadingFile: StateFlow<Boolean> = _loadingFile.asStateFlow()
+
+    /** That file, and the extension it has to be, if it is to replace one. */
+    private var chosenFile: ChosenExtension? = null
+
+    private class ChosenExtension(val path: String?, val replaces: String?)
 
     var tabs: ExtensionTabs? = null
 
@@ -489,6 +513,48 @@ object Extensions {
         _news.value = null
     }
 
+    /**
+     * Adds the extension in a file the reader chose, by the same way as one from
+     * the store: the engine checks Mozilla's signature, then the reader is asked.
+     * With [replaces] it has to be that very extension again.
+     */
+    fun loadFile(file: Uri, replaces: Extension? = null) {
+        val context = app ?: return
+        val controller = controller ?: return
+        if (_loadingFile.value) return
+        _loadingFile.value = true
+        ChosenFiles.open(context, listOf(file)) { opened ->
+            scope.launch {
+                try {
+                    val copy = opened.singleOrNull()
+                    if (copy == null) {
+                        _news.value = ExtensionNews.Failed(null, ExtensionFailure.BROKEN)
+                        return@launch
+                    }
+                    chosenFile = ChosenExtension(copy.path, replaces?.id)
+                    val known = _installed.value.orEmpty().map { it.id }
+                    val added = controller.install(
+                        copy.toString(),
+                        WebExtensionController.INSTALLATION_METHOD_FROM_FILE,
+                    ).await()
+                    // A new one has its own news; this one has its row to say so.
+                    if (added != null && added.id in known) report(added.id, ExtensionUpdate.UPDATED)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    val why = (e as? WebExtension.InstallException)?.let { ExtensionFailure.of(it.code) }
+                    // Mostly the engine has said so already, with the name.
+                    if ((why != null || e !is WebExtension.InstallException) && _news.value == null) {
+                        _news.value = ExtensionNews.Failed(null, why ?: ExtensionFailure.OTHER)
+                    }
+                } finally {
+                    chosenFile = null
+                    _loadingFile.value = false
+                }
+            }
+        }
+    }
+
     private object Questions : WebExtensionController.PromptDelegate {
         override fun onInstallPromptRequest(
             extension: WebExtension,
@@ -503,17 +569,32 @@ object Extensions {
                 _news.value = ExtensionNews.Failed(extension.metaData.name, why)
                 reply(false)
             }
-            if (!ExtensionStore.isFrom(extension.location)) {
+            val chosen = chosenFile?.takeIf { it.path != null && it.path == localPath(extension.location) }
+            if (chosen == null && !ExtensionStore.isFrom(extension.location)) {
                 refuse(ExtensionFailure.NOT_FROM_STORE)
+                return answer
+            }
+            if (chosen?.replaces != null && chosen.replaces != extension.id) {
+                refuse(ExtensionFailure.OTHER_EXTENSION)
                 return answer
             }
             // The first one builds private tabs anew, and the engine gives up
             // what a tab was installing once that tab is gone.
-            if (apart != true && tabs?.usesStorePrivately() == true) {
+            if (chosen == null && apart != true && tabs?.usesStorePrivately() == true) {
                 refuse(ExtensionFailure.PRIVATE_STORE)
                 return answer
             }
-            question(ExtensionQuestion.Kind.ADD, extension, permissions, origins, dataCollectionPermissions) { yes ->
+            val known = _installed.value.orEmpty().firstOrNull { chosen != null && it.id == extension.id }
+            val kind = if (known == null) ExtensionQuestion.Kind.ADD else ExtensionQuestion.Kind.RELOAD
+            question(
+                kind,
+                extension,
+                permissions,
+                origins,
+                dataCollectionPermissions,
+                isLocal = chosen != null,
+                replaces = known?.version,
+            ) { yes ->
                 if (!yes) {
                     reply(false)
                 } else {
@@ -568,6 +649,8 @@ object Extensions {
             permissions: Array<String>,
             origins: Array<String>,
             data: Array<String>,
+            isLocal: Boolean = false,
+            replaces: String? = null,
             done: (Boolean) -> Unit,
         ) {
             scope.launch {
@@ -583,6 +666,8 @@ object Extensions {
                         data = data.filter { it != "none" },
                         restartsPrivateTabs = kind == ExtensionQuestion.Kind.ADD &&
                             apart != true && tabs?.hasPrivatePages() == true,
+                        isLocal = isLocal,
+                        replaces = replaces,
                         done = done,
                     ),
                 )
@@ -662,12 +747,8 @@ object Extensions {
     }
 
     fun turn(extension: Extension, on: Boolean) = change(extension) {
-        if (on) {
-            enable(extension.engine, EnableSource.USER).await()
-        } else {
-            closePopup(extension.id)
-            disable(extension.engine, EnableSource.USER).await()
-        }
+        if (!on) closePopup(extension.id)
+        Engine.turnExtension(checkNotNull(app), extension.id, on)
     }
 
     /** The extension goes with everything it stored, and its own pages with it. */

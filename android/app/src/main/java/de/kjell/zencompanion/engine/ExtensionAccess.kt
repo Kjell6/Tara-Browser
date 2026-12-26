@@ -89,14 +89,10 @@ object ExtensionPermissions {
     fun dataTextOf(kind: String): Int? = DATA[kind]
 }
 
-/** Firefox Add-ons, the one store extensions come from. */
+/** Firefox Add-ons, the one website that can add extensions. */
 object ExtensionStore {
     const val HOST = "addons.mozilla.org"
     const val HOME = "https://$HOST/android/"
-
-    /** The most used userscript manager, for scripts of the reader's own. */
-    const val USERSCRIPTS = "https://$HOST/android/addon/violentmonkey/"
-    const val USERSCRIPTS_ID = "{aecec67f-0d10-4fa7-b7c7-609a2db280cf}"
 
     /** Whether an extension's file at [address] is the store's own. */
     fun isFrom(address: String?): Boolean {
@@ -108,6 +104,12 @@ object ExtensionStore {
     }
 }
 
+/** The file a `file:` address stands for; null for any other address. */
+internal fun localPath(address: String?): String? {
+    val uri = address?.let { runCatching { URI(it) }.getOrNull() } ?: return null
+    return uri.path?.takeIf { uri.scheme.equals("file", ignoreCase = true) && uri.host.isNullOrEmpty() }
+}
+
 /** Why an extension could not be added or updated. */
 enum class ExtensionFailure(@StringRes val text: Int) {
     OFFLINE(R.string.extension_error_offline),
@@ -117,6 +119,7 @@ enum class ExtensionFailure(@StringRes val text: Int) {
     INCOMPATIBLE(R.string.extension_error_incompatible),
     NOT_AN_EXTENSION(R.string.extension_error_not_an_extension),
     NOT_FROM_STORE(R.string.extension_error_not_from_store),
+    OTHER_EXTENSION(R.string.extension_error_other_extension),
     PRIVATE_TABS(R.string.extension_error_private_tabs),
     PRIVATE_STORE(R.string.extension_error_private_store),
     TIMEOUT(R.string.extension_error_timeout),

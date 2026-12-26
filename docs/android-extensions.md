@@ -1,7 +1,7 @@
 # Extensions on Android
 
 Experimental. The reader adds unchanged extensions from Firefox Add-ons
-(addons.mozilla.org, "the store"); Gecko installs, checks, updates and runs them.
+(addons.mozilla.org, "the store") or loads them from a file; Gecko installs, checks, updates and runs them.
 The app only answers the engine's questions, gives extensions tabs, and shows what
 there is. Code: `engine/Extensions.kt`, `ExtensionAccess.kt`,
 `ui/sheets/ExtensionOverlays.kt`, `SettingsExtensions.kt`.
@@ -12,8 +12,9 @@ and Gecko does not install Chrome's.
 
 ## Rules
 
-- **One source.** The engine takes only files signed by Mozilla, and the app only
-  those that come from the store itself (`ExtensionStore.isFrom`). No file import.
+- **Signed by Mozilla.** The engine takes only such files. Of all websites only the
+  store can add one (`ExtensionStore.isFrom`); the other way is a file the reader
+  chooses, see below.
 - **Asked first.** Adding, more access in an update, and access asked for later each
   need a yes. No screen to ask on, or a sheet swiped away, is a no.
 - **Updates never widen access on their own.** Once a day an extension that is on is
@@ -83,6 +84,39 @@ an extension. Private tabs are, once:
   the server again does so without the old sign-in, and can fail. Going on with the old
   one would show its requests to the extension.
 
+## From a file
+
+"Load from File" takes an `.xpi` file signed by Mozilla through the engine's normal
+installation: same signature check, same question, same rules for private tabs. The
+question names the source ("Local file") and the version. The words are those of iOS.
+
+- Mozilla signs files outside its store after an automatic check only. The question
+  says so.
+- A file of an extension that is already there replaces it, older versions too, and
+  keeps what it saved. The question is then "Reload …?" with both versions.
+- "Reload from File" on a loaded extension's page takes that same extension only.
+- The engine looks for updates of these as well: in the store, or at the address the
+  file names. After such an update it no longer counts as a local file.
+- Not signed, damaged, a theme, a Chrome extension: nothing is added, and a message
+  says why. An unsigned file without an id of its own reads as "damaged, or not signed":
+  the engine does not tell these apart.
+- Unsigned files would run in this build of the engine only with its signature check
+  off (`xpinstall.signatures.required`), for every extension. That is not done.
+
+## On means running
+
+The engine writes its start-up list 1.5 seconds after a change. An app that ends before
+came back with an extension that was "on" and did not run. Now
+
+- `isOn` is what runs: the engine names an address for an extension's pages only once
+  it has started it. One that should run and does not shows "Off" and "It didn’t
+  start. Turn it on again.",
+- `TaraEngine.keepExtension` writes the list at once after every change, and puts back
+  an entry that is missing there, so that turning it on again lasts.
+
+It relies on the engine's internals (`XPIStates`), as other parts of `TaraEngine` do:
+check it with every new version of the engine.
+
 ## Next to the app's own blocker
 
 `TaraEngine.onRequest` holds a request while the app decides. It suspends the
@@ -94,9 +128,8 @@ website either. A website's own requests stay under the app's blocker.
 
 ## Userscripts
 
-Violentmonkey from the same store runs them: writing, pasting, importing, `@match`,
-`@exclude`, `@grant`, updates. Settings leads there and, once it is added, to its
-list of scripts. A runner of the app's own would repeat that with less.
+The app has no part of its own for them. An extension such as Violentmonkey runs them:
+writing, pasting, importing, `@match`, `@exclude`, `@grant`, updates.
 
 ## What does not work
 
@@ -108,9 +141,6 @@ list of scripts. A runner of the app's own would repeat that with less.
 - A popup cannot open the phone's file picker; the options page, a normal tab, can.
 - An update check the store does not answer looks like "Up to date" to the app; only
   being offline is told apart.
-- The engine writes its start-up list about 1.5 seconds after an extension is added. If
-  the app is killed before that, the extension is listed as on but does not run, and off
-  and on again helps only until the next start. It may vanish later; adding it again works.
 - Themes cannot be added; the store's button does nothing.
 - The store's word "works on Android" is about Firefox. The app promises nothing.
 

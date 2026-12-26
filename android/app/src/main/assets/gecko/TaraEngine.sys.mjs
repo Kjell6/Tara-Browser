@@ -14,6 +14,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   AddonManager: "resource://gre/modules/AddonManager.sys.mjs",
   AddonManagerPrivate: "resource://gre/modules/AddonManager.sys.mjs",
   TranslationsParent: "resource://gre/actors/TranslationsParent.sys.mjs",
+  XPIExports: "resource://gre/modules/addons/XPIExports.sys.mjs",
 });
 
 const ACTOR = "TaraPage";
@@ -824,7 +825,62 @@ async function translationMissing(pair) {
     .reduce((sum, r) => sum + r.attachment.size, 0);
 }
 
+/**
+ * Writes the engine's start-up list of extensions down at once. The engine takes
+ * 1.5 seconds: an app that ends before then comes back with an extension that
+ * counts as on but does not run, or the other way round.
+ */
+async function keepExtension(id) {
+  const { XPIDatabase, XPIInternal } = lazy.XPIExports;
+  const { XPIStates } = XPIInternal;
+  const entry = await XPIDatabase.getVisibleAddonForID(id);
+  // Missing there after such an end: without this it would be gone again next time.
+  if (entry && !entry.location.has(id)) {
+    XPIStates.addAddon(entry);
+  }
+  XPIStates.save();
+  const file = XPIStates._jsonFile;
+  // One that is being written right now may be too old; the save just asked for follows it.
+  if (!file._saver.isRunning) {
+    file._saver.disarm();
+    await file._save();
+  }
+}
+
+/** Whether an extension really runs, whatever the engine's list says. */
+async function runs(id) {
+  const policy = WebExtensionPolicy.getByID(id);
+  return !!(policy?.readyPromise ? await policy.readyPromise : policy);
+}
+
+/** Turns an extension on or off, also when the engine believes that it already is. */
+async function turnExtension({ id, on }) {
+  const addon = await lazy.AddonManager.getAddonByID(id);
+  if (on) {
+    if (addon.isActive && !(await runs(id))) {
+      await addon.disable();
+    }
+    await addon.enable();
+  } else {
+    await addon.disable();
+    if (await runs(id)) {
+      const { XPIDatabase, XPIInternal } = lazy.XPIExports;
+      const entry = await XPIDatabase.getVisibleAddonForID(id);
+      await XPIInternal.BootstrapScope.get(entry).disable();
+      XPIDatabase.updateXPIStates(entry);
+    }
+  }
+  await keepExtension(id);
+}
+
+const onExtensionChanged = addon => {
+  if (addon.type === "extension" && !addon.isBuiltin) {
+    keepExtension(addon.id).catch(e => console.error("Tara:", addon.id, e));
+  }
+};
+
 const COMMANDS = {
+  "Tara:TurnExtension": turnExtension,
   "Tara:TranslationMissing": async pair => String(await translationMissing(pair)),
   /** Loading a pair's models once leaves their files on the phone. */
   async "Tara:TranslationDownload"({ source, target }) {
@@ -896,6 +952,12 @@ export const TaraEngine = {
         }
         return gone;
       };
+      lazy.AddonManager.addAddonListener({
+        onInstalled: onExtensionChanged,
+        onEnabled: onExtensionChanged,
+        onDisabled: onExtensionChanged,
+        onUninstalled: onExtensionChanged,
+      });
       Services.obs.addObserver(adopt, "geckoview-window-created");
       for (const window of Services.wm.getEnumerator("navigator:geckoview")) {
         // One that is still being set up says so itself in a moment, above.

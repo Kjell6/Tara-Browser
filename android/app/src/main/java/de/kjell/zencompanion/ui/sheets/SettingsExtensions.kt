@@ -1,5 +1,7 @@
 package de.kjell.zencompanion.ui.sheets
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,8 +12,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
-import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.FileOpen
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Storefront
@@ -28,6 +30,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,7 +53,7 @@ import de.kjell.zencompanion.ui.theme.ZenListValue
 import de.kjell.zencompanion.ui.theme.ZenSwitchListItem
 import de.kjell.zencompanion.ui.theme.zenListItemColors
 
-/** Every extension, the way to more of them, and userscripts. */
+/** Every extension, and the ways to more of them. */
 @Composable
 internal fun SettingsExtensionsBody(onOpen: (Extension) -> Unit) {
     val installed by Extensions.installed.collectAsState()
@@ -78,6 +81,13 @@ internal fun SettingsExtensionsBody(onOpen: (Extension) -> Unit) {
             onClick = { Extensions.tabs?.openPage(ExtensionStore.HOME) },
             leadingContent = { Icon(Icons.Outlined.Storefront, contentDescription = null) },
             trailingContent = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null) },
+        )
+        FileRow(
+            title = R.string.extensions_load_file,
+            subtitle = R.string.extensions_load_file_subtitle,
+            // Until then nobody knows whether the file replaces one.
+            enabled = installed != null,
+            onClick = rememberExtensionFile(),
         )
     }
 
@@ -111,31 +121,29 @@ internal fun SettingsExtensionsBody(onOpen: (Extension) -> Unit) {
             }
         }
     }
-
-    UserscriptsSection(all.firstOrNull { it.id == ExtensionStore.USERSCRIPTS_ID })
 }
 
-/** A manager made for it does this better than the app could: Violentmonkey, unchanged from the store. */
+/** The phone's file screen, for an extension of the reader's own. */
 @Composable
-private fun UserscriptsSection(manager: Extension?) {
-    Section(stringResource(R.string.extensions_userscripts_section)) {
-        // Without the part that would open its settings instead of the scripts.
-        val dashboard = manager?.optionsUrl?.substringBefore('#')
-        ZenListItem(
-            headline = stringResource(
-                if (manager == null) R.string.extensions_userscripts_get else R.string.extensions_userscripts_open,
-            ),
-            supportingText = when {
-                manager == null -> stringResource(R.string.extensions_userscripts_get_subtitle)
-                dashboard == null -> stringResource(R.string.extensions_userscripts_off)
-                else -> null
-            },
-            enabled = manager == null || dashboard != null,
-            onClick = { Extensions.tabs?.openPage(dashboard ?: ExtensionStore.USERSCRIPTS) },
-            leadingContent = { Icon(Icons.Outlined.Code, contentDescription = null) },
-            trailingContent = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null) },
-        )
+private fun rememberExtensionFile(replaces: Extension? = null): () -> Unit {
+    val current by rememberUpdatedState(replaces)
+    val chooser = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { file ->
+        if (file != null) Extensions.loadFile(file, current)
     }
+    // Any type: most file apps do not know what an .xpi file is, and would not let it be chosen.
+    return { chooser.launch(arrayOf("*/*")) }
+}
+
+@Composable
+private fun FileRow(title: Int, subtitle: Int?, enabled: Boolean, onClick: () -> Unit) {
+    val loading by Extensions.loadingFile.collectAsState()
+    ZenListItem(
+        headline = stringResource(title),
+        supportingText = subtitle?.let { stringResource(it) },
+        enabled = enabled && !loading,
+        onClick = onClick,
+        leadingContent = { Icon(Icons.Outlined.FileOpen, contentDescription = null) },
+    )
 }
 
 /**
@@ -209,6 +217,13 @@ internal fun SettingsExtensionBody(id: String, onGone: () -> Unit) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (extension.isLocal) {
+                Text(
+                    stringResource(R.string.extension_local),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 
@@ -227,6 +242,9 @@ internal fun SettingsExtensionBody(id: String, onGone: () -> Unit) {
             OutsideRow(R.string.extension_store_page, Icons.Outlined.Storefront) { Extensions.tabs?.openPage(address) }
         }
         UpdateRow(extension, updates[id], free)
+        if (extension.isLocal) {
+            FileRow(R.string.extension_reload_file, subtitle = null, enabled = free, rememberExtensionFile(extension))
+        }
     }
 
     val fixed = accessLines(

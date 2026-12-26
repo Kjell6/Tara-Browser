@@ -6,6 +6,7 @@ import de.kjell.zencompanion.engine.ExtensionPermissions
 import de.kjell.zencompanion.engine.ExtensionStore
 import de.kjell.zencompanion.engine.Extensions
 import de.kjell.zencompanion.engine.SiteAccess
+import de.kjell.zencompanion.engine.localPath
 import de.kjell.zencompanion.engine.orNull
 import de.kjell.zencompanion.ui.screens.isWebScheme
 import de.kjell.zencompanion.ui.screens.formatBrowserInput
@@ -105,6 +106,43 @@ class ExtensionTests {
         for (flag in listOf(DisabledFlags.BLOCKLIST, DisabledFlags.SIGNATURE, DisabledFlags.APP_VERSION)) {
             assertFalse(Extension.canTurnOn(DisabledFlags.USER or flag))
             assertWords("flag $flag", Extension.offReason(DisabledFlags.USER or flag))
+        }
+    }
+
+    @Test
+    fun `an extension counts as on only while it runs`() {
+        // The engine names an address for its pages only when it has started it.
+        assertTrue(Extension.isRunning("moz-extension://1/"))
+        assertFalse(Extension.isRunning(""))
+        assertFalse(Extension.isRunning(null))
+    }
+
+    @Test
+    fun `one that should run and does not says so, but only then`() {
+        assertWords("not started", Extension.offReason(0, enabled = true, running = false))
+        assertNull(Extension.offReason(0, enabled = true, running = true))
+        assertNull(Extension.offReason(DisabledFlags.USER, enabled = false, running = false))
+        // It can be turned on again, and another reason comes first.
+        assertTrue(Extension.canTurnOn(0))
+        assertEquals(
+            Extension.offReason(DisabledFlags.BLOCKLIST),
+            Extension.offReason(DisabledFlags.BLOCKLIST, enabled = true, running = false),
+        )
+    }
+
+    @Test
+    fun `only a file of the reader's own is a local one`() {
+        assertTrue(Extension.isLocal("file:///data/user/0/app/cache/uploads/1/a.xpi"))
+        assertFalse(Extension.isLocal("https://addons.mozilla.org/firefox/downloads/file/1/a.xpi"))
+        assertFalse(Extension.isLocal(null))
+    }
+
+    @Test
+    fun `a chosen file is known again however its address is written`() {
+        assertEquals("/a b/ü'(1).xpi", localPath("file:///a%20b/%C3%BC'(1).xpi"))
+        assertEquals("/a b/ü'(1).xpi", localPath("file:///a%20b/%c3%bc%27%281%29.xpi"))
+        for (address in listOf(null, "", "https://example.com/a.xpi", "file://host/a.xpi", "not an address")) {
+            assertNull("$address", localPath(address))
         }
     }
 

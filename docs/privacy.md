@@ -2,7 +2,7 @@
 
 **Controller:** Kjell Behrends, Dorfstraße 7, 23701 Eutin, Germany  
 **Contact:** [Support@Kjell.cc](mailto:Support@Kjell.cc)  
-**Last updated:** 25 December 2026
+**Last updated:** 26 December 2026
 
 Tara Browser ("the app") is an independent mobile app. It lets you view the spaces and tabs of your own Mozilla account Sync and send links into them. This policy explains which data the app processes, where it goes, and what rights you have.
 
@@ -17,7 +17,7 @@ Tara Browser ("the app") is an independent mobile app. It lets you view the spac
 - While you type in the mini-browser address field, that text is sent to the **suggestion service of the search engine you chose** (DuckDuckGo, Google, Ecosia, Brave, or Bing). An engine you added yourself has no suggestion service, so nothing is sent until you submit. Tara Browser does not run a suggestion server.
 - **Page translation runs on your device.** iPhone uses Apple's Translation, Android uses the translation of Mozilla Firefox, which is part of the browser engine. Only the language packs are downloaded from Apple or Mozilla; the page's text stays on the phone (see section 5.7).
 - The mini-browser's ad and tracker lists are **checked once a day** with the **EasyList project** and the other list projects named in section 5.4. The check names the copy the app already holds, so a new copy is downloaded only when the list changed; on first use it asks for the full list. The browser engine (the system web view on iPhone, Mozilla’s Gecko inside the app on Android) checks pages against a list of unsafe sites (see sections 5.4 and 5.5).
-- **Extensions you add on Android** come from Mozilla’s store. They can read, change and send data from the pages you allow them. See section 5.9.
+- **Extensions you add on Android** come from Mozilla’s store or from a file you choose. They can read, change and send data from the pages you allow them. See section 5.9.
 - All remaining data stays **on your device**: Keychain / Android Keystore and local app storage.
 - Signing out removes the account's local data — the stored credentials, the cached preview data, the cached website icons, the cached Zen bookmark tree, and the Send Tab keys with the tabs received — and clears the Mozilla sign-in page's own web session. It also asks Mozilla's server to end the session; if the phone is offline, that request fails and the local sign-out still completes. The mini-browser's open pages, history, website data and site permissions belong to the device, not to the account, and stay until you remove them or delete the app.
 
@@ -215,9 +215,9 @@ On iOS 18 and later you can leave an optional one-time tip, as often as you like
 
 ### 5.9 Extensions (Android)
 
-Extensions are off until you add one. They are made by other people, not by the developer of Tara Browser, and come from Mozilla’s store, Firefox Add-ons.
+Extensions are off until you add one. They are made by other people, not by the developer of Tara Browser, and come from Mozilla’s store, Firefox Add-ons, or from a file signed by Mozilla that you choose on your phone.
 
-- **Mozilla.** Opening the store loads Mozilla’s website. Adding an extension downloads it from there. While extensions are added, the browser engine asks Mozilla about new versions and their store entries. Such a request carries the extension’s identifier and version, the engine’s version and your IP address. It also fetches Mozilla’s list of blocked extensions, which it compares on your phone. Tara Browser looks for updates once a day at most, and only for extensions that are turned on; one that wants more access waits for your approval.
+- **Mozilla.** Opening the store loads Mozilla’s website. Adding an extension downloads it from there. While extensions are added, the browser engine asks Mozilla about new versions and their store entries. Such a request carries the extension’s identifier and version, the engine’s version and your IP address. It also fetches Mozilla’s list of blocked extensions, which it compares on your phone. Tara Browser looks for updates once a day at most, and only for extensions that are turned on; one that wants more access waits for your approval. An extension from a file may name its maker’s own address for updates; your IP address then goes there too.
 - **The extensions themselves.** Depending on the access you allow, an extension can read and change the pages you open, including what you type there, and send data to services its maker chose. Before you add one, Tara Browser shows what it asks for and what data its maker says it collects. The maker’s own privacy terms apply. Removing an extension cannot call back what it already sent.
 - **On this device.** Extensions, their settings and what you allowed them stay in the app’s storage, outside of device backups and of your Mozilla account. Removing an extension deletes what it saved.
 - **Private tabs.** Extensions never run there. While extensions are added, private tabs forget their sign-ins once Tara Browser puts them to sleep.

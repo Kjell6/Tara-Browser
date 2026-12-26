@@ -439,6 +439,15 @@ object Engine {
         EventDispatcher.getInstance().dispatch("Tara:RememberSites", firstVisitsBundle(firstVisits))
     }
 
+    /** Turns an extension on or off. Answers once that is written down, for the next start too. */
+    suspend fun turnExtension(context: Context, id: String, on: Boolean) {
+        val message = GeckoBundle().apply {
+            putString("id", id)
+            putBoolean("on", on)
+        }
+        ask(context, "Tara:TurnExtension", message)
+    }
+
     /** What [jars] hold on the phone goes; what they hold in private mode, in memory, stays. */
     suspend fun clearOutsidePrivateMode(context: Context, jars: Set<String>) {
         val message = GeckoBundle().apply {
