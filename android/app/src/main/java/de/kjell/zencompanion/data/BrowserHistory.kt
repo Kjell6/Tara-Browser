@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -118,10 +119,10 @@ internal fun cleanedHistory(visits: List<BrowserVisit>): List<BrowserVisit>? {
 
 /**
  * What was recorded while the file was still being read, on top of the [saved]
- * pages. A page in both keeps the day it was first open.
+ * pages. A page in both keeps the day it was first open. May be over the limit.
  */
 internal fun withSaved(recorded: List<BrowserVisit>, saved: List<BrowserVisit>): List<BrowserVisit> =
-    (recorded + saved).let { cleanedHistory(it) ?: it }.take(MAX_HISTORY_ENTRIES)
+    (recorded + saved).let { cleanedHistory(it) ?: it }
 
 /** [visits] with the page at [address] under its real title, once the page has one. */
 internal fun withVisitTitle(visits: List<BrowserVisit>, address: String, title: String): List<BrowserVisit> {
@@ -264,7 +265,12 @@ object BrowserHistory {
             synchronized(loadLock) {
                 // A sign-out while this was reading must not bring the list back.
                 if (cleared) return@launch
-                _visits.update { withSaved(it, saved.filter { visit -> visit.lastVisited < removedFrom }) }
+                val kept = saved.filter { it.lastVisited < removedFrom }
+                val all = _visits.updateAndGet { withSaved(it, kept) }
+                if (all.size > MAX_HISTORY_ENTRIES) {
+                    forget(all.drop(MAX_HISTORY_ENTRIES))
+                    _visits.update { it.take(MAX_HISTORY_ENTRIES) }
+                }
                 // Older builds saved the login a page was opened with: the file
                 // is written again so it no longer holds them either.
                 if (_visits.value != saved) write()

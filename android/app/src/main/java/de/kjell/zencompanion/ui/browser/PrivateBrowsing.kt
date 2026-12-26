@@ -49,7 +49,8 @@ object PrivateBrowsing {
         Engine.whenReady(app) {
             val left = used(app) - known
             left.forEach(Engine.runtime(app).storageController::clearDataForSessionContext)
-            if (left.isNotEmpty()) remember(app, used(app) - left)
+            // The engine writes its files a moment later; until then they stay noted.
+            if (left.isNotEmpty()) main.postDelayed({ remember(app, used(app) - left) }, DELETE_DELAY_MS)
         }
     }
 
@@ -67,6 +68,9 @@ object PrivateBrowsing {
         val app = context.applicationContext
         gone.forEach { profile -> main.postDelayed({ delete(app, profile) }, DELETE_DELAY_MS) }
     }
+
+    /** [jar] goes with the next start's [sweep] too, should the app end before the engine has cleared it. */
+    fun sweepNextTime(context: Context, jar: String) = remember(context, used(context) + jar)
 
     private fun delete(context: Context, profile: String) {
         // Taken up again in the meantime, or never used at all. Its name stays

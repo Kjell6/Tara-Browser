@@ -376,7 +376,8 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
     // usual way in. A launch into the onboarding opens nothing until it is
     // done, so no keyboard comes up over it.
     val launchedIntoOnboarding = remember { showOnboarding }
-    val launchDeferred = incomingLink != null || widgetLink != null || showSettings || launchedIntoOnboarding
+    val launchDeferred = incomingLink != null || widgetLink != null || siteToShow != null ||
+        showSettings || launchedIntoOnboarding
     val launchDestination = remember { preferences.launchDestination }
     // A new tab with the field focused.
     val launchIntoSearch = !launchDeferred &&
@@ -573,7 +574,7 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
         // Leave the settings or activity sheet where the user left it. A link
         // from another app is the tab this launch is for, and a widget's tap
         // says itself where it leads.
-        if (incomingLink == null && widgetLink == null && !showSettings) {
+        if (incomingLink == null && widgetLink == null && siteToShow == null && !showSettings) {
             when (destination) {
                 // A new tab with the address field focused and the keyboard
                 // up: the browser opened it on its first frame. Only when it

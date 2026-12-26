@@ -974,10 +974,11 @@ open class PageView(
         )
 
         /** A list the app saved, or null for anything else, a file of an older version too. */
-        fun readState(saved: String): GeckoSession.SessionState? {
-            val json = runCatching { JSONObject(saved) }.getOrNull() ?: return null
-            val state = runCatching { GeckoSession.SessionState.fromString(saved) }.getOrNull()?.takeUnless(::isBlank)
-                ?: return null
+        fun readState(saved: String): GeckoSession.SessionState? = runCatching { usableState(saved) }.getOrNull()
+
+        private fun usableState(saved: String): GeckoSession.SessionState? {
+            val json = JSONObject(saved)
+            val state = GeckoSession.SessionState.fromString(saved)?.takeUnless(::isBlank) ?: return null
             // What was typed on an earlier page can linger here. The engine then
             // takes the scroll position for that page's too and drops both.
             val typedOn = json.optJSONObject("formdata")?.optString("url").orEmpty()
