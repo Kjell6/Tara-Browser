@@ -31,8 +31,9 @@ struct ConnectBrowserButton: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                 }
-                .padding(.leading, isFull ? 20 : 18)
-                .padding(.trailing, isFull ? 12 : 16)
+                // Less at the front: the logo brings a margin of its own.
+                .padding(.leading, isFull ? 12 : 15)
+                .padding(.trailing, isFull ? 15 : 17)
                 .frame(maxWidth: isFull ? .infinity : nil, minHeight: isFull ? 56 : 44)
                 .contentShape(Rectangle())
             }

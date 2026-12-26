@@ -79,7 +79,8 @@ internal fun ConnectBrowserButton(
                 .then(if (full) Modifier.weight(1f) else Modifier)
                 .fillMaxHeight()
                 .clickable(role = Role.Button) { onConnect(DesktopBrowser.suggested) }
-                .padding(start = if (full) 20.dp else 18.dp, end = if (full) 12.dp else 16.dp),
+                // Less at the front: the logo brings a margin of its own.
+                .padding(start = if (full) 12.dp else 15.dp, end = if (full) 15.dp else 17.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
         ) {

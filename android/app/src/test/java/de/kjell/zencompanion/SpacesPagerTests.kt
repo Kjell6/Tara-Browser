@@ -1,5 +1,7 @@
 package de.kjell.zencompanion
 
+import androidx.compose.foundation.pager.PagerState
+import de.kjell.zencompanion.ui.screens.distanceInPages
 import de.kjell.zencompanion.ui.screens.pagerPageFor
 import de.kjell.zencompanion.ui.screens.pagerTarget
 import de.kjell.zencompanion.ui.screens.shouldApplySettledPage
@@ -11,6 +13,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SpacesPagerTests {
+    @Test
+    fun aPageThatIsLeavingStillKnowsItsDistance() {
+        // Signing out on the last space: the pager is down to its stand-in
+        // page while the space's page still draws once more.
+        var pages = 4
+        val pager = PagerState(currentPage = 3) { pages }
+        assertEquals(0f, pager.distanceInPages(3))
+        assertEquals(-1f, pager.distanceInPages(2))
+
+        pages = 1
+        assertEquals(3f, pager.distanceInPages(3) + pager.currentPage)
+    }
+
     @Test
     fun swipeSettleUpdatesSelection() {
         assertTrue(shouldApplySettledPage(settledPage = 1, selectedPage = 0, programmaticTarget = null))
