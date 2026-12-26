@@ -234,8 +234,6 @@ class MiniBrowserViewModel(
         val requestsDesktopSite: Boolean = false,
         /** 1.0 = 100%. Always inside [MiniBrowserZoom] limits. */
         val pageZoom: Float = MiniBrowserZoom.default,
-        /** Transient "Copied" confirmation on the copy row. */
-        val copyConfirmed: Boolean = false,
         /** In-page find bar. */
         val findVisible: Boolean = false,
         val findQuery: String = "",
@@ -289,7 +287,6 @@ class MiniBrowserViewModel(
     private var pinBannerJob: Job? = null
     private var noticeJob: Job? = null
     private var actionNoticeJob: Job? = null
-    private var copyJob: Job? = null
     private var suggestionJob: Job? = null
     private var hasPendingPinSave = false
     /** Set after a pick or submit so the following text write does not suggest. */
@@ -1150,16 +1147,6 @@ class MiniBrowserViewModel(
         if (_state.value.pageZoom == zoom) return
         _state.update { it.copy(pageZoom = zoom) }
         onPageZoomChange(zoom)
-    }
-
-    /** Transient confirmation on the copy row; the screen does the clipboard. */
-    fun confirmCopied() {
-        copyJob?.cancel()
-        _state.update { it.copy(copyConfirmed = true) }
-        copyJob = viewModelScope.launch {
-            delay(1_600L)
-            _state.update { it.copy(copyConfirmed = false) }
-        }
     }
 
     // MARK: - Find on page
