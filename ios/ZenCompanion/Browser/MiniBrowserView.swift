@@ -3059,7 +3059,7 @@ private extension MiniBrowserView {
         // a swipe.
         pages.releaseSwitchingOrder()
         guard !reduceMotion else {
-            pages.open(url: nil)
+            openNewPageBeside()
             return
         }
         AppServices.haptics.selectionChanged()

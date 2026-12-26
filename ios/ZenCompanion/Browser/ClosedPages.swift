@@ -118,7 +118,8 @@ final class ClosedPagesStore {
         guard let address = BrowserHistoryStore.address(of: url) else { return }
         let name = title.flatMap { $0.isEmpty ? nil : $0 }
         var updated = entries
-        if let top = updated.first, top.url == address,
+        // A page in a group closed with it: another tab with its address is no second telling.
+        if let top = updated.first, top.group == nil, top.url == address,
            date.timeIntervalSince(top.closedAt) >= 0,
            date.timeIntervalSince(top.closedAt) <= Self.duplicateInterval {
             // The page's own close, told twice: it stays one entry, under the

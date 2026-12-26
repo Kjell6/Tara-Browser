@@ -13,6 +13,7 @@ import de.kjell.zencompanion.data.OpenTabGroup
 import de.kjell.zencompanion.data.ClosedAddress
 import de.kjell.zencompanion.data.closedEntries
 import de.kjell.zencompanion.data.prunedClosedPages
+import de.kjell.zencompanion.data.withClosedPage
 import de.kjell.zencompanion.ui.screens.TabGroupHand
 import de.kjell.zencompanion.ui.screens.cardMatchesId
 import de.kjell.zencompanion.ui.screens.shownPages
@@ -299,6 +300,16 @@ class OpenPagesGroupTests {
         val kept = prunedClosedPages(pages, now)
         assertEquals(103, kept.size)
         assertEquals(5, closedEntries(kept).single { it.group != null }.pages.size)
+    }
+
+    @Test
+    fun testATabWithAGroupedAddressDoesNotTakeItsPlaceInTheArchive() {
+        val group = ClosedTabGroup("g", "Japan")
+        val grouped = listOf(b, a).mapIndexed { index, url ->
+            ClosedPage("$index", url, null, 1_000L, ClosedPageReason.MANUAL, group)
+        }
+        val pages = withClosedPage(grouped, ClosedPage("x", b, null, 1_000L, ClosedPageReason.MANUAL))
+        assertEquals(listOf(1, 2), closedEntries(pages).map { it.pages.size })
     }
 
     @Test

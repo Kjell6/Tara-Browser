@@ -171,6 +171,7 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -590,12 +591,13 @@ internal fun OpenPagesOverview(
     // either also change which pages share a card, so all are followed.
     val splitsNow by pages.store.splits.collectAsState()
     val groupsNow by pages.store.groups.collectAsState()
+    val sortOrder by pages.store.sortOrder.collectAsState()
     // What the overview itself does to the groups shows in the same frame,
     // together with the order and focus it sets for it.
     var levelChanges by remember { mutableIntStateOf(0) }
     // A group that lost its last tab is none any more.
     val level = remember(groupId, groupsNow, levelChanges) { groupId?.let(pages.store::group) }
-    val allCards = remember(openPages, splitsNow, groupsNow, levelChanges, level?.id) {
+    val allCards = remember(openPages, splitsNow, groupsNow, levelChanges, level?.id, sortOrder) {
         pages.store.cards(level?.id)
     }
     val open = remember(allCards, excludedCardId) { overviewVisibleTabs(allCards, excludedCardId) }
@@ -605,7 +607,6 @@ internal fun OpenPagesOverview(
     // Fixed when the deck comes up: like the running apps, the deck reorders
     // only the next time it opens, never under the finger or a tapped card.
     // Another sort order from Settings, which opens over it, applies at once.
-    val sortOrder by pages.store.sortOrder.collectAsState()
     fun orderOf(cards: List<OpenTab>): List<String> = overviewVisibleTabs(cards, excludedCardId).map { it.id }
     var order by remember(sortOrder) { mutableStateOf(orderOf(pages.store.cards(level?.id))) }
     // The deck's own numbers, written by the finger in the event that moved
@@ -2086,6 +2087,7 @@ private fun GridPageCard(
     // far from the deck's focus does.
     LaunchedEffect(tab.shownPages.map { it.id }) {
         for (member in tab.shownPages) pages.session(member.id)?.let(pages::loadShot)
+        dropHiddenShots(tab, pages)
     }
     val currentShownPages by rememberUpdatedState(tab.shownPages)
     val currentKeepsPictures by rememberUpdatedState(keepsPictures)
@@ -2439,6 +2441,7 @@ private fun OpenPageCard(
             val shotSession = pages.session(member.id) ?: continue
             if (near) pages.loadShot(shotSession) else pages.dropShot(shotSession)
         }
+        dropHiddenShots(tab, pages)
     }
 
     val heldScale = heldCardScale(menuOpen)
@@ -2633,6 +2636,19 @@ internal fun FlyingCard(
         groupActions = TabGroupActions.None,
         modifier = modifier,
     )
+}
+
+/**
+ * A group's tabs behind the ones its card shows have no use for a picture,
+ * once the cards on their way into it have landed.
+ */
+private suspend fun dropHiddenShots(tab: OpenTab, pages: BrowserPages) {
+    if (tab.group == null) return
+    delay(1_000)
+    val shown = tab.shownPages.map { it.id }.toSet()
+    for (member in tab.pages) {
+        if (member.id !in shown) pages.session(member.id)?.let(pages::dropShot)
+    }
 }
 
 /** A deck card's icon and name, above the card. */

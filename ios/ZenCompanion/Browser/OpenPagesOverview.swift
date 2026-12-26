@@ -1106,7 +1106,10 @@ struct OpenPagesOverview: View {
         .accessibilityAction(.default) { openGridCard(tab) }
         .accessibilityAction(named: Text("kept.close_page")) { closeByHand(tab) }
         .accessibilityHidden(spacesDrawer?.isOpen == true)
-        .task(id: tab.shownPages.map(\.id)) { for page in tab.shownPages { await pages.loadShot(of: page) } }
+        .task(id: tab.shownPages.map(\.id)) {
+            for page in tab.shownPages { await pages.loadShot(of: page) }
+            await pages.dropHiddenShots(of: tab)
+        }
         // A cell the scroll leaves behind lets go of its picture, the way the
         // deck's cards far from the focus do (see `pages.dropShot`): the store
         // keeps it only when the page is the active one, lives in a web view or
@@ -2318,6 +2321,7 @@ private struct OpenPageCard: View {
             .task(id: NearCard(isNear: isNear, pageIDs: tab.shownPages.map(\.id))) {
                 if isNear {
                     for page in tab.shownPages { await store.loadShot(of: page) }
+                    await store.dropHiddenShots(of: tab)
                 } else {
                     // Cancelled when the card comes back before the deck has settled.
                     try? await Task.sleep(for: pictureDropDelay)

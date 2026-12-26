@@ -234,6 +234,13 @@ final class TabGroupTests: XCTestCase {
         XCTAssertEqual(closed.entries.map(\.url), [a, b].map(\.absoluteString))
     }
 
+    func testATabWithAGroupedAddressDoesNotTakeItsPlaceInTheArchive() {
+        let closed = closedStore()
+        closed.record(group: "Japan", pages: [(url: a, title: nil), (url: b, title: nil)], reason: .manual)
+        closed.record(url: b, reason: .manual)
+        XCTAssertEqual(ClosedEntry.rows(of: closed.entries).map(\.pages.count), [1, 2])
+    }
+
     func testATabClosedOutOfAGroupIsArchivedOnItsOwn() throws {
         let closed = closedStore()
         let pages = store(closed: closed)

@@ -105,7 +105,8 @@ internal fun withClosedPage(
 ): List<ClosedPage> {
     val top = pages.firstOrNull()
     val gap = top?.let { page.closedAt - it.closedAt }
-    val updated = if (top != null && top.url == page.url && gap != null && gap in 0..CLOSED_PAGE_DUPLICATE_MS) {
+    // A page in a group closed with it: another tab with its address is no second telling.
+    val updated = if (top != null && top.group == null && top.url == page.url && gap != null && gap in 0..CLOSED_PAGE_DUPLICATE_MS) {
         // The page's own close, told twice: it stays one entry, under the id
         // it already has.
         listOf(page.copy(id = top.id, title = page.title ?: top.title)) + pages.drop(1)

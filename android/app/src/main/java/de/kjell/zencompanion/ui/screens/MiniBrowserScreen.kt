@@ -613,10 +613,10 @@ fun MiniBrowserScreen(
     }
 
     /** The tab group the overview shows; null at its top level. */
-    var overviewGroupId by remember { mutableStateOf<String?>(null) }
+    var overviewGroupId by rememberSaveable { mutableStateOf<String?>(null) }
 
     /** Whether the overview has been up: only then is there a level to go back to. */
-    val overviewSeen = remember { booleanArrayOf(false) }
+    val overviewSeen = rememberSaveable { booleanArrayOf(false) }
     SideEffect { if (showOverview) overviewSeen[0] = true }
 
     /**

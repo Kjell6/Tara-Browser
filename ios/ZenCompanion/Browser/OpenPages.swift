@@ -1755,6 +1755,16 @@ final class OpenPagesStore: MiniBrowserPageHost {
         page.shotStored = false
     }
 
+    /// A group's tabs behind the ones its card shows have no use for a picture,
+    /// once the cards on their way into it have landed.
+    func dropHiddenShots(of tab: OpenTab) async {
+        guard tab.group != nil else { return }
+        try? await Task.sleep(for: .seconds(1))
+        guard !Task.isCancelled else { return }
+        let shown = Set(tab.shownPages.map(\.id))
+        for page in tab.pages where !shown.contains(page.id) { dropShot(of: page) }
+    }
+
     private nonisolated static let shotWidth = 240.0
 
     private func writeShot(_ image: UIImage, of page: OpenPage) {

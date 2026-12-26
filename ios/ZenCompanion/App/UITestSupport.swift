@@ -24,6 +24,7 @@ enum UITestSupport {
         guard isActive else { return }
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         try? FileManager.default.removeItem(at: support.appendingPathComponent("OpenPages"))
+        try? FileManager.default.removeItem(at: ClosedPagesStore.defaultFileURL)
     }
 
     /// Once the home screen is up: opens the pages the test asked for.
