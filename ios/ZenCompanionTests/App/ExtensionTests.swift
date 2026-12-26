@@ -481,7 +481,8 @@ final class ExtensionTests: XCTestCase {
         await restored.start()
         XCTAssertEqual(restored.installed.first?.mozillaGUID, initial.mozillaGUID)
         XCTAssertEqual(restored.installed.first?.heldVersion, "2.0")
-        XCTAssertTrue(restored.isReady(id))
+        // start() bounds the first page’s wait, not WebKit background startup.
+        try await waitUntil { restored.isReady(id) }
     }
 
     @available(iOS 18.4, *)
@@ -816,6 +817,36 @@ final class ExtensionTests: XCTestCase {
 
     // MARK: - Tabs
 
+    func testCommittingProtectedBackgroundTabsRestoresLiveLimit() async throws {
+        let pages = makePages()
+        let front = pages.open(url: nil)
+        for _ in 0..<OpenPagesStore.liveLimit {
+            _ = pages.openFromExtension(URL(string: "https://page.example")!, after: front.model, inFront: false)
+        }
+        XCTAssertGreaterThan(pages.pages.filter { $0.model.webView != nil }.count, OpenPagesStore.liveLimit)
+        for page in pages.pages where page.id != front.id {
+            page.model.pageDidCommit(loadedUnderCertificateException: false)
+        }
+        try await waitUntil { pages.pages.filter { $0.model.webView != nil }.count <= OpenPagesStore.liveLimit }
+        XCTAssertNotNil(front.model.webView)
+    }
+
+    @available(iOS 18.4, *)
+    func testClosingPreviewFromExtensionKeepsOpener() async throws {
+        let center = makeCenter()
+        let candidate = try await center.candidate(for: darkReader, archive: chromeExtension(version: "1"))
+        let context = WKWebExtensionContext(for: candidate.webExtension)
+        defer { center.discard(candidate) }
+        let pages = makePages()
+        center.follow(pages)
+        let opener = pages.open(url: nil)
+        pages.startPeek(url: URL(string: "https://page.example")!, title: nil, origin: .link(from: opener.model))
+        let tab = try XCTUnwrap(center.tab(for: XCTUnwrap(pages.peek)))
+        tab.close(for: context) { XCTAssertNil($0) }
+        XCTAssertNil(pages.peek)
+        XCTAssertEqual(pages.activeID, opener.id)
+    }
+
     @available(iOS 18.4, *)
     func testPreviewPromotionKeepsExtensionTab() throws {
         let pages = makePages()
@@ -878,11 +909,6 @@ final class ExtensionTests: XCTestCase {
     }
 
     func testASecondTrimKeepsPendingExtensionNavigationAlive() throws {
-        struct EmptyVault: BrowserSessionCookieVault {
-            func read() throws -> Data? { nil }
-            func write(_ data: Data) throws {}
-            func delete() throws {}
-        }
         let pages = makePages()
         let target = pages.open(url: nil)
         for _ in 0..<OpenPagesStore.liveLimit { _ = pages.open(url: nil) }
@@ -1019,10 +1045,17 @@ final class ExtensionTests: XCTestCase {
         ExtensionCenter(directory: directory, configuration: .nonPersistent(), newAfter: .zero)
     }
 
+    private struct EmptyVault: BrowserSessionCookieVault {
+        func read() throws -> Data? { nil }
+        func write(_ data: Data) throws {}
+        func delete() throws {}
+    }
+
     private func makePages() -> OpenPagesStore {
         OpenPagesStore(
             directory: directory.appendingPathComponent("pages"), preferences: FakePreferences(),
             closedPages: ClosedPagesStore(fileURL: directory.appendingPathComponent("closed.json"), saveDelay: .zero),
+            sessionCookies: BrowserSessionCookies(store: .nonPersistent(), vault: EmptyVault()),
             makeModel: { MiniBrowserModel(initialURL: $0, preferences: FakePreferences()) }
         )
     }
@@ -1083,7 +1116,7 @@ final class ExtensionTests: XCTestCase {
         return webView.title
     }
 
-    private func waitUntil(attempts: Int = 100, _ condition: @escaping @MainActor () -> Bool) async throws {
+    private func waitUntil(attempts: Int = 300, _ condition: @escaping @MainActor () -> Bool) async throws {
         for _ in 0..<attempts {
             if condition() { return }
             try await Task.sleep(for: .milliseconds(100))

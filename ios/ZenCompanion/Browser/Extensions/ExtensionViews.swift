@@ -268,8 +268,9 @@ private struct ExtensionInstallSheet: View {
                 }
                 Text("Some extensions need a page reload. Save your work before reloading.")
                     .font(.subheadline)
-                if isUpdate {
-                    Text("Updates can change saved extension data. Restoring an older version won’t undo those changes.")
+                if !isLocal || isUpdate {
+                    Text(isLocal ? "Restoring the previous version won’t undo changes to saved data." :
+                        "Store extensions update automatically. Restoring a previous version won’t undo changes to saved data.")
                         .font(.subheadline)
                 }
                 Text(verbatim: "Some features may not work on iPhone and iPad. Extensions never run in private tabs.")

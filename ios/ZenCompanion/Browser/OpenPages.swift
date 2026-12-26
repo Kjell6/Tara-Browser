@@ -19,6 +19,7 @@ protocol MiniBrowserPageHost: AnyObject {
     func pageRequestedClose(_ model: MiniBrowserModel)
     func pageDidChange(_ model: MiniBrowserModel)
     func pagePrivacyDidChange()
+    func extensionLoadProtectionEnded()
     func pageDidFinishLoading(_ model: MiniBrowserModel)
     func pageWasPinned(_ model: MiniBrowserModel, url: URL)
     /// Returns true when the page was out of sight and simply went to sleep.
@@ -403,6 +404,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
     private var orderBeforeReturning: [String]?
     @ObservationIgnored private var isReturning = false
     @ObservationIgnored private var switchingRelease: Task<Void, Never>?
+    @ObservationIgnored private let sessionCookies: BrowserSessionCookies?
     @ObservationIgnored private let makeModel: @MainActor (URL?) -> MiniBrowserModel
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
@@ -411,12 +413,14 @@ final class OpenPagesStore: MiniBrowserPageHost {
         preferences: PreferencesStoring = AppServices.preferences,
         now: @escaping () -> Date = Date.init,
         closedPages: ClosedPagesStore? = nil,
+        sessionCookies: BrowserSessionCookies? = nil,
         makeModel: @escaping @MainActor (URL?) -> MiniBrowserModel = { MiniBrowserModel(initialURL: $0) }
     ) {
         self.directory = directory
         self.preferences = preferences
         self.now = now
         self.closedPages = closedPages ?? ClosedPagesStore.shared
+        self.sessionCookies = sessionCookies
         self.makeModel = makeModel
         let saved = Self.read(from: directory)
         pages = saved.map { saved in
@@ -698,7 +702,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
         peekAnchor = anchor
         peekLift = lift
         peekOpening = false
-        model.wake(history: nil)
+        model.wake(history: nil, session: sessionCookies)
     }
 
     /// Lets the preview go: its web view is released and nothing stays behind.
@@ -1070,7 +1074,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
 
     private func wake(_ page: OpenPage, onScreen: Bool, navigation: MiniBrowserModel.WakeNavigation = .restore) {
         guard page.model.webView == nil else { return }
-        page.model.wake(history: page.history ?? storedHistory(of: page), onScreen: onScreen, navigation: navigation)
+        page.model.wake(history: page.history ?? storedHistory(of: page), onScreen: onScreen, navigation: navigation, session: sessionCookies)
         page.history = nil
         // A locked private page loads behind its cover, without a sound.
         if PrivateTabLock.shared.isLocked(page: page.model.privateLockID) {
@@ -1142,6 +1146,11 @@ final class OpenPagesStore: MiniBrowserPageHost {
             page.history = history
             writeHistory(history, of: page)
         }
+    }
+
+    func extensionLoadProtectionEnded() {
+        // Leave the WebKit delegate callback before detaching a web view.
+        Task { @MainActor [weak self] in self?.trimLivePages() }
     }
 
     /// Keeps the most recently used pages live. Both halves of the split on

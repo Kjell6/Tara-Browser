@@ -89,7 +89,8 @@ final class ExtensionTab: NSObject, WKWebExtensionTab {
     }
 
     func close(for context: WKWebExtensionContext, completionHandler: @escaping ((any Error)?) -> Void) {
-        if let page { pages?.close(page.id) }
+        guard let model, let pages else { return completionHandler(URLError(.cancelled)) }
+        pages.pageRequestedClose(model)
         completionHandler(nil)
     }
 }
