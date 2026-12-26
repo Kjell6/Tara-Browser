@@ -450,6 +450,7 @@ internal fun AddTabsSheet(
             ZenSheetTopBar(
                 title = stringResource(R.string.group_add_tabs_title),
                 onClose = onClose,
+                closeLabel = stringResource(R.string.common_cancel),
                 actions = {
                     if (tabs.isNotEmpty()) {
                         Button(

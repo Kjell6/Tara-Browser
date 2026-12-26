@@ -2733,7 +2733,7 @@ private suspend fun dropHiddenShots(tab: OpenTab, pages: BrowserPages) {
     delay(1_000)
     val shown = tab.shownPages.map { it.id }.toSet()
     for (member in tab.pages) {
-        if (member.id !in shown) pages.session(member.id)?.let(pages::dropShot)
+        if (member.id !in shown) pages.dropShot(member.id)
     }
 }
 

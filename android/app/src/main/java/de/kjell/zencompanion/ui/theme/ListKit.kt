@@ -98,6 +98,8 @@ internal fun ZenSheetTopBar(
     title: String,
     onClose: (() -> Unit)?,
     onBack: (() -> Unit)? = null,
+    /** What closing means: "Cancel" where the sheet has a button that applies. */
+    closeLabel: String = stringResource(R.string.common_done),
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     TopAppBar(
@@ -118,7 +120,7 @@ internal fun ZenSheetTopBar(
                 IconButton(onClick = onClose, shapes = IconButtonDefaults.shapes()) {
                     Icon(
                         imageVector = Icons.Outlined.Close,
-                        contentDescription = stringResource(R.string.common_done),
+                        contentDescription = closeLabel,
                     )
                 }
             }

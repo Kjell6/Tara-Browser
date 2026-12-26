@@ -1562,6 +1562,11 @@ class BrowserPages(
         }
     }
 
+    /** For a page that may never have been looked at: that one gets no session for it. */
+    fun dropShot(pageId: String) {
+        sessions[pageId]?.let(::dropShot)
+    }
+
     /**
      * A card far from the deck's focus lets go of its picture, but only when
      * the disk can give it back: the page is kept, its picture is written and
