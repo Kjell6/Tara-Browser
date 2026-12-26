@@ -113,8 +113,6 @@ internal fun SettingsExtensionsBody(onOpen: (Extension) -> Unit) {
     }
 
     UserscriptsSection(all.firstOrNull { it.id == ExtensionStore.USERSCRIPTS_ID })
-
-    Footer(stringResource(R.string.extensions_footer))
 }
 
 /** A manager made for it does this better than the app could: Violentmonkey, unchanged from the store. */

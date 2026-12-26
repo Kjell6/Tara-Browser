@@ -341,7 +341,7 @@ fun SettingsSheet(
             SettingsPage.EXTENSIONS -> {
                 SettingsSubpage(
                     scrollState = scrollStates.getValue(page),
-                    title = stringResource(R.string.extensions_title),
+                    title = stringResource(R.string.extensions_page_title),
                     onBack = { page = page.parent },
                     onDone = onDone,
                 ) {
