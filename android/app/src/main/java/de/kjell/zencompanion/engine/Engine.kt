@@ -54,6 +54,8 @@ object Engine {
     private const val TAG = "TaraEngine"
     private const val PREFS = "engine"
     private const val KEY_SCRIPTS_FROM = "scripts_from"
+    private const val KEY_CLEARING = "clearing"
+    private const val CLEARING_WRITTEN_MS = 10_000L
     private const val EXTENSION = "resource://android/assets/gecko/"
     private const val EXTENSION_ID = "engine@tara-browser"
 
@@ -121,7 +123,7 @@ object Engine {
         started.webNotificationDelegate = SiteNotifications(context)
         GeckoAppShell.setApplicationContext(activities.context)
         EventDispatcher.getInstance().registerUiThreadListener(
-            BundleEventListener { _, _, _ -> WebViewCookies.move(context) { becameReady() } },
+            BundleEventListener { _, _, _ -> WebViewCookies.move(context) { becameReady(context) } },
             "Tara:Ready",
         )
         // Which windows a page may open is the app's to say (see PopupBlocking).
@@ -144,13 +146,14 @@ object Engine {
             { },
             { error -> Log.e(TAG, "The engine's extension did not start", error) },
         )
-        main.postDelayed({ becameReady() }, READY_TIMEOUT_MS)
+        main.postDelayed({ becameReady(context) }, READY_TIMEOUT_MS)
         return started
     }
 
-    private fun becameReady() {
+    private fun becameReady(context: Context) {
         if (ready) return
         ready = true
+        carryOutClearing(context)
         sendCookieExceptions(SiteBlocking.settings.value)
         unsentCode.forEach(::sendCode)
         unsentCode.clear()
@@ -325,9 +328,29 @@ object Engine {
         EventDispatcher.getInstance().dispatch("Tara:SharedCookies", message)
     }
 
-    /** Everything websites left behind, in every page's jar. */
-    fun clearAll(context: Context) = whenReady(context) {
+    /** Clears what websites left behind, now or, should the app end before, at its next start. */
+    internal fun clear(context: Context, order: Clearing) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val whole = order.after(Clearing.decode(prefs.getString(KEY_CLEARING, null)))
+        prefs.edit(commit = true) { putString(KEY_CLEARING, whole.encode()) }
         PageView.visitedLinks.clear()
+        runtime(context)
+        if (ready) carryOutClearing(context)
+    }
+
+    private fun carryOutClearing(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val stored = prefs.getString(KEY_CLEARING, null)
+        val order = Clearing.decode(stored) ?: return
+        if (order.since == 0L) clearAll(context) else clearSince(order)
+        // The engine does not say when its files are written.
+        main.postDelayed({
+            if (prefs.getString(KEY_CLEARING, null) == stored) prefs.edit { remove(KEY_CLEARING) }
+        }, CLEARING_WRITTEN_MS)
+    }
+
+    /** Everything, in every page's jar. */
+    private fun clearAll(context: Context) {
         // The engine's permissions go too, and the cookie exceptions are some.
         runtime(context).storageController.clearData(StorageController.ClearFlags.ALL)
             .accept({ sendCookieExceptions(SiteBlocking.settings.value) }, { Log.w(TAG, "Clearing failed", it) })
@@ -335,21 +358,23 @@ object Engine {
         forgetCertificates()
     }
 
-    /** The history lets go of these sites, by host with their first visit; what they stored keeps its age. */
-    fun rememberSites(context: Context, firstVisits: Map<String, Long>) = whenReady(context) {
-        val message = GeckoBundle()
-        firstVisits.forEach { (host, time) -> message.putDouble(host, time.toDouble()) }
-        EventDispatcher.getInstance().dispatch("Tara:RememberSites", message)
-    }
-
-    /** Cookies set at [since] or later go, and all storage of [newHosts] (see `clearRecentData`). */
-    fun clearSince(context: Context, since: Long, newHosts: Set<String>) = whenReady(context) {
-        PageView.visitedLinks.clear()
+    private fun clearSince(order: Clearing) {
         val message = GeckoBundle().apply {
-            putDouble("since", since.toDouble())
-            putStringArray("hosts", newHosts.toTypedArray())
+            putDouble("since", order.since.toDouble())
+            putDouble("until", order.until.toDouble())
+            putStringArray("hosts", order.newHosts.toTypedArray())
+            putBundle("old", firstVisitsBundle(order.oldSites))
         }
         EventDispatcher.getInstance().dispatch("Tara:ClearSince", message)
+    }
+
+    private fun firstVisitsBundle(sites: Map<String, Long>) = GeckoBundle().apply {
+        sites.forEach { (host, time) -> putDouble(host, time.toDouble()) }
+    }
+
+    /** The history lets go of these sites, by host with their first visit; what they stored keeps its age. */
+    fun rememberSites(context: Context, firstVisits: Map<String, Long>) = whenReady(context) {
+        EventDispatcher.getInstance().dispatch("Tara:RememberSites", firstVisitsBundle(firstVisits))
     }
 
     /** The `Cookie` header [url] would get from a page in [dataContext]. Blocks; never on the main thread. */

@@ -690,12 +690,13 @@ function rememberSites(first) {
 }
 
 /**
- * Takes back what sites stored since a moment. A cookie keeps the time it was
+ * Takes back what sites stored from one moment to another. A cookie keeps the time it was
  * first set through every change, so a sign-in from before stays. Private pages
  * keep their own. Storage says nothing about its age: it goes only for sites
  * that were new, and that no older cookie speaks against.
  */
-function clearSince({ since, hosts }) {
+function clearSince({ since, until, hosts, old }) {
+  rememberSites(old || {});
   const [movedFrom, movedTo] = Services.prefs
     .getStringPref(MOVED_PREF, "0,0")
     .split(",")
@@ -708,7 +709,7 @@ function clearSince({ since, hosts }) {
     }
     const created = cookie.creationTime / 1000;
     const moved = created >= movedFrom && created <= movedTo;
-    if (created < since || moved) {
+    if (created < since || moved || created > until) {
       known.add(cookie.host.replace(/^\./, "").replace(/^www\./, ""));
       continue;
     }

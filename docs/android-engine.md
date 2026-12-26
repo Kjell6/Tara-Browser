@@ -49,6 +49,8 @@ These parts exist because GeckoView does something else than one would expect:
 - `clearSince`: the engine clears by site or by kind, not by time. Cookies know
   when they were first set; other storage goes only for sites that were new.
   `rememberSites` keeps the age of a site the history no longer knows.
+  A `Clearing` stays written down until it is done: ended right after the tap,
+  the app does it at its next start.
 - `shareCookies`: another site inside a page has cookies of its own there while
   "Block trackers" is on. A site where the reader turned it off gets the engine's
   own exception, once per cookie jar and only in memory: a private page's jar must

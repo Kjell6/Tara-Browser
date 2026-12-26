@@ -208,11 +208,6 @@ class BrowserHistoryTests {
         BrowserHistory.onForget = { forgotten += it }
         try {
             BrowserHistory.record("https://www.site.example/a", "")
-            val visit = BrowserHistory.visits.value.single()
-            // Opened and cleared in the same period: what it stored goes too.
-            BrowserHistory.removeSince(visit.firstVisited)
-            assertTrue(forgotten.isEmpty())
-            BrowserHistory.record("https://www.site.example/a", "")
             BrowserHistory.remove(BrowserHistory.visits.value.single())
             assertEquals(setOf("site.example"), forgotten.single().keys)
             assertTrue(BrowserHistory.visits.value.isEmpty())

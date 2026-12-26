@@ -286,7 +286,6 @@ object BrowserHistory {
 
     /** Takes out every page that was open at [since] or later. */
     fun removeSince(since: Long) {
-        forget(_visits.value.filter { it.lastVisited >= since && it.firstVisited < since })
         _visits.update { visits -> visits.filter { it.lastVisited < since } }
         scheduleSave()
     }
