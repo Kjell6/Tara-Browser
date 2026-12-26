@@ -445,13 +445,33 @@ final class MiniBrowserWebView: WKWebView {
         applyClearances()
     }
 
+    /// The keyboard in screen coordinates while a field of this page has it.
+    private var keyboardFrame: CGRect?
+
     @available(iOS 26.0, *)
     @objc private func keyboardWillChangeFrame(_ note: Notification) {
-        guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
-              let screen = window?.screen,
-              scrollView.subviews.contains(where: \.isFirstResponder)
-        else { return setKeyboardOverlap(0) }
-        setKeyboardOverlap(bounds.maxY - convert(frame, from: screen.coordinateSpace).minY)
+        let isOurs = scrollView.subviews.contains(where: \.isFirstResponder)
+        keyboardFrame = isOurs ? note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect : nil
+        updateKeyboardOverlap()
+    }
+
+    /// Also runs on layout: turning the device or resizing the page moves its
+    /// bottom edge, and the keyboard may have been reported before that.
+    private func updateKeyboardOverlap() {
+        guard let keyboardFrame, let screen = window?.screen else { return setKeyboardOverlap(0) }
+        setKeyboardOverlap(Self.keyboardOverlap(
+            page: convert(bounds, to: screen.coordinateSpace),
+            keyboard: keyboardFrame,
+            screen: screen.bounds
+        ))
+    }
+
+    /// How much of the page's bottom the keyboard covers. A floating iPad
+    /// keyboard ends above the screen's bottom edge: the page shows below it
+    /// and it can be moved away, so it takes no room.
+    static func keyboardOverlap(page: CGRect, keyboard: CGRect, screen: CGRect) -> CGFloat {
+        guard keyboard.maxY >= screen.maxY - 0.5 else { return 0 }
+        return max(0, page.maxY - keyboard.minY)
     }
 
     private func applyClearances() {
@@ -535,6 +555,7 @@ final class MiniBrowserWebView: WKWebView {
     override func layoutSubviews() {
         super.layoutSubviews()
         installKeyboardAccessory()
+        updateKeyboardOverlap()
         // The find bar can appear and go without a callback; every layout pass
         // checks whether the refresh control belongs in the scroll view now.
         syncRefreshControl()
