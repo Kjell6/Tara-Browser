@@ -546,20 +546,23 @@ final class ExtensionTests: XCTestCase {
 
     @available(iOS 18.4, *)
     func testAllWebsitesControlRevokesBothPatternsOnLoadedPages() async throws {
+        // A real Dark Reader installation can be running in the host app.
+        // Keep the worker's origin separate across context reloads.
+        let probeID = String(repeating: "p", count: 32)
         let center = makeCenter()
         let archive = try chromeExtension(version: "1.0", host: "<all_urls>", match: "*://*/*")
-        try center.install(await center.candidate(for: darkReader, archive: archive))
+        try center.install(await center.candidate(for: probeID, archive: archive))
         let entry = try XCTUnwrap(center.installed.first)
         XCTAssertEqual(entry.websiteControls.count, 1)
         let control = try XCTUnwrap(entry.websiteControls.first)
         XCTAssertEqual(entry.patterns(for: control), ["<all_urls>", "*://*/*"])
         let before = try await titleOfPage(in: center)
         XCTAssertTrue(before?.hasPrefix("worker") == true)
-        try center.setAccess(false, to: control, for: darkReader)
+        try center.setAccess(false, to: control, for: probeID)
         XCTAssertEqual(makeCenter().installed.first?.allowedSites, [])
         let denied = try await titleOfPage(in: center, expectingScript: false)
         XCTAssertEqual(denied, "before")
-        try center.setAccess(true, to: control, for: darkReader)
+        try center.setAccess(true, to: control, for: probeID)
         XCTAssertEqual(makeCenter().installed.first?.allowedSites, entry.sites)
         let restored = try await titleOfPage(in: center)
         XCTAssertTrue(restored?.hasPrefix("worker") == true)
@@ -1105,7 +1108,8 @@ final class ExtensionTests: XCTestCase {
     /// The title the extension's script gives a page in a browser tab.
     @available(iOS 18.4, *)
     private func titleOfPage(in center: ExtensionCenter, expectingScript: Bool = true) async throws -> String? {
-        try await waitUntil { center.isReady(self.darkReader) }
+        let id = try XCTUnwrap(center.installed.first?.id)
+        try await waitUntil { center.isReady(id) }
         let pages = makePages()
         center.follow(pages)
         let page = pages.open(url: nil)
@@ -1123,7 +1127,7 @@ final class ExtensionTests: XCTestCase {
             try await waitUntil { !webView.isLoading && webView.title != nil }
             try await Task.sleep(for: .seconds(1))
         }
-        XCTAssertEqual(center.problems(of: darkReader), [])
+        XCTAssertEqual(center.problems(of: id), [])
         return webView.title
     }
 
