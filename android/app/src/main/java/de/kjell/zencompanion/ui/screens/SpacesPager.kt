@@ -377,7 +377,9 @@ internal fun SpacePageContainer(
 ) {
     // Both only read while placing and drawing: read here, every frame of a
     // swipe would compose each page on screen again, its bookmark list included.
-    fun minX() = pagerState.getOffsetDistanceInPages(index) * pageWidthPx
+    // Worked out here, not with `getOffsetDistanceInPages`: that throws for a
+    // page that is just leaving, when signing out takes the spaces away.
+    fun minX() = (index - pagerState.currentPage - pagerState.currentPageOffsetFraction) * pageWidthPx
     fun gridOffsetPx(): Float {
         val minX = minX()
         val isPinning = minX < -0.5f && minX > -pageWidthPx + 0.5f && nextSharesEssentials

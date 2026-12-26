@@ -5,7 +5,7 @@ Tara Browser (formerly Z-Sync) is a web browser. The browser works without any a
 1. Launch the app and go through the welcome screens. Any answers work; on "Bring your tabs from your computer" tap "Skip" at the top right.
 2. Open the tab overview.
 3. Tap the laptop icon at the bottom right of the tab overview. The spaces panel opens.
-4. Tap the bold text "Spaces from your computer appear here" five times quickly, within two seconds. Sample spaces with pinned tabs, folders and essentials appear under the banner "Sample data — not connected to a Mozilla account".
+4. Tap the bold text "Spaces from your computer appear here" five times quickly, within two seconds. Sample spaces with pinned tabs, folders and essentials appear; Settings → Desktop Sync now says "Sample data".
 5. To leave it: gear icon (top right of the tab overview) → Settings → Desktop Sync → "Exit sample data" at the end of the page.
 
 BACKGROUND AUDIO (Guideline 2.5.4)

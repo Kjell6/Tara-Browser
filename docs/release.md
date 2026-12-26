@@ -139,8 +139,8 @@ before 2.0:
    opens by itself after "Start browsing"; otherwise tap the handle on the
    right edge of the tab overview ("Show spaces").
 3. Tap the bold text **"Spaces from your computer appear here"** five times within two
-   seconds. Taps anywhere else do not count. Sample spaces appear under the
-   banner "Sample data — not connected to a Mozilla account".
+   seconds. Taps anywhere else do not count. Sample spaces appear, and
+   Settings → Desktop Sync says "Sample data".
 4. To leave: gear icon → Settings → Desktop Sync → "Exit sample data" at the end
    of the page.
 
