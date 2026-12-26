@@ -2142,8 +2142,6 @@ private fun GridPageCard(
     }
     val surface = MaterialTheme.colorScheme.surface
     val face = tab.face
-    val page = face.primary
-    val session = remember(page.id) { pages.session(page.id) }
     val title = cardTitle(tab)
     val closeLabel = stringResource(if (tab.group != null) R.string.group_close else R.string.kept_close_page)
     val keptOpenLabel = stringResource(R.string.kept_kept_open)
