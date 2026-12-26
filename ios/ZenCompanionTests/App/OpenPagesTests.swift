@@ -157,6 +157,39 @@ final class OpenPagesTests: XCTestCase {
         XCTAssertTrue(pages.pages.isEmpty)
     }
 
+    func testOpeningTheSpacesLeavesEveryPageAwakeAndTheOneOnScreenThere() {
+        let directory = tempDirectory()
+        let pages = store(directory: directory)
+        let behind = pages.open(url: a, title: "A")
+        let shown = pages.open(url: b, title: "B")
+        let webViews = [behind, shown].map(\.model.webView)
+        XCTAssertFalse(webViews.contains(nil))
+
+        pages.spacesOpened()
+
+        XCTAssertEqual(pages.activeID, shown.id)
+        XCTAssertEqual([behind, shown].map(\.model.webView), webViews, "The same web views, still running")
+        // Saved all the same: the app can end while the spaces are open.
+        XCTAssertEqual(store(directory: directory).pages.map(\.url), [a, b])
+    }
+
+    func testASpacesTabOnlyLookedAtGoesOnceAnotherIsOpenedFromTheSpaces() {
+        let pages = store()
+        let own = pages.open(url: a)
+        let lookedAt = pages.open(url: b, openedFromSpace: true)
+        pages.spacesOpened()
+        XCTAssertEqual(pages.activeID, lookedAt.id, "Still there to come back to")
+
+        let next = pages.open(url: c, openedFromSpace: true)
+        pages.closePassing()
+
+        XCTAssertEqual(pages.pages.map(\.id), [own.id, next.id])
+        XCTAssertEqual(pages.activeID, next.id)
+        XCTAssertNotNil(own.model.webView)
+        XCTAssertNotNil(next.model.webView)
+        XCTAssertNil(lookedAt.model.webView)
+    }
+
     func testAnEmptyNewPageDoesNotStay() {
         let pages = store()
         pages.open(url: nil)

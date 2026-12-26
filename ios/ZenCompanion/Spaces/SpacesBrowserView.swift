@@ -253,9 +253,9 @@ struct SpacesBrowserView: View {
                 closePeek()
             }
             guard open else { return }
-            // Showing the spaces leaves the browser, as going home did: the
-            // pages that stay are saved and put to sleep, the others go.
-            if openPages.activeID != nil { openPages.endBrowserSession() }
+            // The spaces only cover the browser: its pages are saved but go on
+            // as they are, or an upload would end and a form be lost.
+            openPages.spacesOpened()
             // A link's preview belongs to the browser being covered: it goes.
             openPages.endLinkPeek()
             if pendingStaleReload {
@@ -879,6 +879,7 @@ struct SpacesBrowserView: View {
         let opened = openPages.openPeekAsPage()
         resetPeekChrome()
         guard opened != nil else { return }
+        openPages.closePassing()
         drawer.showRequestedPage()
     }
 
@@ -1029,6 +1030,7 @@ struct SpacesBrowserView: View {
     private func openPage(url: URL?, title: String?, openedFromSpace: Bool, animated: Bool = true) {
         prepareOpenPages()
         openPages.open(url: url, title: title, openedFromSpace: openedFromSpace)
+        if drawer.isOpen { openPages.closePassing() }
         drawer.showRequestedPage(animated: animated)
     }
 
