@@ -30,7 +30,7 @@ final class LocalizedTextTests: XCTestCase {
         // A dotted literal, up to its end or its first argument. The first
         // group is set where the literal can only be a text.
         let literal = try NSRegularExpression(
-            pattern: #"(localized: |Text\()?"([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)("| \\\()"#
+            pattern: #"(localized: |Text\()?"([a-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+)("| \\\()"#
         )
 
         var found: Set<Key> = []
@@ -38,7 +38,8 @@ final class LocalizedTextTests: XCTestCase {
         for folder in ["Shared", "ShareExtension", "TaraWidgets", "ZenCompanion"] {
             for file in try swiftFiles(in: ios.appendingPathComponent(folder)) {
                 let lines = try String(contentsOf: file, encoding: .utf8).components(separatedBy: "\n")
-                for (index, line) in lines.enumerated() {
+                for (index, line) in lines.enumerated()
+                where !line.trimmingCharacters(in: .whitespaces).hasPrefix("//") {
                     let text = line as NSString
                     for match in literal.matches(in: line, range: NSRange(location: 0, length: text.length)) {
                         let key = Key(
@@ -64,6 +65,7 @@ final class LocalizedTextTests: XCTestCase {
         // The search has to find the keys at all, with and without arguments.
         XCTAssertTrue(found.contains(Key(name: "browser.search_for", takesArguments: true)))
         XCTAssertTrue(found.contains(Key(name: "common.cancel", takesArguments: false)))
+        XCTAssertTrue(found.contains(Key(name: "signin.unverifiedHint", takesArguments: false)))
     }
 
     /// The dotted keys that have an English text.
