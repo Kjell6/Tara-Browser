@@ -79,6 +79,7 @@ struct ExtensionCandidate {
     let access: [ExtensionAccess]
     var mozillaGUID: String?
     var localDigest: Data?
+    var replacingArchive: UUID?
 
     var warnings: [String] {
         var issues = webExtension.errors.map(\.localizedDescription)
@@ -486,9 +487,11 @@ final class ExtensionCenter: NSObject {
             let id = target ?? duplicate?.id ?? "local-\(UUID().uuidString)"
             guard ExtensionStore.isLocal(id), target == nil || installed.contains(where: { $0.id == id }),
                   duplicate == nil || duplicate?.id == id else { throw ExtensionInstallError.wrongFile }
+            let previous = installed.first { $0.id == id }
             var result = try await candidate(for: id, archive: archive)
             result.localDigest = digest
-            if let previous = installed.first(where: { $0.id == id }), previous.name != result.webExtension.displayName {
+            result.replacingArchive = previous?.archiveID
+            if let previous, previous.localDigest != digest, previous.name != result.webExtension.displayName {
                 throw ExtensionInstallError.wrongFile
             }
             return result
@@ -584,6 +587,10 @@ final class ExtensionCenter: NSObject {
         }
         if ExtensionStore.isLocal(candidate.id) {
             guard let digest = candidate.localDigest else { throw ExtensionInstallError.invalidFile }
+            guard entry.archiveID == candidate.replacingArchive,
+                  !installed.contains(where: { $0.id != candidate.id && $0.localDigest == digest }) else {
+                throw ExtensionInstallError.outdated
+            }
             entry.localDigest = digest
             // A replacement may be unsigned. Never inherit optional grants.
             entry.laterPermissions = []
@@ -896,7 +903,7 @@ final class ExtensionCenter: NSObject {
     /// more waits for the reader.
     @discardableResult
     func applyUpdate(_ update: ExtensionCandidate) -> UpdateResult {
-        guard let index = installed.firstIndex(where: { $0.id == update.id }) else {
+        guard !ExtensionStore.isLocal(update.id), let index = installed.firstIndex(where: { $0.id == update.id }) else {
             discard(update)
             return .ignored
         }

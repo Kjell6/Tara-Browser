@@ -88,7 +88,7 @@ private struct ExtensionSheetPresenter: ViewModifier {
         content.sheet(item: $center.sheet) { sheet in
             switch sheet {
             case .install(let id):
-                ExtensionInstallSheet(id: id) { notice in
+                ExtensionInstallSheet(source: .store(id)) { notice in
                     model.showNotice(notice, symbol: "puzzlepiece.extension")
                 }
             case .popup(let popup):
@@ -162,14 +162,25 @@ struct ExtensionOffer: View {
 
 @available(iOS 18.4, *)
 private struct ExtensionInstallSheet: View {
-    let id: String
-    var file: URL? = nil
+    enum Source {
+        case store(String)
+        case local(URL, replacing: String?)
+    }
+
+    let source: Source
+    private var isLocal: Bool {
+        if case .local = source { return true }
+        return false
+    }
     let onInstalled: (String) -> Void
     private var isUpdate: Bool {
         if case .ready(let candidate) = stage {
             return ExtensionCenter.shared.installed.contains { $0.id == candidate.id }
         }
-        return ExtensionCenter.shared.installed.contains { $0.id == id }
+        switch source {
+        case .store(let id): return ExtensionCenter.shared.installed.contains { $0.id == id }
+        case .local(_, let target): return target != nil
+        }
     }
 
     private enum Stage {
@@ -250,7 +261,7 @@ private struct ExtensionInstallSheet: View {
                     .padding(16)
                     .groupedCard(scheme)
                 }
-                if file != nil {
+                if isLocal {
                     Text(isUpdate ? "Only reload files you trust. This file can access the extension’s saved data." :
                         "Only load files you trust. Local extensions don’t update automatically.")
                         .font(.subheadline)
@@ -288,7 +299,7 @@ private struct ExtensionInstallSheet: View {
         switch stage {
         case .loading: EmptyView()
         case .ready(let candidate):
-            wideButton(isUpdate ? (file == nil ? "Update Extension" : "Reload Extension") : "Add to Tara") {
+            wideButton(isUpdate ? (isLocal ? "Reload Extension" : "Update Extension") : "Add to Tara") {
                 install(candidate)
             }
         case .failed(let error):
@@ -315,9 +326,10 @@ private struct ExtensionInstallSheet: View {
         stage = .loading
         do {
             let candidate: ExtensionCandidate
-            if let file {
-                candidate = try await ExtensionCenter.shared.localCandidate(from: file, replacing: id.isEmpty ? nil : id)
-            } else {
+            switch source {
+            case .local(let file, let target):
+                candidate = try await ExtensionCenter.shared.localCandidate(from: file, replacing: target)
+            case .store(let id):
                 candidate = try await ExtensionCenter.shared.candidate(for: id)
             }
             if Task.isCancelled { ExtensionCenter.shared.discard(candidate) } else { stage = .ready(candidate) }
@@ -518,7 +530,7 @@ private struct LocalExtensionButton: View {
         }
         .alert("Couldn’t open this file", isPresented: $failed) { Button("OK") {} }
         .sheet(item: $selection) { item in
-            ExtensionInstallSheet(id: replacing ?? "", file: item.url) { _ in }
+            ExtensionInstallSheet(source: .local(item.url, replacing: replacing)) { _ in }
         }
     }
 }

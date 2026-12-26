@@ -76,7 +76,10 @@ enum MozillaPackage {
         }
         let handle = try FileHandle(forReadingFrom: file)
         defer { try? handle.close() }
-        guard let data = try handle.read(upToCount: 200_000_001), data.count <= 200_000_000 else {
+        let size = try handle.seekToEnd()
+        guard size > 0, size <= 200_000_000 else { throw ExtensionInstallError.invalidFile }
+        try handle.seek(toOffset: 0)
+        guard let data = try handle.read(upToCount: Int(size) + 1), data.count == size else {
             throw ExtensionInstallError.invalidFile
         }
         let zip = format == "crx" ? try ExtensionPackage.archive(in: data, for: nil) : data
