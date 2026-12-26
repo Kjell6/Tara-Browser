@@ -1,0 +1,749 @@
+{
+ "contract": 1,
+ "id": "ardia-positions",
+ "purpose": "Fractional positions: known ones are kept where they are in order, the rest get new ones. Expectation from Ardia.",
+ "cases": [
+  {
+   "id": "case-0",
+   "input": [
+    "7a",
+    "x2",
+    "ZA",
+    null
+   ],
+   "expect": [
+    "7a",
+    "L",
+    "ZA",
+    "n"
+   ]
+  },
+  {
+   "id": "case-1",
+   "input": [
+    null
+   ],
+   "expect": [
+    "V"
+   ]
+  },
+  {
+   "id": "case-2",
+   "input": [
+    null,
+    null,
+    "65",
+    null
+   ],
+   "expect": [
+    "3",
+    "5",
+    "65",
+    "Y"
+   ]
+  },
+  {
+   "id": "case-3",
+   "input": [
+    "z",
+    null,
+    "Z",
+    "a2",
+    "Y"
+   ],
+   "expect": [
+    "I",
+    "R",
+    "Z",
+    "a2",
+    "n"
+   ]
+  },
+  {
+   "id": "case-4",
+   "input": [
+    null
+   ],
+   "expect": [
+    "V"
+   ]
+  },
+  {
+   "id": "case-5",
+   "input": [
+    null,
+    "4x",
+    "1c7"
+   ],
+   "expect": [
+    "1",
+    "1J",
+    "1c7"
+   ]
+  },
+  {
+   "id": "case-6",
+   "input": [],
+   "expect": []
+  },
+  {
+   "id": "case-7",
+   "input": [
+    "2C",
+    null,
+    "83a",
+    "z",
+    null,
+    null
+   ],
+   "expect": [
+    "2C",
+    "5",
+    "83a",
+    "z",
+    "zV",
+    "zl"
+   ]
+  },
+  {
+   "id": "case-8",
+   "input": [
+    "aZ",
+    "7x",
+    null,
+    "1"
+   ],
+   "expect": [
+    "0V",
+    "0l",
+    "0t",
+    "1"
+   ]
+  },
+  {
+   "id": "case-9",
+   "input": [
+    "2",
+    "4Y",
+    "B",
+    "2"
+   ],
+   "expect": [
+    "2",
+    "4Y",
+    "B",
+    "b"
+   ]
+  },
+  {
+   "id": "case-10",
+   "input": [
+    "9",
+    "9Z",
+    null,
+    null,
+    "zB"
+   ],
+   "expect": [
+    "9",
+    "9Z",
+    "Z",
+    "m",
+    "zB"
+   ]
+  },
+  {
+   "id": "case-11",
+   "input": [
+    "c2"
+   ],
+   "expect": [
+    "c2"
+   ]
+  },
+  {
+   "id": "case-12",
+   "input": [
+    "Z",
+    "5Y"
+   ],
+   "expect": [
+    "3",
+    "5Y"
+   ]
+  },
+  {
+   "id": "case-13",
+   "input": [
+    null,
+    "4a"
+   ],
+   "expect": [
+    "2",
+    "4a"
+   ]
+  },
+  {
+   "id": "case-14",
+   "input": [
+    null,
+    "8c",
+    null,
+    "6",
+    null
+   ],
+   "expect": [
+    "3",
+    "5",
+    "5V",
+    "6",
+    "Y"
+   ]
+  },
+  {
+   "id": "case-15",
+   "input": [
+    null,
+    null,
+    "y",
+    null
+   ],
+   "expect": [
+    "U",
+    "j",
+    "y",
+    "z"
+   ]
+  },
+  {
+   "id": "case-16",
+   "input": [
+    null,
+    "Y",
+    null,
+    null,
+    "Z",
+    "aX"
+   ],
+   "expect": [
+    "H",
+    "Y",
+    "YV",
+    "Yl",
+    "Z",
+    "aX"
+   ]
+  },
+  {
+   "id": "case-17",
+   "input": [
+    "Z2",
+    "B4",
+    "4"
+   ],
+   "expect": [
+    "2",
+    "3",
+    "4"
+   ]
+  },
+  {
+   "id": "case-18",
+   "input": [
+    null
+   ],
+   "expect": [
+    "V"
+   ]
+  },
+  {
+   "id": "case-19",
+   "input": [
+    "bCY",
+    "C",
+    null
+   ],
+   "expect": [
+    "6",
+    "C",
+    "b"
+   ]
+  },
+  {
+   "id": "case-20",
+   "input": [
+    null,
+    "9z",
+    "cx"
+   ],
+   "expect": [
+    "5",
+    "9z",
+    "cx"
+   ]
+  },
+  {
+   "id": "case-21",
+   "input": [
+    null
+   ],
+   "expect": [
+    "V"
+   ]
+  },
+  {
+   "id": "case-22",
+   "input": [
+    null,
+    "A",
+    "Xy",
+    "a",
+    "zY"
+   ],
+   "expect": [
+    "5",
+    "A",
+    "Xy",
+    "a",
+    "zY"
+   ]
+  },
+  {
+   "id": "case-23",
+   "input": [
+    "3"
+   ],
+   "expect": [
+    "3"
+   ]
+  },
+  {
+   "id": "case-24",
+   "input": [
+    null,
+    "4",
+    "87",
+    "XCy",
+    "8",
+    "bbc"
+   ],
+   "expect": [
+    "2",
+    "4",
+    "87",
+    "XCy",
+    "Z",
+    "bbc"
+   ]
+  },
+  {
+   "id": "case-25",
+   "input": [
+    null
+   ],
+   "expect": [
+    "V"
+   ]
+  },
+  {
+   "id": "case-26",
+   "input": [
+    "yx3",
+    null
+   ],
+   "expect": [
+    "yx3",
+    "z"
+   ]
+  },
+  {
+   "id": "case-27",
+   "input": [
+    null,
+    null
+   ],
+   "expect": [
+    "V",
+    "l"
+   ]
+  },
+  {
+   "id": "case-28",
+   "input": [
+    "Abb",
+    "AX9",
+    "C",
+    "6A",
+    null,
+    "6"
+   ],
+   "expect": [
+    "5",
+    "AX9",
+    "C",
+    "b",
+    "o",
+    "u"
+   ]
+  },
+  {
+   "id": "case-29",
+   "input": [],
+   "expect": []
+  },
+  {
+   "id": "case-30",
+   "input": [
+    "z5B",
+    "6",
+    "15"
+   ],
+   "expect": [
+    "1",
+    "13",
+    "15"
+   ]
+  },
+  {
+   "id": "case-31",
+   "input": [
+    null
+   ],
+   "expect": [
+    "V"
+   ]
+  },
+  {
+   "id": "case-32",
+   "input": [
+    null
+   ],
+   "expect": [
+    "V"
+   ]
+  },
+  {
+   "id": "case-33",
+   "input": [],
+   "expect": []
+  },
+  {
+   "id": "case-34",
+   "input": [
+    "92"
+   ],
+   "expect": [
+    "92"
+   ]
+  },
+  {
+   "id": "case-35",
+   "input": [
+    "Y",
+    "B6",
+    "1z",
+    "a3"
+   ],
+   "expect": [
+    "1",
+    "1V",
+    "1z",
+    "a3"
+   ]
+  },
+  {
+   "id": "case-36",
+   "input": [
+    "3Z",
+    "X",
+    "A2"
+   ],
+   "expect": [
+    "3Z",
+    "7",
+    "A2"
+   ]
+  },
+  {
+   "id": "case-37",
+   "input": [
+    "aY",
+    "1A"
+   ],
+   "expect": [
+    "1",
+    "1A"
+   ]
+  },
+  {
+   "id": "case-38",
+   "input": [],
+   "expect": []
+  },
+  {
+   "id": "case-39",
+   "input": [
+    "47",
+    "z",
+    "b"
+   ],
+   "expect": [
+    "47",
+    "L",
+    "b"
+   ]
+  },
+  {
+   "id": "case-40",
+   "input": [
+    "9x",
+    "Z6X",
+    null,
+    null,
+    null,
+    "4A"
+   ],
+   "expect": [
+    "9x",
+    "Z6X",
+    "n",
+    "u",
+    "x",
+    "z"
+   ]
+  },
+  {
+   "id": "case-41",
+   "input": [
+    "Y",
+    "Zz",
+    "yB",
+    "7",
+    "97",
+    "A8"
+   ],
+   "expect": [
+    "4",
+    "6",
+    "6V",
+    "7",
+    "97",
+    "A8"
+   ]
+  },
+  {
+   "id": "case-42",
+   "input": [
+    "BX",
+    "2",
+    "B"
+   ],
+   "expect": [
+    "1",
+    "2",
+    "B"
+   ]
+  },
+  {
+   "id": "case-43",
+   "input": [
+    null,
+    "b1",
+    null,
+    "Bb9",
+    "1Y3",
+    null
+   ],
+   "expect": [
+    "1",
+    "1H",
+    "1Q",
+    "1U",
+    "1Y3",
+    "W"
+   ]
+  },
+  {
+   "id": "case-44",
+   "input": [
+    null,
+    "x3",
+    "x",
+    "3y"
+   ],
+   "expect": [
+    "2",
+    "3",
+    "3U",
+    "3y"
+   ]
+  },
+  {
+   "id": "case-45",
+   "input": [
+    null,
+    null,
+    "zz"
+   ],
+   "expect": [
+    "V",
+    "k",
+    "zz"
+   ]
+  },
+  {
+   "id": "case-46",
+   "input": [],
+   "expect": []
+  },
+  {
+   "id": "case-47",
+   "input": [],
+   "expect": []
+  },
+  {
+   "id": "case-48",
+   "input": [
+    "5",
+    null,
+    "914"
+   ],
+   "expect": [
+    "5",
+    "7",
+    "914"
+   ]
+  },
+  {
+   "id": "case-49",
+   "input": [
+    null
+   ],
+   "expect": [
+    "V"
+   ]
+  },
+  {
+   "id": "case-50",
+   "input": [
+    null,
+    null,
+    "x1",
+    "bBc"
+   ],
+   "expect": [
+    "J",
+    "S",
+    "X",
+    "bBc"
+   ]
+  },
+  {
+   "id": "case-51",
+   "input": [],
+   "expect": []
+  },
+  {
+   "id": "case-52",
+   "input": [],
+   "expect": []
+  },
+  {
+   "id": "case-53",
+   "input": [
+    null,
+    null,
+    null
+   ],
+   "expect": [
+    "V",
+    "l",
+    "t"
+   ]
+  },
+  {
+   "id": "case-54",
+   "input": [
+    null,
+    null,
+    null,
+    "3",
+    "B",
+    "A3y"
+   ],
+   "expect": [
+    "2",
+    "2V",
+    "2l",
+    "3",
+    "7",
+    "A3y"
+   ]
+  },
+  {
+   "id": "case-55",
+   "input": [],
+   "expect": []
+  },
+  {
+   "id": "case-56",
+   "input": [
+    "a1",
+    null,
+    "1"
+   ],
+   "expect": [
+    "0V",
+    "0l",
+    "1"
+   ]
+  },
+  {
+   "id": "case-57",
+   "input": [
+    "4",
+    "c",
+    "c",
+    "A8",
+    null
+   ],
+   "expect": [
+    "4",
+    "7",
+    "9",
+    "A8",
+    "a"
+   ]
+  },
+  {
+   "id": "case-58",
+   "input": [
+    null,
+    "B",
+    "A"
+   ],
+   "expect": [
+    "5",
+    "8",
+    "A"
+   ]
+  },
+  {
+   "id": "case-59",
+   "input": [
+    null,
+    "y",
+    null,
+    "1",
+    null
+   ],
+   "expect": [
+    "0V",
+    "0l",
+    "0t",
+    "1",
+    "W"
+   ]
+  }
+ ]
+}

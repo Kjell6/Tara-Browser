@@ -38,6 +38,7 @@ import de.kjell.zencompanion.R
 import de.kjell.zencompanion.favicon.FaviconResolver
 import de.kjell.zencompanion.sync.SyncedActivityService
 import de.kjell.zencompanion.ui.ActivityState
+import de.kjell.zencompanion.ui.DesktopSyncText
 import de.kjell.zencompanion.ui.components.Favicon
 import de.kjell.zencompanion.ui.theme.LocalZenColors
 import de.kjell.zencompanion.ui.theme.ZenListGroup
@@ -161,7 +162,7 @@ private fun ActivityList(
         }
         item {
             Text(
-                stringResource(R.string.activity_history_footer),
+                DesktopSyncText.historyFooter(),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),

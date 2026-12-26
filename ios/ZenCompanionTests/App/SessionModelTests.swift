@@ -84,6 +84,32 @@ final class SessionModelTests: XCTestCase {
         XCTAssertNil(accounts.stored)
     }
 
+    /// Switching browsers: the old account ends once the new one is there,
+    /// and nothing hears of a sign-out.
+    func testCompleteSignInReplacesAnotherAccount() {
+        let accounts = FakeAccountSession()
+        accounts.stored = ZenCompanion.AccountSnapshot(email: "", uid: "old", sessionTokenHex: "", kBHex: "", browser: .ardia)
+        let signer = FakeSessionSignerOut()
+        let model = SessionModel(
+            accounts: accounts,
+            spaces: FakeSessionSpaces(),
+            preferences: FakePreferences(),
+            haptics: FakeSessionHaptics(),
+            signerOut: signer,
+            defaultBrowser: .forTests
+        )
+        model.presentSignIn(.zen)
+        XCTAssertEqual(signer.announced, [], "opening the setup ends nothing")
+
+        XCTAssertNil(model.completeSignIn(snapshot()))
+        XCTAssertEqual(signer.announced, [false])
+        XCTAssertEqual(model.account?.uid, "u1")
+        XCTAssertEqual(accounts.stored?.uid, "u1")
+
+        model.completeSignIn(snapshot())
+        XCTAssertEqual(signer.signOutCount, 1, "the same account again replaces nothing")
+    }
+
     func testReloadIfSignedOutShowsAStoredSessionTheScreenMissed() {
         let accounts = FakeAccountSession()
         let model = SessionModel(
@@ -216,7 +242,7 @@ final class SessionModelTests: XCTestCase {
             endAccount: {},
             notifications: NotificationCenter(),
             account: { nil },
-            resetSendTab: { _ in }
+            endSignIn: { _ in {} }
         ).signOut()
 
         XCTAssertEqual(pages.page(page.id)?.url, address)
@@ -245,9 +271,8 @@ final class SessionModelTests: XCTestCase {
         return (pages, history)
     }
 
-    /// A demo account never wrote Send Tab state, and an unscoped reset queued
-    /// by its sign-out could wipe a real account that registers right after.
-    func testDemoSignOutDoesNotResetSendTab() async {
+    /// A demo account has nothing with a desktop browser that could end.
+    func testDemoSignOutEndsNoDesktopSignIn() async {
         let resets = ResetRecorder()
         let (pages, history) = temporaryBrowserStores()
         LiveSessionSigningOut(
@@ -256,15 +281,15 @@ final class SessionModelTests: XCTestCase {
             endAccount: {},
             notifications: NotificationCenter(),
             account: { [self] in snapshot(isDemo: true) },
-            resetSendTab: { session in await resets.record(session) }
+            endSignIn: { account in { await resets.record(account.uid) } }
         ).signOut()
         try? await Task.sleep(nanoseconds: 200_000_000)
         let recorded = await resets.sessions
-        XCTAssertTrue(recorded.isEmpty, "a demo sign-out must not reset Send Tab")
+        XCTAssertTrue(recorded.isEmpty, "a demo sign-out must not end a real sign-in")
     }
 
-    /// A real account's sign-out resets exactly its own session.
-    func testSignOutResetsTheDepartingSession() async {
+    /// A real account's sign-out ends exactly its own sign-in.
+    func testSignOutEndsTheDepartingSignIn() async {
         let resets = ResetRecorder()
         let account = snapshot()
         let (pages, history) = temporaryBrowserStores()
@@ -274,13 +299,13 @@ final class SessionModelTests: XCTestCase {
             endAccount: {},
             notifications: NotificationCenter(),
             account: { account },
-            resetSendTab: { session in await resets.record(session) }
+            endSignIn: { account in { await resets.record(account.uid) } }
         ).signOut()
         for _ in 0..<50 where await resets.sessions.isEmpty {
             try? await Task.sleep(nanoseconds: 20_000_000)
         }
         let recorded = await resets.sessions
-        XCTAssertEqual(recorded, [SendTabProtocol.sessionHash(account.sessionTokenHex)])
+        XCTAssertEqual(recorded, [account.uid])
     }
 
     func testFiveDemoTapsWithinWindowEnterDemo() {
@@ -577,7 +602,11 @@ private final class FakeSessionHaptics: HapticsPlaying {
 @MainActor
 private final class FakeSessionSignerOut: SessionSigningOut {
     private(set) var signOutCount = 0
-    func signOut() { signOutCount += 1 }
+    private(set) var announced: [Bool] = []
+    func signOut(announces: Bool) {
+        signOutCount += 1
+        announced.append(announces)
+    }
 }
 
 private actor ResetRecorder {

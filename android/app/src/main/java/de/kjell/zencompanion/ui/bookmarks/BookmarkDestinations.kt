@@ -6,8 +6,11 @@ import de.kjell.zencompanion.R
 import de.kjell.zencompanion.data.BookmarkDestination
 import de.kjell.zencompanion.data.BookmarksSource
 import de.kjell.zencompanion.sync.BookmarkNode
+import de.kjell.zencompanion.sync.DesktopBrowser
 import de.kjell.zencompanion.sync.ZEN_BOOKMARK_ROOT_TITLES
 import de.kjell.zencompanion.sync.BookmarkNodeKind
+import de.kjell.zencompanion.ui.DesktopSyncText
+import de.kjell.zencompanion.ui.LocalDesktopBrowser
 
 /**
  * Names and folder lists for bookmark destinations, shared by the browser's
@@ -19,18 +22,18 @@ internal object BookmarkDestinationNames {
     /** One folder a bookmark can go into, with its nesting depth. */
     data class FolderEntry(val id: String, val name: String, val depth: Int)
 
-    /** "Tara Bookmarks" (the app's name, `R.string.launcher_label`) or "Zen Bookmarks". */
+    /** "Tara Bookmarks" (the app's name, `R.string.launcher_label`) or the desktop browser's ("Zen Bookmarks"). */
     @Composable
     fun sourceTitle(source: BookmarksSource): String = when (source) {
         BookmarksSource.LOCAL -> stringResource(R.string.bookmarks_app_title, stringResource(R.string.launcher_label))
-        BookmarksSource.ZEN -> stringResource(R.string.bookmarks_zen_title)
+        BookmarksSource.ZEN -> DesktopSyncText.bookmarksTitle()
     }
 
-    /** "Tara" (the app's name) or "Zen". */
+    /** "Tara" (the app's name) or the desktop browser's name. */
     @Composable
     fun shortTitle(source: BookmarksSource): String = when (source) {
         BookmarksSource.LOCAL -> stringResource(R.string.launcher_label)
-        BookmarksSource.ZEN -> stringResource(R.string.bookmarks_zen_short)
+        BookmarksSource.ZEN -> (LocalDesktopBrowser.current ?: DesktopBrowser.ZEN).displayName
     }
 
     /**
