@@ -356,6 +356,8 @@ fun SettingsSheet(
             }
             SettingsPage.EXTENSION -> {
                 val installed by Extensions.installed.collectAsState()
+                // The place on the page of the one before says nothing about this one.
+                LaunchedEffect(extensionId) { scrollStates.getValue(SettingsPage.EXTENSION).scrollTo(0) }
                 SettingsSubpage(
                     scrollState = scrollStates.getValue(page),
                     title = installed?.firstOrNull { it.id == extensionId }?.name

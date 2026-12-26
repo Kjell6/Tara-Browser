@@ -15,6 +15,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   AddonManagerPrivate: "resource://gre/modules/AddonManager.sys.mjs",
   TranslationsParent: "resource://gre/actors/TranslationsParent.sys.mjs",
   XPIExports: "resource://gre/modules/addons/XPIExports.sys.mjs",
+  setTimeout: "resource://gre/modules/Timer.sys.mjs",
 });
 
 const ACTOR = "TaraPage";
@@ -825,12 +826,27 @@ async function translationMissing(pair) {
     .reduce((sum, r) => sum + r.attachment.size, 0);
 }
 
+/** The engine's own delayed save, when it is due or under way. Gives up after two seconds. */
+async function saved(task) {
+  for (let i = 0; i < 100 && (task?.isArmed || task?.isRunning); i++) {
+    await new Promise(resolve => lazy.setTimeout(resolve, 20));
+  }
+}
+
+/** One after the other: two at once would write the same file. */
+let keeping = Promise.resolve();
+function keepExtension(id) {
+  const done = keeping.then(() => writeExtensions(id));
+  keeping = done.catch(() => {});
+  return done;
+}
+
 /**
  * Writes the engine's start-up list of extensions down at once. The engine takes
  * 1.5 seconds: an app that ends before then comes back with an extension that
  * counts as on but does not run, or the other way round.
  */
-async function keepExtension(id) {
+async function writeExtensions(id) {
   const { XPIDatabase, XPIInternal } = lazy.XPIExports;
   const { XPIStates } = XPIInternal;
   const entry = await XPIDatabase.getVisibleAddonForID(id);
@@ -840,11 +856,12 @@ async function keepExtension(id) {
   }
   XPIStates.save();
   const file = XPIStates._jsonFile;
-  // One that is being written right now may be too old; the save just asked for follows it.
-  if (!file._saver.isRunning) {
-    file._saver.disarm();
-    await file._save();
-  }
+  file._saver.disarm();
+  // One that is being written right now may be too old.
+  await saved(file._saver);
+  await file._save();
+  // The list of all extensions follows 20 ms after a change, by itself.
+  await saved(XPIDatabase._saveTask);
 }
 
 /** Whether an extension really runs, whatever the engine's list says. */

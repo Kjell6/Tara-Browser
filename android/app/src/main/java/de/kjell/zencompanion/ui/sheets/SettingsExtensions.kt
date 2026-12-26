@@ -30,7 +30,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -112,7 +112,13 @@ internal fun SettingsExtensionsBody(onOpen: (Extension) -> Unit) {
                     trailingContent = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             ZenListValue(
-                                stringResource(if (extension.isOn) R.string.extension_state_on else R.string.extension_state_off),
+                                stringResource(
+                                    when {
+                                        !extension.isOn -> R.string.extension_state_off
+                                        stopped -> R.string.extension_state_stopped
+                                        else -> R.string.extension_state_on
+                                    },
+                                ),
                             )
                             Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null)
                         }
@@ -126,12 +132,16 @@ internal fun SettingsExtensionsBody(onOpen: (Extension) -> Unit) {
 /** The phone's file screen, for an extension of the reader's own. */
 @Composable
 private fun rememberExtensionFile(replaces: Extension? = null): () -> Unit {
-    val current by rememberUpdatedState(replaces)
+    // The one it was asked for, whatever is shown by the time the file comes.
+    var target by rememberSaveable { mutableStateOf<String?>(null) }
     val chooser = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { file ->
-        if (file != null) Extensions.loadFile(file, current)
+        if (file != null) Extensions.loadFile(file, target)
     }
     // Any type: most file apps do not know what an .xpi file is, and would not let it be chosen.
-    return { chooser.launch(arrayOf("*/*")) }
+    return {
+        target = replaces?.id
+        chooser.launch(arrayOf("*/*"))
+    }
 }
 
 @Composable
@@ -196,6 +206,7 @@ internal fun SettingsExtensionBody(id: String, onGone: () -> Unit) {
     val installed by Extensions.installed.collectAsState()
     val updates by Extensions.updates.collectAsState()
     val busy by Extensions.busy.collectAsState()
+    val stopped by Extensions.stopped.collectAsState()
     val extension = installed.orEmpty().firstOrNull { it.id == id }
     // Removed here or elsewhere: there is nothing left to show.
     LaunchedEffect(installed, extension) { if (installed != null && extension == null) onGone() }
@@ -230,7 +241,8 @@ internal fun SettingsExtensionBody(id: String, onGone: () -> Unit) {
     ZenListGroup {
         ZenSwitchListItem(
             headline = stringResource(R.string.extension_use),
-            supportingText = extension.offReason?.let { stringResource(it) },
+            supportingText = (extension.offReason ?: R.string.extensions_stopped.takeIf { stopped && extension.isOn })
+                ?.let { stringResource(it) },
             checked = extension.isOn,
             enabled = free && (extension.isOn || extension.canTurnOn),
             onCheckedChange = { Extensions.turn(extension, it) },

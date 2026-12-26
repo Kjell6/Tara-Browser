@@ -659,6 +659,7 @@
     <string name="extensions_manage">Manage extensions</string>
     <string name="extension_state_on">On</string>
     <string name="extension_state_off">Off</string>
+    <string name="extension_state_stopped">Stopped</string>
     <string name="extension_use">Use this extension</string>
     <string name="extension_version">Version %1$s</string>
     <string name="extension_version_by">Version %1$s · %2$s</string>
@@ -713,7 +714,7 @@
     <string name="extension_error_offline">The store couldn’t be reached. Check your connection and try again.</string>
     <string name="extension_error_broken">The file is damaged, or it isn’t a Firefox extension signed by Mozilla.</string>
     <string name="extension_error_unsigned">Mozilla hasn’t signed this extension, so it can’t be added.</string>
-    <string name="extension_error_blocked">Mozilla blocked this extension because it breaks its rules.</string>
+    <string name="extension_error_blocked">Mozilla blocks or restricts this extension, so it can’t be added.</string>
     <string name="extension_error_incompatible">This extension doesn’t work with this version of Tara Browser.</string>
     <string name="extension_error_not_an_extension">Only extensions can be added, not themes or dictionaries.</string>
     <string name="extension_error_not_from_store">Websites other than Firefox Add-ons can’t add extensions.</string>

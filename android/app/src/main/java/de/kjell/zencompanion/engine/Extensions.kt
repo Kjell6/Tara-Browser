@@ -327,7 +327,12 @@ object Extensions {
         )
         Engine.whenReady(context) {
             scope.launch {
-                refresh()
+                // Without the list nothing can be managed: asked again when it does not come.
+                for (wait in listOf(0L, 1_000L, 5_000L, 20_000L)) {
+                    if (_installed.value != null) break
+                    delay(wait)
+                    refresh().join()
+                }
                 // Not the end of that one listing: an extension getting ready starts another in its place.
                 _installed.filterNotNull().first()
                 updateIfDue()
@@ -516,13 +521,15 @@ object Extensions {
     /**
      * Adds the extension in a file the reader chose, by the same way as one from
      * the store: the engine checks Mozilla's signature, then the reader is asked.
-     * With [replaces] it has to be that very extension again.
+     * With [replaces], an id, it has to be that very extension again.
      */
-    fun loadFile(file: Uri, replaces: Extension? = null) {
+    fun loadFile(file: Uri, replaces: String? = null) {
         val context = app ?: return
         val controller = controller ?: return
-        if (_loadingFile.value) return
+        if (_loadingFile.value || replaces != null && replaces in _busy.value) return
         _loadingFile.value = true
+        // Not removed or switched meanwhile: the file would bring it back.
+        if (replaces != null) _busy.update { it + replaces }
         ChosenFiles.open(context, listOf(file)) { opened ->
             scope.launch {
                 try {
@@ -531,7 +538,7 @@ object Extensions {
                         _news.value = ExtensionNews.Failed(null, ExtensionFailure.BROKEN)
                         return@launch
                     }
-                    chosenFile = ChosenExtension(copy.path, replaces?.id)
+                    chosenFile = ChosenExtension(copy.path, replaces)
                     val known = _installed.value.orEmpty().map { it.id }
                     val added = controller.install(
                         copy.toString(),
@@ -550,6 +557,7 @@ object Extensions {
                 } finally {
                     chosenFile = null
                     _loadingFile.value = false
+                    if (replaces != null) _busy.update { it - replaces }
                 }
             }
         }
@@ -887,7 +895,11 @@ object Extensions {
         if (!asks && found != ExtensionUpdate.UPDATED && id in needApproval()) ExtensionUpdate.NEEDS_APPROVAL else found
 
     private fun report(id: String, state: ExtensionUpdate?) =
-        _updates.update { if (state == null) it - id else it + (id to state) }
+        _updates.update {
+            // One that was removed meanwhile has nothing to report.
+            val gone = _installed.value?.none { extension -> extension.id == id } == true
+            if (state == null || gone) it - id else it + (id to state)
+        }
 
     private fun needApproval(): Set<String> = prefs()?.getStringSet(KEY_APPROVAL, null).orEmpty().toSet()
 

@@ -76,8 +76,8 @@ an extension. Private tabs are, once:
   Private tabs have restarted by then.
 - What private tabs had stored on the phone before that is deleted once the last
   extension is gone. Otherwise an old sign-in would be back after the next start.
-- An update restarts the extension and may close its own pages. The daily one waits
-  while such a page or its popup is open. One the reader starts does not.
+- An update restarts the extension and may close its own pages. The daily one
+  leaves out an extension whose page or popup is open, until the next day. One the reader starts does not.
 - Extensions open tabs, some right after being added. As with any new tab, the page
   used longest ago goes to sleep beyond four; an upload there ends.
 - A download from a private tab that is running at the first installation and has to ask
@@ -110,7 +110,8 @@ came back with an extension that was "on" and did not run. Now
 
 - `isOn` is what runs: the engine names an address for an extension's pages only once
   it has started it. One that should run and does not shows "Off" and "It didn’t
-  start. Turn it on again.",
+  start. Turn it on again."; when the engine has given up on the extensions' process,
+  all that are on show "Stopped",
 - `TaraEngine.keepExtension` writes the list at once after every change, and puts back
   an entry that is missing there, so that turning it on again lasts.
 
