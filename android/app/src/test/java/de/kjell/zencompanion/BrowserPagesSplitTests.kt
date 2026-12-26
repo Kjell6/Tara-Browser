@@ -49,14 +49,14 @@ class BrowserPagesSplitTests {
         val hidden = pages.open(a, title = "A")
         val shown = pages.open(b, title = "B")
         shown.recovery = RendererRecovery { 0L }
-        val generation = shown.webViewGeneration
+        val generation = shown.pageViewGeneration
 
         assertTrue(pages.rendererGone(hidden))
         assertTrue(pages.rendererGone(shown))
 
         assertFalse(hidden in pages.live)
         assertTrue(shown in pages.live)
-        assertEquals(generation + 1, shown.webViewGeneration)
+        assertEquals(generation + 1, shown.pageViewGeneration)
         assertFalse("It died again right after it came back", pages.rendererGone(shown))
         assertNull(shown.wakeLoad)
     }
@@ -273,6 +273,42 @@ class BrowserPagesSplitTests {
         assertEquals(setOf(other.id), pages.live.map { it.id }.toSet())
         assertNull(pages.session(first.id))
         assertNull(pages.session(second.id))
+    }
+
+    @Test
+    fun openingTheSpacesLeavesEveryPageAwakeAndTheOneOnScreenThere() {
+        val dir = folder.newFolder()
+        val (pages, store) = browser(dir)
+        val behind = pages.open(a, title = "A")
+        val shown = pages.open(b, title = "B")
+        val generations = listOf(behind, shown).map { it.pageViewGeneration }
+
+        pages.spacesOpened()
+
+        assertSame(shown, pages.active)
+        assertEquals(listOf(behind, shown), pages.live.toList())
+        assertSame(behind, pages.session(behind.id))
+        assertEquals(generations, listOf(behind, shown).map { it.pageViewGeneration })
+        // Saved all the same: the app can end while the spaces are open.
+        assertTrue(store.pages.value.all { it.isKept })
+        assertEquals(2, browser(dir).second.pages.value.size)
+    }
+
+    @Test
+    fun aSpacesTabOnlyLookedAtGoesOnceAnotherIsOpenedFromTheSpaces() {
+        val (pages, store) = browser()
+        val own = pages.open(a)
+        val lookedAt = pages.open(b, openedFromSpace = true)
+        pages.spacesOpened()
+        assertSame("Still there to come back to", lookedAt, pages.active)
+
+        val next = pages.open(c, openedFromSpace = true)
+        pages.closePassing()
+
+        assertEquals(listOf(own.id, next.id), store.pages.value.map { it.id })
+        assertSame(next, pages.active)
+        assertEquals(listOf(own, next), pages.live.toList())
+        assertNull(pages.session(lookedAt.id))
     }
 
     @Test

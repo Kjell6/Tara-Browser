@@ -24,7 +24,7 @@ data class ReaderArticle(
  * `ios/ZenCompanion/Browser/MiniBrowserModel.swift` (`ReaderExtractor.script`):
  * it runs in the page, so both platforms must extract the same blocks. Change
  * both copies together. The script runs inside
- * the page, so it stays self-contained and ES5-only: Android's WebView here
+ * the page, so it stays self-contained and ES5-only: Android's engine here
  * and iOS `ReaderExtractor` evaluate the same source.
  */
 object ReaderExtractor {

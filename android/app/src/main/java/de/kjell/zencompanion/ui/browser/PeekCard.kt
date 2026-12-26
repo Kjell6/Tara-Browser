@@ -1,13 +1,9 @@
 package de.kjell.zencompanion.ui.browser
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
-import android.os.Bundle
 import android.os.SystemClock
-import android.view.View
-import android.webkit.ValueCallback
-import android.webkit.WebChromeClient
-import android.webkit.WebView
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -105,15 +101,17 @@ import de.kjell.zencompanion.data.ForceDarkSchedule
 import de.kjell.zencompanion.data.SitePermission
 import de.kjell.zencompanion.ui.components.openURLExternally
 import de.kjell.zencompanion.ui.motion.rememberReducedMotion
+import de.kjell.zencompanion.engine.PageView
 import de.kjell.zencompanion.ui.screens.BrowserActionNoticeBanner
 import de.kjell.zencompanion.ui.screens.BrowserBookmarkSheetHost
 import de.kjell.zencompanion.ui.screens.liveBookmarkStore
 import de.kjell.zencompanion.ui.screens.BrowserHitMenu
 import de.kjell.zencompanion.ui.screens.BrowserPageError
 import de.kjell.zencompanion.ui.screens.Fullscreen
+import de.kjell.zencompanion.ui.screens.FullscreenPage
 import de.kjell.zencompanion.ui.screens.ImageMenu
 import de.kjell.zencompanion.ui.screens.LinkMenu
-import de.kjell.zencompanion.ui.screens.MiniBrowserWebView
+import de.kjell.zencompanion.ui.screens.MiniBrowserPageView
 import de.kjell.zencompanion.ui.screens.MovablePageView
 import de.kjell.zencompanion.ui.screens.NoticeBanner
 import de.kjell.zencompanion.ui.screens.PageRequests
@@ -673,9 +671,9 @@ fun SpacePeekOverlay(
                 if (pageAlpha < 1f) {
                     Box(Modifier.matchParentSize().background(link?.let { Color(it.fill) } ?: placeholderColor ?: zen.background))
                 }
-                key(peek.webViewGeneration) {
+                key(peek.pageViewGeneration) {
                     Box(Modifier.fillMaxSize().graphicsLayer { alpha = pageAlpha }) {
-                    MiniBrowserWebView(
+                    MiniBrowserPageView(
                         // After a renderer crash the replacement loads where the
                         // reader had got to, not the link the peek began with.
                         initialUrl = state.currentUrl.ifEmpty { peek.startUrl },
@@ -694,21 +692,21 @@ fun SpacePeekOverlay(
                         // itself, as iOS does: nothing may cover the preview.
                         answerJavaScriptDialogsInline = true,
                         holder = remember { MovablePageView().also { peek.viewHolder = it } },
-                        onWebViewCreated = { peek.webView = it },
-                        onWebViewReleased = { peek.webView = null },
-                        onOpenPopup = { message, _ -> peek.openPopupInPlace(message) },
+                        onPageViewCreated = { peek.pageView = it },
+                        onPageViewReleased = { peek.pageView = null },
+                        onOpenPopup = { window, _ -> peek.openPopupInPlace(window) },
                         onCloseWindow = { close() },
                         // The preview has no second window and no browser around
                         // it, so everything the page asks for happens in the card
                         // and says so there, as the same requests do in a page.
                         onBlockedPopup = { url ->
                             peek.viewModel.onPopupBlocked(url) {
-                                peek.webView?.loadUrl(url)
+                                peek.pageView?.loadUrl(url)
                             }
                         },
                         onBlockedRedirect = { url ->
                             peek.viewModel.onRedirectBlocked(url) {
-                                peek.webView?.let { view ->
+                                peek.pageView?.let { view ->
                                     AppLoadClock.mark(view)
                                     view.loadUrl(url)
                                 }
@@ -729,7 +727,7 @@ fun SpacePeekOverlay(
                         onLoadingChange = peek.viewModel::onLoadingChange,
                         onPageLoaded = { },
                         onPageDrawn = { peek.paintCount++ },
-                        onPullRefresh = { peek.webView?.reload() },
+                        onPullRefresh = { peek.pageView?.reload() },
                         pullToRefreshEnabled = true,
                         onSiteThemeColorChange = peek.viewModel::onSiteThemeColorChange,
                         onCurrentUrlChange = peek.viewModel::onCurrentUrlChange,
@@ -748,8 +746,8 @@ fun SpacePeekOverlay(
                         onRendererGone = { url ->
                             peek.viewModel.onPageLoadFailed(BrowserPageError.CRASHED, url ?: state.currentUrl)
                             peek.viewModel.onLoadingChange(false)
-                            peek.webView = null
-                            peek.webViewGeneration++
+                            peek.pageView = null
+                            peek.pageViewGeneration++
                         },
                         onLinkUnavailable = peek.viewModel::onLinkUnavailable,
                         requests = requests,
@@ -901,7 +899,7 @@ fun SpacePeekOverlay(
                 ) {
                     PeekMoreButton(
                         peek = peek,
-                        url = peek.webView?.url ?: state.currentUrl.ifEmpty { peek.startUrl }.ifEmpty { null },
+                        url = peek.pageView?.url ?: state.currentUrl.ifEmpty { peek.startUrl }.ifEmpty { null },
                         title = state.currentTitle,
                         context = densityContext,
                         backdrop = controlBackdrop,
@@ -953,7 +951,7 @@ fun SpacePeekOverlay(
                 openLabelRes = R.string.browser_open_here,
                 onOpenInNewPage = {
                     hitMenu = null
-                    peek.webView?.loadUrl(link)
+                    peek.pageView?.loadUrl(link)
                 },
                 onShare = {
                     hitMenu = null
@@ -963,7 +961,7 @@ fun SpacePeekOverlay(
                 onSaveImage = {},
                 onOpenImageInNewPage = {
                     hitMenu = null
-                    menu.image?.let { peek.webView?.loadUrl(it) }
+                    menu.image?.let { peek.pageView?.loadUrl(it) }
                 },
                 onCopyImage = {
                     hitMenu = null
@@ -981,7 +979,7 @@ fun SpacePeekOverlay(
                 onSaveImage = {},
                 onOpenImageInNewPage = {
                     hitMenu = null
-                    menu.image?.let { peek.webView?.loadUrl(it) }
+                    menu.image?.let { peek.pageView?.loadUrl(it) }
                 },
                 onCopyImage = {
                     hitMenu = null
@@ -1301,32 +1299,25 @@ private class PeekRequests(private val context: Context) : PageRequests {
     override fun httpLogin(prompt: BrowserPrompt.HttpLogin) = prompt.dismiss()
 
     /** No browser downloads behind the card: the file is not saved. */
-    override fun download(view: WebView, download: BrowserDownload) = Unit
+    override fun download(view: PageView, download: BrowserDownload) = download.discard()
 
-    override fun askDownload(view: WebView, download: BrowserDownload) = Unit
+    override fun askDownload(view: PageView, download: BrowserDownload) = download.discard()
 
     override val pageFiles: PageFileBridge? = null
 
     override fun closePageFiles() = Unit
 
-    override fun chooseFiles(
-        callback: ValueCallback<Array<Uri>>,
-        params: WebChromeClient.FileChooserParams,
-    ): Boolean {
-        // The page gets its "no file" now instead of waiting for a chooser
-        // that never opens.
-        callback.onReceiveValue(null)
-        return true
-    }
+    /** The page gets its "no file" now instead of waiting for a chooser that never opens. */
+    override fun chooseFiles(intent: Intent, done: (List<Uri>) -> Unit): Boolean = false
 
     /** The video takes the display, as it does in a page; the card stays under it. */
-    override fun showFullscreen(view: View, callback: WebChromeClient.CustomViewCallback) {
+    override fun showFullscreen(page: FullscreenPage) {
         val activity = context.activity()
         if (activity == null || fullscreen != null) {
-            callback.onCustomViewHidden()
+            page.leave()
             return
         }
-        fullscreen = Fullscreen(activity, view, callback)
+        fullscreen = Fullscreen(activity, page)
     }
 
     override fun hideFullscreen() = endFullscreen()
@@ -1334,12 +1325,13 @@ private class PeekRequests(private val context: Context) : PageRequests {
     /** The reader's Back, or the card leaving: the video goes, the card stays. */
     fun exitFullscreen() {
         val current = fullscreen ?: return
-        current.callback.onCustomViewHidden()
+        current.page.leave()
         endFullscreen()
     }
 
     fun endFullscreen() {
-        fullscreen?.close()
+        val ended = fullscreen ?: return
         fullscreen = null
+        ended.close()
     }
 }

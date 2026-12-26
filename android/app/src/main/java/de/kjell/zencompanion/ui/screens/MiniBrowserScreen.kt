@@ -3,7 +3,10 @@ package de.kjell.zencompanion.ui.screens
 import androidx.compose.material3.FilledTonalIconButton
 import de.kjell.zencompanion.BuildConfig
 import de.kjell.zencompanion.ui.browser.rememberImageSearchPicker
-import de.kjell.zencompanion.ui.browser.PlaybackWebView
+import de.kjell.zencompanion.ui.browser.BrowserPageView
+import de.kjell.zencompanion.ui.browser.onWhite
+import de.kjell.zencompanion.engine.Engine
+import de.kjell.zencompanion.engine.PageView
 import de.kjell.zencompanion.ui.browser.ImageSearchOutcome
 import de.kjell.zencompanion.ui.browser.ImageSearchSource
 import de.kjell.zencompanion.data.ImageSearchEngine
@@ -15,7 +18,6 @@ import de.kjell.zencompanion.data.SearchEssentialsStore
 import de.kjell.zencompanion.data.SearchSuggestions
 import de.kjell.zencompanion.ui.browser.PictureInPicture
 import de.kjell.zencompanion.ui.browser.PeekOrigin
-import de.kjell.zencompanion.ui.browser.PrivateBrowsing
 import androidx.compose.foundation.clickable
 import de.kjell.zencompanion.ui.browser.fragmentActivity
 import de.kjell.zencompanion.ui.browser.PrivateTabLock
@@ -29,19 +31,13 @@ import de.kjell.zencompanion.ui.theme.ZenLayout
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.net.Uri
 import android.os.Build
 import androidx.fragment.app.FragmentActivity
 import android.view.WindowManager
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
-import android.os.Handler
-import android.os.Looper
 import android.view.inputmethod.InputMethodManager
-import android.webkit.WebSettings
-import android.webkit.WebView
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -205,7 +201,6 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.webkit.WebViewFeature
 import de.kjell.zencompanion.R
 import de.kjell.zencompanion.util.FriendlyError
 import de.kjell.zencompanion.sync.BookmarksReadOnlyException
@@ -237,11 +232,9 @@ import de.kjell.zencompanion.ui.browser.downloadPercent
 import de.kjell.zencompanion.ui.browser.downloadReferrer
 import de.kjell.zencompanion.ui.browser.downloadSummary
 import de.kjell.zencompanion.data.ClosedPages
-import de.kjell.zencompanion.ui.browser.translation.PageTranslationMessage
 import de.kjell.zencompanion.ui.browser.translation.PageTranslationState
 import de.kjell.zencompanion.ui.browser.translation.PageTranslationTrigger
 import de.kjell.zencompanion.ui.browser.translation.SiteRuleAction
-import de.kjell.zencompanion.ui.browser.translation.parsePageTranslationMessage
 import de.kjell.zencompanion.ui.browser.translation.showTranslationFailure
 import de.kjell.zencompanion.ui.browser.translation.siteRuleAction
 import de.kjell.zencompanion.ui.browser.translation.translationLanguageName
@@ -964,7 +957,7 @@ fun MiniBrowserScreen(
     }
 
     /**
-     * A page that was asleep has an empty WebView at first, and taking the card
+     * A page that was asleep has an empty view at first, and taking the card
      * away would flash it. The card stays until the page has loaded, briefly.
      */
     suspend fun awaitFirstPaint(page: PageSession, paintsBefore: Int) {
@@ -1002,7 +995,7 @@ fun MiniBrowserScreen(
         // Both halves of a split wake up, and each has to have painted.
         val asleep = pages.store.tabContaining(page.id)?.pages.orEmpty()
             .mapNotNull { pages.session(it.id) }
-            .filter { it.webView == null }
+            .filter { it.pageView == null }
             .map { it to it.paintCount }
         // Chosen here, it is the current page at once. The deck's order still
         // holds for a moment, so going straight back to the deck — or swiping
@@ -1176,15 +1169,18 @@ fun MiniBrowserScreen(
         snapshotFlow { spaces.pageRequests }.collect { requests ->
             if (!pageRequestedSince(requests, seen)) return@collect
             seen = requests
+            // A link from another app comes while any of them may be open.
+            historyVisible = false
+            downloadsVisible = false
             leaveOverviewAtOnce()
         }
     }
 
     /** An address opened over the browser, from the history or the download list. */
     fun openPageAddress(url: String) {
-        // A page whose renderer died has no WebView to load into.
+        // A page whose renderer died has no view to load into.
         val active = pages.active
-        val view = active?.webView
+        val view = active?.pageView
         val page = if (active != null && view != null) {
             AppLoadClock.mark(view)
             view.loadUrl(url)
@@ -1934,7 +1930,7 @@ private fun BrowserPageScreen(
     val splitFlightNow = splitFlight?.invoke()
 
     val viewModel = session.viewModel
-    val webView = session.webView
+    val pageView = session.pageView
     val blocker = session.blocker
     val scope = rememberCoroutineScope()
     // Locked: the card's cover stays on the page and only the dock is over it.
@@ -1964,7 +1960,7 @@ private fun BrowserPageScreen(
                 if (pages.store.page(id) == null || pages.store.activeId.value == id ||
                     pages.store.splitContaining(id) != null
                 ) continue
-                if (member.webView != null) pages.capture(member)
+                if (member.pageView != null) pages.capture(member)
             }
         }
     }
@@ -2045,11 +2041,6 @@ private fun BrowserPageScreen(
     val state by key(session.id) { viewModel.state.collectAsState() }
     // This page's translation, as the menu and the download question show it.
     val translation by key(session.id) { session.translation.state.collectAsState() }
-    // Without the message listener no page script can report back, so the row
-    // would only ever sit at "Translating…".
-    val translationSupported = remember {
-        WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
-    }
     // The browser's downloads, not this page's: a popup that started a file
     // may be gone while the capsule still reports it here.
     val downloadTasks by BrowserDownloadCentre.tasks.collectAsState()
@@ -2150,7 +2141,7 @@ private fun BrowserPageScreen(
         hitMenu = null
         pages.endPeek()
         // The page under the cover lets go of the keyboard it may have had.
-        session.webView?.clearFocus()
+        session.pageView?.clearFocus()
         focusManager.clearFocus(force = true)
         // A video in full screen sits above the whole browser: it goes.
         requests.exitFullscreen()
@@ -2221,37 +2212,30 @@ private fun BrowserPageScreen(
 
     val essentialsState by SearchEssentialsStore.state.collectAsState()
     val effectiveUrl = state.failedUrl.takeIf { state.pageError != null && it.isNotEmpty() }
-        ?: webView?.url
+        ?: pageView?.url
         ?: state.currentUrl.ifEmpty { session.startUrl }
 
     // "Translate page" needs a web document to read: an empty new tab has
     // nothing to translate, and neither has a failed load, whose error panel
     // stands where no page is. The row stays while a translation is under way
     // or done, so "Show original" is always there to put the page back.
-    val canTranslatePage = translationSupported && (
-        translation.isBusy ||
-            translation is PageTranslationState.Translated ||
-            (state.pageError == null && effectiveUrl.isNotEmpty() && effectiveUrl != "about:blank")
-        )
+    val canTranslatePage = translation.isBusy ||
+        translation is PageTranslationState.Translated ||
+        (state.pageError == null && effectiveUrl.isNotEmpty() && effectiveUrl != "about:blank")
 
     /** One path for typed text, a tapped suggestion and a suggestion search. */
     fun openAddressTarget(target: String) {
         // A submit that comes in while the given-up page goes back to the
         // tab switcher: the page is about to be discarded.
         if (target.isEmpty() || session.leavingForTabSwitcher) return
-        if (loadsInWebView(target)) {
-            webView?.let { view ->
-                // A Hard Reload's no-cache mode is for that one load only: a
-                // typed address must not inherit it.
-                if (!view.settings.blockNetworkLoads) {
-                    view.settings.cacheMode = WebSettings.LOAD_DEFAULT
-                }
+        if (loadsInPage(target)) {
+            pageView?.let { view ->
                 AppLoadClock.mark(view)
                 view.loadUrl(target)
             }
         } else if (!openURLExternally(context, Uri.parse(target))) {
             // An address that names another app's scheme never reaches the
-            // WebView.
+            // page.
             viewModel.onLinkUnavailable()
         }
     }
@@ -2297,11 +2281,10 @@ private fun BrowserPageScreen(
         if (!pickingImage) return@rememberImageSearchPicker
         pickingImage = false
         val engine = ImageSearchEngine.offered(context)
-        val view = webView as? PlaybackWebView
+        val view = pageView as? BrowserPageView
         if (outcome is ImageSearchOutcome.Picked && engine != null && view != null) {
             viewModel.submitImage()
             addressSubmitted = true
-            if (!view.settings.blockNetworkLoads) view.settings.cacheMode = WebSettings.LOAD_DEFAULT
             AppLoadClock.mark(view)
             view.searchImage(ImageSearch(engine, outcome.jpeg))
             finishAddressEdit()
@@ -2459,12 +2442,12 @@ private fun BrowserPageScreen(
             state.menuSiteSettings -> viewModel.closeSiteSettings()
             state.menuExpanded -> viewModel.collapseMenu()
             state.readerArticle != null -> viewModel.closeReader()
-            else -> when (viewModel.onBackPressed(webView?.canGoBack() == true)) {
+            else -> when (viewModel.onBackPressed(pageView?.canGoBack() == true)) {
                 MiniBrowserViewModel.BackAction.Handled -> Unit
                 // The edit ended: a new page nothing was typed into ends with
                 // it (see the effect below).
                 MiniBrowserViewModel.BackAction.ClearAddressFocus -> focusManager.clearFocus()
-                MiniBrowserViewModel.BackAction.GoBack -> goBackPastError(webView, state, viewModel)
+                MiniBrowserViewModel.BackAction.GoBack -> goBackPastError(pageView, state, viewModel)
                 MiniBrowserViewModel.BackAction.Dismiss ->
                     // A page a link opened ends, and its opener comes back.
                     if (pages.canReturnToOpener(session.id)) pages.close(session.id) else onLeave()
@@ -2579,27 +2562,19 @@ private fun BrowserPageScreen(
 
     /** Draws a page's live view into a picture for the swap leap. */
     fun swapImageOf(session: PageSession, maxWidth: Float = 720f): ImageBitmap? {
-        val view = session.webView ?: return null
+        val view = session.pageView ?: return null
         val width = view.width
         val height = view.height
         if (width <= 0 || height <= 0) return null
         val scale = minOf(1f, maxWidth / width)
-        val bitmap = runCatching {
-            Bitmap.createBitmap(
-                (width * scale).toInt().coerceAtLeast(1),
-                (height * scale).toInt().coerceAtLeast(1),
-                Bitmap.Config.RGB_565,
-            )
-        }.getOrNull() ?: return null
-        val canvas = Canvas(bitmap)
-        canvas.drawColor(android.graphics.Color.WHITE)
-        canvas.scale(scale, scale)
-        canvas.translate(-view.scrollX.toFloat(), -view.scrollY.toFloat())
-        runCatching { view.draw(canvas) }
-        return bitmap.asImageBitmap()
+        val picture = view.picture(
+            (width * scale).toInt().coerceAtLeast(1),
+            (height * scale).toInt().coerceAtLeast(1),
+        ) ?: return null
+        return picture.onWhite().asImageBitmap()
     }
 
-    fun viewRectDp(view: WebView): Rect {
+    fun viewRectDp(view: PageView): Rect {
         val loc = IntArray(2)
         view.getLocationInWindow(loc)
         val d = screenDensity.coerceAtLeast(0.01f)
@@ -2626,7 +2601,7 @@ private fun BrowserPageScreen(
         val firstSession = pages.session(firstId)
         val secondSession = pages.session(secondId)
         fun canPicture(target: PageSession?): Boolean {
-            if (target?.webView == null) return false
+            if (target?.pageView == null) return false
             val targetState = target.viewModel.state.value
             return targetState.readerArticle == null &&
                 targetState.pageError == null &&
@@ -2636,8 +2611,8 @@ private fun BrowserPageScreen(
             pages.swapSplit(split.id)
             return
         }
-        val firstView = firstSession!!.webView!!
-        val secondView = secondSession!!.webView!!
+        val firstView = firstSession!!.pageView!!
+        val secondView = secondSession!!.pageView!!
         val firstImage = swapImageOf(firstSession)
         val secondImage = swapImageOf(secondSession)
         if (firstImage == null && secondImage == null) {
@@ -2649,8 +2624,8 @@ private fun BrowserPageScreen(
             return targetState.siteThemeColor.takeIf { targetState.pageError == null }
                 ?: if (target.isPrivate) PrivatePageDark else swapSurface
         }
-        val firstScroll = firstView.scrollY / screenDensity.coerceAtLeast(0.01f)
-        val secondScroll = secondView.scrollY / screenDensity.coerceAtLeast(0.01f)
+        val firstScroll = firstView.pageScrollY / screenDensity.coerceAtLeast(0.01f)
+        val secondScroll = secondView.pageScrollY / screenDensity.coerceAtLeast(0.01f)
         val firstFrom = viewRectDp(firstView)
         val secondFrom = viewRectDp(secondView)
         val leaper = split.sideOf(pages.active?.id ?: "") ?: SplitPane.FIRST
@@ -2684,16 +2659,16 @@ private fun BrowserPageScreen(
             withFrameNanos { }
             withFrameNanos { }
             if (splitUi.swapEpoch != epoch) return@launch
-            fun landed(picture: SplitSwapPicture, view: WebView?, oldScroll: Float): SplitSwapPicture {
+            fun landed(picture: SplitSwapPicture, view: PageView?, oldScroll: Float): SplitSwapPicture {
                 if (view == null) return picture
                 return picture.copy(
                     to = viewRectDp(view),
-                    shift = oldScroll - view.scrollY / screenDensity.coerceAtLeast(0.01f),
+                    shift = oldScroll - view.pageScrollY / screenDensity.coerceAtLeast(0.01f),
                 )
             }
             val current = splitUi.swapSnapshot ?: return@launch
-            val firstAfter = pages.session(firstId)?.webView
-            val secondAfter = pages.session(secondId)?.webView
+            val firstAfter = pages.session(firstId)?.pageView
+            val secondAfter = pages.session(secondId)?.pageView
             val updated = current.copy(
                 first = landed(current.first, firstAfter, firstScroll),
                 second = landed(current.second, secondAfter, secondScroll),
@@ -2705,7 +2680,7 @@ private fun BrowserPageScreen(
                 // A new pane layout that keeps the same size does not lay the
                 // page out anew: the old picture already is what the new pane
                 // shows, so no second picture is taken (and no main-thread
-                // WebView draw stalls the leap). Only another size in the air
+                // draw stalls the leap). Only another size in the air
                 // needs the settled picture from the new pane.
                 fun needsSettled(picture: SplitSwapPicture): Boolean =
                     kotlin.math.abs(picture.to.width - picture.from.width) > 2f ||
@@ -2718,7 +2693,7 @@ private fun BrowserPageScreen(
                         if (splitUi.swapEpoch != epoch || splitUi.swapSnapshot == null) return@launch
                         val settledFirst = if (needFirst) {
                             firstAfter?.let { view ->
-                                pages.session(firstId)?.takeIf { it.webView === view }
+                                pages.session(firstId)?.takeIf { it.pageView === view }
                                     ?.let { swapImageOf(it, maxWidth = 360f) }
                             }
                         } else {
@@ -2726,7 +2701,7 @@ private fun BrowserPageScreen(
                         }
                         val settledSecond = if (needSecond) {
                             secondAfter?.let { view ->
-                                pages.session(secondId)?.takeIf { it.webView === view }
+                                pages.session(secondId)?.takeIf { it.pageView === view }
                                     ?.let { swapImageOf(it, maxWidth = 360f) }
                             }
                         } else {
@@ -2769,15 +2744,13 @@ private fun BrowserPageScreen(
      * this path, and a fresh load takes the error panel away with it.
      *
      * [bypassCache] is the long press' Hard Reload: this one load skips the
-     * cache, so the document and its files come from the network. The page's
-     * WebView goes back to its normal cache once the load finishes. Cookies and
+     * cache, so the document and its files come from the network. Cookies and
      * the page's storage are untouched.
      */
     fun reloadPage(bypassCache: Boolean = false, target: PageSession = session) {
-        target.webView?.let { view ->
-            target.reloadScroll = view.scrollY
-            if (bypassCache) view.settings.cacheMode = WebSettings.LOAD_NO_CACHE
-            view.reload()
+        target.pageView?.let { view ->
+            target.reloadScroll = view.pageScrollY
+            if (bypassCache) view.reloadFresh() else view.reload()
         }
     }
 
@@ -2926,10 +2899,17 @@ private fun BrowserPageScreen(
     }
     // The receded backdrop is always a dark ground.
     val statusOnDark = pageRecedes || splitStatusPageIsDark
-    LaunchedEffect(systemBars, pageVisible, statusOnDark, chromeIsDark) {
+    LaunchedEffect(systemBars, pageVisible, statusOnDark, chromeIsDark, drawerOpen, ambient.isDark) {
         if (systemBars == null || !pageVisible) return@LaunchedEffect
-        systemBars.isAppearanceLightStatusBars = !statusOnDark
-        systemBars.isAppearanceLightNavigationBars = !chromeIsDark
+        // Over the spaces the bars sit on the app's own ground.
+        systemBars.isAppearanceLightStatusBars = !(if (drawerOpen) ambient.isDark else statusOnDark)
+        systemBars.isAppearanceLightNavigationBars = !(if (drawerOpen) ambient.isDark else chromeIsDark)
+    }
+    // The page stays awake behind the spaces, but the keyboard is not for it.
+    LaunchedEffect(drawerOpen) {
+        if (!drawerOpen) return@LaunchedEffect
+        focusManager.clearFocus()
+        hideAddressKeyboard()
     }
 
     // Asking for a language pack: one clear question before about 30 MB comes
@@ -2940,6 +2920,7 @@ private fun BrowserPageScreen(
     // covers this page too, and so does a fullscreen video, so the question
     // waits until it closes. A locked private page asks once it is open again.
     if (pageVisible &&
+        !drawerOpen &&
         session === pages.active &&
         state.readerArticle == null &&
         !requests.isFullscreen &&
@@ -2954,12 +2935,15 @@ private fun BrowserPageScreen(
                 onDismissRequest = { session.translation.cancelDownload() },
                 title = { Text(stringResource(R.string.browser_translate_download_title)) },
                 text = {
+                    val source = translationLanguageName(download.sourceLang)
+                    val target = translationLanguageName(download.targetLang)
+                    val megabytes = download.bytes?.let { ((it + 500_000) / 1_000_000).coerceAtLeast(1) }
                     Text(
-                        stringResource(
-                            R.string.browser_translate_download_text,
-                            translationLanguageName(download.sourceLang),
-                            translationLanguageName(download.targetLang),
-                        ),
+                        if (megabytes == null) {
+                            stringResource(R.string.browser_translate_download_text_unsized, source, target)
+                        } else {
+                            stringResource(R.string.browser_translate_download_text, source, target, megabytes)
+                        },
                     )
                 },
                 confirmButton = {
@@ -3588,7 +3572,7 @@ private fun BrowserPageScreen(
                             val link = menu.link
                             // With previews off the press is the plain link
                             // menu, not the peek card.
-                            // One buzz for the press: the WebView's own is off.
+                            // One buzz for the press: the page's own is off.
                             Haptics.perform(context, Haptics.Kind.LONG_PRESS)
                             if (link != null && linkPreviews) {
                                 pages.peekLink(link, session, at, lift)
@@ -3698,16 +3682,12 @@ private fun BrowserPageScreen(
                                     return@onVisitAnyway
                                 }
                                 pageHost(target)?.let { session.permissions.trustCertificate(it) }
-                                // The store is the only decision point, but
-                                // Chromium keeps its own table of accepted
-                                // certificates per WebView and would let an
-                                // earlier one - the certificate just replaced
-                                // among them - through without asking again.
-                                // The table names no host, so clearing it is
-                                // the whole view: the next challenge for every
-                                // host comes back to the store, which answers
-                                // for exactly this host and certificate.
-                                session.webView?.clearSslPreferences()
+                                // The store is the only decision point, but the
+                                // engine keeps the certificates it was told to
+                                // accept: an earlier one, the certificate just
+                                // replaced among them, would load without asking
+                                // again. Every host comes back to the store now.
+                                Engine.forgetCertificates()
                                 openAddressTarget(target)
                             },
                         )
@@ -3790,10 +3770,10 @@ private fun BrowserPageScreen(
                         progress = state.findProgress,
                         barColor = barColor,
                         onQueryChange = viewModel::setFindQuery,
-                        onNext = { webView?.findNext(true) },
-                        onPrevious = { webView?.findNext(false) },
+                        onNext = { pageView?.findNext(true) },
+                        onPrevious = { pageView?.findNext(false) },
                         onClose = {
-                            webView?.clearMatches()
+                            pageView?.clearMatches()
                             viewModel.closeFind()
                         },
                     )
@@ -4120,7 +4100,7 @@ private fun BrowserPageScreen(
                             }
                         },
                         isPrivate = session.isPrivate.takeIf {
-                            PrivateBrowsing.isSupported && session.isBlank(state)
+                            session.isBlank(state)
                         },
                         onTogglePrivate = {
                             // A picture picked for a private page is never sent
@@ -4193,10 +4173,10 @@ private fun BrowserPageScreen(
                         // A page that failed to load has nothing worth pinning.
                         canPin = signedIn && allSpaces.isNotEmpty() && state.pageError == null,
                         pinAvailable = signedIn && allSpaces.isNotEmpty(),
-                        onBack = { goBackPastError(webView, state, viewModel) },
-                        onForward = { webView?.goForward() },
+                        onBack = { goBackPastError(pageView, state, viewModel) },
+                        onForward = { pageView?.goForward() },
                         onReload = { reloadPage() },
-                        onStop = { webView?.stopLoading() },
+                        onStop = { pageView?.stopLoading() },
                         onHardReload = { reloadPage(bypassCache = true) },
                         onReloadWithoutBlocking = {
                             // A failed load has no page to show unblocked, and
@@ -4226,9 +4206,10 @@ private fun BrowserPageScreen(
                         onShare = {
                             // A shortcut would outlive the private page, and a
                             // failed load has no page to add.
-                            val addable = webView.takeUnless { session.isPrivate || state.pageError != null }
+                            val addable = pageView.takeUnless { session.isPrivate || state.pageError != null }
                             sharePage(context, addable, effectiveUrl, state.currentTitle)
                         },
+                        onPrint = { pageView?.printPage() },
                         onOpenDownloads = onOpenDownloads,
                         onPin = {
                             Haptics.perform(context, Haptics.Kind.CONFIRM)
@@ -4341,12 +4322,11 @@ private fun BrowserPageScreen(
                 PageKeyboardDone(
                     bottomInset = imeHeight + 12.dp,
                     onClick = {
-                        webView?.evaluateJavascript(
+                        pageView?.evaluateJavascript(
                             "document.activeElement && document.activeElement.blur()",
-                            null,
                         )
                         val keyboard = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-                        keyboard?.hideSoftInputFromWindow(webView?.windowToken, 0)
+                        keyboard?.hideSoftInputFromWindow(pageView?.windowToken, 0)
                     },
                 )
             }
@@ -4359,7 +4339,7 @@ private fun BrowserPageScreen(
         val saveImage: () -> Unit = {
             hitMenu = null
             val image = menu.image
-            val view = webView
+            val view = pageView
             if (image != null && view != null) {
                 // Chosen by the reader, so it goes straight to Downloads with
                 // the same notices a page's own download gets.
@@ -4367,11 +4347,11 @@ private fun BrowserPageScreen(
                     view,
                     BrowserDownload(
                         url = image,
-                        userAgent = view.settings.userAgentString,
+                        userAgent = view.userAgent,
                         contentDisposition = null,
                         mimeType = null,
                         referer = downloadReferrer(effectiveUrl, image),
-                        cookies = if (session.isPrivate) PrivateBrowsing.cookies(view) else null,
+                        dataContext = view.dataContext,
                         pageUrl = effectiveUrl,
                         isPrivate = session.isPrivate,
                     ),
@@ -4452,12 +4432,15 @@ private fun BrowserPageScreen(
 
     // Keep the find bar's matches in sync with the query.
     LaunchedEffect(state.findVisible, state.findQuery) {
-        if (!state.findVisible) return@LaunchedEffect
+        if (!state.findVisible) {
+            pageView?.clearMatches()
+            return@LaunchedEffect
+        }
         if (state.findQuery.isEmpty()) {
-            webView?.clearMatches()
+            pageView?.clearMatches()
             viewModel.setFindProgress(null)
         } else {
-            webView?.findAllAsync(state.findQuery)
+            pageView?.findAll(state.findQuery)
         }
     }
 }
@@ -4484,10 +4467,10 @@ private fun PageSession.startSearchHeld() {
     viewModel.beginAddressEdit()
 }
 
-/** Building the WebView holds the main thread; the search and every move start after it. */
+/** Building the page's view holds the main thread; the search and every move start after it. */
 private suspend fun PageSession.releaseSearchOnceBuilt() {
     var waited = 0
-    while (webView == null && waited++ < 40) withFrameNanos { }
+    while (pageView == null && waited++ < 40) withFrameNanos { }
     withFrameNanos { }
     holdsSearch = false
 }
@@ -4522,7 +4505,7 @@ private fun peekBar(
 }
 
 /**
- * Every live page's WebView, one above the other. The page on screen sits in
+ * Every live page's view, one above the other. The page on screen sits in
  * place and its neighbours right beside it, so a swipe moves real pages. They
  * all stay in the same composition: finishing a swipe only changes who sits
  * where, so a page never reloads and nothing flashes.
@@ -4588,6 +4571,8 @@ private fun PageStack(
     BackHandler(enabled = requests.isFullscreen && LocalSpacesDrawer.current?.isOpen != true) {
         requests.exitFullscreen()
     }
+    // Another page came forward, such as a link from another app.
+    LaunchedEffect(active.id) { requests.exitFullscreen() }
     // While that video plays, leaving the app may enter Picture in Picture.
     // Never for a private page while the lock is on: a PiP window is the
     // system's, above any cover, and would keep showing the video.
@@ -4892,13 +4877,13 @@ private fun PageStack(
                 val paneBackground = state.siteThemeColor?.takeIf { state.pageError == null }
                     ?: if (session.isPrivate) PrivatePageDark else pageSurface
 
-                // Android WebView draws as a native child view and ignores
+                // The page draws as a native child view and ignores
                 // Compose's shaped clip: clip the view itself to the flight
                 // window so the panes shrink into their card without the full
                 // pages showing around it.
-                val currentWebView = session.webView
+                val currentView = session.pageView
                 SideEffect {
-                    val view = currentWebView
+                    val view = currentView
                     if (view != null) {
                         val windowRect = window
                         if (pane && flightFrames != null && windowRect != null) {
@@ -5080,8 +5065,8 @@ private fun PageStack(
                                     )
                             },
                         ) {
-                            key(session.webViewGeneration) {
-                                MiniBrowserWebView(
+                            key(session.pageViewGeneration) {
+                                MiniBrowserPageView(
                                     // A preview that became this page brings its view.
                                     // The session lets go of it: a sleeping page must
                                     // not hold on to the screen it was last on.
@@ -5106,22 +5091,15 @@ private fun PageStack(
                                     savedHistory = { pages.takeHistory(session) },
                                     takePopup = { session.pendingPopup.also { session.pendingPopup = null } },
                                     takeWakeLoad = { session.wakeLoad.also { session.wakeLoad = null } },
-                                    onWebViewCreated = { view ->
-                                        session.webView = view
-                                        // A title the page script writes after the load
-                                        // reaches the bar the same way a load-time one does.
-                                        session.onLateTitle = { title ->
-                                            viewModel.onCurrentTitleChange(title)
-                                            pages.pageTitleChanged(session)
-                                        }
+                                    onPageViewCreated = { view ->
+                                        session.pageView = view
                                     },
-                                    onWebViewReleased = { view ->
-                                        session.onLateTitle = null
-                                        pages.webViewReleased(session, view)
+                                    onPageViewReleased = { view ->
+                                        pages.pageViewReleased(session, view)
                                     },
-                                    onOpenPopup = { message, appOffer ->
+                                    onOpenPopup = { window, appOffer ->
                                         pages.capture(session)
-                                        pages.open(null, openerId = session.id, popup = message, appOffer = appOffer)
+                                        pages.open(null, openerId = session.id, popup = window, appOffer = appOffer)
                                     },
                                     onCloseWindow = { pages.close(session.id) },
                                     onBlockedPopup = { url ->
@@ -5136,7 +5114,7 @@ private fun PageStack(
                                         // "Open anyway" sends this page there, as the app's
                                         // own load, so the next hop is the page's business.
                                         viewModel.onRedirectBlocked(url) {
-                                            session.webView?.let { view ->
+                                            session.pageView?.let { view ->
                                                 AppLoadClock.mark(view)
                                                 view.loadUrl(url)
                                             }
@@ -5162,11 +5140,15 @@ private fun PageStack(
                                         if (!loading) {
                                             session.reloadScroll?.let { position ->
                                                 session.reloadScroll = null
-                                                // `scrollTo` clamps to the new page height
+                                                // The scroll clamps to the new page height
                                                 // itself, so a shorter document is safe.
-                                                session.webView?.post { session.webView?.scrollTo(0, position) }
+                                                session.pageView?.post { session.pageView?.scrollPageTo(position) }
                                             }
-                                            if (pages.store.isOnScreen(session.id)) pages.capture(session)
+                                            // Loaded comes before drawn: the picture would
+                                            // still be of the page before.
+                                            session.pageView?.onceDrawn {
+                                                if (pages.store.isOnScreen(session.id)) pages.capture(session)
+                                            }
                                         }
                                     },
                                     onSiteThemeColorChange = viewModel::onSiteThemeColorChange,
@@ -5198,7 +5180,7 @@ private fun PageStack(
                                         // A new document took the page: the old translation
                                         // went with it. A document of another site ends the
                                         // tab's memory of translating the last one too.
-                                        session.translation.reset(host = session.webView?.url?.let { pageHost(it) })
+                                        session.translation.reset(host = session.pageView?.url?.let { pageHost(it) })
                                     },
                                     onLoadFailed = viewModel::onPageLoadFailed,
                                     onRendererGone = { url ->
@@ -5228,35 +5210,6 @@ private fun PageStack(
                                     blockingReload = session.blockingReload,
                                     forceDark = forceDark,
                                     forceDarkSchedule = forceDarkSchedule,
-                                    // The page script's work: texts to translate, the end
-                                    // of the first paint, or a new address inside the same
-                                    // document. Only a live run takes them, and only once
-                                    // the payload checks out.
-                                    onTranslationMessage = { message ->
-                                        when (val parsed = parsePageTranslationMessage(message)) {
-                                            is PageTranslationMessage.Translate -> session.translation.translateRequest(
-                                                parsed.run,
-                                                parsed.request,
-                                                parsed.texts,
-                                            )
-                                            is PageTranslationMessage.Ready -> session.translation.translationReady(
-                                                parsed.run,
-                                                parsed.translated,
-                                                parsed.failed,
-                                            )
-                                            is PageTranslationMessage.Route -> {
-                                                // The rule is read for the address the view
-                                                // really shows, never the one page code put
-                                                // in its message.
-                                                val currentUrl = session.webView?.url
-                                                session.translation.routeChanged(
-                                                    currentUrl?.let { autoTranslationTrigger(context, session, it) },
-                                                    allowDownloadPrompt = pageVisible && pages.active === session,
-                                                )
-                                            }
-                                            null -> Unit
-                                        }
-                                    },
                                     // A finished document may be translated on its own; a
                                     // route inside it may tell the translator to look again.
                                     // A page the reader is not looking at waits until its
@@ -5376,11 +5329,8 @@ private fun PageStack(
                                     isLoading = state.isLoading,
                                     onRetry = {
                                         if (error == BrowserPageError.CRASHED) viewModel.clearPageError()
-                                        session.webView?.let { view ->
-                                            if (loadsInWebView(failedUrl)) {
-                                                if (!view.settings.blockNetworkLoads) {
-                                                    view.settings.cacheMode = WebSettings.LOAD_DEFAULT
-                                                }
+                                        session.pageView?.let { view ->
+                                            if (loadsInPage(failedUrl)) {
                                                 AppLoadClock.mark(view)
                                                 view.loadUrl(failedUrl)
                                             } else if (!openURLExternally(context, Uri.parse(failedUrl))) {
@@ -5393,8 +5343,8 @@ private fun PageStack(
                                         if (error == BrowserPageError.HTTPS_UNAVAILABLE) {
                                             pageHost(target)?.let(HttpsOnly::allow)
                                             HttpsOnly.downgrade(target)?.let { url ->
-                                                session.webView?.let { view ->
-                                                    if (loadsInWebView(url)) {
+                                                session.pageView?.let { view ->
+                                                    if (loadsInPage(url)) {
                                                         AppLoadClock.mark(view)
                                                         view.loadUrl(url)
                                                     } else if (!openURLExternally(context, Uri.parse(url))) {
@@ -5405,12 +5355,9 @@ private fun PageStack(
                                             return@onVisitAnyway
                                         }
                                         pageHost(target)?.let { session.permissions.trustCertificate(it) }
-                                        session.webView?.clearSslPreferences()
-                                        session.webView?.let { view ->
-                                            if (loadsInWebView(target)) {
-                                                if (!view.settings.blockNetworkLoads) {
-                                                    view.settings.cacheMode = WebSettings.LOAD_DEFAULT
-                                                }
+                                        Engine.forgetCertificates()
+                                        session.pageView?.let { view ->
+                                            if (loadsInPage(target)) {
                                                 AppLoadClock.mark(view)
                                                 view.loadUrl(target)
                                             } else if (!openURLExternally(context, Uri.parse(target))) {
@@ -5653,16 +5600,13 @@ private fun SplitSwipePreview(
 /**
  * What translates the page now at [url] without the reader asking, if anything
  * does: a web page, the site's own rule ("Always" or "Never translate"), the
- * switch in Settings, or the site this tab translated already. Without the
- * message listener the page script cannot report back, so nothing is translated
- * at all.
+ * switch in Settings, or the site this tab translated already.
  */
 private fun autoTranslationTrigger(
     context: Context,
     session: PageSession,
     url: String,
 ): PageTranslationTrigger? {
-    if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return null
     val host = pageHost(url) ?: return null
     return session.translation.autoTrigger(
         rule = session.translationRules.rule(host),
@@ -6131,14 +6075,14 @@ private fun recededBackdropScrim(dark: Boolean) = if (dark) 0.55f else 0.62f
  * the page underneath, back first shows that page again, as on iOS, instead of
  * stepping history behind a panel that stays painted.
  */
-private fun goBackPastError(webView: WebView?, state: MiniBrowserViewModel.State, viewModel: MiniBrowserViewModel) {
+private fun goBackPastError(pageView: PageView?, state: MiniBrowserViewModel.State, viewModel: MiniBrowserViewModel) {
     if (state.pageError != null &&
-        browserErrorExit(webView?.url, state.failedUrl, webView?.canGoBack() == true) == BrowserErrorExit.REVEAL
+        browserErrorExit(pageView?.url, state.failedUrl, pageView?.canGoBack() == true) == BrowserErrorExit.REVEAL
     ) {
-        viewModel.revealPage(webView?.url.orEmpty())
+        viewModel.revealPage(pageView?.url.orEmpty())
         return
     }
-    webView?.goBack()
+    pageView?.goBack()
 }
 
 /**
@@ -6168,12 +6112,14 @@ private fun PrivateLockEvents(
     // Landed in the tab switcher: the private page locks. Not while it is
     // still on its way there, so a lock never cuts into that move.
     val overviewSettled = showOverview && !pageFloats
+    // The spaces over the page lock it as well.
+    val drawerOpen = LocalSpacesDrawer.current?.isOpen == true
     // On the way to the tab switcher: a prompt for the page goes.
     LaunchedEffect(showOverview) {
         if (showOverview) PrivateTabLock.cancelUnlockPrompt()
     }
-    LaunchedEffect(overviewSettled) {
-        if (overviewSettled) PrivateTabLock.lock()
+    LaunchedEffect(overviewSettled, drawerOpen) {
+        if (overviewSettled || drawerOpen) PrivateTabLock.lock()
     }
     // A split coming apart changes what is in front as well.
     val splits by pages.store.splits.collectAsState()
@@ -6188,7 +6134,7 @@ private fun PrivateLockEvents(
     // anew; a prompt that only took the app from the front does not.
     var asked by remember { mutableStateOf<String?>(null) }
     val askKey = if (
-        lock.isLocked(lockId) && !lock.manual && !showOverview && !pageFloats &&
+        lock.isLocked(lockId) && !lock.manual && !showOverview && !pageFloats && !drawerOpen &&
         lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
     ) {
         "$lockId-${lock.lockCount}"

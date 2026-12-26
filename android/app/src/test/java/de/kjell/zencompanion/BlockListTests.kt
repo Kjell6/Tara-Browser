@@ -161,13 +161,13 @@ class BlockListTests {
     }
 
     @Test
-    fun infersResourceTypeFromHeadersAndExtension() {
-        assertEquals(BlockResourceType.SCRIPT, BlockResourceType.infer("https://a.example/x", mapOf("Sec-Fetch-Dest" to "script")))
-        assertEquals(BlockResourceType.SUBDOCUMENT, BlockResourceType.infer("https://a.example/x", mapOf("sec-fetch-dest" to "iframe")))
-        assertEquals(BlockResourceType.XMLHTTPREQUEST, BlockResourceType.infer("https://a.example/api", mapOf("Sec-Fetch-Dest" to "empty")))
-        assertEquals(BlockResourceType.IMAGE, BlockResourceType.infer("https://a.example/x", mapOf("Accept" to "image/webp,*/*")))
-        assertEquals(BlockResourceType.STYLESHEET, BlockResourceType.infer("https://a.example/site.css?v=1", emptyMap()))
-        assertEquals(null, BlockResourceType.infer("https://a.example/unknown", emptyMap()))
+    fun readsTheEnginesNamesForRequestTypes() {
+        assertEquals(BlockResourceType.SCRIPT, BlockResourceType.of("script"))
+        assertEquals(BlockResourceType.SUBDOCUMENT, BlockResourceType.of("sub_frame"))
+        assertEquals(BlockResourceType.XMLHTTPREQUEST, BlockResourceType.of("xmlhttprequest"))
+        assertEquals(BlockResourceType.IMAGE, BlockResourceType.of("imageset"))
+        assertEquals(BlockResourceType.PING, BlockResourceType.of("beacon"))
+        assertEquals(null, BlockResourceType.of("speculative"))
     }
 
     @Test

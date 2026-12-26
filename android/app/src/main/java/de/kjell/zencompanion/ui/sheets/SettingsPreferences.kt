@@ -30,7 +30,6 @@ import androidx.compose.material.icons.outlined.Contrast
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.ImageSearch
-import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DesktopWindows
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Key
@@ -45,7 +44,6 @@ import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.ZoomIn
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ToggleButton
@@ -54,13 +52,11 @@ import androidx.compose.material.icons.outlined.TableRows
 import androidx.compose.material.icons.outlined.ViewCarousel
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -81,8 +77,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.webkit.WebViewFeature
-import com.google.mlkit.nl.translate.TranslateLanguage
 import de.kjell.zencompanion.R
 import de.kjell.zencompanion.ui.components.appShortName
 import de.kjell.zencompanion.data.BrowserSettings
@@ -101,7 +95,8 @@ import de.kjell.zencompanion.ui.PreferencesState
 import de.kjell.zencompanion.ui.browser.BrowserDefaults
 import de.kjell.zencompanion.ui.browser.PrivateTabLock
 import de.kjell.zencompanion.ui.browser.fragmentActivity
-import de.kjell.zencompanion.ui.browser.translation.translationLanguageEnglishName
+import de.kjell.zencompanion.ui.browser.translation.GeckoPageTranslation
+import de.kjell.zencompanion.ui.browser.translation.translationLanguageCode
 import de.kjell.zencompanion.ui.browser.translation.translationLanguageName
 import de.kjell.zencompanion.ui.components.BookmarkSourceIcon
 import de.kjell.zencompanion.ui.theme.LocalZenColors
@@ -173,11 +168,8 @@ internal fun SettingsTranslationBody() {
     var auto by remember { mutableStateOf(TranslationSettings.autoEnabled(context)) }
     var choosingLanguage by remember { mutableStateOf(false) }
     // The phone's own language, read observably so a locale change recomposes.
-    val phoneLanguage = LocalConfiguration.current.locales[0].language
-    // Every model ML Kit has, named the same way on every phone.
-    val languages = remember {
-        TranslateLanguage.getAllLanguages().sortedBy(::translationLanguageEnglishName)
-    }
+    val phoneLanguage = LocalConfiguration.current.locales[0].toLanguageTag()
+    val languages = remember { GeckoPageTranslation.LANGUAGES.sortedBy(::translationLanguageName) }
 
     ZenListGroup {
         Box(modifier = Modifier.fillMaxWidth()) {
@@ -222,13 +214,13 @@ internal fun SettingsTranslationBody() {
                         )
                         languages.forEachIndexed { index, code ->
                             ZenSelectableMenuItem(
-                                selected = language == code,
+                                selected = language.isNotEmpty() && translationLanguageCode(language) == code,
                                 onClick = {
                                     choosingLanguage = false
                                     language = code
                                     TranslationSettings.setTargetLanguage(context, code)
                                 },
-                                text = { Text(translationLanguageEnglishName(code)) },
+                                text = { Text(translationLanguageName(code)) },
                                 index = index + 1,
                                 count = languages.size + 1,
                                 selectedLeadingIcon = { ZenMenuCheck() },
@@ -433,49 +425,18 @@ private fun PrivateTabLockRow() {
 }
 
 /**
- * Global site settings: the display, translation, link and website-data
- * choices that apply to every site.
+ * Global site settings: the display, translation and link choices
+ * that apply to every site.
  */
 @Composable
 internal fun SettingsGlobalBody(
     preferences: PreferencesState,
-    onClearWebsiteData: () -> Unit,
     onSetForceDark: (Boolean) -> Unit,
     onSetForceDarkSchedule: (ForceDarkSchedule) -> Unit,
     onSetRequestDesktopSite: (Boolean) -> Unit,
     onSetPageZoom: (Int) -> Unit,
 ) {
     val context = LocalContext.current
-    var confirmClearData by remember { mutableStateOf(false) }
-    // A WebView that cannot hear the page script has nothing to translate.
-    val canTranslate = remember {
-        WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
-    }
-    if (confirmClearData) {
-        AlertDialog(
-            onDismissRequest = { confirmClearData = false },
-            title = { Text(stringResource(R.string.settings_clear_website_data)) },
-            text = { Text(stringResource(R.string.settings_clear_website_data_message)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        confirmClearData = false
-                        onClearWebsiteData()
-                    },
-                    shapes = ButtonDefaults.shapes(),
-                ) { Text(stringResource(R.string.settings_clear_website_data)) }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { confirmClearData = false },
-                    shapes = ButtonDefaults.shapes(),
-                ) {
-                    Text(stringResource(R.string.common_cancel))
-                }
-            },
-        )
-    }
-
     Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SettingsSectionLabel(stringResource(R.string.settings_display_section))
@@ -512,13 +473,9 @@ internal fun SettingsGlobalBody(
             }
         }
 
-        // Offered only where the page script can be heard; elsewhere the rows
-        // would name a thing no page can do.
-        if (canTranslate) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SettingsSectionLabel(stringResource(R.string.settings_translation))
-                SettingsTranslationBody()
-            }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SettingsSectionLabel(stringResource(R.string.settings_translation))
+            SettingsTranslationBody()
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -553,18 +510,6 @@ internal fun SettingsGlobalBody(
                         passkeys = it
                         BrowserSettings.setBrowserPasskeys(context, it)
                     },
-                )
-            }
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SettingsSectionLabel(stringResource(R.string.settings_website_data_section))
-
-            ZenListGroup {
-                SettingsActionRow(
-                    title = stringResource(R.string.settings_clear_website_data),
-                    icon = Icons.Outlined.DeleteOutline,
-                    onClick = { confirmClearData = true },
                 )
             }
         }
@@ -1097,25 +1042,6 @@ private fun SettingsMenuRow(
                     modifier = Modifier.size(20.dp),
                 )
             }
-        },
-    )
-}
-
-/** Row that acts at once: icon, title, no value. */
-@Composable
-private fun SettingsActionRow(
-    title: String,
-    icon: ImageVector,
-    onClick: () -> Unit,
-) {
-    ZenListItem(
-        headline = title,
-        onClick = onClick,
-        leadingContent = {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-            )
         },
     )
 }

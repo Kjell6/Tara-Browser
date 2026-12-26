@@ -34,7 +34,7 @@ data class OpenPage(
     /** The address saved from this page into a space. */
     val pinnedUrl: String? = null,
     /**
-     * The WebView profile of a private page: no history, and website data of
+     * The cookie jar of a private page: no history, and website data of
      * its own that no other page sees. Null for a normal page. A private page
      * stays like any other.
      */
@@ -231,7 +231,7 @@ object KeptPagesPolicy {
  * Kept pages live under [dir] as one JSON file plus a picture and a history
  * file per page. They belong to the phone and not to the account, so signing
  * out keeps them. The app's backup rules leave them out.
- * The store knows nothing about WebViews; `BrowserPages` holds those.
+ * The store knows nothing about page views; `BrowserPages` holds those.
  */
 class OpenPagesStore(
     private val dir: File,
@@ -276,7 +276,7 @@ class OpenPagesStore(
 
     val isSettingUpSplit: Boolean get() = _pendingSplitFirstId.value != null
 
-    /** Told about every page that ended, so its WebView can go too. */
+    /** Told about every page that ended, so its page view can go too. */
     var onPageRemoved: (String) -> Unit = {}
 
     fun page(id: String): OpenPage? = _pages.value.firstOrNull { it.id == id }
@@ -938,6 +938,25 @@ class OpenPagesStore(
                     openerId = it.openerId?.takeIf { opener -> opener in ids },
                 )
             }
+        }
+        gone.forEach {
+            recordDiscarded(it, exits.getValue(it.id))
+            removeFiles(it.id)
+            onPageRemoved(it.id)
+        }
+    }
+
+    /** What [endSession] would not carry on goes, but for the tab on screen. The others stay as they are. */
+    fun closePassing(leaving: (OpenPage) -> PageExit) {
+        val onScreen = activeTab?.pages?.map { it.id }.orEmpty().toSet()
+        val exits = _pages.value.filter { it.id !in onScreen }.associate { it.id to leaving(it) }
+        for (page in _pages.value) exits[page.id]?.let { promote(page, it) }
+        val gone = _pages.value.filter { it.id in exits && !it.isKept }
+        if (gone.isEmpty()) return
+        val goneIds = gone.map { it.id }.toSet()
+        change(splits = _splits.value.filter { it.firstId !in goneIds && it.secondId !in goneIds }) { pages ->
+            pages.filter { it.id !in goneIds }
+                .map { it.copy(openerId = it.openerId?.takeIf { opener -> opener !in goneIds }) }
         }
         gone.forEach {
             recordDiscarded(it, exits.getValue(it.id))

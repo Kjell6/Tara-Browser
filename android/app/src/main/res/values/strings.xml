@@ -24,6 +24,7 @@
     <string name="common_close">Close</string>
     <string name="common_done">Done</string>
     <string name="signin_confirm">Done</string>
+    <string name="engine_not_started">Pages can’t load right now. Close Tara Browser and open it again.</string>
     <string name="signin_finishing">Completing sign-in…</string>
     <string name="signin_unverified_hint">Check your email to confirm your Mozilla account. This window continues automatically once confirmed.</string>
 
@@ -86,6 +87,7 @@
     <string name="error_auth">Couldn\'t sign in to your Mozilla account. Try again in a moment.</string>
     <string name="error_session_expired">Your Mozilla account sign-in ended. Open Tara Browser and sign in again.</string>
     <string name="error_crypto">Your sync data couldn\'t be decrypted. Sign out and back in to refresh your keys.</string>
+    <string name="mozilla_sign_in_load_failed">Couldn’t load Mozilla’s sign-in page. Check your connection and try again.</string>
     <string name="error_network">Network problem while contacting Mozilla sync.</string>
     <string name="home_refresh_failed">Couldn\'t refresh. Tap to try again.</string>
     <string name="home_delete_failed">Couldn\'t delete this tab.</string>
@@ -230,8 +232,7 @@
     <string name="settings_translation_target">Translate into</string>
     <string name="settings_translation_phone_language">Phone language (%1$s)</string>
     <string name="settings_translation_auto">Translate pages automatically</string>
-    <string name="settings_translation_footer">Pages are translated on this device. Page text never leaves your phone. Language packs download once, about 30 MB each.</string>
-    <string name="settings_website_data_section">Website data</string>
+    <string name="settings_translation_footer">Pages are translated on this device. Page text never leaves your phone. Language packs download once, about 15 to 75 MB.</string>
     <string name="settings_layout_section">Layout</string>
     <string name="settings_feedback_section">Feedback</string>
     <string name="settings_version_footer">Tara Browser v%1$s (%2$d)</string>
@@ -343,6 +344,7 @@
     <string name="browser_incognito_note">You’re browsing privately</string>
     <string name="browser_find_next">Next</string>
     <string name="browser_find_previous">Previous</string>
+    <string name="browser_print">Print page</string>
     <string name="browser_translate_page">Translate page</string>
     <string name="browser_translate_original">Show original</string>
     <string name="browser_translate_cancel">Cancel translation</string>
@@ -351,7 +353,8 @@
     <string name="browser_translate_unsupported">This language can\'t be translated on this device</string>
     <string name="browser_translate_failed">Couldn\'t translate this page</string>
     <string name="browser_translate_download_title">Download language pack?</string>
-    <string name="browser_translate_download_text">To translate on this device, Tara Browser downloads a language pack for %1$s and %2$s (each about 30 MB). Page text never leaves your phone.</string>
+    <string name="browser_translate_download_text">To translate from %1$s to %2$s on this device, Tara Browser downloads a language pack of about %3$d MB. Page text never leaves your phone.</string>
+    <string name="browser_translate_download_text_unsized">To translate from %1$s to %2$s on this device, Tara Browser downloads a language pack. Page text never leaves your phone.</string>
     <string name="browser_translate_download_confirm">Download</string>
     <string name="browser_translate_site">Translate this site</string>
     <string name="browser_translate_site_default">Default</string>
@@ -448,10 +451,32 @@
     <string name="browser_dialog_user">Name</string>
     <string name="browser_dialog_password">Password</string>
     <string name="browser_dialog_sign_in">Sign In</string>
+    <string name="page_dialog_says">%1$s says</string>
+    <string name="page_dialog_this_page_says">This page says</string>
+    <string name="page_dialog_leave_title">Leave this page?</string>
+    <string name="page_dialog_leave_message">Changes you made may not be saved.</string>
+    <string name="page_dialog_leave">Leave</string>
+    <string name="page_dialog_stay">Stay</string>
+    <string name="page_dialog_resend_title">Send the form again?</string>
+    <string name="page_dialog_resend_message">Reloading this page repeats what you sent, such as an order or a comment.</string>
+    <string name="page_dialog_resend">Send Again</string>
+    <string name="page_dialog_folder_message">Upload every file in “%1$s” to this site?</string>
+    <string name="page_dialog_folder_upload">Upload</string>
+    <string name="page_dialog_clear">Clear</string>
+    <string name="page_dialog_color">Choose a color</string>
+    <string name="page_dialog_hue">Hue</string>
+    <string name="page_dialog_saturation">Saturation</string>
+    <string name="page_dialog_brightness">Brightness</string>
+    <string name="page_selection_share">Share</string>
+    <string name="page_selection_search">Web search</string>
     <string name="browser_permission_camera">%1$s wants to use your camera</string>
     <string name="browser_permission_microphone">%1$s wants to use your microphone</string>
     <string name="browser_permission_camera_microphone">%1$s wants to use your camera and microphone</string>
     <string name="browser_permission_location">%1$s wants to know your location</string>
+    <string name="browser_permission_notifications">%1$s wants to send you notifications</string>
+    <string name="browser_permission_notifications_message">They arrive while Tara Browser is running and the page is open. You can change it in the site\'s settings.</string>
+    <string name="browser_permission_notifications_off">Notifications are off for Tara</string>
+    <string name="site_notifications_channel">Websites</string>
     <string name="browser_permission_message">Tara Browser only asks Android for access if you allow this. You can change it in the site\'s settings.</string>
     <string name="browser_permission_allow">Allow</string>
     <string name="browser_permission_deny">Don\'t Allow</string>
@@ -489,11 +514,18 @@
     <string name="site_permission_camera">Camera</string>
     <string name="site_permission_microphone">Microphone</string>
     <string name="site_permission_location">Location</string>
+    <string name="site_permission_notifications">Notifications</string>
     <string name="site_permission_ask">Ask</string>
     <string name="site_permission_allow">Allow</string>
     <string name="site_permission_block">Block</string>
-    <string name="settings_clear_website_data">Clear Website Data</string>
-    <string name="settings_clear_website_data_message">Removes cookies, site storage and site permissions. You will be signed out of websites. Open pages and your Zen data stay.</string>
+    <string name="clear_data_title">Clear Browsing Data</string>
+    <string name="clear_data_hour">Last hour</string>
+    <string name="clear_data_today">Today</string>
+    <string name="clear_data_yesterday">Today and yesterday</string>
+    <string name="clear_data_7_days">Last 7 days</string>
+    <string name="clear_data_all">All time</string>
+    <string name="clear_data_question">Clear browsing data?</string>
+    <string name="clear_data_message">Removes history, closed tabs, cookies and site data.</string>
 
     <!-- Playback that outlasts the app's screen -->
     <string name="browser_media_channel">Browser playback</string>

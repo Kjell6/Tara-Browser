@@ -1479,21 +1479,20 @@ private class NoopSendTabProvider : SendTabProvider {
     override suspend fun reset(sessionHash: String?) = Unit
 }
 
-/** Private pages on a WebView without profiles: see [BrowserPages]'s start. */
-class PrivatePagesWithoutProfilesTests {
+/** Private pages on a page view without profiles: see [BrowserPages]'s start. */
+class PrivatePagesStartTests {
     @Test
-    fun privatePagesThatCannotStayPrivateCloseAtStart() {
+    fun privatePagesStayThroughARestartWithTheirOwnData() {
         val dir = File(System.getProperty("java.io.tmpdir"), "zen-private-${System.nanoTime()}")
         try {
             val store = de.kjell.zencompanion.data.OpenPagesStore(dir)
-            store.open("https://a.example/", privateProfile = "private-a")
+            val secret = store.open("https://a.example/", privateProfile = "private-a")
             val normal = store.open("https://b.example/")
 
-            // The unit tests' WebView has no profiles, like an old one.
             val pages = BrowserPages(FakeAppContext(), store, FakeBrowserRepository())
 
-            assertEquals(listOf(normal.id), pages.store.pages.value.map { it.id })
-            assertTrue(pages.store.privateProfiles().isEmpty())
+            assertEquals(setOf(secret.id, normal.id), pages.store.pages.value.map { it.id }.toSet())
+            assertEquals(setOf("private-a"), pages.store.privateProfiles())
         } finally {
             dir.deleteRecursively()
         }

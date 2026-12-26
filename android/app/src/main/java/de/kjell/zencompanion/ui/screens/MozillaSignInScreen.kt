@@ -1,19 +1,18 @@
 package de.kjell.zencompanion.ui.screens
 
-import android.annotation.SuppressLint
-import android.graphics.Color
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import de.kjell.zencompanion.engine.Engine
+import de.kjell.zencompanion.engine.PageClient
+import de.kjell.zencompanion.engine.PageNavigation
+import de.kjell.zencompanion.engine.PageView
+import de.kjell.zencompanion.engine.PendingWindow
+import de.kjell.zencompanion.engine.StartScript
+import java.security.cert.X509Certificate
+import org.mozilla.geckoview.WebRequestError
+import android.content.Context
 import android.view.ViewGroup
-import android.webkit.CookieManager
-import android.webkit.JavascriptInterface
-import android.webkit.RenderProcessGoneDetail
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceRequest
-import android.webkit.WebStorage
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -55,6 +54,7 @@ import de.kjell.zencompanion.R
 import de.kjell.zencompanion.ui.components.openURLExternally
 import de.kjell.zencompanion.ui.theme.LocalZenColors
 import de.kjell.zencompanion.ui.theme.ZenLoadingIndicator
+import de.kjell.zencompanion.ui.browser.PrivateBrowsing
 import de.kjell.zencompanion.util.FriendlyError
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -69,7 +69,7 @@ class FxAWebLogin(
 )
 
 /**
- * Port of `MozillaSignInView` + `FxAWebView`: official Mozilla accounts page +
+ * Port of iOS's `MozillaSignInView` + `FxAWebView`: official Mozilla accounts page +
  * WebChannel (same path as Firefox desktop). Direct POST /account/login is
  * blocked by Mozilla's CDN (HTTP 406), so the bridge replies like Firefox.
  */
@@ -87,7 +87,7 @@ object FxAWeb {
     /**
      * Port of iOS `FxASocialAuth.shouldBlock`: Mozilla's Continue with
      * Google / Apple hosts. They can't complete a Sync sign-in in this
-     * WebView, so they are never loaded and never handed to the browser.
+     * page, so they are never loaded and never handed to the browser.
      */
     fun isSocialAuth(uri: Uri?): Boolean = isSocialAuthHost(uri?.host)
 
@@ -105,14 +105,14 @@ object FxAWeb {
 
     /**
      * The entire `bridgeJS` from MozillaSignInView.swift, verbatim except the
-     * `post()` transport which targets the Android JavascriptInterface
-     * (`AndroidBridge.fxa`) instead of `window.webkit.messageHandlers.fxa`,
-     * plus a per-WebView `znonce` handshake: the Android interface is exposed
-     * to every frame, so native only accepts messages stamped with the nonce
+     * `post()` transport which targets the app's own `AndroidBridge.fxa`
+     * instead of `window.webkit.messageHandlers.fxa`, plus a per-page
+     * `znonce` handshake: native only accepts messages stamped with the nonce
      * this script was injected with.
      */
     fun bridgeJS(ua: String, nonce: String): String = """
     (function() {
+      if (location.origin !== 'https://accounts.firefox.com') return;
       if (window.__zencompanionBridge) return;
       window.__zencompanionBridge = true;
       window.__znonce = '$nonce';
@@ -219,7 +219,7 @@ object FxAWeb {
       replay();
 
       // Continue with Google / Apple cannot finish here: the provider pages
-      // leave the auth host (and Google refuses embedded WebViews), and Sync
+      // leave the auth host (and Google refuses pages inside apps), and Sync
       // needs the account's own Mozilla password anyway. Same as iOS: hide
       // the buttons so nobody ends up in the external browser, signed in
       // there but never here.
@@ -329,74 +329,24 @@ object FxAWeb {
             "try { window.__zenHidePasskeys && window.__zenHidePasskeys(); } catch (e) {} " +
             "try { window.__zenHideSocial && window.__zenHideSocial(); } catch (e) {}"
 
+    /** The bridge's name in the page and here. */
+    const val BRIDGE = "AndroidBridge"
+
+    /** The sign-in page's jar of its own: no website's data is in it, and none of its data anywhere else. */
+    const val DATA_CONTEXT = "mozilla-sign-in"
+
     /**
-     * Signs the sign-in page out for good: its cookies and its local storage
-     * outlive the sheet, and without this the next sign-in would silently
-     * reuse the previous Mozilla web session.
-     *
-     * Only the sign-in page's own web data goes. Android's cookie jar is
-     * process-wide and shared with the mini-browser, so the jar is not
-     * cleared: every cookie and site login of every other site stays exactly
-     * where it is. The WebView's cache and form data are application-wide as
-     * well, so they stay too.
+     * Signs the sign-in page out for good: what it stored outlives the sheet,
+     * and without this the next sign-in would silently reuse the previous
+     * Mozilla web session. Every website's own sign-in stays where it is.
      */
-    fun wipeWebSession() {
-        val cookies = CookieManager.getInstance()
-        // Read what the sign-in page would send, then expire exactly those
-        // cookies by name. A domain cookie (`.firefox.com`) needs the
-        // `Domain` attribute again to be reached; one set without it — a
-        // `__Host-` cookie included — is only matched without it.
-        signInCookieURLs.forEach { url ->
-            expiringCookieLines(cookies.getCookie(url), signInCookieDomains).forEach { line ->
-                cookies.setCookie(url, line)
+    fun wipeWebSession(context: Context) {
+        val app = context.applicationContext
+        PrivateBrowsing.sweepNextTime(app, DATA_CONTEXT)
+        Handler(Looper.getMainLooper()).post {
+            Engine.whenReady(app) {
+                Engine.runtime(app).storageController.clearDataForSessionContext(DATA_CONTEXT)
             }
-        }
-        cookies.flush()
-        signInOrigins.forEach { WebStorage.getInstance().deleteOrigin(it) }
-        lastWebView?.let { web ->
-            Handler(Looper.getMainLooper()).post {
-                web.clearHistory()
-                web.clearSslPreferences()
-                lastWebView = null
-            }
-        }
-    }
-
-    /** The URLs the sign-in page runs on. Cookies are read and expired there. */
-    private val signInCookieURLs = listOf("https://accounts.firefox.com/")
-
-    /** Parent domains whose cookies the sign-in page also reads and sets. */
-    private val signInCookieDomains = listOf(".firefox.com")
-
-    /** The origins whose local storage belongs to the sign-in page. */
-    private val signInOrigins = listOf("https://accounts.firefox.com")
-
-    @Volatile
-    internal var lastWebView: WebView? = null
-}
-
-/**
- * The `Set-Cookie` lines that expire every cookie named in a `Cookie` header:
- * one for the origin itself, and one per [domains] entry for the cookies the
- * page also sets on a parent domain. Both carry `Secure` because the origins
- * are https and a `__Host-`/`__Secure-` prefixed cookie is refused without
- * it; `Domain` is left off the origin line for the same reason (`__Host-`
- * cookies reject any `Domain`).
- *
- * Names only: a cookie's value is never read back out or written anywhere.
- */
-internal fun expiringCookieLines(
-    cookieHeader: String?,
-    domains: List<String> = emptyList(),
-): List<String> {
-    val names = cookieHeader.orEmpty()
-        .split(';')
-        .mapNotNull { part -> part.substringBefore('=').trim().ifEmpty { null } }
-        .distinct()
-    return names.flatMap { name ->
-        buildList {
-            add("$name=; Max-Age=0; Path=/; Secure")
-            domains.forEach { domain -> add("$name=; Max-Age=0; Path=/; Secure; Domain=$domain") }
         }
     }
 }
@@ -441,7 +391,6 @@ internal fun parseBridgeMessage(json: String): FxAWebLogin? {
     return FxAWebLogin(email, uid, session, keyFetch, unwrap)
 }
 
-@SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun MozillaSignInScreen(
     onFinishLogin: suspend (FxAWebLogin) -> Unit,
@@ -451,13 +400,11 @@ fun MozillaSignInScreen(
     var pending by remember { mutableStateOf<FxAWebLogin?>(null) }
     var finishing by remember { mutableStateOf(false) }
     // The friendly line for a failed finish, kept as the string's id so it is
-    // read in composition; a WebView load error carries its own text.
+    // read in composition.
     var errorRes by remember { mutableStateOf<Int?>(null) }
-    var errorText by remember { mutableStateOf<String?>(null) }
     var unverifiedHint by remember { mutableStateOf(false) }
     // A renderer that ends takes its view with it; a new key builds a fresh one.
     var viewGeneration by remember { mutableIntStateOf(0) }
-    var lostView by remember { mutableStateOf<WebView?>(null) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val cancelText = stringResource(R.string.common_cancel)
@@ -468,13 +415,12 @@ fun MozillaSignInScreen(
         if (finishing) return
         finishing = true
         errorRes = null
-        errorText = null
         unverifiedHint = false
         runCatching { onFinishLogin(login) }
             .onSuccess {
                 // The app now holds its own copy of the session; don't leave
-                // the page's copy in this WebView's on-disk storage.
-                WebStorage.getInstance().deleteOrigin("https://accounts.firefox.com")
+                // the page's copy in its storage on disk.
+                FxAWeb.wipeWebSession(context)
             }
             .onFailure { e ->
                 finishing = false
@@ -527,116 +473,91 @@ fun MozillaSignInScreen(
             key(viewGeneration) {
                 AndroidView(
                     factory = { context ->
-                        // Per-WebView handshake secret: the JavascriptInterface is
-                        // reachable from every frame, so bridge messages must carry
-                        // this nonce to be accepted by the native side.
+                        // Handshake secret of this one page: bridge messages must
+                        // carry it to be accepted by the native side.
                         val bridgeNonce = UUID.randomUUID().toString()
-                        WebView(context).apply {
+                        PageView(context, FxAWeb.DATA_CONTEXT).apply {
                             layoutParams = ViewGroup.LayoutParams(
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                             )
-                            setBackgroundColor(Color.TRANSPARENT)
-                            settings.javaScriptEnabled = true
-                            settings.domStorageEnabled = true
-                            settings.userAgentString = FxAWeb.firefoxDesktopUA
-                            addJavascriptInterface(
-                                object {
-                                    @JavascriptInterface
-                                    fun fxa(json: String) {
-                                        Handler(Looper.getMainLooper()).post {
-                                            val body = runCatching { JSONObject(json) }.getOrNull() ?: return@post
-                                            // Silent drop: anything that did not come
-                                            // from the injected bridge JS is hostile.
-                                            if (body.optString("znonce") != bridgeNonce) return@post
-                                            if (body.optString("command") == "zencompanion:unverified") {
-                                                unverifiedHint = true
-                                                return@post
-                                            }
-                                            parseBridgeMessage(json)?.let { login ->
-                                                unverifiedHint = false
-                                                pending = login
-                                                // Port of iOS behavior: the sheet closes
-                                                // itself as soon as the WebChannel delivers
-                                                // the login — no manual checkmark tap. The
-                                                // checkmark stays as a fallback if the
-                                                // auto-finish fails.
-                                                scope.launch { finish(login) }
-                                            }
-                                        }
-                                    }
-                                },
-                                "AndroidBridge",
+                            page.settings.userAgentOverride = FxAWeb.firefoxDesktopUA
+                            // Answers the page's `fxaccounts:fxa_status` WebChannel
+                            // request, so it is there before the page's own scripts.
+                            setStartScript(
+                                "sign-in",
+                                StartScript(
+                                    FxAWeb.bridgeJS(FxAWeb.firefoxDesktopUA, bridgeNonce),
+                                    listOf(FxAWeb.BRIDGE),
+                                    topOnly = true,
+                                ),
                             )
-                            webViewClient = object : WebViewClient() {
-                                override fun shouldOverrideUrlLoading(
-                                    view: WebView,
-                                    request: WebResourceRequest,
-                                ): Boolean {
-                                    if (FxAWeb.isSocialAuth(request.url)) return true
-                                    if (!request.isForMainFrame) return false
-                                    if (FxAWeb.isAuthOrigin(request.url)) return false
+                            setBridge(FxAWeb.BRIDGE) { _, args, isTop, _ ->
+                                val json = args.optString(0)
+                                val body = runCatching { JSONObject(json) }.getOrNull() ?: return@setBridge
+                                // Silent drop: anything that did not come from the
+                                // injected bridge JS is hostile.
+                                if (!isTop || body.optString("znonce") != bridgeNonce) return@setBridge
+                                if (body.optString("command") == "zencompanion:unverified") {
+                                    unverifiedHint = true
+                                    return@setBridge
+                                }
+                                parseBridgeMessage(json)?.let { login ->
+                                    unverifiedHint = false
+                                    pending = login
+                                    // Port of iOS behavior: the sheet closes itself
+                                    // as soon as the WebChannel delivers the login —
+                                    // no manual checkmark tap. The checkmark stays
+                                    // as a fallback if the auto-finish fails.
+                                    scope.launch { finish(login) }
+                                }
+                            }
+                            client = object : PageClient {
+                                override fun onNavigation(navigation: PageNavigation): Boolean {
+                                    val target = Uri.parse(navigation.url)
+                                    if (FxAWeb.isSocialAuth(target)) return true
+                                    if (!navigation.isMainFrame) return false
+                                    if (FxAWeb.isAuthOrigin(target)) return false
                                     // Off-host navigations must never load inside the
-                                    // auth WebView; user-initiated ones go external.
-                                    if (request.hasGesture()) openURLExternally(view.context, request.url)
+                                    // auth page; user-initiated ones go external.
+                                    if (navigation.hasGesture) openURLExternally(context, target)
                                     return true
                                 }
 
-                                override fun onPageStarted(
-                                    view: WebView,
-                                    url: String?,
-                                    favicon: android.graphics.Bitmap?,
-                                ) {
-                                    // Document-start bridge (port of the WKUserScript
-                                    // atDocumentStart injection): answers the page's
-                                    // `fxaccounts:fxa_status` WebChannel request. The
-                                    // `__zencompanionBridge` guard makes re-injection a
-                                    // no-op, so this is safe on every navigation.
-                                    if (FxAWeb.isAuthOrigin(url)) {
-                                        view.evaluateJavascript(
-                                            FxAWeb.bridgeJS(FxAWeb.firefoxDesktopUA, bridgeNonce),
-                                            null,
-                                        )
+                                // A link that wants a window of its own, such as
+                                // the terms: the reader's browser has it.
+                                override fun onNewWindow(window: PendingWindow): Boolean {
+                                    val target = window.url?.let(Uri::parse)
+                                    if (target != null && window.hasGesture && !FxAWeb.isSocialAuth(target)) {
+                                        openURLExternally(context, target)
                                     }
+                                    return false
                                 }
 
-                                override fun onPageFinished(view: WebView, url: String?) {
+                                override fun onPageFinished(url: String) {
                                     // Replay and page-constant hiding only run on the
                                     // auth host; other pages get no bridge interaction.
                                     if (FxAWeb.isAuthOrigin(url)) {
-                                        view.evaluateJavascript(FxAWeb.replayJS(), null)
+                                        evaluateJavascript(FxAWeb.replayJS(), listOf(FxAWeb.BRIDGE))
                                     }
                                 }
 
                                 // Reading the code in the mail app is enough for the
-                                // system to end the renderer, and unanswered that ends
-                                // the whole app. The sign-in page starts over instead.
-                                override fun onRenderProcessGone(
-                                    view: WebView,
-                                    detail: RenderProcessGoneDetail,
-                                ): Boolean {
-                                    if (FxAWeb.lastWebView === view) FxAWeb.lastWebView = null
-                                    lostView = view
+                                // system to end the renderer. The sign-in page
+                                // starts over instead.
+                                override fun onCrashed(url: String?) {
                                     viewGeneration++
-                                    return true
                                 }
 
-                                override fun onReceivedError(
-                                    view: WebView,
-                                    errorCode: Int,
-                                    description: String?,
-                                    failingUrl: String?,
-                                ) {
-                                    if (failingUrl == view.url) errorText = description
+                                override fun onLoadError(url: String, error: WebRequestError, certificate: X509Certificate?) {
+                                    errorRes = R.string.mozilla_sign_in_load_failed
                                 }
                             }
-                            webChromeClient = WebChromeClient()
+                            open()
                             loadUrl(FxAWeb.loginURL)
-                            FxAWeb.lastWebView = this
                         }
                     },
-                    // Only a view whose renderer ended is done with here.
-                    onRelease = { if (it === lostView) it.destroy() },
+                    onRelease = PageView::destroy,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -677,7 +598,7 @@ fun MozillaSignInScreen(
                 }
             }
 
-            val errorMessage = errorText ?: errorRes?.let { stringResource(it) }
+            val errorMessage = errorRes?.let { stringResource(it) }
             if (unverifiedHint || errorMessage != null) {
                 Column(
                     // Pinned under the header bar so the keyboard never
@@ -704,7 +625,6 @@ fun MozillaSignInScreen(
                             borderColor = androidx.compose.ui.graphics.Color(0xFFE03D33).copy(alpha = 0.35f),
                             onClose = {
                                 errorRes = null
-                                errorText = null
                             },
                         )
                     }

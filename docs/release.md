@@ -107,6 +107,13 @@ Steps, from the main checkout (it has `android/keystore.properties`), on a clean
 
 5. Update the table above.
 
+Android brings its own browser engine, Mozilla's GeckoView, pinned to one version
+in `android/app/build.gradle.kts`. It gets no security fixes by itself: raise the
+version with every release and at least once a month. The app reaches into
+package-private parts of it (`android/app/src/main/java/org/mozilla/geckoview`)
+and into its own modules (`android/app/src/main/assets/gecko`), so go through
+`docs/android-engine.md` after each new version.
+
 Check without changing anything: `appstore_release.py status de.kjell.zencompanion <version>`
 and `play_release.py status`.
 

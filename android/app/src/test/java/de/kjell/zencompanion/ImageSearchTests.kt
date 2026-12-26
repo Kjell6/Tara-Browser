@@ -28,14 +28,16 @@ class ImageSearchTests {
 
     @Test
     fun theFormSendsThePictureInTheFieldTheEngineReads() {
-        val google = ImageSearch(ImageSearchEngine.GOOGLE, byteArrayOf(1, 2, 3)).formPage()
-        assertTrue(google.contains("action=\"https://lens.google.com/v3/upload?ep=ccm&amp;s=&amp;st=1\""))
-        assertTrue(google.contains("'encoded_image'"))
-        assertTrue(google.contains("const picture = 'AQID'"))
-        assertTrue(google.contains("multipart/form-data"))
+        val google = ImageSearch(ImageSearchEngine.GOOGLE, byteArrayOf(1, 2, 3))
+        assertEquals("https://lens.google.com/v3/upload?ep=ccm&s=&st=1", google.url)
+        val boundary = google.contentType.substringAfter("multipart/form-data; boundary=")
+        val sent = google.body().decodeToString()
+        assertTrue(sent.startsWith("--$boundary\r\n"))
+        assertTrue(sent.contains("name=\"encoded_image\"; filename=\"image.jpg\""))
+        assertTrue(sent.endsWith("\r\n\r\n\u0001\u0002\u0003\r\n--$boundary--\r\n"))
 
-        val bing = ImageSearch(ImageSearchEngine.BING, byteArrayOf(1, 2, 3)).formPage()
-        assertTrue(bing.contains("'imageBin'"))
+        val bing = ImageSearch(ImageSearchEngine.BING, byteArrayOf(1, 2, 3)).body().decodeToString()
+        assertTrue(bing.contains("name=\"imageBin\"\r\n\r\nAQID\r\n"))
         assertFalse(bing.contains("encoded_image"))
     }
 

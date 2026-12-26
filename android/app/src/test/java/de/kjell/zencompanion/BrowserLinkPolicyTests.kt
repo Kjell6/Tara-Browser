@@ -1,21 +1,18 @@
 package de.kjell.zencompanion
 
-import android.webkit.WebView
 import de.kjell.zencompanion.ui.components.ExternalLinkRoute
 import de.kjell.zencompanion.ui.components.externalLinkRoute
 import de.kjell.zencompanion.ui.screens.BrowserHitMenu
 import de.kjell.zencompanion.ui.screens.BrowserLinkAction
 import de.kjell.zencompanion.ui.screens.OPEN_IN_APP_ACTION
 import de.kjell.zencompanion.ui.screens.browserLinkAction
-import de.kjell.zencompanion.ui.screens.imageAnchorMenu
 import de.kjell.zencompanion.ui.screens.incomingWebLink
 import de.kjell.zencompanion.ui.screens.isWebScheme
-import de.kjell.zencompanion.ui.screens.loadsInWebView
+import de.kjell.zencompanion.ui.screens.loadsInPage
 import de.kjell.zencompanion.ui.screens.longPressMenu
 import de.kjell.zencompanion.ui.screens.openInAppMessage
-import de.kjell.zencompanion.ui.screens.schemeLoadsInWebView
+import de.kjell.zencompanion.ui.screens.schemeLoadsInPage
 import de.kjell.zencompanion.ui.screens.sameTabUrl
-import de.kjell.zencompanion.ui.screens.tappedLinkUrl
 import de.kjell.zencompanion.ui.screens.webLinkAction
 import de.kjell.zencompanion.ui.screens.OWN_LINK_SCHEMES
 import de.kjell.zencompanion.ui.screens.ownWebLink
@@ -77,7 +74,7 @@ class BrowserLinkPolicyTests {
         assertEquals(BrowserLinkAction.ASK, webAction("https://www.youtube.com/watch?v=1", askBeforeApps = true))
         // Asking needs a known app; without one the browser loads it.
         assertEquals(
-            BrowserLinkAction.LOAD_IN_WEBVIEW,
+            BrowserLinkAction.LOAD_IN_PAGE,
             webAction("https://example.com/", askBeforeApps = true, hasApp = false),
         )
     }
@@ -86,10 +83,10 @@ class BrowserLinkPolicyTests {
     @Test
     fun onlyATapToAnotherSiteLeavesForAnApp() {
         val video = "https://www.youtube.com/watch?v=1"
-        assertEquals(BrowserLinkAction.LOAD_IN_WEBVIEW, webAction(video, hasGesture = false))
-        assertEquals(BrowserLinkAction.LOAD_IN_WEBVIEW, webAction(video, isMainFrame = false))
-        assertEquals(BrowserLinkAction.LOAD_IN_WEBVIEW, webAction(video, fromUrl = "https://m.youtube.com/"))
-        assertEquals(BrowserLinkAction.LOAD_IN_WEBVIEW, webAction("mailto:a@example.com"))
+        assertEquals(BrowserLinkAction.LOAD_IN_PAGE, webAction(video, hasGesture = false))
+        assertEquals(BrowserLinkAction.LOAD_IN_PAGE, webAction(video, isMainFrame = false))
+        assertEquals(BrowserLinkAction.LOAD_IN_PAGE, webAction(video, fromUrl = "https://m.youtube.com/"))
+        assertEquals(BrowserLinkAction.LOAD_IN_PAGE, webAction("mailto:a@example.com"))
         // A link from a blank page has no site to stay on.
         assertEquals(BrowserLinkAction.OPEN_NOW, webAction(video, fromUrl = null))
     }
@@ -107,7 +104,7 @@ class BrowserLinkPolicyTests {
         )
         assertEquals(BrowserLinkAction.OPEN_NOW, action(ask = false, hasApp = false))
         assertEquals(BrowserLinkAction.ASK, action(ask = true, hasApp = true))
-        assertEquals(BrowserLinkAction.LOAD_IN_WEBVIEW, action(ask = true, hasApp = false))
+        assertEquals(BrowserLinkAction.LOAD_IN_PAGE, action(ask = true, hasApp = false))
     }
 
     /** The system is only asked once everything else says the app may take the link. */
@@ -136,35 +133,35 @@ class BrowserLinkPolicyTests {
     }
 
     @Test
-    fun webLinksAlwaysStayInTheWebView() {
+    fun webLinksAlwaysStayInThePage() {
         // A universal link may have an app, but the page never pulls the
         // reader out of the browser on its own.
-        assertEquals(BrowserLinkAction.LOAD_IN_WEBVIEW, action("https"))
-        assertEquals(BrowserLinkAction.LOAD_IN_WEBVIEW, action("http"))
-        assertEquals(BrowserLinkAction.LOAD_IN_WEBVIEW, action("https", hasGesture = false))
-        assertEquals(BrowserLinkAction.LOAD_IN_WEBVIEW, action("https", isMainFrame = false))
-        assertEquals(BrowserLinkAction.LOAD_IN_WEBVIEW, action(null))
+        assertEquals(BrowserLinkAction.LOAD_IN_PAGE, action("https"))
+        assertEquals(BrowserLinkAction.LOAD_IN_PAGE, action("http"))
+        assertEquals(BrowserLinkAction.LOAD_IN_PAGE, action("https", hasGesture = false))
+        assertEquals(BrowserLinkAction.LOAD_IN_PAGE, action("https", isMainFrame = false))
+        assertEquals(BrowserLinkAction.LOAD_IN_PAGE, action(null))
     }
 
     @Test
     fun schemeMatchingIsCaseInsensitive() {
-        assertEquals(BrowserLinkAction.LOAD_IN_WEBVIEW, action("HTTPS"))
-        assertEquals(BrowserLinkAction.LOAD_IN_WEBVIEW, action("HtTp"))
+        assertEquals(BrowserLinkAction.LOAD_IN_PAGE, action("HTTPS"))
+        assertEquals(BrowserLinkAction.LOAD_IN_PAGE, action("HtTp"))
         assertEquals(BrowserLinkAction.OPEN_NOW, action("MAILTO"))
         assertEquals(BrowserLinkAction.ASK, action("Instagram"))
     }
 
     @Test
-    fun webUrlWithoutGestureStaysInWebView() {
-        assertEquals(BrowserLinkAction.LOAD_IN_WEBVIEW, action("https", hasGesture = false))
+    fun webUrlWithoutGestureStaysInThePage() {
+        assertEquals(BrowserLinkAction.LOAD_IN_PAGE, action("https", hasGesture = false))
     }
 
-    /** A typed address, a redirect and a tapped one are all the WebView's. */
+    /** A typed address, a redirect and a tapped one are all the page view's. */
     @Test
     fun aWebLinkNeverNeedsATap() {
-        assertEquals(BrowserLinkAction.LOAD_IN_WEBVIEW, action("https", hasGesture = false))
-        assertEquals(BrowserLinkAction.LOAD_IN_WEBVIEW, action("http", hasGesture = true))
-        assertEquals(BrowserLinkAction.LOAD_IN_WEBVIEW, action("https", hasGesture = false, isMainFrame = false))
+        assertEquals(BrowserLinkAction.LOAD_IN_PAGE, action("https", hasGesture = false))
+        assertEquals(BrowserLinkAction.LOAD_IN_PAGE, action("http", hasGesture = true))
+        assertEquals(BrowserLinkAction.LOAD_IN_PAGE, action("https", hasGesture = false, isMainFrame = false))
     }
 
     @Test
@@ -250,65 +247,47 @@ class BrowserLinkPolicyTests {
     }
 
     @Test
-    fun tappedTextLinkLoadsInTheSameTab() {
+    fun inPageSchemesStayInThePage() {
         assertEquals(
-            "https://example.com/next",
-            tappedLinkUrl(WebView.HitTestResult.SRC_ANCHOR_TYPE, "https://example.com/next"),
-        )
-    }
-
-    @Test
-    fun tappedImageLinkLeavesTheAddressToThePopup() {
-        // For an image link the hit test reports the image, not where the link goes.
-        assertEquals(
-            null,
-            tappedLinkUrl(WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE, "https://example.com/picture.png"),
-        )
-        assertEquals(null, tappedLinkUrl(WebView.HitTestResult.UNKNOWN_TYPE, null))
-    }
-
-    @Test
-    fun inPageSchemesStayInWebView() {
-        assertEquals(
-            BrowserLinkAction.LOAD_IN_WEBVIEW,
+            BrowserLinkAction.LOAD_IN_PAGE,
             action("about", hasGesture = false),
         )
         assertEquals(
-            BrowserLinkAction.LOAD_IN_WEBVIEW,
+            BrowserLinkAction.LOAD_IN_PAGE,
             action("data", hasGesture = false),
         )
         assertEquals(
-            BrowserLinkAction.LOAD_IN_WEBVIEW,
+            BrowserLinkAction.LOAD_IN_PAGE,
             action("javascript", hasGesture = false),
         )
     }
 
     @Test
-    fun onlyWebSchemesMayReachTheWebView() {
-        assertTrue(schemeLoadsInWebView("https"))
-        assertTrue(schemeLoadsInWebView("HTTPS"))
-        assertTrue(schemeLoadsInWebView("http"))
-        assertTrue(schemeLoadsInWebView("about"))
-        assertTrue(schemeLoadsInWebView("data"))
-        assertTrue(schemeLoadsInWebView("blob"))
-        assertTrue(schemeLoadsInWebView("file"))
-        assertTrue(schemeLoadsInWebView("javascript"))
-        assertFalse(schemeLoadsInWebView("snssdk1340"))
-        assertFalse(schemeLoadsInWebView("intent"))
-        assertFalse(schemeLoadsInWebView("market"))
-        assertFalse(schemeLoadsInWebView("tel"))
-        assertFalse(schemeLoadsInWebView(null))
-        assertFalse(loadsInWebView(""))
+    fun onlyWebSchemesMayReachThePage() {
+        assertTrue(schemeLoadsInPage("https"))
+        assertTrue(schemeLoadsInPage("HTTPS"))
+        assertTrue(schemeLoadsInPage("http"))
+        assertTrue(schemeLoadsInPage("about"))
+        assertTrue(schemeLoadsInPage("data"))
+        assertTrue(schemeLoadsInPage("blob"))
+        assertTrue(schemeLoadsInPage("file"))
+        assertTrue(schemeLoadsInPage("javascript"))
+        assertFalse(schemeLoadsInPage("snssdk1340"))
+        assertFalse(schemeLoadsInPage("intent"))
+        assertFalse(schemeLoadsInPage("market"))
+        assertFalse(schemeLoadsInPage("tel"))
+        assertFalse(schemeLoadsInPage(null))
+        assertFalse(loadsInPage(""))
     }
 
     @Test
     fun appSchemesAreRecognisedInAFullUrl() {
-        // TikTok's share links land here: the WebView must never try them.
-        assertFalse(loadsInWebView("snssdk1340://aweme/detail/7698629723966033184?refer=probe"))
-        assertFalse(loadsInWebView("mailto:nobody@example.com"))
-        assertFalse(loadsInWebView("intent://scan/#Intent;scheme=zxing;end"))
-        assertTrue(loadsInWebView("https://example.com/a"))
-        assertTrue(loadsInWebView("http://localhost:8765/redirect.html"))
+        // TikTok's share links land here: the page view must never try them.
+        assertFalse(loadsInPage("snssdk1340://aweme/detail/7698629723966033184?refer=probe"))
+        assertFalse(loadsInPage("mailto:nobody@example.com"))
+        assertFalse(loadsInPage("intent://scan/#Intent;scheme=zxing;end"))
+        assertTrue(loadsInPage("https://example.com/a"))
+        assertTrue(loadsInPage("http://localhost:8765/redirect.html"))
     }
 
     // MARK: - Links from other apps
@@ -485,7 +464,7 @@ class BrowserLinkPolicyTests {
     @Test
     fun aPressOnAnImageInALinkAsksThePageForTheLinkAndKeepsBoth() {
         // What the page answers for the link under the finger.
-        val menu = imageAnchorMenu(
+        val menu = longPressMenu(
             link = "https://example.com/article",
             image = "https://cdn.example.com/picture.png",
         )
@@ -503,13 +482,13 @@ class BrowserLinkPolicyTests {
     fun anImageLinkWithNoPageForTheLinkKeepsTheImageActions() {
         // A link the page cannot name, or one no web view follows: the image
         // under the finger still has its own actions.
-        val noLink = imageAnchorMenu(link = null, image = "https://cdn.example.com/picture.png")
+        val noLink = longPressMenu(link = null, image = "https://cdn.example.com/picture.png")
         assertNotNull(noLink)
         assertNull(noLink!!.link)
         assertFalse(noLink.hasLinkActions)
         assertTrue(noLink.hasImageActions)
 
-        val scriptLink = imageAnchorMenu(
+        val scriptLink = longPressMenu(
             link = "javascript:void(0)",
             image = "https://cdn.example.com/picture.png",
         )
@@ -520,25 +499,17 @@ class BrowserLinkPolicyTests {
     @Test
     fun anImageNoActionCanTakeAsksThePageAndOpensNothing() {
         // Nothing under the finger offers an action: no empty menu.
-        assertNull(imageAnchorMenu(link = "javascript:void(0)", image = "ftp://example.com/a.png"))
-        assertNull(imageAnchorMenu(link = null, image = "   "))
-        assertNull(imageAnchorMenu(link = null, image = null))
+        assertNull(longPressMenu(link = "javascript:void(0)", image = "ftp://example.com/a.png"))
+        assertNull(longPressMenu(link = null, image = "   "))
+        assertNull(longPressMenu(link = null, image = null))
     }
 
     @Test
-    fun aPressOnAnImageLinkNoMenuCanShowLeavesThePressToThePage() {
-        // The press handler opens only the menu it is given: with no action on
-        // the link or the image, no menu comes back and the press is not
-        // consumed, so the WebView's own long press still runs.
-        assertNull(longPressMenu(WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE, "ftp://example.com/a.png", null))
-        assertNull(longPressMenu(WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE, "   ", null))
-        assertNull(longPressMenu(WebView.HitTestResult.UNKNOWN_TYPE, "https://example.com/a", null))
+    fun aPressNoMenuCanAnswerLeavesThePressToThePage() {
+        assertNull(longPressMenu(link = null, image = "ftp://example.com/a.png"))
+        assertNull(longPressMenu(link = null, image = null))
         // The image alone still opens its own actions.
-        val imageOnly = longPressMenu(
-            WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE,
-            "https://cdn.example.com/a.png",
-            null,
-        )
+        val imageOnly = longPressMenu(link = null, image = "https://cdn.example.com/a.png")
         assertNotNull(imageOnly)
         assertFalse(imageOnly!!.hasLinkActions)
         assertTrue(imageOnly.hasImageActions)
@@ -546,7 +517,7 @@ class BrowserLinkPolicyTests {
 
     @Test
     fun anImageAddressIsTrimmedForTheMenu() {
-        val menu = imageAnchorMenu(link = null, image = "  https://cdn.example.com/a.png  ")
+        val menu = longPressMenu(link = null, image = "  https://cdn.example.com/a.png  ")
         assertEquals("https://cdn.example.com/a.png", menu!!.image)
     }
 

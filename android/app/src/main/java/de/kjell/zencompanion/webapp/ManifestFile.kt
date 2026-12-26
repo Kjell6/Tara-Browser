@@ -1,6 +1,6 @@
 package de.kjell.zencompanion.webapp
 
-import android.webkit.CookieManager
+import de.kjell.zencompanion.engine.Engine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -22,7 +22,7 @@ internal suspend fun loadManifest(pageUrl: String, facts: PageFacts): ManifestFi
     val url = facts.manifestUrl ?: return null
     return withinDeadline(MANIFEST_DEADLINE_MS) {
         download(url, cookies = { hop ->
-            if (facts.manifestCredentials && sameOrigin(hop, pageUrl)) CookieManager.getInstance().getCookie(hop) else null
+            if (facts.manifestCredentials && sameOrigin(hop, pageUrl)) Engine.cookies(hop) else null
         })
     }
 }
@@ -48,13 +48,15 @@ private fun download(address: String, cookies: (String) -> String?): ManifestFil
     fun left(): Int = TimeUnit.NANOSECONDS.toMillis(end - System.nanoTime()).toInt()
     var current = address
     repeat(MAX_REDIRECTS + 1) {
+        // It can wait for the engine, so it comes before the clock is read.
+        val cookie = cookies(current)
         if (left() <= 0) return null
         val connection = URL(current).openConnection() as? HttpURLConnection ?: return null
         try {
             connection.instanceFollowRedirects = false
             connection.connectTimeout = left().coerceAtLeast(1)
             connection.readTimeout = left().coerceAtLeast(1)
-            cookies(current)?.let { connection.setRequestProperty("Cookie", it) }
+            cookie?.let { connection.setRequestProperty("Cookie", it) }
             val code = connection.responseCode
             if (code in 300..399) {
                 current = resolveUrl(current, connection.getHeaderField("Location") ?: return null) ?: return null

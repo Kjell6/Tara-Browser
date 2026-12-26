@@ -1,44 +1,42 @@
 package de.kjell.zencompanion.ui.screens
 
-import android.webkit.WebViewClient
 import de.kjell.zencompanion.util.PageTitle
+import org.mozilla.geckoview.WebRequestError
 
 /** Why the quick browser shows a panel instead of the page. Same cases as the iOS `BrowserPageError`. */
 enum class BrowserPageError { OFFLINE, HOST_NOT_FOUND, NOT_RESPONDING, INSECURE, HTTPS_UNAVAILABLE, CRASHED }
 
 /**
  * The panel for a main-frame load that failed, or null when the failure
- * needs none. WebView reports a lookup failure the same way whether the
- * network is down or the host doesn't exist, so [isOnline] and Chromium's
- * error name in [description] tell them apart.
+ * needs none. A lookup fails the same way whether the network is down or the
+ * host doesn't exist, so [isOnline] tells them apart. [errorCode] is one of
+ * [WebRequestError]'s.
  */
 internal fun pageErrorFor(
     errorCode: Int,
-    description: String?,
     isOnline: Boolean,
-    upgraded: Boolean = false,
 ): BrowserPageError? {
-    if (description?.contains(INTERNET_DISCONNECTED) == true) return BrowserPageError.OFFLINE
-    // A site that doesn't answer on HTTPS, or fails the handshake, has none.
-    // A missing host and no network read as they always do.
-    if (upgraded && isOnline && errorCode in NO_HTTPS_ERRORS) return BrowserPageError.HTTPS_UNAVAILABLE
+    if (errorCode == WebRequestError.ERROR_OFFLINE) return BrowserPageError.OFFLINE
     return when (errorCode) {
-        WebViewClient.ERROR_HOST_LOOKUP ->
+        WebRequestError.ERROR_HTTPS_ONLY ->
+            if (isOnline) BrowserPageError.HTTPS_UNAVAILABLE else BrowserPageError.OFFLINE
+        WebRequestError.ERROR_UNKNOWN_HOST ->
             if (isOnline) BrowserPageError.HOST_NOT_FOUND else BrowserPageError.OFFLINE
-        WebViewClient.ERROR_CONNECT, WebViewClient.ERROR_TIMEOUT ->
-            if (isOnline) BrowserPageError.NOT_RESPONDING else BrowserPageError.OFFLINE
-        WebViewClient.ERROR_FAILED_SSL_HANDSHAKE -> BrowserPageError.INSECURE
-        else -> null
+        WebRequestError.ERROR_SECURITY_SSL,
+        WebRequestError.ERROR_SECURITY_BAD_CERT,
+        WebRequestError.ERROR_BAD_HSTS_CERT,
+        // A site known for malware or phishing.
+        WebRequestError.ERROR_SAFEBROWSING_MALWARE_URI,
+        WebRequestError.ERROR_SAFEBROWSING_UNWANTED_URI,
+        WebRequestError.ERROR_SAFEBROWSING_HARMFUL_URI,
+        WebRequestError.ERROR_SAFEBROWSING_PHISHING_URI,
+        -> BrowserPageError.INSECURE
+        // An address for another app; whoever opened it says so.
+        WebRequestError.ERROR_UNKNOWN_PROTOCOL -> null
+        // The engine shows nothing of its own, so every other failure says so here.
+        else -> if (isOnline) BrowserPageError.NOT_RESPONDING else BrowserPageError.OFFLINE
     }
 }
-
-/**
- * True when a certificate error belongs to the page itself rather than an
- * image or script on it. [pageUrls] are the addresses the main frame is on
- * or loading.
- */
-internal fun isPageCertificateError(errorUrl: String?, pageUrls: List<String?>): Boolean =
-    pageUrls.any { it != null && (it == errorUrl || PageTitle.sameDocument(it, errorUrl)) }
 
 /** What "Go back" on the panel does. */
 enum class BrowserErrorExit {
@@ -56,11 +54,3 @@ internal fun browserErrorExit(currentUrl: String?, failedUrl: String?, canGoBack
     canGoBack -> BrowserErrorExit.GO_BACK
     else -> BrowserErrorExit.DISMISS
 }
-
-private const val INTERNET_DISCONNECTED = "ERR_INTERNET_DISCONNECTED"
-
-private val NO_HTTPS_ERRORS = setOf(
-    WebViewClient.ERROR_CONNECT,
-    WebViewClient.ERROR_TIMEOUT,
-    WebViewClient.ERROR_FAILED_SSL_HANDSHAKE,
-)

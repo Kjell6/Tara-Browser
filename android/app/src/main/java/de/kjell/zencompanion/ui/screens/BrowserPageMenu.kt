@@ -59,7 +59,9 @@ import androidx.compose.material.icons.outlined.FormatSize
 import androidx.compose.material.icons.outlined.GppMaybe
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.Search
@@ -121,6 +123,7 @@ import de.kjell.zencompanion.data.SiteTranslationRule
 import de.kjell.zencompanion.data.SiteTranslationRules
 import de.kjell.zencompanion.data.blockingSiteKey
 import de.kjell.zencompanion.data.certificateHostKey
+import de.kjell.zencompanion.engine.Engine
 import de.kjell.zencompanion.ui.browser.MiniBrowserViewModel
 import de.kjell.zencompanion.ui.browser.MiniBrowserZoom
 import de.kjell.zencompanion.ui.browser.translation.PageTranslationState
@@ -170,6 +173,7 @@ internal fun BrowserPageMenu(
     onCopyLink: () -> Unit,
     onFind: () -> Unit,
     onShare: () -> Unit,
+    onPrint: () -> Unit,
     onOpenDownloads: () -> Unit,
     onPin: () -> Unit,
     /** "Add to Essentials": the row is on and shows the custom set. */
@@ -268,6 +272,7 @@ internal fun BrowserPageMenu(
                             onCopyLink = onCopyLink,
                             onFind = onFind,
                             onShare = onShare,
+                            onPrint = onPrint,
                             onOpenDownloads = onOpenDownloads,
                             onOpenSiteSettings = onOpenSiteSettings,
                             canOpenSiteSettings = host != null,
@@ -308,6 +313,7 @@ private fun MenuPage(
     onCopyLink: () -> Unit,
     onFind: () -> Unit,
     onShare: () -> Unit,
+    onPrint: () -> Unit,
     onOpenDownloads: () -> Unit,
     onOpenSiteSettings: () -> Unit,
     canOpenSiteSettings: Boolean,
@@ -422,6 +428,15 @@ private fun MenuPage(
                     onClick = onTranslateRow,
                 )
             }
+            MenuRow(
+                icon = Icons.Outlined.Print,
+                title = stringResource(R.string.browser_print),
+                enabled = state.currentUrl.isNotEmpty() && state.pageError == null,
+                onClick = {
+                    onDismiss()
+                    onPrint()
+                },
+            )
         }
 
         // The split actions, in a card of their own, apart from the page tools.
@@ -623,7 +638,10 @@ private fun SiteSettingsPage(
                                 options = listOf(null, SitePermissionChoice.ALLOW, SitePermissionChoice.BLOCK),
                                 optionTitle = { stringResource(choiceTitle(it)) },
                                 selected = current,
-                                onSelect = { choice -> permissions.set(choice, listOf(kind), host) },
+                                onSelect = { choice ->
+                                    permissions.set(choice, listOf(kind), host)
+                                    if (kind == SitePermission.NOTIFICATIONS) Engine.notificationsChanged(host, choice)
+                                },
                             )
                         }
                     }
@@ -874,6 +892,7 @@ private val SitePermission.title: Int
         SitePermission.CAMERA -> R.string.site_permission_camera
         SitePermission.MICROPHONE -> R.string.site_permission_microphone
         SitePermission.LOCATION -> R.string.site_permission_location
+        SitePermission.NOTIFICATIONS -> R.string.site_permission_notifications
     }
 
 private val SitePermission.icon: ImageVector
@@ -881,4 +900,5 @@ private val SitePermission.icon: ImageVector
         SitePermission.CAMERA -> Icons.Outlined.PhotoCamera
         SitePermission.MICROPHONE -> Icons.Outlined.Mic
         SitePermission.LOCATION -> Icons.Outlined.LocationOn
+        SitePermission.NOTIFICATIONS -> Icons.Outlined.Notifications
     }

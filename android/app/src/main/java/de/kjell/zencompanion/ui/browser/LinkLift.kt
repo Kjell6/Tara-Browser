@@ -18,7 +18,7 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.animation.AccelerateDecelerateInterpolator
-import android.webkit.WebView
+import de.kjell.zencompanion.engine.PageView
 import de.kjell.zencompanion.ui.screens.activity
 import org.json.JSONObject
 import kotlin.math.hypot
@@ -67,7 +67,14 @@ class LinkLift internal constructor(
  * long one. The preview then grows out of the raised link; a finger that
  * scrolls or lifts first lays it back down. It only watches the touches.
  */
-internal class LinkLifter(private val page: WebView) {
+internal class LinkLifter(
+    private val page: PageView,
+    /**
+     * A long press just beside a link, or between two of its lines: the reader
+     * means the link, but the engine reports only what is right under the finger.
+     */
+    private val onPressBeside: (url: String) -> Unit,
+) {
     private val handler = Handler(Looper.getMainLooper())
     private val density = page.resources.displayMetrics.density
     private val slop = ViewConfiguration.get(page.context).scaledTouchSlop
@@ -80,15 +87,9 @@ internal class LinkLifter(private val page: WebView) {
     private var lift: LinkLift? = null
     private var view: LinkLiftView? = null
 
-    /**
-     * The link just beside the finger, or whose lines it rests between. The
-     * page treats the press as that link's, but its hit test names nothing.
-     */
-    var linkBeside: String? = null
-        private set
     private var raises = false
 
-    /** [enabled] says whether links rise; [linkBeside] is found either way. */
+    /** [enabled] says whether links rise; a press beside one is found either way. */
     fun onTouch(event: MotionEvent, enabled: Boolean) {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -114,7 +115,6 @@ internal class LinkLifter(private val page: WebView) {
         val taken = lift?.takeIf { it.url == url }
         if (taken == null) view?.layDown()
         lift = null
-        linkBeside = null
         view = null
         press++
         return taken
@@ -125,24 +125,21 @@ internal class LinkLifter(private val page: WebView) {
         view?.layDown()
         view = null
         lift = null
-        linkBeside = null
     }
 
     private fun raise(current: Int) {
-        val beside = when (page.hitTestResult.type) {
-            WebView.HitTestResult.SRC_ANCHOR_TYPE, WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> false
-            WebView.HitTestResult.UNKNOWN_TYPE -> true
-            else -> return
-        }
-        if (!beside && !raises) return
         val script = LINES_SCRIPT
             .replace("PX", (startX / page.width).toString())
             .replace("PY", (startY / page.width).toString())
-            .replace("BESIDE", beside.toString())
         page.evaluateJavascript(script) { answer ->
             if (current != press) return@evaluateJavascript
             val found = pressedLinkFrom(answer, page.width.toFloat()) ?: return@evaluateJavascript
-            if (beside) linkBeside = found.url
+            if (found.beside) {
+                val left = ViewConfiguration.getLongPressTimeout() + ENGINE_PRESS_MS -
+                    (SystemClock.uptimeMillis() - startedAt)
+                // Nothing else answered the press by then.
+                handler.postDelayed({ if (current == press) onPressBeside(found.url) }, left.coerceAtLeast(0))
+            }
             if (raises) capture(current, found)
         }
     }
@@ -223,6 +220,9 @@ internal class LinkLifter(private val page: WebView) {
     private companion object {
         /** How long a finger rests before the link rises: a tap or scroll is over by then. */
         const val REST_MS = 170L
+
+        /** How much later than the long press itself the engine tells of one. */
+        const val ENGINE_PRESS_MS = 60L
     }
 }
 
@@ -337,12 +337,12 @@ internal fun platePath(rows: List<PlateRow>, corner: Float): Path {
 }
 
 /** A link as the page reported it, its lines in the page view's own pixels. */
-internal class PressedLink(val url: String, val lines: List<RectF>)
+internal class PressedLink(val url: String, val lines: List<RectF>, val beside: Boolean)
 
 internal fun pressedLinkFrom(answer: String?, pageWidth: Float): PressedLink? = runCatching {
     val found = JSONObject(answer ?: return null)
     val lines = found.getJSONArray("lines")
-    PressedLink(found.getString("url"), List(lines.length()) { index ->
+    PressedLink(found.getString("url"), beside = found.optBoolean("beside"), lines = List(lines.length()) { index ->
         val line = lines.getJSONArray(index)
         val left = line.getDouble(0).toFloat() * pageWidth
         val top = line.getDouble(1).toFloat() * pageWidth
@@ -381,7 +381,7 @@ internal fun edgeColor(picture: Bitmap): Int? {
 }
 
 /**
- * Takes the WebView's tap highlight off a picture of a link on the plain colour
+ * Takes the engine's tap highlight off a picture of a link on the plain colour
  * [fill]. The highlight is one translucent colour over the link's lines, so the
  * colour most of their pixels have says how strong it is.
  */
@@ -413,7 +413,7 @@ private fun removeTapHighlight(picture: Bitmap, lines: List<RectF>, fill: Int) {
     picture.setPixels(pixels, 0, picture.width, 0, 0, picture.width, picture.height)
 }
 
-/** The WebView's own highlight colour; a page can set another, which stays. */
+/** The engine's own highlight colour; a page can set another, which stays. */
 private const val TAP_HIGHLIGHT = 0x33B5E5
 
 private fun channel(color: Int, shift: Int): Float = (color shr shift and 0xFF).toFloat()
@@ -527,9 +527,9 @@ internal class LinkLiftView(
  * The lines of the link under a point. The point and the lines are fractions of
  * the visible width, so neither density nor page zoom matters. A link around
  * blocks (a card with a picture) has no useful lines of its own, so the box
- * around its contents counts there. With BESIDE the point is not on a link, and
- * the nearest one within a fingertip's slack counts; never from a word of other
- * text, whose press selects it.
+ * around its contents counts there. When the point is not on a link, the nearest
+ * one within a fingertip's slack counts; never from a word of other text, whose
+ * press selects it, nor from a picture or a field, which has a press of its own.
  */
 private const val LINES_SCRIPT = """
 (function() {
@@ -540,12 +540,16 @@ private const val LINES_SCRIPT = """
     var hit = document.elementFromPoint(x, y);
     return hit && hit.closest('a[href]');
   };
-  var link = linkAt(px, py);
-  if (!link && BESIDE) {
-    var caret = document.caretRangeFromPoint(px, py);
-    var text = caret && caret.startContainer;
+  var link = linkAt(px, py), beside = false;
+  if (!link) {
+    var under = document.elementFromPoint(px, py);
+    if (!under || under.isContentEditable ||
+        /^(IMG|INPUT|TEXTAREA|SELECT|BUTTON|VIDEO|AUDIO|CANVAS|IFRAME|OBJECT|EMBED)$/.test(under.tagName)) return null;
+    beside = true;
+    var caret = document.caretPositionFromPoint(px, py);
+    var text = caret && caret.offsetNode;
     if (text && text.nodeType === 3) {
-      var at = caret.startOffset, word = document.createRange();
+      var at = caret.offset, word = document.createRange();
       for (var i = Math.max(0, at - 1); i <= at && i < text.length; i++) {
         word.setStart(text, i);
         word.setEnd(text, i + 1);
@@ -576,7 +580,7 @@ private const val LINES_SCRIPT = """
     });
     lines = [[l, t, r - l, b - t]];
   }
-  return { url: link.href, lines: lines.slice(0, 80).map(function(r) {
+  return { url: link.href, beside: beside, lines: lines.slice(0, 80).map(function(r) {
     return [(r[0] - ox) / w, (r[1] - oy) / w, r[2] / w, r[3] / w];
   }) };
 })()

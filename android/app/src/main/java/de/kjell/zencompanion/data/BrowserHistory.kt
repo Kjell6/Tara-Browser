@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -27,6 +28,8 @@ data class BrowserVisit(
     val title: String,
     val lastVisited: Long,
     val visits: Int,
+    /** 0 for a page from before this was written down. */
+    val firstVisited: Long = 0,
 ) {
     val host: String
         get() = hostOf(url)
@@ -76,6 +79,7 @@ internal fun withVisit(
         title = title.ifEmpty { earlier?.title.orEmpty() },
         lastVisited = now,
         visits = (earlier?.visits ?: 0) + 1,
+        firstVisited = earlier?.firstVisited ?: now,
     )
     return (listOf(visit) + visits.filter { it.url != address }).take(limit)
 }
@@ -107,16 +111,35 @@ internal fun cleanedHistory(visits: List<BrowserVisit>): List<BrowserVisit>? {
             title = newer.title.ifEmpty { older.title },
             lastVisited = newer.lastVisited,
             visits = kept.visits + visit.visits,
+            firstVisited = minOf(kept.firstVisited, visit.firstVisited),
         )
     }
     return if (cleaned == visits) null else cleaned
 }
+
+/**
+ * What was recorded while the file was still being read, on top of the [saved]
+ * pages. A page in both keeps the day it was first open. May be over the limit.
+ */
+internal fun withSaved(recorded: List<BrowserVisit>, saved: List<BrowserVisit>): List<BrowserVisit> =
+    (recorded + saved).let { cleanedHistory(it) ?: it }
 
 /** [visits] with the page at [address] under its real title, once the page has one. */
 internal fun withVisitTitle(visits: List<BrowserVisit>, address: String, title: String): List<BrowserVisit> {
     if (title.isEmpty() || visits.none { it.url == address && it.title != title }) return visits
     return visits.map { if (it.url == address) it.copy(title = title) else it }
 }
+
+/** The sites no page of which was open before [since], by their host without a port. */
+internal fun hostsFirstVisitedSince(visits: List<BrowserVisit>, since: Long): Set<String> =
+    firstVisits(visits).filterValues { it >= since }.keys
+
+/** When each site of [visits] was first open, by its host without a port. */
+internal fun firstVisits(visits: List<BrowserVisit>): Map<String, Long> =
+    visits.groupBy { it.host.lowercase().replace(PORT, "") }
+        .mapValues { (_, pages) -> pages.minOf(BrowserVisit::firstVisited) }
+
+private val PORT = Regex(":\\d+$")
 
 private fun words(text: String) = text.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
 
@@ -218,33 +241,47 @@ object BrowserHistory {
     private val loadLock = Any()
     private var cleared = false
 
+    /** Pages open at this time or later went while the file was still being read. */
+    private var removedFrom = Long.MAX_VALUE
+
     private val _visits = MutableStateFlow<List<BrowserVisit>>(emptyList())
     /** Newest first. */
     val visits: StateFlow<List<BrowserVisit>> = _visits.asStateFlow()
+
+    /** Gets the sites of entries that go while what the sites stored stays, see [firstVisits]. */
+    var onForget: ((Map<String, Long>) -> Unit)? = null
+
+    private fun forget(visits: List<BrowserVisit>) {
+        if (visits.isNotEmpty()) onForget?.invoke(firstVisits(visits))
+    }
 
     fun start(context: Context) {
         val stored = File(context.filesDir, FILE)
         file = stored
         scope.launch {
             val saved = runCatching { decode(stored.readText()) }.getOrDefault(emptyList())
-            // Older builds saved the login a page was opened with: the list is
-            // cleaned before it is shown, and the file is written again so it no
-            // longer holds the logins either.
-            val cleaned = cleanedHistory(saved)
             // Locked, because a merge into an empty list can't tell that list
             // from one a sign-out has just emptied.
             synchronized(loadLock) {
                 // A sign-out while this was reading must not bring the list back.
                 if (cleared) return@launch
-                // Anything recorded while this was reading stays on top.
-                _visits.update { (it + (cleaned ?: saved)).distinctBy(BrowserVisit::url).take(MAX_HISTORY_ENTRIES) }
-                if (cleaned != null) write()
+                val kept = saved.filter { it.lastVisited < removedFrom }
+                val all = _visits.updateAndGet { withSaved(it, kept) }
+                if (all.size > MAX_HISTORY_ENTRIES) {
+                    forget(all.drop(MAX_HISTORY_ENTRIES))
+                    _visits.update { it.take(MAX_HISTORY_ENTRIES) }
+                }
+                // Older builds saved the login a page was opened with: the file
+                // is written again so it no longer holds them either.
+                if (_visits.value != saved) write()
             }
         }
     }
 
     fun record(url: String?, title: String) {
-        if (historyAddress(url) == null) return
+        val address = historyAddress(url) ?: return
+        val full = _visits.value.takeIf { it.size == MAX_HISTORY_ENTRIES }
+        if (full != null && full.none { it.url == address }) forget(listOf(full.last()))
         _visits.update { withVisit(it, url, title, System.currentTimeMillis()) }
         scheduleSave()
     }
@@ -255,8 +292,20 @@ object BrowserHistory {
     }
 
     fun remove(visit: BrowserVisit) {
+        forget(_visits.value.filter { it.url == visit.url })
         _visits.update { visits -> visits.filter { it.url != visit.url } }
         scheduleSave()
+    }
+
+    /** Takes out every page that was open at [since] or later. */
+    fun removeSince(since: Long) {
+        synchronized(loadLock) {
+            removedFrom = minOf(removedFrom, since)
+            _visits.update { visits -> visits.filter { it.lastVisited < since } }
+        }
+        // At once: the app may be gone right after.
+        pendingSave?.cancel()
+        pendingSave = scope.launch { write() }
     }
 
     fun clear() {
@@ -308,7 +357,8 @@ object BrowserHistory {
                     .put("url", visit.url)
                     .put("title", visit.title)
                     .put("lastVisited", visit.lastVisited)
-                    .put("visits", visit.visits),
+                    .put("visits", visit.visits)
+                    .put("firstVisited", visit.firstVisited),
             )
         }
     }.toString()
@@ -322,6 +372,7 @@ object BrowserHistory {
                 title = item.optString("title"),
                 lastVisited = item.getLong("lastVisited"),
                 visits = item.optInt("visits", 1),
+                firstVisited = item.optLong("firstVisited"),
             )
         }
     }

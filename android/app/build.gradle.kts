@@ -27,7 +27,10 @@ val testLabel = providers.fileContents(rootProject.layout.projectDirectory.file(
 
 android {
     namespace = "de.kjell.zencompanion"
-    compileSdk = 37
+    // GeckoView is built against 37.2 and refuses an older one.
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
 
     defaultConfig {
         applicationId = "de.kjell.zencompanion"
@@ -53,6 +56,9 @@ android {
 
     buildTypes {
         debug {
+            // One kind of processor builds and installs much faster:
+            // -Pabi=x86_64 for an emulator, -Pabi=arm64-v8a for a phone.
+            ndk { abiFilters += providers.gradleProperty("abi").orNull?.split(',') ?: listOf("arm64-v8a", "x86_64") }
             // The store screenshots clear the app's data: an app of its own
             // beside the installed one (design/store-screenshots/run.py).
             if (providers.gradleProperty("storeScreenshots").isPresent) {
@@ -63,6 +69,17 @@ android {
             }
         }
         release {
+            // The engine is native code, about 90 MB for each kind of processor:
+            // only the ones phones have. Google Play hands each device its own
+            // part, so its bundle also carries the one for Chromebooks.
+            ndk {
+                abiFilters += providers.gradleProperty("abi").orNull?.split(',')
+                    ?: listOfNotNull(
+                        "arm64-v8a",
+                        "armeabi-v7a",
+                        "x86_64".takeUnless { providers.gradleProperty("packedEngine").isPresent },
+                    )
+            }
             // AGP 9.3+: R8 shrinking, optimization, and obfuscation, plus
             // resource shrinking. Default Android keep rules are included.
             // Play requires each DEX score at or above 25% once DEX exceeds 10 MB.
@@ -83,6 +100,10 @@ android {
         buildConfig = true
     }
     packaging {
+        // The APK on GitHub is one file for every phone, and the engine makes up
+        // most of it: packed, it is less than half the download. Google Play
+        // packs its downloads itself and starts the app without unpacking.
+        jniLibs.useLegacyPackaging = providers.gradleProperty("packedEngine").isPresent
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
@@ -161,8 +182,8 @@ dependencies {
     implementation("androidx.biometric:biometric:1.1.0")
     implementation("com.google.android.play:review-ktx:2.0.2")
     implementation("com.caverock:androidsvg-aar:1.4")
-    // Adds the cookie banner script before a page's own scripts run.
-    implementation("androidx.webkit:webkit:1.18.0")
+    // The browser engine: Firefox's Gecko, shipped in the app.
+    implementation("org.mozilla.geckoview:geckoview:162.0.20261218144139")
     // The page's pull-to-refresh indicator.
     implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
     // The home-screen widgets.
@@ -171,10 +192,6 @@ dependencies {
     // WorkDatabase_Impl's constructor under R8 full mode: the release build
     // crashed at launch (2.1). A current WorkManager brings a current Room.
     implementation("androidx.work:work-runtime-ktx:2.11.2")
-    // On-device page translation: page text never leaves the phone, no key.
-    implementation("com.google.mlkit:translate:17.0.3")
-    // The page's language id; unbundled, so the model is not in the APK.
-    implementation("com.google.android.gms:play-services-mlkit-language-id:17.0.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20260814")

@@ -90,7 +90,7 @@ BUILD_TOOLS="$(find "$SDK/build-tools" -mindepth 1 -maxdepth 1 -type d 2>/dev/nu
 export ANDROID_HOME="$SDK"
 
 print -- "Building $VERSION from $TAG …"
-(cd "$ANDROID" && ./gradlew :app:assembleRelease)
+(cd "$ANDROID" && ./gradlew :app:assembleRelease -PpackedEngine)
 
 APK="$APK_OUT/app-release.apk"
 [[ -f "$APK" ]] || APK="$(find "$APK_OUT" -maxdepth 1 -name '*.apk' | head -1)"
