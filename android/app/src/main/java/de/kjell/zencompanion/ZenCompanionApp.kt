@@ -2,6 +2,8 @@ package de.kjell.zencompanion
 
 import android.app.Application
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import de.kjell.zencompanion.data.AccountStore
 import de.kjell.zencompanion.data.AppContextHolder
 import de.kjell.zencompanion.data.BrowserDownloadHistory
@@ -35,8 +37,9 @@ class ZenCompanionApp : Application() {
         ContentBlocking.start(this)
         SitePermissions.start(this)
         SiteTranslationRulesStore.start(this)
+        // Also told while the history is still being read, off the main thread.
+        BrowserHistory.onForget = { sites -> Handler(Looper.getMainLooper()).post { Engine.rememberSites(this, sites) } }
         BrowserHistory.start(this)
-        BrowserHistory.onForget = { Engine.rememberSites(this, it) }
         ClosedPages.start(this)
         BrowserDownloadHistory.start(this)
         BrowserDownloadCentre.init(this)
