@@ -39,6 +39,8 @@ import de.kjell.zencompanion.ui.LoginCompleter
 import de.kjell.zencompanion.ui.PreferencesRepository
 import de.kjell.zencompanion.ui.PreferencesState
 import androidx.lifecycle.viewModelScope
+import de.kjell.zencompanion.sync.DesktopBrowser
+import de.kjell.zencompanion.sync.DesktopSync
 import de.kjell.zencompanion.ui.screens.FxAWebLogin
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -109,7 +111,7 @@ class AppViewModelTests {
         browser: FakeBrowserRepository = FakeBrowserRepository(),
         preferences: PreferencesRepository = FakePreferencesRepository(),
         activity: ActivityRepository = FakeActivityRepository(),
-        revokeSession: suspend (String) -> Unit = {},
+        endSignIn: (AccountStore.AccountSnapshot) -> suspend () -> Unit = { {} },
         now: () -> Long = { 0L },
         sendTabProvider: SendTabProvider = NoopSendTabProvider(),
     ) = AppViewModel(
@@ -118,7 +120,7 @@ class AppViewModelTests {
         browser,
         preferences,
         activity,
-        revokeSession = revokeSession,
+        endSignIn = endSignIn,
         now = now,
         sendTabProvider = sendTabProvider,
     ).also { createdViewModels += it }
@@ -226,6 +228,24 @@ class AppViewModelTests {
         assertFalse(AccountStore.isSignedIn(context))
     }
 
+    /** Switching browsers: the new account takes over, and nothing hears of a sign-out. */
+    @Test
+    fun completeSignInReplacesAnotherAccount() = runTest(mainDispatcherRule.testDispatcher) {
+        val vm = newViewModel()
+        vm.completeSignIn(
+            AccountStore.AccountSnapshot("", "old", "", "", browser = DesktopBrowser.ARDIA, ardiaEntropyHex = "00".repeat(32)),
+        )
+        advanceUntilIdle()
+        assertEquals("old", vm.session.value?.uid)
+
+        vm.completeSignIn(snapshot())
+        advanceUntilIdle()
+
+        assertEquals(snapshot().uid, vm.session.value?.uid)
+        assertEquals(DesktopBrowser.ZEN, AccountStore.load(context)?.browser)
+        assertEquals(snapshot().uid, AccountStore.load(context)?.uid)
+    }
+
     /**
      * The mini-browser belongs to the phone, not to the account: signing out
      * keeps its open pages (kept ones included) and its history.
@@ -264,15 +284,14 @@ class AppViewModelTests {
      * (which then clears it) or fails its post-network account check.
      */
     /**
-     * A demo account never wrote Send Tab state, and an unscoped reset queued
-     * by its sign-out could wipe a real account that registers right after.
+     * A demo account has nothing with a desktop browser that could end.
      */
     @Test
     fun demoSignOutDoesNotResetSendTab() = runTest(mainDispatcherRule.testDispatcher) {
         AccountStore.save(context, snapshot(isDemo = true))
         val provider = FakeSignOutSendTabProvider(context)
         provider.stored = "a real account's state"
-        val vm = newViewModel(sendTabProvider = provider)
+        val vm = newViewModel(sendTabProvider = provider, endSignIn = { { provider.reset(sendTabSessionHash(it.sessionTokenHex)) } })
 
         vm.signOut()
         advanceUntilIdle()
@@ -284,12 +303,20 @@ class AppViewModelTests {
         assertEquals("a real account's state", provider.stored)
     }
 
+    /** What the menus offer and what the browser's sync can do are one answer. */
+    @Test
+    fun everyBrowserThatSendsTabsHasAWayTo() {
+        for (browser in DesktopBrowser.entries) {
+            assertEquals(browser.displayName, browser.sendsTabs, DesktopSync.provider(context, browser).sendTab != null)
+        }
+    }
+
     @Test
     fun signOutClearsTheAccountBeforeSendTabReset() = runTest(mainDispatcherRule.testDispatcher) {
         AccountStore.save(context, snapshot())
         val provider = FakeSignOutSendTabProvider(context)
         provider.stored = "state-from-an-earlier-poll"
-        val vm = newViewModel(sendTabProvider = provider)
+        val vm = newViewModel(sendTabProvider = provider, endSignIn = { { provider.reset(sendTabSessionHash(it.sessionTokenHex)) } })
         val gate = CompletableDeferred<Unit>()
         provider.registrationGate = gate
 
@@ -304,7 +331,7 @@ class AppViewModelTests {
         provider.resetRan.await()
 
         assertFalse("reset ran with the account still signed in", provider.sawAccountAtReset)
-        assertEquals("the departing session was captured for the reset", sendTabSessionHash("aa"), provider.resetSession)
+        assertEquals("the departing account was captured", sendTabSessionHash("aa"), provider.resetSession)
         assertTrue(provider.order.contains("reset"))
         assertTrue(provider.order.contains("register.dropped"))
         assertFalse("a late response must not write", "register.commit" in provider.order)
@@ -1228,10 +1255,6 @@ private class FakePreferencesRepository : PreferencesRepository {
 
     override fun setLaunchDestination(destination: LaunchDestination) {
         state = state.copy(launchDestination = destination)
-    }
-
-    override fun setSpacesFullScreen(enabled: Boolean) {
-        state = state.copy(spacesFullScreen = enabled)
     }
 
     override fun setPeekSpaceTabs(enabled: Boolean) {

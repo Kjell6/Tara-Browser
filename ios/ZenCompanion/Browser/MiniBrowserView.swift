@@ -1352,12 +1352,10 @@ struct MiniBrowserView: View {
                 Text(pages.tabs.contains(where: \.staysOpen) ? "kept.close_all_message_kept_open" : "kept.close_all_message")
             }
             .sheet(item: $sendTabTarget) { target in
-                SendToDeviceSheet(
-                    provider: SendTabProviders.current(),
-                    url: target.url,
-                    title: target.title
-                ) {
-                    sendTabTarget = nil
+                if let provider = SendTabProviders.current() {
+                    SendToDeviceSheet(provider: provider, url: target.url, title: target.title) {
+                        sendTabTarget = nil
+                    }
                 }
             }
             .onChange(of: pageSwipe) { _, offset in

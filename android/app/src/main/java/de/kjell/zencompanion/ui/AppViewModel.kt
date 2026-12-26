@@ -29,12 +29,13 @@ import de.kjell.zencompanion.data.TabSortOrder
 import de.kjell.zencompanion.data.SnapshotCache
 import de.kjell.zencompanion.data.SpacesSyncCacheOps
 import de.kjell.zencompanion.favicon.FaviconLoader
+import de.kjell.zencompanion.sync.DesktopBrowser
+import de.kjell.zencompanion.sync.DesktopSync
 import de.kjell.zencompanion.sync.FxAClient
 import de.kjell.zencompanion.sync.FxACrypto
 import de.kjell.zencompanion.sync.BookmarksSyncService
 import de.kjell.zencompanion.sync.SendTabProvider
 import de.kjell.zencompanion.sync.SendTabProviders
-import de.kjell.zencompanion.sync.sendTabSessionHash
 import de.kjell.zencompanion.sync.SpacesSyncService
 import de.kjell.zencompanion.sync.SyncError
 import de.kjell.zencompanion.sync.SyncedActivityService
@@ -124,7 +125,7 @@ internal class FxaLoginCompleter : LoginCompleter {
 /**
  * Sync/browser data owner for the app shell: spaces refresh, tab writes,
  * the cached snapshot and the persisted "last space" id. UI code never talks
- * to [SpacesSyncService] directly.
+ * to the sync services directly.
  */
 interface BrowserRepository {
     val cachedSnapshot: ZenSpaces.ZenSnapshot?
@@ -143,11 +144,19 @@ interface BrowserRepository {
     suspend fun moveTab(id: String, spaceId: String, folderId: String?)
     suspend fun pinTab(id: String, spaceId: String)
     fun isDemo(): Boolean
+
+    /** The browser the account syncs with. */
+    fun browser(): DesktopBrowser = DesktopBrowser.ZEN
+
     /** Global pinned/normal choice for newly saved tabs. */
     fun saveKind(): SaveKind
 }
 
 internal class AndroidBrowserRepository(private val context: Context) : BrowserRepository {
+    private val sync get() = DesktopSync.current(context)
+
+    override fun browser(): DesktopBrowser = DesktopSync.browser(context)
+
     override val cachedSnapshot: ZenSpaces.ZenSnapshot?
         get() = SnapshotCache.cachedSnapshotShared
 
@@ -155,7 +164,7 @@ internal class AndroidBrowserRepository(private val context: Context) : BrowserR
 
     override fun setLastSpaceId(id: String?) = SnapshotCache.setLastSpaceId(context, id)
 
-    override suspend fun refresh(): ZenSpaces.ZenSnapshot = SpacesSyncService.refresh(context)
+    override suspend fun refresh(): ZenSpaces.ZenSnapshot = sync.refresh()
 
     override suspend fun addTab(
         url: String,
@@ -165,23 +174,23 @@ internal class AndroidBrowserRepository(private val context: Context) : BrowserR
         kind: SaveKind,
     ): SpacesSyncService.AddTabOutcome =
         withContext(Dispatchers.IO) {
-            SpacesSyncService.addTab(context, url, title, spaceId, folderId, kind)
+            sync.addTab(url, title, spaceId, folderId, kind)
         }
 
     override suspend fun deleteTab(id: String) = withContext(Dispatchers.IO) {
-        SpacesSyncService.deleteTab(context, id)
+        sync.deleteTab(id)
     }
 
     override suspend fun renameTab(id: String, label: String) = withContext(Dispatchers.IO) {
-        SpacesSyncService.renameTab(context, id, label)
+        sync.renameTab(id, label)
     }
 
     override suspend fun moveTab(id: String, spaceId: String, folderId: String?) = withContext(Dispatchers.IO) {
-        SpacesSyncService.moveTab(context, id, spaceId, folderId)
+        sync.moveTab(id, spaceId, folderId)
     }
 
     override suspend fun pinTab(id: String, spaceId: String) = withContext(Dispatchers.IO) {
-        SpacesSyncService.pinTab(context, id, spaceId)
+        sync.pinTab(id, spaceId)
     }
 
     override fun isDemo(): Boolean = AccountStore.isDemo(context)
@@ -208,8 +217,6 @@ data class PreferencesState(
     val bookmarksZenToolbarOnly: Boolean = false,
     /** What a cold start opens: the tab switcher (default), search, last tab or spaces. */
     val launchDestination: LaunchDestination = LaunchDestination.TABS,
-    /** The spaces open over the whole width, with a handle at the start edge to go back. */
-    val spacesFullScreen: Boolean = false,
     /** A tab tapped in a space floats over the spaces as a preview card. */
     val peekSpaceTabs: Boolean = false,
     /** How long an open page stays once it was last used. */
@@ -247,7 +254,6 @@ interface PreferencesRepository {
     fun setBookmarkSourceEnabled(source: BookmarksSource, enabled: Boolean)
     fun setBookmarksZenToolbarOnly(enabled: Boolean)
     fun setLaunchDestination(destination: LaunchDestination)
-    fun setSpacesFullScreen(enabled: Boolean)
     fun setPeekSpaceTabs(enabled: Boolean)
     fun setKeptPageLifetime(lifetime: KeptPageLifetime)
     fun setForceDark(enabled: Boolean)
@@ -281,7 +287,6 @@ internal class AndroidPreferencesRepository(private val context: Context) : Pref
         bookmarksZenEnabled = BrowserSettings.getBookmarkSourceSwitches(context).zenEnabled,
         bookmarksZenToolbarOnly = BrowserSettings.getBookmarksZenToolbarOnly(context),
         launchDestination = BrowserSettings.getLaunchDestination(context),
-        spacesFullScreen = BrowserSettings.getSpacesFullScreen(context),
         peekSpaceTabs = BrowserSettings.getPeekSpaceTabs(context),
         keptPageLifetime = BrowserSettings.getKeptPageLifetime(context),
         forceDark = BrowserSettings.getForceDark(context),
@@ -316,9 +321,6 @@ internal class AndroidPreferencesRepository(private val context: Context) : Pref
 
     override fun setLaunchDestination(destination: LaunchDestination) =
         BrowserSettings.setLaunchDestination(context, destination)
-
-    override fun setSpacesFullScreen(enabled: Boolean) =
-        BrowserSettings.setSpacesFullScreen(context, enabled)
 
     override fun setPeekSpaceTabs(enabled: Boolean) =
         BrowserSettings.setPeekSpaceTabs(context, enabled)
@@ -399,7 +401,7 @@ interface ActivityRepository {
 }
 
 internal class AndroidActivityRepository(private val context: Context) : ActivityRepository {
-    override suspend fun load(): SyncedActivityService.Activity = SyncedActivityService.load(context)
+    override suspend fun load(): SyncedActivityService.Activity = DesktopSync.current(context).activity()
 }
 
 /** Loading state of the synced-activity sheet. */
@@ -418,9 +420,9 @@ class AppViewModel(
     internal val browserRepository: BrowserRepository = AndroidBrowserRepository(appContext),
     private val preferencesRepository: PreferencesRepository = AndroidPreferencesRepository(appContext),
     private val activityRepository: ActivityRepository = AndroidActivityRepository(appContext),
-    /** Ends the FxA session on the server at sign-out; replaceable in tests. */
-    private val revokeSession: suspend (String) -> Unit = { token ->
-        FxAClient(transport = AccountStore.authTransport).destroySession(token)
+    /** Ends the sign-in with its desktop browser at sign-out; replaceable in tests. */
+    private val endSignIn: (AccountStore.AccountSnapshot) -> suspend () -> Unit = {
+        DesktopSync.provider(appContext, it.browser).end(it)
     },
     /** Wall clock for the repeated review prompt; replaceable in tests. */
     private val now: () -> Long = System::currentTimeMillis,
@@ -565,9 +567,22 @@ class AppViewModel(
      * Persists the session before entering the signed-in state. A storage
      * failure throws [SyncError.StorageUnavailable] so a real sign-in never
      * leaves a phantom in-memory session.
+     *
+     * The app holds one account: another one still signed in makes way first.
      */
     fun completeSignIn(snapshot: AccountStore.AccountSnapshot) {
-        AccountStore.save(appContext, snapshot)
+        val replaces = _session.value?.let { it.uid != snapshot.uid } == true
+        if (replaces) {
+            // Without the sign-out event: another account takes over at once.
+            endAccount()
+            _session.value = null
+        }
+        try {
+            AccountStore.save(appContext, snapshot)
+        } catch (e: SyncError.StorageUnavailable) {
+            if (replaces) AppEvents.emitSignedOut()
+            throw e
+        }
         SnapshotCache.invalidateMemory()
         _session.value = snapshot
         _sessionNotice.value = null
@@ -575,7 +590,7 @@ class AppViewModel(
         // An open bookmarks page must re-resolve its source: the account just
         // changed, so a stored "Zen" choice is live again.
         BookmarksSaving.notifyChanged()
-        // Best effort: publishing this device now means Zen lists it at once.
+        // Best effort: publishing this device now means the desktop lists it at once.
         if (!snapshot.isDemo) {
             viewModelScope.launch(Dispatchers.IO) {
                 runCatching { sendTabProvider.registerIfNeeded() }
@@ -628,6 +643,12 @@ class AppViewModel(
     }
 
     fun signOut() {
+        endAccount()
+        AppEvents.emitSignedOut()
+    }
+
+    /** Clears everything that belongs to the account. */
+    private fun endAccount() {
         // Arrivals already polled belong to the account that is leaving: bump
         // synchronously, before anything suspends, so the screen drops them.
         receivedTabsGeneration++
@@ -636,22 +657,17 @@ class AppViewModel(
         reloadJob?.cancel()
         activityJob?.cancel()
         sendTabJob?.cancel()
-        val account = AccountStore.load(appContext)?.takeUnless { it.isDemo }
-        // The session that is leaving, captured before the account goes: its
-        // reset must clear only this account's state, never a sign-in that
-        // lands while the reset is queued.
-        val departingSession = account?.let { sendTabSessionHash(it.sessionTokenHex) }
+        // The account that is leaving, read before it goes. A demo account
+        // never had anything with a desktop browser, so nothing ends there.
+        val departing = AccountStore.load(appContext)?.takeUnless { it.isDemo }
         // The account goes first: a registration that started before sign-out
-        // either finishes before `reset()` takes the service mutex (and reset
-        // clears its write) or fails its post-network account check.
+        // then fails its post-network account check instead of writing after
+        // the cleanup.
         AccountStore.clear(appContext)
-        // Send Tab's local state belongs to the account that is leaving. A
-        // demo account never had any, so its sign-out resets nothing: an
-        // unscoped reset could land after a real account registered.
-        if (departingSession != null) {
-            CoroutineScope(Dispatchers.IO).launch {
-                runCatching { sendTabProvider.reset(departingSession) }
-            }
+        if (departing != null) {
+            val finish = endSignIn(departing)
+            // Best effort, and not tied to this screen's lifetime.
+            CoroutineScope(Dispatchers.IO).launch { runCatching { finish() } }
         }
         SnapshotCache.deleteCachedSnapshot(appContext)
         SnapshotCache.invalidateMemory()
@@ -670,13 +686,6 @@ class AppViewModel(
         _activity.value = ActivityState()
         _launchPending.value = null
         _sessionNotice.value = null
-        if (account != null) {
-            // Best effort, and not tied to this screen's lifetime.
-            CoroutineScope(Dispatchers.IO).launch {
-                runCatching { revokeSession(account.sessionTokenHex) }
-            }
-        }
-        AppEvents.emitSignedOut()
     }
 
     /**
@@ -1103,11 +1112,6 @@ class AppViewModel(
     /** The What's New sheet came up: the review prompt waits for a later launch. */
     fun noteWhatsNewShown() {
         whatsNewShownThisLaunch = true
-    }
-
-    fun setSpacesFullScreen(enabled: Boolean) {
-        preferencesRepository.setSpacesFullScreen(enabled)
-        _preferences.value = _preferences.value.copy(spacesFullScreen = enabled)
     }
 
     fun setPeekSpaceTabs(enabled: Boolean) {

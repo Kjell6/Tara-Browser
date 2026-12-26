@@ -21,7 +21,8 @@ struct SpacesBrowserView: View {
     var incomingWidgetLink: WidgetLink? = nil
     var onConsumeWidgetLink: () -> Void = {}
     /// Starts the existing Mozilla sign-in flow from the signed-out card.
-    var onPresentSignIn: () -> Void = {}
+    /// Sets up Desktop Sync, with a browser chosen already or asking for one.
+    var onPresentSignIn: (DesktopBrowser) -> Void = { _ in }
     /// The sign-in help sheet under the card.
     var onPresentSignInHelp: () -> Void = {}
     /// The hidden demo unlock behind the card's app mark and title.
@@ -82,10 +83,6 @@ struct SpacesBrowserView: View {
     @State private var drawer: SpacesDrawer
     /// A widget's space that was not loaded yet when the tap arrived.
     @State private var pendingWidgetSpaceID: String?
-    /// "Show spaces full screen": the spaces take the whole width, without a
-    /// strip of the browser left at the leading edge. Live: toggling it in
-    /// Settings applies to the next layout.
-    @AppStorage(PreferenceKeys.spacesFullScreen) private var spacesFullScreen = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// How far along a peek card is. The card and its scrim share it, so they
     /// fade in and out as one; both are gone once the peek is.
@@ -122,7 +119,7 @@ struct SpacesBrowserView: View {
         onConsumeIncomingLink: @escaping (URL) -> Void = { _ in },
         incomingWidgetLink: WidgetLink? = nil,
         onConsumeWidgetLink: @escaping () -> Void = {},
-        onPresentSignIn: @escaping () -> Void = {},
+        onPresentSignIn: @escaping (DesktopBrowser) -> Void = { _ in },
         onPresentSignInHelp: @escaping () -> Void = {},
         onDemoTap: @escaping () -> Void = {},
         isCovered: Bool = false,
@@ -221,20 +218,11 @@ struct SpacesBrowserView: View {
                 let leading = safe.safeAreaInsets.leading
                 let trailing = safe.safeAreaInsets.trailing
                 let safeWidth = safe.size.width
-                // Full screen the card travels the window's whole width: the
-                // spaces take every point of it, so no edge of the browser may
-                // stay in view beside the leading inset.
-                let travel = DrawerMotion.travel(
-                    forWidth: safeWidth,
-                    fullScreen: spacesFullScreen,
-                    sideInsets: leading + trailing,
-                    trailingInset: trailing
-                )
+                let travel = DrawerMotion.travel(forWidth: safeWidth, trailingInset: trailing)
                 stage(
                     travel: travel,
                     inset: max(0, proxy.size.width - leading - travel),
-                    sideInsets: (leading, trailing),
-                    fullScreen: spacesFullScreen
+                    sideInsets: (leading, trailing)
                 )
                 .onChange(of: travel, initial: true) { _, travel in drawer.travel = travel }
             }
@@ -337,12 +325,12 @@ struct SpacesBrowserView: View {
     /// drawer's progress is read only inside the layer modifiers, so a swipe
     /// rebuilds neither the browser nor the spaces.
     private func stage(
-        travel: CGFloat, inset: CGFloat, sideInsets: (leading: CGFloat, trailing: CGFloat), fullScreen: Bool
+        travel: CGFloat, inset: CGFloat, sideInsets: (leading: CGFloat, trailing: CGFloat)
     ) -> some View {
         ZStack {
             // One background over the whole screen; the content keeps to the
             // part the browser card uncovers.
-            spacesScreen(inset: inset, showsBackHandle: fullScreen)
+            spacesScreen(inset: inset)
                 .safeAreaPadding(.leading, sideInsets.leading)
                 .safeAreaPadding(.trailing, sideInsets.trailing)
                 // On the first page a swipe to the right brings the browser
@@ -368,7 +356,7 @@ struct SpacesBrowserView: View {
                 // card stands, and its backdrop runs out to the card's edges.
                 .safeAreaPadding(.leading, splitFillsScreen ? 0 : sideInsets.leading)
                 .safeAreaPadding(.trailing, splitFillsScreen ? 0 : sideInsets.trailing)
-                .modifier(DrawerCardLayer(drawer: drawer, travel: travel, fullScreen: fullScreen))
+                .modifier(DrawerCardLayer(drawer: drawer, travel: travel))
         }
         // Never pinned to the width the geometry reader reported: a fixed
         // width feeds back up and the window's hosting root adopts it, so a
@@ -378,18 +366,14 @@ struct SpacesBrowserView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func spacesScreen(inset: CGFloat, showsBackHandle: Bool) -> some View {
+    private func spacesScreen(inset: CGFloat) -> some View {
         @Bindable var model = model
 
         return NavigationStack {
             ZStack {
                 SpaceBlendBackground(
                     spaces: model.snapshot.spaces,
-                    swipe: swipe,
-                    systemScheme: scheme,
-                    // TEST (dark-mode experiment): follow the system appearance
-                    // so Light and Dark Mode visibly differ. Revert by deleting.
-                    darkenDots: scheme == .dark
+                    swipe: swipe
                 )
                 .ignoresSafeArea()
 
@@ -397,7 +381,10 @@ struct SpacesBrowserView: View {
                     // The browser is the search and Settings has moved up to
                     // its overview, so the spaces open straight into content.
                     if !isSignedIn || model.snapshot.spaces.isEmpty {
-                        spacelessPager(scheme: effectiveScheme)
+                        // Reads the appearance itself: signed out, SwiftUI does
+                        // not update what is inside the geometry reader when it
+                        // changes, and the page stayed light in the dark.
+                        SchemeReader { spacelessPager(scheme: $0) }
                     } else {
                         if model.showSyncSetupHint {
                             SyncSetupHint(scheme: effectiveScheme) {
@@ -497,10 +484,13 @@ struct SpacesBrowserView: View {
                             .scrollTargetBehavior(PagerSnapBehavior(choice: pagerChoice))
                             // A new width builds a new pager. Paging keeps its
                             // offset in points, so after the width changes
-                            // (full-screen spaces on or off, rotating, iPhone
-                            // Duo, iPad windows) it rested between two spaces;
-                            // a fresh pager starts on the selected one.
-                            .id(width)
+                            // (rotating, iPhone Duo, iPad windows) it rested
+                            // between two spaces; a fresh pager starts on the
+                            // selected one.
+                            // So does a bookmark source going on or off: it
+                            // renumbers the bookmarks pages, and the lazy
+                            // stack kept showing a page under its old number.
+                            .id(PagerIdentity(width: width, bookmarkSources: model.bookmarkSources))
                             .coordinateSpace(name: SpacesPagerSpace.name)
                             // A scroll view draws on into the safe area beside
                             // it. iPhone Duo keeps its status bar and camera in
@@ -563,7 +553,7 @@ struct SpacesBrowserView: View {
                             // selected space. Put the selected space back
                             // in view, without animation, once the new width
                             // is laid out.
-                            .onChange(of: width) { _, _ in
+                            .onChange(of: PagerIdentity(width: width, bookmarkSources: model.bookmarkSources)) { _, _ in
                                 realignPager(pager)
                             }
                             // Reopening the drawer puts the reader back on the
@@ -648,14 +638,6 @@ struct SpacesBrowserView: View {
                     .padding(.leading, inset)
                 }
             }
-            // Full screen there is no strip of browser to tap or drag: the
-            // handle on the left edge brings it back instead. Inside the
-            // accessibility container, so VoiceOver reaches it.
-            .overlay(alignment: .leading) {
-                if showsBackHandle {
-                    DrawerBackHandle(drawer: drawer)
-                }
-            }
             .modifier(DrawerAccessibility(drawer: drawer, shownWhenOpen: true))
         }
         // Keyboard from the mini-browser sheet must not lift the space switcher.
@@ -685,7 +667,7 @@ struct SpacesBrowserView: View {
                     normalTabsCapability: model.snapshot.normalTabsCapability,
                     snapshot: model.snapshot,
                     onEssentialsColumnsChange: { model.setEssentialsColumns($0) },
-                    onSignIn: { onPresentSignIn() },
+                    onSignIn: { onPresentSignIn($0) },
                     onReplayOnboarding: { replayOnboardingAfterSettings = true },
                     onSignOutConfirmed: { signOutAfterSettings = $0 }
                 )
@@ -802,11 +784,11 @@ struct SpacesBrowserView: View {
     /// The browser is the drawer's card here, always up: the newest arrival
     /// becomes its page, brought back over the spaces.
     private func receiveSendTabs() async {
-        guard isSignedIn, !isDemo, !isCovered else { return }
+        guard isSignedIn, !isDemo, !isCovered, let provider = SendTabProviders.current() else { return }
         // The save capability follows the account before a page is opened, so
         // an arrival is kept the same way a tapped tab is.
         prepareOpenPages()
-        let opened = await SendTabInbox.shared.receive(pages: openPages, provider: SendTabProviders.current())
+        let opened = await SendTabInbox.shared.receive(pages: openPages, provider: provider)
         guard opened > 0, openPages.active != nil else { return }
         // A sheet would cover the page, like every other way into the browser.
         // What's New comes only once and stays: the page waits under it.
@@ -850,7 +832,9 @@ struct SpacesBrowserView: View {
 
     private func openTab(_ tab: ZenTab, in space: ZenSpace) {
         guard let url = URL(string: tab.url) else { return }
-        if model.openSpaceLinksExternally {
+        // While Tara Browser is the default browser the system would only hand
+        // the link back, and Settings does not offer the choice.
+        if model.openSpaceLinksExternally, !DefaultBrowser().isKnownDefault() {
             ExternalBrowser.open(url)
             return
         }
@@ -1086,7 +1070,7 @@ struct SpacesBrowserView: View {
                 .scrollDisabled(model.bookmarkSources.isEmpty)
                 // As in the spaces' pager: a new width builds a new pager, and
                 // the pages end at the safe area sideways.
-                .id(width)
+                .id(PagerIdentity(width: width, bookmarkSources: model.bookmarkSources))
                 .mask { Rectangle().padding(.vertical, -10_000) }
                 .scrollPosition(id: Binding(
                     get: { model.pagerPosition },
@@ -1098,7 +1082,9 @@ struct SpacesBrowserView: View {
                     turn: { turnPager(pager, toPage: $0) },
                     onTurning: { pagerIsTurning(toPage: $0) }
                 )
-                .onChange(of: width) { _, _ in realignPager(pager) }
+                .onChange(of: PagerIdentity(width: width, bookmarkSources: model.bookmarkSources)) { _, _ in
+                    realignPager(pager)
+                }
                 .onChange(of: drawer.isOpen) { _, open in
                     if open { realignPager(pager) }
                 }
@@ -1185,7 +1171,7 @@ struct SpacesBrowserView: View {
             VStack(spacing: 14) {
                 ProgressView()
                     .controlSize(.large)
-                Text("spaces.connecting")
+                Text(DesktopSyncText.connecting)
                     .zenFont(15, weight: .medium, design: .rounded)
                     .foregroundStyle(Palette.ink(scheme).opacity(0.6))
             }
@@ -1255,9 +1241,9 @@ struct SpacesBrowserView: View {
         }
     }
 
-    /// The prompt under the skeleton rows: one line of title, a short pill
-    /// button and the help link, centred and each narrower than the last, so
-    /// the three read as one quiet step down instead of three equal blocks.
+    /// The prompt under the skeleton rows: the title, a short pill
+    /// button and the help link, centred, so the three read as one quiet step
+    /// down instead of three equal blocks.
     /// The title keeps the hidden demo unlock.
     private func signInPrompt(scheme: ColorScheme) -> some View {
         VStack(spacing: 0) {
@@ -1278,18 +1264,8 @@ struct SpacesBrowserView: View {
                     .padding(.top, 6)
             }
 
-            Button { onPresentSignIn() } label: {
-                Text("signedout.sign_in")
-                    .zenFont(15, weight: .semibold, design: .rounded)
-                    .lineLimit(1)
-                    .padding(.horizontal, 22)
-                    .padding(.vertical, 11)
-                    .foregroundStyle(Palette.onInk(scheme))
-                    .modifier(DomedFill(shape: Capsule(), scheme: scheme, fill: Palette.ink(scheme)))
-                    .contentShape(Capsule())
-            }
-            .buttonStyle(LiquidPressButtonStyle())
-            .padding(.top, 16)
+            ConnectBrowserButton(size: .compact, scheme: scheme, onConnect: onPresentSignIn)
+                .padding(.top, 16)
 
             Button { onPresentSignInHelp() } label: {
                 Text("signin.help.link")
@@ -1301,19 +1277,20 @@ struct SpacesBrowserView: View {
             }
             .buttonStyle(PressedButtonStyle())
             .padding(.top, 4)
-
-            // The first screen names Zen, so it says up front that the app
-            // is not Zen's own.
-            Text("affiliation.disclaimer \(AppBrand.name)")
-                .zenFont(12, design: .rounded)
-                .foregroundStyle(Palette.ink(scheme).opacity(0.4))
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 6)
         }
         .multilineTextAlignment(.center)
         .padding(.horizontal, 20)
         .frame(maxWidth: .infinity)
     }
+}
+
+/// Hands its content the system's appearance and builds it again when that
+/// changes, whether or not the view around it is updated.
+private struct SchemeReader<Content: View>: View {
+    @ViewBuilder let content: (ColorScheme) -> Content
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View { content(scheme) }
 }
 
 // MARK: - Background that melts with the swipe
@@ -1324,8 +1301,11 @@ struct SpacesBrowserView: View {
 private struct SpaceBlendBackground: View {
     let spaces: [ZenSpace]
     let swipe: SpaceSwipeState
-    let systemScheme: ColorScheme
-    let darkenDots: Bool
+
+    @Environment(\.colorScheme) private var systemScheme
+    // TEST (dark-mode experiment): follow the system appearance
+    // so Light and Dark Mode visibly differ. Revert by deleting.
+    private var darkenDots: Bool { systemScheme == .dark }
 
     var body: some View {
         if swipe.position < 0, let first = spaces.first {
@@ -1639,4 +1619,10 @@ struct FolderBlock: View {
 /// edges. Phones are narrower than this, so nothing changes there.
 enum SpacesLayout {
     static let maxWidth: CGFloat = MiniBrowserChromeMetrics.maxWidth
+}
+
+/// What a spaces pager is built for; a change builds a new one.
+private struct PagerIdentity: Hashable {
+    let width: CGFloat
+    let bookmarkSources: [BookmarksSource]
 }

@@ -132,17 +132,17 @@ Reviewers cannot sign in with a Mozilla account that holds Zen data, so the app
 has a hidden sample-data mode. Checked on a fresh install on both platforms
 before 2.0:
 
-1. Go through the welcome screens; on "Do you use Zen on your computer?" tap
-   "I don't use Zen".
+1. Go through the welcome screens; on "Bring your tabs from your computer"
+   tap "Skip" at the top right.
 2. Open the spaces panel. iOS: open the tab overview, then tap the laptop
    icon at the bottom right. Android: the panel
    opens by itself after "Start browsing"; otherwise tap the handle on the
    right edge of the tab overview ("Show spaces").
-3. Tap the bold text **"Your Zen spaces appear here"** five times within two
-   seconds. Taps anywhere else do not count. Sample spaces appear under the
-   banner "Sample data — not connected to a Mozilla account".
-4. To leave: gear icon → Settings → Zen Sync → the red icon right of "Sample
-   data" (no text label) → "Exit sample data".
+3. Tap the bold text **"Spaces from your computer appear here"** five times within two
+   seconds. Taps anywhere else do not count. Sample spaces appear, and
+   Settings → Desktop Sync says "Sample data".
+4. To leave: gear icon → Settings → Desktop Sync → "Exit sample data" at the end
+   of the page.
 
 Before each store submission, check that `docs/app-review-notes.txt` (uploaded
 to App Review Information → Notes by `appstore_release.py submit`) and the Play

@@ -28,6 +28,18 @@ release APKs are `Tara-Browser-<version>.apk`, signed with the same key.
 - `ios/ZenCompanion.xcodeproj` is hand-maintained: `xcodegen` only when files or
   targets change.
 
+## Desktop browsers
+
+The app syncs with one desktop browser at a time, today Zen or Ardia, more may
+follow. Screens never talk to a browser's sync directly, only to
+`DesktopSyncProvider`. A new browser is a case in `DesktopBrowser` plus its own
+provider and setup page; the compiler then names every place that needs an
+answer. So no `if browser == ...` in a screen: add a property to
+`DesktopBrowser` or a text to `DesktopSyncText`, with every browser listed.
+A feature a browser may lack ("Send to Device") is such a property, and the
+screens hide it where the answer is no. Signing out and cleaning up belong to
+the provider (`end`, `clearLeftovers`), not to the app's sign-out code.
+
 ## Test label
 
 Every build for the maintainer's iPhone or emulator shows in the tab switcher

@@ -1064,7 +1064,8 @@ final class MiniBrowserModelTests: XCTestCase {
 
         XCTAssertEqual(
             model.pinNotice,
-            String(localized: "share.saved.fallback_pinned"),
+            // Worded for the browser this simulator happens to be connected with.
+            ZenCompanion.DesktopSyncText.savedPinnedInstead,
             "a normal-to-pinned fallback must surface a readable notice"
         )
     }

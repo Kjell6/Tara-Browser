@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Shown when sync works but the account has zero spaces — Zen Sync is not
-/// enabled on desktop yet. Actionable help instead of a generic error.
+/// Shown when sync works but there are zero spaces: the desktop is not
+/// syncing them yet. Actionable help instead of a generic error.
 struct ZeroSpacesHelp: View {
     let reloading: Bool
     let scheme: ColorScheme
@@ -18,7 +18,7 @@ struct ZeroSpacesHelp: View {
                 .zenFont(19, weight: .semibold, design: .rounded)
                 .foregroundStyle(Palette.ink(scheme))
 
-            Text("sync.zero.body")
+            Text(DesktopSyncText.nothingArrived)
                 .zenFont(15, design: .rounded)
                 .foregroundStyle(Palette.ink(scheme).opacity(0.7))
                 .multilineTextAlignment(.center)
@@ -26,15 +26,18 @@ struct ZeroSpacesHelp: View {
                 .padding(.horizontal, 40)
 
             VStack(spacing: 10) {
-                Button(action: onSetup) {
-                    Label(String(localized: "sync.setup.open"), systemImage: "arrow.triangle.2.circlepath")
-                        .zenFont(16, weight: .semibold, design: .rounded)
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 12)
-                        .foregroundStyle(Palette.onInk(scheme))
-                        .modifier(DomedFill(shape: Capsule(), scheme: scheme, fill: Palette.ink(scheme)))
+                // The steps are about the switches on the computer.
+                if DesktopSync.browser.needsSidebarSwitch {
+                    Button(action: onSetup) {
+                        Label(String(localized: "sync.setup.open"), systemImage: "arrow.triangle.2.circlepath")
+                            .zenFont(16, weight: .semibold, design: .rounded)
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 12)
+                            .foregroundStyle(Palette.onInk(scheme))
+                            .modifier(DomedFill(shape: Capsule(), scheme: scheme, fill: Palette.ink(scheme)))
+                    }
+                    .buttonStyle(LiquidPressButtonStyle())
                 }
-                .buttonStyle(LiquidPressButtonStyle())
 
                 if reloading {
                     ProgressView()

@@ -4,7 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Loads the golden contract fixtures from `shared/contract/fixtures/{crypto,wire,auth}/`
+ * Loads the golden contract fixtures from `shared/contract/fixtures/{crypto,wire,auth,bookmarks,ardia}/`
  * (on the test classpath via `android/app/build.gradle.kts`). Every load asserts the
  * top-level `contract == 1` and `id == basename`, so an out-of-sync fixture
  * fails loudly instead of silently testing the wrong vector.
@@ -12,6 +12,12 @@ import org.json.JSONObject
 internal object FixtureLoader {
     /** All fixture basenames; kept static so drift detection can enumerate them. */
     val allFixtureNames = listOf(
+        "ardia-edits",
+        "ardia-keys",
+        "ardia-positions",
+        "ardia-sync-1",
+        "ardia-sync-2",
+        "ardia-sync-3",
         "auth-errno-103",
         "bookmarks-decode-table",
         "bookmarks-tree",

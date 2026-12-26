@@ -1,6 +1,6 @@
 import Foundation
 
-/// Loads the golden JSON fixtures from `shared/contract/fixtures/{crypto,wire,auth}/`
+/// Loads the golden JSON fixtures from `shared/contract/fixtures/{crypto,wire,auth,bookmarks,ardia}/`
 /// (copied into this test bundle as resources by XcodeGen, see `project.yml`).
 ///
 /// The fixtures plus `shared/contract/SPEC.md` are the canonical
@@ -15,6 +15,12 @@ enum ContractFixtures {
     /// cannot enumerate bundle resources, so the list is the source of truth).
     /// Adding a fixture means adding its name here, in exactly one place.
     static let all: [String] = [
+        "ardia-edits",
+        "ardia-keys",
+        "ardia-positions",
+        "ardia-sync-1",
+        "ardia-sync-2",
+        "ardia-sync-3",
         "auth-errno-103",
         "bookmarks-decode-table",
         "bookmarks-tree",

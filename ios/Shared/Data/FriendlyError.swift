@@ -31,6 +31,14 @@ extension Error {
                 return String(localized: "error.network")
             }
         }
+        if let ardia = self as? ArdiaSyncError { return ardia.localizedDescription }
+        if let edit = self as? ArdiaEditError {
+            switch edit {
+            case .notFound, .changed: return String(localized: "ardia.error.not_found")
+            case .notMovable: return String(localized: "ardia.error.not_movable")
+            case .openTabHasNoName: return String(localized: "ardia.error.open_tab_has_no_name")
+            }
+        }
         return String(localized: "error.generic")
     }
 

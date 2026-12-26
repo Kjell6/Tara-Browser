@@ -81,11 +81,13 @@ struct TabRow: View {
                 Label(String(localized: "tabs.pin"), systemImage: "pin")
             }
         }
-        Button {
-            renameDraft = renameSeed
-            showingRename = true
-        } label: {
-            Label(String(localized: "tabs.rename"), systemImage: "pencil")
+        if !isNormalTab || DesktopSync.browser.renamesNormalTabs {
+            Button {
+                renameDraft = renameSeed
+                showingRename = true
+            } label: {
+                Label(String(localized: "tabs.rename"), systemImage: "pencil")
+            }
         }
         if let moveSpace, offersMove(in: moveSpace) {
             Menu {

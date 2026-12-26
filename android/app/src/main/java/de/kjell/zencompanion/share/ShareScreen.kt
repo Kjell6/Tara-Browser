@@ -76,6 +76,8 @@ import de.kjell.zencompanion.data.BookmarksSource
 import de.kjell.zencompanion.data.SaveKind
 import de.kjell.zencompanion.data.SavedPage
 import de.kjell.zencompanion.sync.BookmarkNode
+import de.kjell.zencompanion.ui.DesktopSyncText
+import de.kjell.zencompanion.ui.LocalDesktopBrowser
 import de.kjell.zencompanion.ui.bookmarks.BookmarkDestinationNames
 import de.kjell.zencompanion.ui.components.BookmarkFolderPicker
 import de.kjell.zencompanion.ui.components.BookmarkSourceSwitcher
@@ -300,7 +302,7 @@ fun ShareScreen(
                             StatusView(
                                 title = stringResource(R.string.share_saved_title),
                                 detail = if (savedAsPinnedFallback) {
-                                    stringResource(R.string.save_fallback_normal_off)
+                                    stringResource(DesktopSyncText.savedPinnedInstead(LocalDesktopBrowser.current))
                                 } else {
                                     stringResource(R.string.share_saved_detail, savedName)
                                 },

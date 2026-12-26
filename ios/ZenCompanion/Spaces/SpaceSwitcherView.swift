@@ -61,9 +61,10 @@ struct SpaceSwitcher: View {
     /// as `itemSize`.
     private var rowHeight: CGFloat { 38 }
 
-    /// The bookmark glyph for the app's own page, a plain ring for Zen's.
+    /// The bookmark glyph for the app's own page, the connected browser's
+    /// symbol for the synced one.
     private func bookmarkGlyph(for source: BookmarksSource) -> some View {
-        Image(systemName: BookmarkSourceIcon.symbol(source))
+        BookmarkSourceIcon.symbol(source)
             .font(.system(size: iconSize * 0.82, weight: .semibold))
     }
 

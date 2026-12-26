@@ -94,6 +94,19 @@ class SearchEssentialsTests {
     }
 
     @Test
+    fun noDefaultContainerWhenEverySpaceHasItsOwn() {
+        val spaces = listOf(space("Work", "work"), space("Home", "home"))
+        val snapshot = ZenSpaces.ZenSnapshot(spaces, mapOf("home" to listOf(tab("x"))), 0L, true)
+        assertEquals(listOf("work", "home"), SearchEssentialsStore.containers(snapshot).map { it.key })
+        assertEquals("work", SearchEssentialsState().resolvedContainer(snapshot))
+        val home = SearchEssentialsState(zenContainer = "home")
+        assertEquals(listOf("https://x.example"), home.tiles(snapshot, true).map { it.url })
+
+        val withDefault = ZenSpaces.ZenSnapshot(spaces, mapOf("default" to listOf(tab("y"))), 0L, true)
+        assertEquals(listOf("default", "work", "home"), SearchEssentialsStore.containers(withDefault).map { it.key })
+    }
+
+    @Test
     fun aPageMatchesAcrossSchemeWwwSlashAndFragment() {
         val state = SearchEssentialsState(custom = listOf(CustomEssential(url = "https://www.example.com/", title = "")))
         assertTrue(state.containsCustom("http://example.com#top"))

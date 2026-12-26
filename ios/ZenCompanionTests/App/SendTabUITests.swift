@@ -60,6 +60,17 @@ final class SendTabUITests: XCTestCase {
         XCTAssertFalse(SendToDeviceMenu.isVisible(signedIn: true, isPrivate: false, url: nil))
     }
 
+    /// What the menus offer and what the browser's sync can do are one answer.
+    func testEveryBrowserThatSendsTabsHasAWayTo() {
+        for browser in ZenCompanion.DesktopBrowser.allCases {
+            XCTAssertEqual(ZenCompanion.DesktopSync.provider(for: browser).sendTab != nil, browser.sendsTabs, browser.name)
+            XCTAssertEqual(
+                SendToDeviceMenu.isVisible(signedIn: true, isPrivate: false, url: url, browser: browser),
+                browser.sendsTabs
+            )
+        }
+    }
+
     // MARK: - Hint
 
     func testHintNamesTheOneSender() {

@@ -2,6 +2,7 @@ package de.kjell.zencompanion.ui.sendtab
 
 import androidx.annotation.StringRes
 import de.kjell.zencompanion.R
+import de.kjell.zencompanion.sync.DesktopBrowser
 import de.kjell.zencompanion.sync.SendTabDevice
 import de.kjell.zencompanion.sync.SendTabException
 import de.kjell.zencompanion.sync.SendTabProvider
@@ -17,11 +18,12 @@ import kotlinx.coroutines.launch
 
 /**
  * Whether the page menu offers "Send to Device": only for a signed-in account
- * (demo included), on an http(s) page, and never in private browsing.
+ * (demo included) with a browser that takes pages, on an http(s) page, and
+ * never in private browsing.
  */
 object SendToDeviceMenu {
-    fun isVisible(signedIn: Boolean, isPrivate: Boolean, url: String?): Boolean =
-        signedIn && !isPrivate && isWebAddress(url)
+    fun isVisible(signedIn: Boolean, isPrivate: Boolean, url: String?, browser: DesktopBrowser?): Boolean =
+        signedIn && browser?.sendsTabs == true && !isPrivate && isWebAddress(url)
 
     fun isWebAddress(url: String?): Boolean {
         if (url.isNullOrBlank()) return false

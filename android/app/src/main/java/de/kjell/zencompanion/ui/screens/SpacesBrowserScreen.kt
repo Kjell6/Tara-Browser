@@ -1,5 +1,7 @@
 package de.kjell.zencompanion.ui.screens
 
+import de.kjell.zencompanion.sync.DesktopBrowser
+import de.kjell.zencompanion.ui.LocalDesktopBrowser
 import de.kjell.zencompanion.ui.theme.ZenLayout
 import androidx.compose.foundation.layout.widthIn
 import androidx.annotation.StringRes
@@ -82,7 +84,7 @@ fun SpacesBrowserScreen(
     state: BrowserState,
     essentialsColumns: EssentialsColumns,
     @StringRes sessionNotice: Int? = null,
-    onSignIn: () -> Unit = {},
+    onSignIn: (DesktopBrowser) -> Unit = {},
     onOpenSignInHelp: () -> Unit = {},
     onEnterDemo: () -> Unit = {},
     onSelectSpace: (Int) -> Unit,
@@ -106,6 +108,7 @@ fun SpacesBrowserScreen(
     // The bookmarks page has no theme of its own: it keeps the app's neutral
     // ground and system dark mode, so it blends into the first space's swipe.
     val currentTheme = if (state.showingBookmarks && bookmarkSources.isNotEmpty()) null else spaces.getOrNull(state.selectedIndex)?.theme
+    val needsSidebarSwitch = (LocalDesktopBrowser.current ?: DesktopBrowser.ZEN).needsSidebarSwitch
     var showSyncSetup by remember { mutableStateOf(false) }
     val systemDark = isSystemInDarkTheme()
     val isDark = currentTheme?.isDarkTheme ?: systemDark
@@ -200,7 +203,7 @@ fun SpacesBrowserScreen(
                                     if (state.zeroSpaces) {
                                         ZeroSpacesHelp(
                                             loading = state.loading,
-                                            onSetup = { showSyncSetup = true },
+                                            onSetup = { showSyncSetup = true }.takeIf { needsSidebarSwitch },
                                             onRetry = onRefresh,
                                         )
                                     } else {
@@ -220,7 +223,7 @@ fun SpacesBrowserScreen(
                     pager(Modifier.weight(1f))
                 } else {
                     androidx.compose.animation.AnimatedVisibility(
-                        visible = state.showSyncSetupHint,
+                        visible = needsSidebarSwitch && state.showSyncSetupHint,
                         enter = fadeIn(),
                         exit = fadeOut(),
                     ) {

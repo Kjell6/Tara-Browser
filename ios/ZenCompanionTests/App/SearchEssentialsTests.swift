@@ -84,6 +84,29 @@ final class SearchEssentialsTests: XCTestCase {
         XCTAssertEqual(store.resolvedContainer(in: snapshot), "default")
     }
 
+    func testNoDefaultContainerWhenEverySpaceHasItsOwn() {
+        let spaces = [space("Work", containerGuid: "work"), space("Home", containerGuid: "home")]
+        let snapshot = ZenCompanion.ZenSnapshot(
+            spaces: spaces,
+            essentials: ["home": [tab("x")]],
+            separateEssentialsPref: true,
+            fetchedAt: .distantPast
+        )
+        let store = SearchEssentialsStore(preferences: FakePreferences())
+        XCTAssertEqual(SearchEssentialsStore.containers(in: snapshot).map(\.key), ["work", "home"])
+        XCTAssertEqual(store.resolvedContainer(in: snapshot), "work")
+        store.zenContainer = "home"
+        XCTAssertEqual(ids(store.tiles(snapshot: snapshot, signedIn: true)), ["https://x.example"])
+
+        let withDefault = ZenCompanion.ZenSnapshot(
+            spaces: spaces,
+            essentials: ["default": [tab("y")]],
+            separateEssentialsPref: true,
+            fetchedAt: .distantPast
+        )
+        XCTAssertEqual(SearchEssentialsStore.containers(in: withDefault).map(\.key), ["default", "work", "home"])
+    }
+
     // MARK: Custom set
 
     func testAddingIgnoresDuplicatesAndNonWebAddresses() {

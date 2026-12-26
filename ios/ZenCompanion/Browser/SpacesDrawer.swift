@@ -31,24 +31,15 @@ enum DrawerMotion {
     /// when the finger lifts, even short of `commitFraction`.
     static let overswipeDistance: CGFloat = 60
 
-    /// How far the browser moves aside on a screen this wide. Full screen the
-    /// spaces take the whole width, with no share of it and no cap, so no
-    /// strip of the browser stays at the leading edge.
+    /// How far the browser moves aside on a screen this wide.
     ///
-    /// `width` is the safe area's width. `sideInsets` are its leading and
-    /// trailing insets together: in landscape the sensor housing keeps them
-    /// on both sides. The card is the whole window, insets included, so full
-    /// screen it travels that much further, or its edge stays in view.
-    /// `trailingInset` is the part of the card past the safe area on the
-    /// trailing side: the card travels that much further to leave the same
-    /// strip of browser as it would inside the safe area.
-    static func travel(
-        forWidth width: CGFloat, fullScreen: Bool = false, sideInsets: CGFloat = 0,
-        trailingInset: CGFloat = 0
-    ) -> CGFloat {
+    /// `width` is the safe area's width. `trailingInset` is the part of the
+    /// card past the safe area on the trailing side: the card travels that
+    /// much further to leave the same strip of browser as it would inside the
+    /// safe area.
+    static func travel(forWidth width: CGFloat, trailingInset: CGFloat = 0) -> CGFloat {
         guard width > 0 else { return 0 }
-        guard fullScreen else { return min(width * widthShare, maxTravel) + max(0, trailingInset) }
-        return width + max(0, sideInsets)
+        return min(width * widthShare, maxTravel) + max(0, trailingInset)
     }
 
     /// Where the drawer stands with the finger this far from where it rested.
@@ -368,9 +359,6 @@ struct DrawerCardShadow: View {
 struct DrawerCardLayer: ViewModifier {
     let drawer: SpacesDrawer
     let travel: CGFloat
-    /// The spaces take the whole width: no strip of the browser stays, and
-    /// the left edge handle brings it back instead.
-    var fullScreen = false
 
     func body(content: Content) -> some View {
         let progress = drawer.progress
@@ -384,7 +372,7 @@ struct DrawerCardLayer: ViewModifier {
                     .allowsHitTesting(false)
             }
             .overlay {
-                if drawer.isOpen, !fullScreen {
+                if drawer.isOpen {
                     DrawerReturnStrip(drawer: drawer)
                 }
             }
@@ -452,55 +440,6 @@ struct DrawerGrip: View {
             .accessibilityLabel(Text("Show spaces"))
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { drawer.open() }
-    }
-}
-
-/// The grip on the left edge of spaces opened full screen: the mirrored
-/// twin of `DrawerGrip`. Tap it, or drag it to the right, and the browser
-/// comes back.
-struct DrawerBackHandle: View {
-    let drawer: SpacesDrawer
-    @GestureState private var dragging = false
-
-    var body: some View {
-        // The progress is read here, in this small view, so the slide
-        // rebuilds the handle and not the spaces.
-        let shown = drawer.isOpen && drawer.progress > 0.999
-        Capsule()
-            .fill(Color.black.opacity(0.38))
-            .overlay(Capsule().strokeBorder(Color.white.opacity(0.7), lineWidth: 1))
-            .frame(width: 6, height: 56)
-            .shadow(color: .black.opacity(0.12), radius: 2)
-            .padding(.leading, 5)
-            // The same target as the grip, mirrored: the grip's size, no more.
-            .frame(width: 32, height: 120, alignment: .leading)
-            .contentShape(Rectangle())
-            .onTapGesture { drawer.close() }
-            .gesture(
-                DragGesture(minimumDistance: 4, coordinateSpace: .global)
-                    .updating($dragging) { _, dragging, _ in dragging = true }
-                    .onChanged { value in
-                        guard value.translation.width > 0 else { return }
-                        drawer.track(-value.translation.width)
-                    }
-                    .onEnded { value in
-                        // A drag that ends back to the left stays the pager's:
-                        // it never tried to close.
-                        guard value.translation.width > 0 else {
-                            if drawer.isTracking { drawer.endTracking(velocity: 0) }
-                            return
-                        }
-                        drawer.endTracking(velocity: -value.velocity.width)
-                    }
-            )
-            .modifier(DrawerDragCancellation(drawer: drawer, dragging: dragging))
-            .opacity(shown ? 1 : 0)
-            .allowsHitTesting(shown)
-            .accessibilityElement()
-            .accessibilityLabel(Text("Back to browser"))
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction { drawer.close() }
-            .accessibilityHidden(!shown)
     }
 }
 

@@ -65,7 +65,7 @@ struct HomeView: View {
                     choices: onboardingStart,
                     customEngines: AppServices.searchEngine.custom,
                     isSignedIn: model.account != nil,
-                    onSignIn: { model.presentSignIn() },
+                    onSignIn: { model.presentSignIn($0) },
                     onSignInHelp: { model.presentSignInHelp() }
                 ) { choices in
                     choices.save(
@@ -96,7 +96,7 @@ struct HomeView: View {
             onConsumeIncomingLink: { model.consumePendingOpenURL($0) },
             incomingWidgetLink: model.pendingWidgetLink,
             onConsumeWidgetLink: { model.consumePendingWidgetLink() },
-            onPresentSignIn: { model.presentSignIn() },
+            onPresentSignIn: { model.presentSignIn($0) },
             onPresentSignInHelp: { model.presentSignInHelp() },
             onDemoTap: { model.registerDemoTap() },
             isCovered: showsOnboarding,
@@ -148,11 +148,11 @@ struct HomeView: View {
         .onReceive(NotificationCenter.default.publisher(for: .zenCompanionSessionInvalidated)) { _ in
             model.sessionExpired()
         }
-        .sheet(isPresented: $model.showMozilla, onDismiss: {
+        .sheet(isPresented: $model.showDesktopSync, onDismiss: {
             // However the sheet closed: if a session got stored, show it now.
             model.reloadIfSignedOut()
         }) {
-            MozillaSignInView { snap in
+            DesktopSyncSheet(browser: model.desktopSyncBrowser) { snap in
                 model.completeSignIn(snap)
             }
             .presentationBackground(Palette.sheet(scheme))
@@ -171,19 +171,7 @@ private struct SignInHelpSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    helpBlock(bodyKey: "signin.help.why")
-                    helpBlock(titleKey: "signin.help.how_title", bodyKey: "signin.help.how")
-                    helpBlock(titleKey: "signin.help.hide_title", bodyKey: "signin.help.hide")
-                    Button {
-                        if let url = URL(string: "https://accounts.firefox.com") {
-                            ExternalBrowser.open(url)
-                        }
-                    } label: {
-                        Text("signin.help.open_mozilla")
-                            .zenFont(16, weight: .medium, design: .rounded)
-                    }
-                    .buttonStyle(PressedButtonStyle())
-                    .padding(.top, 4)
+                    ForEach(DesktopBrowser.allCases) { help(for: $0) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(24)
@@ -201,6 +189,28 @@ private struct SignInHelpSheet: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+    }
+
+    @ViewBuilder
+    private func help(for browser: DesktopBrowser) -> some View {
+        switch browser {
+        case .zen:
+            helpBlock(titleKey: "\(browser.name)", bodyKey: "signin.help.why")
+            helpBlock(titleKey: "signin.help.how_title", bodyKey: "signin.help.how")
+            helpBlock(titleKey: "signin.help.hide_title", bodyKey: "signin.help.hide")
+            Button {
+                if let url = URL(string: "https://accounts.firefox.com") {
+                    ExternalBrowser.open(url)
+                }
+            } label: {
+                Text("signin.help.open_mozilla")
+                    .zenFont(16, weight: .medium, design: .rounded)
+            }
+            .buttonStyle(PressedButtonStyle())
+            .padding(.top, 4)
+        case .ardia:
+            helpBlock(titleKey: "\(browser.name)", bodyKey: "signin.help.ardia")
+        }
     }
 
     private func helpBlock(titleKey: LocalizedStringKey? = nil, bodyKey: LocalizedStringKey) -> some View {

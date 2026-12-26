@@ -59,21 +59,24 @@ object SendTabProviders {
         }
     }
 
+    /** Zen's Send Tab: the one real service of this process. */
+    internal fun zen(context: Context): SendTabProvider = real(context)
+
     fun create(context: Context): SendTabProvider {
         val app = context.applicationContext
         return object : SendTabProvider {
-            private fun current(): SendTabProvider =
-                if (AccountStore.isDemo(app)) demo else real(app)
+            private fun current(): SendTabProvider? =
+                if (AccountStore.isDemo(app)) demo else DesktopSync.current(app).sendTab
 
-            override suspend fun registerIfNeeded() = current().registerIfNeeded()
-            override suspend fun devices(): List<SendTabDevice> = current().devices()
+            override suspend fun registerIfNeeded() = current()?.registerIfNeeded() ?: Unit
+            override suspend fun devices(): List<SendTabDevice> = current()?.devices().orEmpty()
             override suspend fun send(url: String, title: String, to: SendTabDevice) =
-                current().send(url, title, to)
-            override suspend fun receive() = current().receive()
+                current()?.send(url, title, to) ?: throw SendTabException.NoDevices
+            override suspend fun receive() = current()?.receive() ?: Unit
             override suspend fun drainInbox(sessionHash: String?): List<ReceivedTab> =
-                current().drainInbox(sessionHash)
-            override suspend fun currentSessionHash(): String? = current().currentSessionHash()
-            override suspend fun reset(sessionHash: String?) = current().reset(sessionHash)
+                current()?.drainInbox(sessionHash).orEmpty()
+            override suspend fun currentSessionHash(): String? = current()?.currentSessionHash()
+            override suspend fun reset(sessionHash: String?) = current()?.reset(sessionHash) ?: Unit
         }
     }
 }
