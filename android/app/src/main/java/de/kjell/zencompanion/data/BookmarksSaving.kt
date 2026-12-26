@@ -1,6 +1,7 @@
 package de.kjell.zencompanion.data
 
 import android.content.Context
+import de.kjell.zencompanion.sync.DesktopSync
 import de.kjell.zencompanion.sync.BookmarkDeleteResult
 import de.kjell.zencompanion.sync.BookmarkNode
 import de.kjell.zencompanion.sync.BookmarkNodeKind
@@ -156,7 +157,7 @@ object BookmarksSaving {
         // the store's work always runs on IO. Zen wraps its own network work.
         withContext(Dispatchers.IO) {
             when (destination.source) {
-                BookmarksSource.ZEN -> BookmarksSyncService.add(context, url, title, destination.folderId)
+                BookmarksSource.ZEN -> DesktopSync.current(context).addBookmark(url, title, destination.folderId)
                 BookmarksSource.LOCAL -> {
                     LocalBookmarks.start(context)
                     if (LocalBookmarks.isBookmarked(url)) return@withContext BookmarkSaveResult.ALREADY_SAVED
@@ -215,10 +216,9 @@ object BookmarksSaving {
                     }
                     BookmarksSource.ZEN -> {
                         val tree = BookmarksSyncService.cachedTree(context)
-                            ?: BookmarksSyncService.fetchTree(context)
+                            ?: DesktopSync.current(context).fetchBookmarks()
                         val node = findBookmarkNode(tree, key) ?: throw SyncError.TargetMissing
-                        BookmarksSyncService.move(
-                            context,
+                        DesktopSync.current(context).moveBookmark(
                             node.id,
                             to.zenParentId,
                             from = zenParentOf(tree, node.id),
@@ -268,10 +268,9 @@ object BookmarksSaving {
                     // never from the cache, or a stale cache would no-op (or
                     // move the wrong folder) and the origin would still be
                     // deleted.
-                    val tree = BookmarksSyncService.fetchTree(context)
+                    val tree = DesktopSync.current(context).fetchBookmarks()
                     val node = findBookmarkNode(tree, key) ?: throw SyncError.TargetMissing
-                    BookmarksSyncService.move(
-                        context,
+                    DesktopSync.current(context).moveBookmark(
                         node.id,
                         to.zenParentId,
                         from = zenParentOf(tree, node.id),
@@ -295,7 +294,7 @@ object BookmarksSaving {
     suspend fun refresh(context: Context): Boolean {
         val local = withContext(Dispatchers.IO) { runCatching { LocalBookmarks.start(context) }.isSuccess }
         if (BookmarksSource.ZEN in effectiveSources(context)) {
-            return runCatching { BookmarksSyncService.fetchTree(context) }.isSuccess && local
+            return runCatching { DesktopSync.current(context).fetchBookmarks() }.isSuccess && local
         }
         return local
     }
@@ -312,7 +311,7 @@ object BookmarksSaving {
                 // The cached tree names the record to tombstone; without a cache
                 // the tree is fetched first (this read caches what it sees).
                 val tree = BookmarksSyncService.cachedTree(context)
-                    ?: BookmarksSyncService.fetchTree(context)
+                    ?: DesktopSync.current(context).fetchBookmarks()
                 val node = findBookmarkNode(tree, url) ?: return@withContext false
                 // The id came from a possibly stale cache: the fresh read must
                 // still carry this URL, or another device re-pointed it. A
@@ -320,8 +319,7 @@ object BookmarksSaving {
                 // caller must not report a removal for it. The comparison stays
                 // exact, so it names the URL the matched record actually has
                 // (the browser's spelling may differ only by a trailing slash).
-                return@withContext BookmarksSyncService.delete(
-                    context,
+                return@withContext DesktopSync.current(context).deleteBookmark(
                     node.id,
                     expectedBmkUri = node.url ?: url,
                 ) == BookmarkDeleteResult.DELETED

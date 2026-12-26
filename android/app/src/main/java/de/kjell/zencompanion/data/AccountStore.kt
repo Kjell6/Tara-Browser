@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import de.kjell.zencompanion.sync.DesktopBrowser
 import de.kjell.zencompanion.sync.FxAClient
 import de.kjell.zencompanion.sync.FxACrypto
 import de.kjell.zencompanion.sync.SyncClient
@@ -111,6 +112,9 @@ object AccountStore {
         val sessionTokenHex: String,
         val kBHex: String,
         val isDemo: Boolean = false,
+        val browser: DesktopBrowser = DesktopBrowser.ZEN,
+        /** Ardia: the 32 bytes behind the 24 words. Null for Zen. */
+        val ardiaEntropyHex: String? = null,
     ) {
         fun toJSON(): JSONObject = JSONObject()
             .put("email", email)
@@ -118,6 +122,8 @@ object AccountStore {
             .put("sessionTokenHex", sessionTokenHex)
             .put("kBHex", kBHex)
             .put("isDemo", isDemo)
+            .put("browser", browser.storageValue)
+            .apply { ardiaEntropyHex?.let { put("ardiaEntropyHex", it) } }
 
         companion object {
             fun fromJSON(obj: JSONObject): AccountSnapshot? = runCatching {
@@ -126,7 +132,9 @@ object AccountStore {
                 val sessionTokenHex = obj.getString("sessionTokenHex")
                 val kBHex = obj.getString("kBHex")
                 val isDemo = obj.optBoolean("isDemo", false)
-                AccountSnapshot(email, uid, sessionTokenHex, kBHex, isDemo)
+                val browser = DesktopBrowser.fromStorage(obj.optString("browser")) ?: return null
+                val entropy = obj.optString("ardiaEntropyHex").ifEmpty { null }
+                AccountSnapshot(email, uid, sessionTokenHex, kBHex, isDemo, browser, entropy)
             }.getOrNull()
         }
     }
@@ -358,7 +366,9 @@ object AccountStore {
         // Blocking HttpURLConnection work (FxA credential refresh, crypto/keys
         // fetch) must never run on the caller's Main dispatcher.
         val started = currentGeneration
-        val account = load(context)?.takeUnless { it.isDemo } ?: throw SyncError.NotSignedIn
+        val account = load(context)
+            ?.takeIf { !it.isDemo && it.browser.usesMozillaAccount }
+            ?: throw SyncError.NotSignedIn
         val kB = FxACrypto.unhex(account.kBHex)
 
         val existing = credsMutex.withLock { cachedCreds?.takeIf { it.expiresAtMillis > System.currentTimeMillis() + 45_000 } }

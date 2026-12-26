@@ -313,7 +313,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
     @State private var bookmarkDraft: MiniBrowserModel.BookmarkDraft?
     /// The sheet's two pages, measured, so the sheet is exactly the height
     /// of the one on screen. Keyed by whether it is Site Settings.
-    @State private var menuSheetPageHeights: [Bool: CGFloat] = [:]
+    @State private var menuSheetPageHeights: [MiniBrowserModel.MenuPage: CGFloat] = [:]
     /// The sheet's detent, and the heights it may sit at. Normally that is
     /// one; while the sheet moves from one page's height to the other it
     /// holds both, because the system only animates a sheet between detents
@@ -546,7 +546,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
         }
         .animation(motion, value: overviewShown)
         .animation(motion, value: model.menuExpanded)
-        .animation(motion, value: model.menuSiteSettings)
+        .animation(motion, value: model.menuPage)
         // The list arrives on its own, so its own motion is what carries it:
         // the column's height and the rows' opacity together.
         .animation(suggestionMotion, value: model.suggestionRows)
@@ -983,9 +983,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
 
     // MARK: - Expanded menu
 
-    /// The open menu: one glass panel with two pages. Site Settings is the
-    /// second one, so opening the site's switches never stacks a sheet on top
-    /// of the menu; only the panel's content and height change.
+    /// Site Settings and Extensions share the menu's glass panel and navigation row.
     private var menuPanel: some View {
         VStack(spacing: 0) {
             menuPage
@@ -998,11 +996,20 @@ struct MiniBrowserChrome<NavBar: View>: View {
         .padding(14)
     }
 
-    /// The menu's page on screen: its own, or Site Settings.
+    private var currentMenuPage: MiniBrowserModel.MenuPage {
+        if model.menuPage == .siteSettings && model.blockingHost == nil { return .main }
+        return model.menuPage
+    }
+
     @ViewBuilder
     private var menuPage: some View {
-        if model.menuSiteSettings, let host = model.blockingHost {
+        if currentMenuPage == .siteSettings, let host = model.blockingHost {
             siteSettingsPage(host: host)
+        } else if #available(iOS 18.4, *), currentMenuPage == .extensions {
+            VStack(spacing: 8) {
+                menuPageHeader(host: nil)
+                ExtensionActionRows(closeMenu: closeMenu(then:))
+            }
         } else {
             expandedContent
         }
@@ -1025,18 +1032,14 @@ struct MiniBrowserChrome<NavBar: View>: View {
     /// sideways); the row stays at the bottom.
     private var menuSheet: some View {
         ScrollView(.vertical) {
-            // Site Settings pushes in from the side like a navigation page,
+            // Each subpage pushes in from the side like a navigation page,
             // and the sheet follows to the new page's height in the same
             // move. The pages overlap while they pass, so the column is never
             // both of them stacked.
             ZStack(alignment: .top) {
-                if model.menuSiteSettings, let host = model.blockingHost {
-                    menuSheetPage(siteSettings: true) { siteSettingsPage(host: host) }
-                        .transition(.move(edge: .trailing))
-                } else {
-                    menuSheetPage(siteSettings: false) { expandedContent }
-                        .transition(.move(edge: .leading))
-                }
+                menuSheetPage(currentMenuPage) { menuPage }
+                    .id(currentMenuPage)
+                    .transition(.move(edge: currentMenuPage == .main ? .leading : .trailing))
             }
         }
         .scrollBounceBehavior(.basedOnSize)
@@ -1079,22 +1082,21 @@ struct MiniBrowserChrome<NavBar: View>: View {
     /// One of the sheet's pages in its inset, measured. A new height moves
     /// the sheet with the menu's motion instead of snapping it there.
     private func menuSheetPage<Page: View>(
-        siteSettings: Bool,
+        _ key: MiniBrowserModel.MenuPage,
         @ViewBuilder page: () -> Page
     ) -> some View {
         page()
             .padding(.horizontal, MiniBrowserChromeMetrics.menuSheetSideInset)
             .padding(.top, MiniBrowserChromeMetrics.menuSheetTopInset)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                menuSheetPageHeights[siteSettings] = height
+                menuSheetPageHeights[key] = height
             }
     }
 
     /// The page, the air above the row and the row. Below it the sheet keeps
     /// its own safe area.
     private var menuSheetHeight: CGFloat {
-        let onSiteSettings = model.menuSiteSettings && model.blockingHost != nil
-        let page = menuSheetPageHeights[onSiteSettings] ?? menuSheetPageHeights[!onSiteSettings] ?? 0
+        let page = menuSheetPageHeights[currentMenuPage] ?? menuSheetPageHeights[.main] ?? 0
         return page
             + MiniBrowserChromeMetrics.menuSheetNavSpacing
             + MiniBrowserChromeMetrics.menuNavBarHeight
@@ -1265,7 +1267,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
     /// menu's own flat cards.
     private func siteSettingsPage(host: String) -> some View {
         VStack(spacing: 8) {
-            siteSettingsHeader(host: host)
+            menuPageHeader(host: host)
             SiteSettingsControls(
                 host: host,
                 permissions: model.sitePermissions,
@@ -1284,17 +1286,19 @@ struct MiniBrowserChrome<NavBar: View>: View {
         }
     }
 
-    private func siteSettingsHeader(host: String) -> some View {
+    private func menuPageHeader(host: String?) -> some View {
         ZStack {
             VStack(spacing: 0) {
-                Text("browser.site_settings")
+                (host == nil ? Text(verbatim: "Extensions") : Text("browser.site_settings"))
                     .zenFont(16, weight: .semibold, design: .rounded)
                     .foregroundStyle(Color.primary)
-                Text(blockingSiteKey(host))
-                    .zenFont(12, design: .rounded)
-                    .foregroundStyle(Color.primary.opacity(0.55))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                if let host {
+                    Text(blockingSiteKey(host))
+                        .zenFont(12, design: .rounded)
+                        .foregroundStyle(Color.primary.opacity(0.55))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
             }
             // Clear of the chevron on both sides, so a long site name shrinks
             // in the middle instead of running under the button.
@@ -1305,7 +1309,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
 
             HStack(spacing: 0) {
                 Button {
-                    withAnimation(motion) { model.closeSiteSettings() }
+                    withAnimation(motion) { model.closeMenuPage() }
                 } label: {
                     Image(systemName: "chevron.backward")
                         .font(.system(size: 16, weight: .semibold))
@@ -1328,11 +1332,16 @@ struct MiniBrowserChrome<NavBar: View>: View {
     /// every side.
     private var expandedContent: some View {
         VStack(spacing: 8) {
-            // Downloads and Site Settings: one destination each, in one card.
+            // Downloads, Site Settings and Extensions: one destination each,
+            // in one card.
             VStack(spacing: 0) {
                 downloadsRow
                 rowDivider
                 siteSettingsRow
+                if BrowserExtensions.hasRunning, !model.isPrivate {
+                    rowDivider
+                    extensionsRow
+                }
             }
             .menuCard(scheme)
 
@@ -1619,11 +1628,12 @@ struct MiniBrowserChrome<NavBar: View>: View {
             Toggle(
                 "",
                 isOn: Binding(
-                    get: { model.requestsDesktopSite },
+                    get: { model.showsDesktopSite },
                     set: { _ in model.toggleDesktopSite() }
                 )
             )
             .labelsHidden()
+            .disabled(model.needsDesktopSite)
             // The system's switch colour, not the browser's ink around it.
             .tint(Color(uiColor: .systemGreen))
         }
@@ -1889,6 +1899,31 @@ struct MiniBrowserChrome<NavBar: View>: View {
         }
         .buttonStyle(CardPressStyle())
         .disabled(model.blockingHost == nil)
+    }
+
+    private var extensionsRow: some View {
+        Button {
+            withAnimation(motion) { model.menuPage = .extensions }
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "puzzlepiece.extension")
+                    .font(.system(size: 16, weight: .semibold))
+                    .frame(width: 24)
+                    .foregroundStyle(Color.primary)
+                Text(verbatim: "Extensions")
+                    .zenFont(16, weight: .medium, design: .rounded)
+                    .menuRowText()
+                    .foregroundStyle(Color.primary)
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color.primary.opacity(0.35))
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(CardPressStyle())
     }
 
     /// Sends this page to another of the account's devices. Its own card, like

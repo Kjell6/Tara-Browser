@@ -68,9 +68,11 @@ import de.kjell.zencompanion.ui.components.nonBrowserApp
 import de.kjell.zencompanion.ui.components.nonBrowserAppLabel
 import de.kjell.zencompanion.ui.components.openURLExternally
 import de.kjell.zencompanion.ui.components.openURLInApp
+import de.kjell.zencompanion.sync.DesktopBrowser
+import de.kjell.zencompanion.ui.LocalDesktopBrowser
+import de.kjell.zencompanion.ui.desktopsync.ArdiaSetupSheet
 import de.kjell.zencompanion.ui.screens.DrawerMotion
 import de.kjell.zencompanion.ui.screens.BrowserLinkAction
-import de.kjell.zencompanion.ui.screens.DrawerBackHandle
 import de.kjell.zencompanion.ui.screens.DrawerReturnStrip
 import de.kjell.zencompanion.ui.screens.LocalSpacesDrawer
 import de.kjell.zencompanion.ui.screens.MiniBrowserScreen
@@ -162,7 +164,10 @@ class MainActivity : FragmentActivity() {
                 LaunchedEffect(Unit) { viewModel.bootstrap() }
                 if (BuildConfig.DEBUG) LaunchedEffect(Unit) { StoreScreenshots.run(applicationContext, viewModel) }
 
-                SpacesBrowserRoot(viewModel = viewModel)
+                val session by viewModel.session.collectAsState()
+                CompositionLocalProvider(LocalDesktopBrowser provides session?.browser) {
+                    SpacesBrowserRoot(viewModel = viewModel)
+                }
             }
         }
     }
@@ -298,7 +303,16 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
     }
 
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    // Saved: choosing Ardia's folder leaves the app, which may be gone after.
+    var showArdiaSetup by rememberSaveable { mutableStateOf(false) }
     var showSignIn by remember { mutableStateOf(false) }
+    // Each browser's own way in.
+    val connectBrowser: (DesktopBrowser) -> Unit = { browser ->
+        when (browser) {
+            DesktopBrowser.ZEN -> showSignIn = true
+            DesktopBrowser.ARDIA -> showArdiaSetup = true
+        }
+    }
     var showSignInHelp by remember { mutableStateOf(false) }
     val sessionNotice by viewModel.sessionNotice.collectAsState()
     val context = LocalContext.current
@@ -466,7 +480,7 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
         // Tara Browser is the default browser, and so does a tab sent from another
         // device. While Tara Browser holds the browser role the option has no effect
         // (the system would only return the link to Tara Browser), so it is ignored
-        // then; the Settings row stays as it is and applies again once it doesn't.
+        // then and Settings does not show it; it applies again once it doesn't.
         if (
             openedFromSpace &&
             !fromAnotherApp &&
@@ -736,9 +750,8 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val density = LocalDensity.current
         val widthPx = constraints.maxWidth.toFloat()
-        val fullScreenSpaces = preferences.spacesFullScreen
         val travelPx = with(density) {
-            DrawerMotion.travel(widthPx, DrawerMotion.MaxTravel.toPx(), fullScreen = fullScreenSpaces)
+            DrawerMotion.travel(widthPx, DrawerMotion.MaxTravel.toPx())
         }
         val travelDp = with(density) { travelPx.toDp() }
         val widthDp = with(density) { widthPx.toDp() }
@@ -755,7 +768,7 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
             state = browser,
             essentialsColumns = preferences.essentialsColumns,
             sessionNotice = sessionNotice,
-            onSignIn = { showSignIn = true },
+            onSignIn = connectBrowser,
             onOpenSignInHelp = { showSignInHelp = true },
             onEnterDemo = { viewModel.enterDemo() },
             onSelectSpace = { viewModel.selectSpace(it) },
@@ -825,19 +838,11 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
         }
 
         // Over the strip of browser that stays: a tap or a drag brings it back.
-        // Full screen there is no strip; the grip at the start edge is the way back.
-        if (fullScreenSpaces) {
-            DrawerBackHandle(
-                drawer = drawer,
-                modifier = Modifier.align(Alignment.CenterStart),
-            )
-        } else {
-            DrawerReturnStrip(
-                drawer = drawer,
-                stripWidth = widthDp - travelDp,
-                modifier = Modifier.align(Alignment.TopStart),
-            )
-        }
+        DrawerReturnStrip(
+            drawer = drawer,
+            stripWidth = widthDp - travelDp,
+            modifier = Modifier.align(Alignment.TopStart),
+        )
 
         // After the browser, so it wins over the handlers inside it while the
         // spaces are open. The gesture is the drawer's; back leaves the spaces.
@@ -863,7 +868,7 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
                 initial = onboardingStart,
                 customEngines = preferences.customSearchEngines,
                 isSignedIn = signedIn,
-                onSignIn = { showSignIn = true },
+                onSignIn = connectBrowser,
                 onSignInHelp = { showSignInHelp = true },
                 onOpenChangelog = { openURLExternally(context, Legal.changelogURL) },
                 onFinish = { choices ->
@@ -1056,9 +1061,9 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
             preferences = preferences,
             normalTabsCapability = browser.snapshot.normalTabsCapability,
             snapshot = browser.snapshot,
-            onSignIn = {
+            onSignIn = { browser ->
                 showSettings = false
-                showSignIn = true
+                connectBrowser(browser)
             },
             onSetSearchEngine = { viewModel.setSearchEngine(it) },
             onAddSearchEngine = { name, template -> viewModel.addSearchEngine(name, template) },
@@ -1069,7 +1074,6 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
             onSetBookmarkSourceEnabled = { source, enabled -> viewModel.setBookmarkSourceEnabled(source, enabled) },
             onSetBookmarksZenToolbarOnly = { viewModel.setBookmarksZenToolbarOnly(it) },
             onSetLaunchDestination = { viewModel.setLaunchDestination(it) },
-            onSetSpacesFullScreen = { viewModel.setSpacesFullScreen(it) },
             onSetPeekSpaceTabs = { viewModel.setPeekSpaceTabs(it) },
             onSetKeptPageLifetime = { viewModel.setKeptPageLifetime(it) },
             onSetForceDark = { viewModel.setForceDark(it) },
@@ -1099,6 +1103,13 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
                 showOnboarding = true
             },
             onDone = { showSettings = false },
+        )
+    }
+
+    if (showArdiaSetup) {
+        ArdiaSetupSheet(
+            onConnected = viewModel::completeSignIn,
+            onDismiss = { showArdiaSetup = false },
         )
     }
 

@@ -30,7 +30,7 @@ enum class BookmarkDeleteResult {
 }
 
 /** The account's `meta/global` does not allow bookmark writes (SPEC §7.6). */
-const val ZEN_BOOKMARKS_READ_ONLY_MESSAGE = "Zen bookmarks are read-only for this account."
+const val ZEN_BOOKMARKS_READ_ONLY_MESSAGE = "Synced bookmarks are read-only for this account."
 
 class BookmarksReadOnlyException : Exception(ZEN_BOOKMARKS_READ_ONLY_MESSAGE)
 
@@ -491,6 +491,14 @@ object BookmarksSyncService {
     /** The signed-in account the cached tree belongs to, or null when signed out. */
     private fun accountUid(context: Context): String? =
         runCatching { AccountStore.load(context)?.uid }.getOrNull()
+
+    /** Caches the tree another browser's sync read, while that sign-in lasts. */
+    internal fun publish(context: Context, tree: List<BookmarkNode>, signIn: Int) {
+        synchronized(cacheLock) {
+            if (!AccountStore.isCurrent(signIn)) return
+            cache(context, tree, cacheGeneration.get(), accountUid(context), readSequence.incrementAndGet(), null)
+        }
+    }
 
     /** Drops the last fetched tree; the next account must never read it. */
     fun clearCache(context: Context) {

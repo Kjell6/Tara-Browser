@@ -10,6 +10,7 @@ import de.kjell.zencompanion.data.BookmarksSource
 import de.kjell.zencompanion.data.BrowserSettings
 import de.kjell.zencompanion.data.LocalBookmarks
 import de.kjell.zencompanion.data.localBookmarkTree
+import de.kjell.zencompanion.sync.DesktopSync
 import de.kjell.zencompanion.sync.BookmarkMovePlacement
 import de.kjell.zencompanion.sync.BookmarkNode
 import de.kjell.zencompanion.sync.BookmarksReadOnlyException
@@ -252,7 +253,7 @@ internal class BookmarksState(
         if (title.isBlank() || !_state.value.canRename(row)) return
         when (source) {
             BookmarksSource.LOCAL -> editLocal { LocalBookmarks.rename(row.id, title.trim()) }
-            BookmarksSource.ZEN -> zenWrite { BookmarksSyncService.rename(context, row.id, title.trim()) }
+            BookmarksSource.ZEN -> zenWrite { DesktopSync.current(context).renameBookmark(row.id, title.trim()) }
         }
     }
 
@@ -260,7 +261,7 @@ internal class BookmarksState(
         if (!_state.value.canDelete(row)) return
         when (source) {
             BookmarksSource.LOCAL -> editLocal { LocalBookmarks.delete(row.id) }
-            BookmarksSource.ZEN -> zenWrite { BookmarksSyncService.delete(context, row.id) }
+            BookmarksSource.ZEN -> zenWrite { DesktopSync.current(context).deleteBookmark(row.id) }
         }
     }
 
@@ -303,7 +304,7 @@ internal class BookmarksState(
                     restoreOnFailure = true,
                     origin = FailedMove(row.id, row.parentId, row.indexInParent, moveOrder),
                 ) {
-                    BookmarksSyncService.move(context, row.id, target, placement, from = from)
+                    DesktopSync.current(context).moveBookmark(row.id, target, placement, from = from)
                 }
             }
         }
@@ -355,7 +356,7 @@ internal class BookmarksState(
                 var attempts = 0
                 while (true) {
                     val writes = writeGeneration
-                    val tree = BookmarksSyncService.fetchTree(context)
+                    val tree = DesktopSync.current(context).fetchBookmarks()
                     if (generation != fetchGeneration) return@launch
                     if (writes != writeGeneration) {
                         attempts++
@@ -512,7 +513,7 @@ internal class BookmarksState(
     /** A fresh Zen read, or null when it failed (cancellation still propagates). */
     private suspend fun readZen(): List<BookmarkNode>? =
         try {
-            withContext(ioDispatcher) { BookmarksSyncService.fetchTree(context) }
+            withContext(ioDispatcher) { DesktopSync.current(context).fetchBookmarks() }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Throwable) {

@@ -375,17 +375,24 @@ struct MiniBrowserView: View {
     @discardableResult
     private func unlockFrontPage() async -> Bool {
         guard let page = pages.active, scenePhase == .active else { return false }
-        guard await privateLock.unlock(page.model.privateLockID, tabIDs: frontTabLockIDs) else { return false }
+        guard await privateLock.unlock(page.model.privateLockID) else { return false }
         // Another page came to the front while Face ID was up: the one it
         // was asked for does not stay open behind it.
         guard pages.activeID == page.id, !showOverview else {
             privateLock.lock()
             return false
         }
-        for member in activeTab?.pages ?? [page] where member.model.isPrivate {
+        releaseOpenPrivatePages()
+        return true
+    }
+
+    /// The open private pages on screen play again. One reached from another
+    /// open private tab may still be held silent from before the unlock.
+    private func releaseOpenPrivatePages() {
+        for member in activeTab?.pages ?? []
+        where member.model.isPrivate && !privateLock.isLocked(page: member.model.privateLockID) {
             pages.privatePageUnlocked(member)
         }
-        return true
     }
 
     /// The private pages of the tab on screen: a split's two lock as one.
@@ -477,12 +484,15 @@ struct MiniBrowserView: View {
                 autoUnlockAsked = key
                 await unlockFrontPage()
             },
-            frontKey: pages.activeID.map { "\($0)-\(pages.tabID(for: $0) ?? "")" },
+            frontKey: pages.active.map {
+                "\($0.id)-\(pages.tabID(for: $0.id) ?? "")-\($0.model.privateLockID?.uuidString ?? "")"
+            },
             lockedAtRest: privateLocked && !pageFloats,
             dialogCount: model.dialogs.count,
             onLocked: pageDidLock,
             frontPageLockID: { pages.active?.model.privateLockID },
             frontTabLockIDs: { frontTabLockIDs },
+            onFrontChanged: releaseOpenPrivatePages,
             scenePhase: scenePhase,
             onBecameActive: returnStrandedPage
         )
@@ -608,6 +618,13 @@ struct MiniBrowserView: View {
         reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.35, dampingFraction: 0.86)
     }
 
+    private var offersExtension: Bool {
+        // One message at a time above the bar; the offer comes back after it.
+        !model.isPrivate && !privateLocked && !showOverview && !addressEditing && !model.menuExpanded && !linkPeekShowing
+            && model.pinNotice == nil && model.actionNotice == nil && inbox.hint == nil
+            && downloads.tasks.isEmpty
+    }
+
     /// How far a toast or pill sits above the screen bottom: the two-row
     /// chrome's old fixed lift normally, and the dock it now sits on in
     /// minimal mode.
@@ -656,12 +673,18 @@ struct MiniBrowserView: View {
         .onReceive(NotificationCenter.default.publisher(for: .taraShowTabSwitcher)) { _ in
             showOverviewFromWidget()
         }
+        // A widget opened the spaces straight over a page: behind them lies
+        // the overview, as always, and a private page locks.
+        .onChange(of: spacesDrawer?.isOpen ?? false) { _, open in
+            if open { showOverviewFromWidget(flying: false) }
+        }
     }
 
     /// A widget's Tabs button: the same way in as the dock's. A search still
     /// open ends first, which the dock never has to do: its buttons are under
     /// the keyboard then. A new tab without an address goes, as on cancel.
-    private func showOverviewFromWidget() {
+    /// Under the spaces the page does not fly to its card.
+    private func showOverviewFromWidget(flying: Bool = true) {
         guard !showOverview else { return }
         if addressEditing {
             addressEnding = .cancelled
@@ -680,7 +703,17 @@ struct MiniBrowserView: View {
                 return
             }
         }
-        openOverview()
+        guard !flying else { return openOverview() }
+        // The keyboard of a field in the page would stay up over the spaces,
+        // and come back with the page's next question if the field kept focus.
+        AddressKeyboard.resignNow()
+        for page in activeTab?.pages ?? [] {
+            page.model.webView?.evaluateJavaScript(
+                "document.activeElement && document.activeElement.blur()",
+                completionHandler: nil
+            )
+        }
+        fadeOverviewIn()
     }
 
     /// Behind the page's clear web view. A new tab lets the fog below show
@@ -1273,6 +1306,16 @@ struct MiniBrowserView: View {
                         .zIndex(5)
                 }
 
+                if offersExtension {
+                    ExtensionOffer(page: model.pageURL, scheme: barScheme)
+                        .frame(maxWidth: MiniBrowserChromeMetrics.maxWidth)
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, noticeLift)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                        .environment(\.colorScheme, barScheme)
+                        .zIndex(5)
+                }
+
                 AnyView(chrome)
                     // Private pages wear the dark chrome, with the system's
                     // own white for its glyphs; the overview keeps the app's look.
@@ -1326,7 +1369,7 @@ struct MiniBrowserView: View {
             .ignoresSafeArea(.keyboard)
             .modifier(DrawerAccessibility(drawer: spacesDrawer, shownWhenOpen: false))
             .presentationBackground(pages.active == nil ? Palette.background(scheme) : barBackground)
-            .modifier(BrowserDialogPresenter(model: model))
+            .modifier(BrowserDialogPresenter(model: model, held: spacesDrawer?.isOpen == true))
             .modifier(BrowserArchivePresenter(
                 isPresented: $historyShown,
                 allSpaces: allSpaces,
@@ -1337,6 +1380,7 @@ struct MiniBrowserView: View {
                 onOpenURL: openArchiveURL
             ))
             .modifier(BrowserDownloadsPresenter(isPresented: $downloadsShown, onOpen: openDownloadPage))
+            .extensionSheets(model: model)
             .modifier(PageTranslationTask(translator: model.translation))
             .confirmationDialog(
                 Text("kept.close_all_title"),
@@ -1352,12 +1396,10 @@ struct MiniBrowserView: View {
                 Text(pages.tabs.contains(where: \.staysOpen) ? "kept.close_all_message_kept_open" : "kept.close_all_message")
             }
             .sheet(item: $sendTabTarget) { target in
-                SendToDeviceSheet(
-                    provider: SendTabProviders.current(),
-                    url: target.url,
-                    title: target.title
-                ) {
-                    sendTabTarget = nil
+                if let provider = SendTabProviders.current() {
+                    SendToDeviceSheet(provider: provider, url: target.url, title: target.title) {
+                        sendTabTarget = nil
+                    }
                 }
             }
             .onChange(of: pageSwipe) { _, offset in

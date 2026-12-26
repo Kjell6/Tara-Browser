@@ -2,9 +2,9 @@
 
 **Controller:** Kjell Behrends, Dorfstraße 7, 23701 Eutin, Germany  
 **Contact:** [Support@Kjell.cc](mailto:Support@Kjell.cc)  
-**Last updated:** 25 December 2026
+**Last updated:** 26 December 2026
 
-Tara Browser ("the app") is an independent mobile app. It lets you view the spaces and tabs of your own Mozilla account Sync and send links into them. This policy explains which data the app processes, where it goes, and what rights you have.
+Tara Browser ("the app") is an independent mobile app. It lets you view the spaces and tabs that the browser on your computer syncs, and send links into them: Zen Browser through your own Mozilla account, or Ardia through your own sync folder. Only one of the two is connected at a time. This policy explains which data the app processes, where it goes, and what rights you have.
 
 ---
 
@@ -13,10 +13,12 @@ Tara Browser ("the app") is an independent mobile app. It lets you view the spac
 - Tara Browser has **no servers of its own**. The developer operates no backend, receives no analytics, and collects nothing for himself.
 - Your Mozilla sign-in happens **directly on Mozilla's website** inside the app. Credentials go to Mozilla only.
 - Sync content is **encrypted on your device** before it ever leaves it; Mozilla's servers store only ciphertext.
+- If you connect Ardia instead, there is **no account and no server**: the app reads and writes encrypted files in a folder you choose (see section 4.1).
 - To display favicon previews, the app asks **the website of the synced tab** for its own icon, sending the address without its query string. Only when a site offers no reachable icon does the bare domain go to Google's public favicon service (see section 5.2).
 - While you type in the mini-browser address field, that text is sent to the **suggestion service of the search engine you chose** (DuckDuckGo, Google, Ecosia, Brave, or Bing). An engine you added yourself has no suggestion service, so nothing is sent until you submit. Tara Browser does not run a suggestion server.
 - **Page translation runs on your device.** iPhone uses Apple's Translation, Android uses the translation of Mozilla Firefox, which is part of the browser engine. Only the language packs are downloaded from Apple or Mozilla; the page's text stays on the phone (see section 5.7).
 - The mini-browser's ad and tracker lists are **checked once a day** with the **EasyList project** and the other list projects named in section 5.4. The check names the copy the app already holds, so a new copy is downloaded only when the list changed; on first use it asks for the full list. The browser engine (the system web view on iPhone, Mozilla’s Gecko inside the app on Android) checks pages against a list of unsafe sites (see sections 5.4 and 5.5).
+- **Optional iOS extensions and userscripts** can read, change and send data from pages you allow. Downloads and update checks send extension identifiers to the selected store (Google or Mozilla). See section 5.9.
 - All remaining data stays **on your device**: Keychain / Android Keystore and local app storage.
 - Signing out removes the account's local data — the stored credentials, the cached preview data, the cached website icons, the cached Zen bookmark tree, and the Send Tab keys with the tabs received — and clears the Mozilla sign-in page's own web session. It also asks Mozilla's server to end the session; if the phone is offline, that request fails and the local sign-out still completes. The mini-browser's open pages, history, website data and site permissions belong to the device, not to the account, and stay until you remove them or delete the app.
 
@@ -32,7 +34,7 @@ The app contains:
 - **No social plug-ins**
 - **No developer-operated endpoints** of any kind
 
-Nothing about you is transmitted to, stored by, or visible to the developer. Data that leaves the device goes only to the recipients named in sections 5 and 6: Mozilla (sync, and on Android the browser engine's security data and the translation models); the websites whose tabs you sync, the websites you open in the mini-browser and the other hosts their pages load from; Google (its public favicon service, and on Android the list of unsafe sites); Apple (the translation language packs on iPhone, and the payment when you leave a tip on iPhone); the EasyList project, Peter Lowe, AdGuard, GitHub (for HaGeZi's, uBlock Origin's and, when it is on, RU AdList's list) and, for regional lists that are on, eyeo (Adblock Plus) for the daily list downloads; and, while you type a search, the suggestion endpoint of the search engine you selected.
+Nothing about you is transmitted to, stored by, or visible to the developer. Data that leaves the device goes only to the recipients named in sections 5 and 6: Mozilla (sync, and on Android the browser engine's security data and the translation models); the websites whose tabs you sync, the websites you open in the mini-browser and the other hosts their pages load from; Google (Chrome Web Store downloads and update checks on iOS, its public favicon service, and on Android the list of unsafe sites); Apple (the translation language packs on iPhone, and the payment when you leave a tip on iPhone); the EasyList project, Peter Lowe, AdGuard, GitHub (for HaGeZi's, uBlock Origin's and, when it is on, RU AdList's list) and, for regional lists that are on, eyeo (Adblock Plus) for the daily list downloads; and, while you type a search, the suggestion endpoint of the search engine you selected. When you enable extensions or userscripts, their code can also contact third parties as described in section 5.9.
 
 The app also shows the store's own review prompt: StoreKit on iPhone and Google Play In-App Review on Android. The store shows it and decides when; nothing about it reaches the developer.
 
@@ -48,9 +50,11 @@ While you use the app, the following information is kept **only on your device**
 - **Mozilla session token and account key (`kB`)** — same secure storage — re-authenticating with Sync so you don't log in every time
 - **Cached preview data** (space names, icons and themes, the folder structure, the titles of the pinned and normal tabs with their addresses and icons, custom tab names, and the essentials row) — local app storage (`spaces-cache.json`) — instant display while fresh data loads
 - **Cached website icons** (the image and the address it was loaded from) — the app's local cache — showing a synced tab again without downloading its page. An icon is kept for 30 days and fetched again after that
+- **Ardia recovery phrase** (as the key it stands for) — same secure storage — opening your Ardia sync folder
+- **A copy of your Ardia sync** (spaces, tabs, bookmarks, the titles, addresses and last visits of synced history, device names) and the location of the folder — local app storage, excluded from device backups — showing and editing them without reading the whole folder again. Passwords, extensions and settings in the folder are not kept
 - **Your own bookmarks** (folders and the title, address and date of each bookmark) — one file in local app storage, which the share extension also writes — saving a page to this app's bookmarks instead of to your Mozilla account
 - **The Zen bookmark tree** (the folders, titles and addresses of the bookmarks in your Mozilla account) — local app storage (`bookmarks-sync-cache.json`) — showing and editing those bookmarks without waiting for the server. The file is cleared when you sign out
-- **Preferences** — local preferences, the app group on iOS — remembering your choices: the search engine and the engines you added, the last selected space and the cache timestamp, the start page, tab layout and browser controls, page zoom, desktop site, link previews, dark mode and its schedule, the essentials row (its columns, source and the tiles you picked), spaces full screen, the peek preview, ask before opening apps, HTTPS-only mode, save kind, the two bookmark switches, kept-page lifetime, translation target and automatic translation, whether you have left a tip (iOS), and the onboarding, sync-setup hint and review-prompt flags
+- **Preferences** — local preferences, the app group on iOS — remembering your choices: the search engine and the engines you added, the last selected space and the cache timestamp, the start page, tab layout and browser controls, page zoom, desktop site, link previews, dark mode and its schedule, the essentials row (its columns, source and the tiles you picked), the peek preview, ask before opening apps, HTTPS-only mode, save kind, the two bookmark switches, kept-page lifetime, translation target and automatic translation, whether you have left a tip (iOS), and the onboarding, sync-setup hint and review-prompt flags
 - **Pages open in the mini-browser** (each page's address, title, a small picture of it and its back and forward history) — the app's local storage, excluded from device backups — reopening them like tabs in a browser. They never enter your Mozilla Sync data. Pages stay until you close them or until they have gone unused for the period chosen in Settings › "Archive inactive tabs" (also shown at the top of the Archive) (30 days unless you change it); a tab marked "Keep tab open" stays until you close it. Signing out of your Mozilla account leaves them where they are. A non-private web page you close is listed in the Archive until you remove it there; entries older than 30 days drop off, and the list holds at most 100 closed pages. A private page you keep is written down the same way — address, title and picture — while its website data stays in the store of its own
 - **Content blocking settings and lists** (the blocking switches for ads, trackers and cookie banners, how cookie banners are answered, whether the leftover ad boxes are hidden, the sites where you turned one off, and the downloaded ad and tracker lists) — local preferences and app storage — blocking in the mini-browser
 - **Browsing history of the mini-browser** (the address and title of each page you open, how often you opened it, when you last did and when you first did) — local app storage, excluded from device backups — finding a page again and suggesting it while you type. It never enters your Mozilla Sync data and never leaves your device. You can delete entries from the history one by one, or by period with Clear Browsing Data, and signing out of your Mozilla account does not touch it
@@ -83,6 +87,12 @@ On iOS, saving an image from a website to your photo library asks for permission
 Sign-in does not run through the developer. The app opens Mozilla's official accounts page (`accounts.firefox.com`) in an embedded browser view, and you enter your credentials directly there. The developer never sees your password.
 
 Mozilla's page sets cookies and local browser storage inside the app so you don't have to re-enter everything during a session. That web session belongs to the sign-in page alone: when you sign out, the app clears it, so the next sign-in cannot reuse the previous Mozilla login, together with the stored credentials and the account's cached data (see section 7). Signing out also asks Mozilla's server to end the session (best effort: offline, only the local sign-out happens). The mini-browser's own cookies, site storage and website logins are not touched.
+
+### 4.1 Connecting Ardia
+
+Ardia's sync has no account. You choose the folder Ardia syncs through and enter your 24-word recovery phrase. The phrase stays on the phone in secure storage. The app reads the files in that folder, and writes your changes as new files, encrypted on the device (AES-256-GCM) with a key made from the phrase. It also adds a record with this phone's model name, so Ardia can list the phone and send tabs to it.
+
+The app itself sends nothing over the network for this. How the folder reaches your other devices is up to the service you keep it in, for example Apple's iCloud Drive; that service sees only encrypted files.
 
 ---
 
@@ -212,9 +222,20 @@ On iOS 18 and later you can leave an optional one-time tip, as often as you like
 
 **Legal basis:** performance of a contract — Art. 6(1)(b) GDPR.
 
+### 5.9 Extensions and userscripts (iOS)
+
+Tara Browser keeps your userscripts, installed extension packages and permission choices on this device. They do not sync through your Mozilla account. They remain after sign-out. You can turn them off or remove them in Settings. Reload open pages to clear scripts already running on them. Neither feature runs in private tabs.
+
+- **Userscripts.** You can paste JavaScript or choose a local file. Tara Browser checks the syntax and shows which pages match before you save. It does not send the source to a script service or fetch script updates.
+- **Extension stores.** On iOS 18.4 or later you can install extensions from the Chrome Web Store and Firefox Add-ons. Opening a store loads its website. A download or update check sends the extension identifier and your IP address to the relevant store operator (Google or Mozilla). Google also receives a browser compatibility version. Tara Browser checks enabled store extensions once a day while the app is in use. With no enabled extensions, it makes no update requests. Updates requesting more access wait for approval. You can also check manually.
+- **Local extension files.** Load from File copies a ZIP, CRX3 or XPI package into Tara Browser after you approve its access. Tara Browser sends no package or identifier to an extension store for local installs and never checks them for updates. Use Reload from File to replace a local copy. Only open files you trust. A replacement can read data saved by the previous version.
+- **Third-party code.** Depending on the access you grant, an extension or script can read and change page contents, including information you enter, and send data to services chosen by its author. Extensions may also request access to cookies, tabs or browsing activity. Review the permissions, source and author’s privacy terms before enabling them. Removing code cannot recall information it already sent.
+
 ---
 
 ## 6. International data transfers
+
+Chrome Web Store requests go to Google. Extensions and userscripts may send information to other countries depending on their authors and the services they use. See section 5.9.
 
 Mozilla Corporation is based in the United States. Mozilla states that it participates in the EU–U.S. Data Privacy Framework (EU adequacy decision) and offers Standard Contractual Clauses as described in the [Mozilla Privacy Notice](https://www.mozilla.org/privacy/). Mozilla acts as an independent controller of the account and sync data described above.
 
@@ -245,6 +266,7 @@ The daily list download goes to `easylist.to` (the EasyList project), `pgl.yoyo.
 
 - **Normal use:** the local data listed in section 3 persists on your device, each item for the time its entry names — the icon cache for 30 days, a received Send Tab entry until it reaches the list, the download list until it is cleared or grows past 500 entries. Server-side, Mozilla retains your sync data per its own retention rules.
 - **Signing out:** the app deletes the stored credentials, the cached preview data, the cached website icons, the cached Zen bookmark tree, and the Send Tab keys and inbox, and clears the Mozilla sign-in page's own web session, so the next sign-in starts fresh. It also asks Mozilla's server to end the session; offline, that request fails and the local sign-out still completes. The mini-browser's open pages, history, website data (including the saved session cookies), site permissions and certificate exceptions stay on the device: remove them yourself with Clear Browsing Data in the Archive’s History, by deleting history entries, and by closing pages.
+- **Disconnecting Ardia:** the app takes this phone off Ardia's device list (if the folder can be reached) and deletes the recovery phrase and its copy of the sync. The files in your folder stay: they belong to your sync.
 - **Deleting the app:** on Android, everything above is removed automatically, except files you saved to a folder you picked: those stay until you delete them. On iPhone the app's files go with the app, but iOS can keep Keychain entries after an app is deleted, and the app does not clean them up at first launch. That covers the stored account and the Send Tab state: a fresh install can read them until you sign out, and signing out deletes them. A new sign-in writes new entries. The saved session cookies are different: their Keychain record is tied to the installation that wrote it, so a new installation ignores it and removes it instead of restoring it.
 - **Server-side data:** your actual Mozilla sync data lives in your Mozilla account, outside this app's control; manage or delete it through Firefox or your Mozilla account settings.
 

@@ -4,9 +4,6 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.heading
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -17,14 +14,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -40,11 +35,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import de.kjell.zencompanion.R
-import de.kjell.zencompanion.ui.components.appShortName
+import de.kjell.zencompanion.sync.DesktopBrowser
+import de.kjell.zencompanion.ui.desktopsync.ConnectBrowserButton
 import de.kjell.zencompanion.data.EssentialsColumns
 import de.kjell.zencompanion.ui.theme.LocalZenColors
 import de.kjell.zencompanion.util.Haptics
@@ -69,7 +64,7 @@ private const val DemoTapWindowMs = 2_000L
 internal fun SignedOutHome(
     essentialsColumns: EssentialsColumns,
     @StringRes sessionNotice: Int?,
-    onSignIn: () -> Unit,
+    onSignIn: (DesktopBrowser) -> Unit,
     onOpenHelp: () -> Unit,
     onEnterDemo: () -> Unit,
     modifier: Modifier = Modifier,
@@ -178,14 +173,13 @@ private fun SkeletonTabRow(titleWidth: Float) {
 }
 
 /**
- * The prompt under the skeleton rows: one line of title, a short pill button
- * and the help link, centred and each narrower than the last, so the three
- * read as one quiet step down. The title keeps the five-tap demo entry.
+ * The prompt under the skeleton rows: the title, a short pill button and
+ * the help link, centred, so the three read as one quiet step down. The title keeps the five-tap demo entry.
  */
 @Composable
 private fun SignInPrompt(
     @StringRes sessionNotice: Int?,
-    onSignIn: () -> Unit,
+    onSignIn: (DesktopBrowser) -> Unit,
     onOpenHelp: () -> Unit,
     onEnterDemo: () -> Unit,
 ) {
@@ -235,22 +229,7 @@ private fun SignInPrompt(
             )
         }
 
-        Button(
-            onClick = onSignIn,
-            shape = CircleShape,
-            colors = ButtonDefaults.buttonColors(containerColor = zen.ink, contentColor = zen.paper),
-            contentPadding = PaddingValues(horizontal = 22.dp, vertical = 11.dp),
-            modifier = Modifier
-                .padding(top = 12.dp)
-                .heightIn(min = 44.dp),
-        ) {
-            Text(
-                text = stringResource(R.string.signed_out_sign_in),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-            )
-        }
+        ConnectBrowserButton(onConnect = onSignIn, modifier = Modifier.padding(top = 14.dp))
 
         TextButton(onClick = onOpenHelp) {
             Text(
@@ -259,15 +238,5 @@ private fun SignInPrompt(
                 color = zen.ink.copy(alpha = 0.55f),
             )
         }
-
-        // The first screen names Zen, so it says up front that the app is
-        // not Zen's own.
-        Text(
-            text = stringResource(R.string.affiliation_disclaimer, appShortName()),
-            style = MaterialTheme.typography.labelSmall,
-            color = zen.ink.copy(alpha = 0.4f),
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 2.dp),
-        )
     }
 }

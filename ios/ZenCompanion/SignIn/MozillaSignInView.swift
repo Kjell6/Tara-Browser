@@ -7,7 +7,10 @@ struct MozillaSignInView: View {
     /// the message to show when the session could not be stored; the sheet
     /// then stays open, since closing it would lose the sign-in without a word.
     var onSuccess: (AccountSnapshot) -> String?
-    @Environment(\.dismiss) private var dismiss
+    /// The app holds the session: the sheet around this page can go.
+    var onDone: () -> Void
+    /// Set where this is the first page of its sheet, with nothing to go back to.
+    var onClose: (() -> Void)?
     @Environment(\.colorScheme) private var scheme
     @State private var model = SignInModel()
     @State private var handoff: LoginHandoff?
@@ -20,79 +23,78 @@ struct MozillaSignInView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ZStack {
-                Palette.sheet(scheme).ignoresSafeArea()
-                FxAWebView(
-                    onLogin: { result in
-                        handoff = LoginHandoff(login: result)
-                    },
-                    onUnverified: {
-                        model.showUnverifiedHint()
-                    },
-                    onError: { text in
-                        model.reportError(text)
-                    }
-                )
-                if model.finishing {
-                    HStack(spacing: 10) {
-                        ProgressView()
-                            .controlSize(.small)
-                        Text("signin.finishing")
-                            .zenFont(14, weight: .medium, design: .rounded)
-                            .foregroundStyle(Palette.ink(scheme).opacity(0.75))
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .background(.background, in: Capsule())
-                    .shadow(color: .black.opacity(0.10), radius: 8, y: 2)
-                    .padding(.top, 8)
-                    .frame(maxHeight: .infinity, alignment: .top)
-                    .transition(.opacity)
+        ZStack {
+            Palette.sheet(scheme).ignoresSafeArea()
+            FxAWebView(
+                onLogin: { result in
+                    handoff = LoginHandoff(login: result)
+                },
+                onUnverified: {
+                    model.showUnverifiedHint()
+                },
+                onError: { text in
+                    model.reportError(text)
                 }
-                if model.hint != nil || model.error != nil {
-                    VStack(spacing: 8) {
-                        if let hint = model.hint {
-                            NoticeBubble(
-                                text: hint,
-                                color: .blue,
-                                onClose: { model.clearHint() }
-                            )
-                        }
-                        if let error = model.error {
-                            NoticeBubble(
-                                text: error,
-                                color: .red,
-                                onClose: { model.clearError() }
-                            )
-                        }
+            )
+            if model.finishing {
+                HStack(spacing: 10) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("signin.finishing")
+                        .zenFont(14, weight: .medium, design: .rounded)
+                        .foregroundStyle(Palette.ink(scheme).opacity(0.75))
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(.background, in: Capsule())
+                .shadow(color: .black.opacity(0.10), radius: 8, y: 2)
+                .padding(.top, 8)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .transition(.opacity)
+            }
+            if model.hint != nil || model.error != nil {
+                VStack(spacing: 8) {
+                    if let hint = model.hint {
+                        NoticeBubble(
+                            text: hint,
+                            color: .blue,
+                            onClose: { model.clearHint() }
+                        )
                     }
-                    .padding(.horizontal, 24)
-                    // Pinned under the header bar so the keyboard never
-                    // pushes it over the page's input fields.
-                    .frame(maxHeight: .infinity, alignment: .top)
+                    if let error = model.error {
+                        NoticeBubble(
+                            text: error,
+                            color: .red,
+                            onClose: { model.clearError() }
+                        )
+                    }
+                }
+                .padding(.horizontal, 24)
+                // Pinned under the header bar so the keyboard never
+                // pushes it over the page's input fields.
+                .frame(maxHeight: .infinity, alignment: .top)
+            }
+        }
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if let onClose, !model.finishing {
+                ToolbarItem(placement: .cancellationAction) {
+                    ToolbarIconButton(systemName: "xmark", accessibilityKey: "common.cancel", action: onClose)
                 }
             }
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    ToolbarIconButton(systemName: "xmark", accessibilityKey: "common.cancel") {
-                        dismiss()
-                    }
-                }
-                if model.pending != nil {
-                    ToolbarItem(placement: .confirmationAction) {
-                        ToolbarIconButton(systemName: "checkmark", accessibilityKey: "signin.confirm") {
-                            Task {
-                                if let account = await model.confirmPending() {
-                                    deliver(account)
-                                }
+            if model.pending != nil {
+                ToolbarItem(placement: .confirmationAction) {
+                    ToolbarIconButton(systemName: "checkmark", accessibilityKey: "signin.confirm") {
+                        Task {
+                            if let account = await model.confirmPending() {
+                                deliver(account)
                             }
                         }
                     }
                 }
             }
         }
+        .navigationBarBackButtonHidden(model.finishing)
         .interactiveDismissDisabled(model.finishing)
         .task(id: handoff?.id) {
             guard let handoff else { return }
@@ -107,7 +109,7 @@ struct MozillaSignInView: View {
         if let message = onSuccess(account) {
             model.saveFailed(message)
         } else {
-            dismiss()
+            onDone()
         }
     }
 }

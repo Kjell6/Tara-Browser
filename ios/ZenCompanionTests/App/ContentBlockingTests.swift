@@ -53,7 +53,8 @@ final class BlockListTests: XCTestCase {
         /a/
         """)
         XCTAssertEqual(rules.urlRules.count, 3)
-        XCTAssertEqual(rules.urlExceptions.count, 1)
+        // One from the list, and the app's own for Google's cookie question.
+        XCTAssertEqual(rules.urlExceptions.count, 2)
 
         // First-party path rule with resource type + exception.
         XCTAssertTrue(rules.blocks(
@@ -120,7 +121,7 @@ final class BlockListTests: XCTestCase {
             ||c.example^
             ||d.example^
             @@||ok.example^
-            """)
+            """, siteFixes: "")
         let shards = try XCTUnwrap(list.contentRuleListJSONs(maxRulesPerList: 2))
         XCTAssertEqual(shards.count, 4)
         for shard in shards {
@@ -136,7 +137,7 @@ final class BlockListTests: XCTestCase {
 
     /// The WebKit rules for one pattern, as (url-filter regex, trigger).
     private func webKitTriggers(_ text: String) throws -> [(NSRegularExpression, [String: Any], String)] {
-        let json = BlockList.parse(text).contentRuleListJSON()
+        let json = BlockList.parse(text, siteFixes: "").contentRuleListJSON()
         let rules = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [[String: Any]])
         return try rules.map { rule in
             let trigger = try XCTUnwrap(rule["trigger"] as? [String: Any])
@@ -767,6 +768,17 @@ final class FilterListUpdatesTests: XCTestCase {
             ),
             []
         )
+    }
+
+    /// Google's cookie question hangs when its report is blocked. Everywhere
+    /// else the same address stays blocked.
+    func testGooglesCookieQuestionCanReportItsAnswer() {
+        let list = BlockList.parse("/log?format=\n||google.com/log^$domain=~accounts.google.com\n")
+        let log = "https://play.google.com/log?format=json&hasfast=true"
+        XCTAssertFalse(list.blocks(requestHost: "play.google.com", pageHost: "consent.google.com", requestURL: log))
+        XCTAssertFalse(list.blocks(requestHost: "play.google.com", pageHost: "consent.youtube.com", requestURL: log))
+        XCTAssertTrue(list.blocks(requestHost: "play.google.com", pageHost: "www.google.com", requestURL: log))
+        XCTAssertTrue(list.blocks(requestHost: "play.google.com", pageHost: "news.example", requestURL: log))
     }
 
     /// A list without a version line is named by its rules, the same on every
