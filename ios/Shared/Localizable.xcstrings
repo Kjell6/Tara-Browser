@@ -188,6 +188,86 @@
         }
       }
     },
+    "clear_data.7_days": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last 7 days"
+          }
+        }
+      }
+    },
+    "clear_data.all": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All time"
+          }
+        }
+      }
+    },
+    "clear_data.hour": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last hour"
+          }
+        }
+      }
+    },
+    "clear_data.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Removes history, closed tabs, cookies and site data."
+          }
+        }
+      }
+    },
+    "clear_data.question": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear browsing data?"
+          }
+        }
+      }
+    },
+    "clear_data.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear Browsing Data"
+          }
+        }
+      }
+    },
+    "clear_data.today": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Today"
+          }
+        }
+      }
+    },
+    "clear_data.yesterday": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Today and yesterday"
+          }
+        }
+      }
+    },
     "ardia.error.folder_unavailable": {
       "extractionState": "manual",
       "localizations": {
@@ -3530,26 +3610,6 @@
         }
       }
     },
-    "settings.clear_website_data": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Clear Website Data"
-          }
-        }
-      }
-    },
-    "settings.clear_website_data.message": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Removes cookies, site storage and site permissions. You will be signed out of websites. Open pages and your synced data stay."
-          }
-        }
-      }
-    },
     "settings.desktop_sync": {
       "extractionState": "manual",
       "localizations": {
@@ -3703,16 +3763,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Privacy"
-          }
-        }
-      }
-    },
-    "settings.website_data": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Website data"
           }
         }
       }
