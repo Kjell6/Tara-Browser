@@ -1502,6 +1502,8 @@ final class OpenPagesStore: MiniBrowserPageHost {
     @discardableResult
     func capture(_ page: OpenPage) async -> UIImage? {
         guard let webView = page.model.webView, webView.window != nil,
+              // A fullscreen player is not the page its card shows.
+              webView.fullscreenState == .notInFullscreen,
               webView.bounds.width > 0, webView.bounds.height > 0 else { return nil }
         // A web view that runs on under the status bar pictures the page
         // from where it starts, as the card shows it.

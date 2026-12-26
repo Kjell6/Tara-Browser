@@ -117,7 +117,8 @@ struct MiniBrowserRepresentable: UIViewRepresentable {
         webView.setTopEdgeHidden(topEdgeHidden)
         webView.setPullToRefreshAllowed(pullToRefreshAllowed)
         model.applyWebpagePreferences()
-        model.applyPageZoom()
+        // Zoomed for the page's own place, not for the fullscreen window.
+        if webView.fullscreenState == .notInFullscreen { model.applyPageZoom() }
     }
 
     static func dismantleUIView(_ host: PageHostView, coordinator: ()) {
@@ -336,7 +337,10 @@ final class PageHostView: UIView {
             view.isHidden = false
             released.append(view)
         }
-        for view in wanted where view.superview !== self {
+        // A web view showing a player in fullscreen sits in WebKit's own
+        // window, with a placeholder here. Taken back, it would leave that
+        // window black, so it stays until `fullscreenEnded`.
+        for view in wanted where view.superview !== self && !Self.isInFullscreen(view) {
             view.autoresizingMask = []
             addSubview(view)
         }
@@ -379,6 +383,21 @@ final class PageHostView: UIView {
 
     /// Every live host, so a released web view can find the one showing it.
     private static let hosts = NSHashTable<PageHostView>.weakObjects()
+
+    private static func isInFullscreen(_ view: WKWebView) -> Bool {
+        view.fullscreenState != .notInFullscreen
+    }
+
+    /// WebKit put the web view back where it took it from. The browser may
+    /// have moved on meanwhile: it goes to the host that shows it now, or
+    /// away if none does.
+    static func fullscreenEnded(_ view: WKWebView) {
+        if let host = hosts.allObjects.first(where: { $0.shows(view) }) {
+            host.reattach(view)
+        } else if view.superview is PageHostView {
+            view.removeFromSuperview()
+        }
+    }
 
     private func shows(_ view: WKWebView) -> Bool {
         current === view || previousPeek?.webView === view || nextPeek?.webView === view
@@ -467,7 +486,8 @@ final class PageHostView: UIView {
             page.origin.y += contentTopInset
             page.size.height = max(1, page.height - contentTopInset)
         }
-        current?.frame = page
+        let isInFullscreen = current.map(Self.isInFullscreen) ?? false
+        if !isInFullscreen { current?.frame = page }
         placeNeighbours()
         // Before iOS 26 the frame itself stays clear of the status bar, so
         // there is nothing to clear inside it, nor to cut off its picture.
@@ -480,7 +500,7 @@ final class PageHostView: UIView {
         lockCover.frame = currentBacking.frame
         // The web views now hold their new width: a page zoom is laid out
         // against it, so a rotation has to reach the page's model.
-        if abs(pageSize.width - laidOutWidth) > 0.5 {
+        if !isInFullscreen, abs(pageSize.width - laidOutWidth) > 0.5 {
             laidOutWidth = pageSize.width
             pageWidthDidChange?(pageSize.width)
         }
