@@ -1284,6 +1284,32 @@ class BrowserPages(
     }
 
     /**
+     * The spaces cover the browser. Every page goes on as it is, with its
+     * upload, its form and its sound; what the app would need is saved.
+     */
+    fun spacesOpened() {
+        val page = active ?: return
+        capture(page)
+        page.viewModel.collapseMenu()
+        sessions.values.forEach {
+            it.viewModel.commitPendingPinSave()
+            saveHistory(it)
+        }
+        store.promote(::exit)
+        store.markActiveUsed()
+        keptShotsToDisk()
+    }
+
+    /**
+     * Another page was opened from the spaces: a space's tab that was only
+     * looked at, and a page with nothing in it, do not pile up behind it.
+     */
+    fun closePassing() {
+        store.closePassing(::exit)
+        syncActive()
+    }
+
+    /**
      * The app is going to the background and may not come back, but no page
      * leaves the screen: a pin still waiting to save goes through, every page's
      * history is written, and the pages that stay are saved as they are.
@@ -1590,8 +1616,7 @@ class BrowserPages(
      * The deck's cards changed shape (the screen turned): every page's picture
      * is of the shape it had and would be squeezed into the new card, showing
      * its content at the wrong scale. A page that still holds a view is drawn
-     * again at the size it has now. One that does not is asleep — the spaces
-     * put the browser's pages to sleep when they open — so nothing can draw it
+     * again at the size it has now. One that does not is asleep, so nothing can draw it
      * again; it shows the picture it had on the shape the card has now, if it
      * kept one, rather than the other shape squeezed thin.
      *
