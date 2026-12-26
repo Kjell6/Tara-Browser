@@ -219,6 +219,21 @@ final class TabGroupTests: XCTestCase {
         XCTAssertTrue(card.pages.allSatisfy(\.isKept))
     }
 
+    func testAClosedGroupKeepsItsFrontCard() throws {
+        let closed = closedStore()
+        let time = Date()
+        let pages = store(closed: closed) { time }
+        let first = pages.open(url: a)
+        let second = pages.open(url: b)
+        let group = pages.makeGroup(with: try tab(first, in: pages))
+        pages.add(try tab(second, in: pages), toGroup: group.id)
+        // Leaving one and showing the other happen in the same moment.
+        pages.activate(first.id)
+
+        pages.closeTab(group.id)
+        XCTAssertEqual(closed.entries.map(\.url), [a, b].map(\.absoluteString))
+    }
+
     func testATabClosedOutOfAGroupIsArchivedOnItsOwn() throws {
         let closed = closedStore()
         let pages = store(closed: closed)

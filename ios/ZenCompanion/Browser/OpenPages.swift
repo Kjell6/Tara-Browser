@@ -1413,10 +1413,13 @@ final class OpenPagesStore: MiniBrowserPageHost {
                 continue
             }
             guard recorded.insert(group.id).inserted else { continue }
-            let members = gone.filter { $0.groupID == group.id && !$0.model.isPrivate }
+            // In the deck's order, so the group comes back with the same card in front.
+            let members = deckTabs.flatMap(\.pages).filter {
+                goneIDs.contains($0.id) && $0.groupID == group.id && !$0.model.isPrivate
+            }
             closedPages.record(
                 group: group.name,
-                pages: members.sorted { $0.lastUsedAt < $1.lastUsedAt }.map {
+                pages: members.map {
                     (url: $0.url, title: PageTitle.usable($0.model.pageTitle, url: $0.url))
                 },
                 reason: reason,

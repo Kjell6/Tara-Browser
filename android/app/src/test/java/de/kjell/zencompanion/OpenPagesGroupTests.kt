@@ -230,6 +230,19 @@ class OpenPagesGroupTests {
     }
 
     @Test
+    fun testAClosedGroupKeepsItsFrontCard() {
+        val pages = store()
+        val first = pages.add(a)
+        val second = pages.add(b)
+        val group = pages.makeGroup(pages.tab(first))
+        pages.addToGroup(pages.tab(second), group.id)
+        // Leaving one and showing the other happen in the same moment.
+        pages.activate(first.id)
+        pages.closeTab(group.id)
+        assertEquals(listOf<Pair<String?, List<String?>>>("New Group" to listOf(b, a)), closed)
+    }
+
+    @Test
     fun testATabClosedOutOfAGroupIsArchivedOnItsOwn() {
         val pages = store()
         val first = pages.add(a)

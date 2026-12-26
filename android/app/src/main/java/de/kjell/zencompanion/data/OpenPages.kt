@@ -1115,10 +1115,12 @@ class OpenPagesStore(
                 continue
             }
             if (!recorded.add(group.id)) continue
-            val members = gone.filter { it.groupId == group.id && !it.isPrivate && it.url.isNotEmpty() }
+            // In the deck's order, so the group comes back with the same card in front.
+            val members = deckTabs().flatMap { it.pages }
+                .filter { it.id in goneIds && it.groupId == group.id && !it.isPrivate && it.url.isNotEmpty() }
             recordClosedGroup(
                 group.name,
-                members.sortedBy { it.lastUsedAt }.map { ClosedAddress(it.url, PageTitle.usable(it.title, it.url)) },
+                members.map { ClosedAddress(it.url, PageTitle.usable(it.title, it.url)) },
                 reason,
                 now(),
             )
