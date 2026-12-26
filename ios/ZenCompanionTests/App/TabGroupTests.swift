@@ -52,6 +52,21 @@ final class TabGroupTests: XCTestCase {
         XCTAssertEqual(pages.cards().last?.face.id, third.id)
     }
 
+    func testSeveralTabsJoinAtOnceAndOnlyUngroupedOnesAreOffered() throws {
+        let pages = store()
+        let opened = [a, b, c, d].map { pages.open(url: $0) }
+        let group = pages.makeGroup(with: try tab(opened[0], in: pages))
+        let other = pages.makeGroup(with: try tab(opened[1], in: pages))
+        XCTAssertEqual(pages.ungroupedTabs.map(\.id), [opened[2].id, opened[3].id])
+
+        pages.add(pages.ungroupedTabs, toGroup: group.id)
+
+        XCTAssertEqual(pages.cards(in: group.id).map(\.id), [opened[0].id, opened[2].id, opened[3].id])
+        XCTAssertEqual(pages.cards(in: other.id).map(\.id), [opened[1].id])
+        XCTAssertTrue(pages.ungroupedTabs.isEmpty)
+        XCTAssertTrue(opened[2].isKept)
+    }
+
     func testEveryNewGroupHasTheSameName() throws {
         let pages = store()
         let first = pages.open(url: a)

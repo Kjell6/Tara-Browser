@@ -71,6 +71,15 @@ struct PageGridGeometry {
     /// more rows fit on the screen.
     static let aspect: CGFloat = 0.8
 
+    /// Side by side a split is wider than a cell is tall, and neither half may
+    /// be cropped away: its cell is only as tall as the split.
+    @MainActor
+    static func aspect(of tab: OpenTab, splitLayout: SplitCardLayout) -> CGFloat {
+        guard tab.face.isSplit else { return aspect }
+        let page = splitLayout.page
+        return max(aspect, page.width / page.height)
+    }
+
     let width: CGFloat
     /// Where the first row starts with the grid scrolled to its top.
     var top: CGFloat = 0

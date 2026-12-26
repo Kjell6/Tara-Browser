@@ -76,6 +76,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -638,6 +639,8 @@ internal fun OpenPagesOverview(
     /** The group the reader just came out of: the grid comes back on its card. */
     var leftGroupId by remember { mutableStateOf<String?>(null) }
     var renamedGroup by remember { mutableStateOf<OpenTabGroup?>(null) }
+    /** The group "Add tabs…" picks tabs for. */
+    var fillingGroupId by rememberSaveable { mutableStateOf<String?>(null) }
 
     // Ahead of the setting by the moment it takes to come back around.
     // One state for good, never keyed on the setting: the pinch's long-lived
@@ -760,6 +763,7 @@ internal fun OpenPagesOverview(
             pages.store.removeFromGroup(tab)
             leaveEmptiedGroup()
         },
+        onAddTabs = { card -> fillingGroupId = card.id },
         onRename = { card -> renamedGroup = card.group },
         // The group's tabs take its card's place in the deck.
         onUngroup = { card ->
@@ -768,6 +772,43 @@ internal fun OpenPagesOverview(
             pages.store.ungroup(card.id)
             levelChanges++
             if (index >= 0) focus.snap((index + card.members.size - 1).toFloat())
+        },
+    )
+    /**
+     * The tabs picked in "Add tabs…". Inside the group the deck comes to rest
+     * on the newest of them, outside on the group's card.
+     */
+    fun addTabs(tabs: List<OpenTab>, group: OpenTabGroup) {
+        if (tabs.isEmpty() || pages.store.group(group.id) == null) return
+        Haptics.perform(context, Haptics.Kind.SELECTION)
+        val added = tabs.map { it.id }.toSet()
+        pages.store.addToGroup(tabs, group.id)
+        val rest = if (level == null) {
+            order = ordered.map { it.id }.filter { it !in added }
+            order.indexOf(group.id)
+        } else {
+            order = orderOf(pages.store.cards(level.id))
+            order.indexOfLast { it in added }
+        }
+        levelChanges++
+        focus.snap((if (rest >= 0) rest else (order.size - 1).coerceAtLeast(0)).toFloat())
+    }
+
+    /** What the group's own menu does from inside it: ending it leads out. */
+    val insideActions = TabGroupActions(
+        groups = emptyList(),
+        onNew = {},
+        onAdd = { _, _ -> },
+        onRemove = {},
+        onAddTabs = groupActions.onAddTabs,
+        onRename = groupActions.onRename,
+        // The deck stays on the tab that was in front.
+        onUngroup = { card ->
+            val front = ordered.getOrNull(kotlin.math.round(focus.value).toInt())?.id
+            flight = null
+            pages.store.ungroup(card.id)
+            showTopLevel()
+            order.indexOf(front).takeIf { it >= 0 }?.let { focus.snap(it.toFloat()) }
         },
     )
     // The spaces close first; then back leads out of the group.
@@ -1025,12 +1066,42 @@ internal fun OpenPagesOverview(
                 TabGroupBar(
                     name = group.name,
                     onBack = { closeGroup() },
+                    onMenuShown = onMenuShown,
+                    menu = { dismiss ->
+                        val card = remember(group) { pages.store.cards().firstOrNull { it.id == group.id } }
+                        if (card != null) {
+                            GroupMenuRows(card, insideActions, dismiss) {
+                                dismiss()
+                                Haptics.perform(context, Haptics.Kind.IMPACT)
+                                flight = null
+                                pages.closeTab(card.id)
+                                showTopLevel()
+                            }
+                        }
+                    },
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .statusBarsPadding()
                         .padding(top = 8.dp, start = 16.dp, end = 16.dp)
                         .graphicsLayer { alpha = 1f - recede() },
                 )
+            }
+            fillingGroupId?.let { id ->
+                val group = remember(id, groupsNow) { pages.store.group(id) }
+                if (group == null) {
+                    // It went while the sheet was up.
+                    LaunchedEffect(Unit) { fillingGroupId = null }
+                } else {
+                    AddTabsSheet(
+                        tabs = remember(openPages, splitsNow, groupsNow, sortOrder, excludedCardId) {
+                            overviewVisibleTabs(pages.store.ungroupedTabs(), excludedCardId)
+                        },
+                        pages = pages,
+                        splitLayout = layoutForCards,
+                        onAdd = { addTabs(it, group) },
+                        onClose = { fillingGroupId = null },
+                    )
+                }
             }
             // The grip on the cards' right edge: the cards and the spaces are
             // one row, and the finger goes on from the last card into them.
@@ -1258,6 +1329,7 @@ private fun OpenPagesDeck(
             onNew = groupActions.onNew,
             onAdd = { tab, card -> leaveDeck(tab) { groupActions.onAdd(tab, card) } },
             onRemove = { tab -> leaveDeck(tab) { groupActions.onRemove(tab) } },
+            onAddTabs = groupActions.onAddTabs,
             onRename = groupActions.onRename,
             onUngroup = groupActions.onUngroup,
         )
@@ -2212,29 +2284,7 @@ private fun GridPageCard(
                         )
                     },
             ) {
-                val split = face.split
-                if (split != null) {
-                    SplitCardContent(
-                        tab = face,
-                        pages = pages,
-                        split = split,
-                        layout = splitLayout,
-                        corner = GridCardCorner.value,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                } else if (page.isPrivate) {
-                    PrivatePageCover()
-                } else {
-                    // A cell is not a page's shape: the page fills its width
-                    // from the top and the cell shows the top of it, the rest
-                    // cut off, as Safari's tab grid does.
-                    OpenPageShot(
-                        page = page,
-                        session = session,
-                        surface = surface,
-                        contentScale = ContentScale.Crop,
-                    )
-                }
+                GridCardPicture(face, pages, splitLayout)
                 if (isCurrent) {
                     Box(Modifier.fillMaxSize().border(2.dp, zen.ink.copy(alpha = 0.7f), shape))
                 }
@@ -2291,7 +2341,7 @@ private fun GridPageCard(
 
 /** A card's name, the same in the deck and in the grid. */
 @Composable
-private fun cardTitle(tab: OpenTab): String =
+internal fun cardTitle(tab: OpenTab): String =
     tabCardTitle(tab, stringResource(R.string.kept_private_tab), stringResource(R.string.kept_new_page))
 
 /** Between a kept tab's icon and the edge of the shape around it. */
@@ -2337,6 +2387,41 @@ private fun KeptOpenGroup(staysOpen: Boolean, iconSide: Dp, icon: @Composable ()
                 .align(Alignment.CenterEnd)
                 .padding(end = inset + iconSide * 0.12f)
                 .size(iconSide * 0.7f),
+        )
+    }
+}
+
+/** What a grid card shows of its tab: the page, a split's two, or a private one's cover. */
+@Composable
+internal fun GridCardPicture(
+    face: OpenTab,
+    pages: BrowserPages,
+    splitLayout: SplitCardLayout,
+    loadsPictures: Boolean = true,
+) {
+    val page = face.primary
+    val split = face.split
+    if (split != null) {
+        SplitCardContent(
+            tab = face,
+            pages = pages,
+            split = split,
+            layout = splitLayout,
+            corner = GridCardCorner.value,
+            loadsPictures = loadsPictures,
+            modifier = Modifier.fillMaxSize(),
+        )
+    } else if (page.isPrivate) {
+        PrivatePageCover()
+    } else {
+        // A cell is not a page's shape: the page fills its width from the top
+        // and the cell shows the top of it, the rest cut off, as Safari's tab
+        // grid does.
+        OpenPageShot(
+            page = page,
+            session = remember(page.id) { pages.session(page.id) },
+            surface = MaterialTheme.colorScheme.surface,
+            contentScale = ContentScale.Crop,
         )
     }
 }
@@ -2839,7 +2924,7 @@ private enum class CardMenuRow { SEND, GROUP, KEEP_OPEN }
 
 /** Tells the screen while a card's menu is up, and takes it back when the cards go. */
 @Composable
-private fun ReportCardMenu(shown: Boolean, onMenuShown: (Boolean) -> Unit) {
+internal fun ReportCardMenu(shown: Boolean, onMenuShown: (Boolean) -> Unit) {
     val current by rememberUpdatedState(onMenuShown)
     DisposableEffect(shown) {
         if (shown) current(true)
@@ -3054,7 +3139,7 @@ private fun PageCardMenu(
 
 /** A group card's own menu. */
 @Composable
-private fun GroupMenuRows(
+internal fun GroupMenuRows(
     tab: OpenTab,
     groupActions: TabGroupActions,
     onDismiss: () -> Unit,
@@ -3063,13 +3148,23 @@ private fun GroupMenuRows(
     val context = LocalContext.current
     ZenMenuGroup(index = 0, count = 2) {
         ZenMenuItem(
+            text = { Text(stringResource(R.string.group_add_tabs)) },
+            onClick = {
+                onDismiss()
+                groupActions.onAddTabs(tab)
+            },
+            index = 0,
+            count = 3,
+            leadingIcon = { Icon(Icons.Outlined.Add, contentDescription = null) },
+        )
+        ZenMenuItem(
             text = { Text(stringResource(R.string.group_rename)) },
             onClick = {
                 onDismiss()
                 groupActions.onRename(tab)
             },
-            index = 0,
-            count = 2,
+            index = 1,
+            count = 3,
             leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
         )
         ZenMenuItem(
@@ -3079,8 +3174,8 @@ private fun GroupMenuRows(
                 Haptics.perform(context, Haptics.Kind.SELECTION)
                 groupActions.onUngroup(tab)
             },
-            index = 1,
-            count = 2,
+            index = 2,
+            count = 3,
             leadingIcon = { Icon(Icons.Outlined.LayersClear, contentDescription = null) },
         )
     }

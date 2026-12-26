@@ -310,6 +310,12 @@
     <string name="kept_empty_title">No open pages</string>
     <string name="kept_empty_message">Tap + to open a page.</string>
     <string name="kept_close_page">Close tab</string>
+    <string name="group_add">Add</string>
+    <string name="group_add_count">Add %1$d</string>
+    <string name="group_add_empty_message">Every open tab is already in a group.</string>
+    <string name="group_add_empty_title">No tabs to add</string>
+    <string name="group_add_tabs">Add tabs…</string>
+    <string name="group_add_tabs_title">Add tabs</string>
     <string name="group_add_to">Add to group</string>
     <string name="group_new">New Group</string>
     <string name="group_remove">Remove from group</string>

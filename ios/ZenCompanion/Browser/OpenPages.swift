@@ -611,6 +611,10 @@ final class OpenPagesStore: MiniBrowserPageHost {
         return cards.reversed()
     }
 
+    /// The cards "Add tabs…" offers: a tab in another group has to leave that
+    /// one first, as in its own menu.
+    var ungroupedTabs: [OpenTab] { cards().filter { $0.group == nil } }
+
     private func card(of group: OpenTabGroup, among ordered: [OpenTab]) -> OpenTab {
         let members = ordered.filter { $0.groupID == group.id }
         return OpenTab(id: group.id, split: nil, pages: members.flatMap(\.pages), group: group, members: members)
@@ -862,8 +866,12 @@ final class OpenPagesStore: MiniBrowserPageHost {
     /// Puts a tab into a group, out of any it was in before. Sorting it in is
     /// a reason to stay, so a space's untouched tab stays as well.
     func add(_ tab: OpenTab, toGroup groupID: String) {
-        guard tabGroup(groupID) != nil else { return }
-        for page in tab.pages {
+        add([tab], toGroup: groupID)
+    }
+
+    func add(_ tabs: [OpenTab], toGroup groupID: String) {
+        guard tabGroup(groupID) != nil, !tabs.isEmpty else { return }
+        for page in tabs.flatMap(\.pages) {
             page.groupID = groupID
             if page.url != nil { keep(page) }
         }

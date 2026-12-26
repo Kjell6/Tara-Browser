@@ -312,11 +312,13 @@ struct OpenPagesOverview: View {
     /// A pull into the spaces is under way (see `DrawerDragCancellation`).
     @GestureState private var pullingDrawer = false
     @State private var pinError: String?
-    /// The group being renamed, and what is typed for it.
     /// How a group's cards lie, which only a test build can change.
     @AppStorage(TabGroupLook.key) private var groupLook = TabGroupLook.hand.rawValue
+    /// The group being renamed, and what is typed for it.
     @State private var renamedGroup: OpenTabGroup?
     @State private var newGroupName = ""
+    /// The group "Add tabs…" picks tabs for.
+    @State private var fillingGroup: OpenTabGroup?
     /// The group the reader just came out of: the grid comes back on its card.
     @State private var leftGroupID: String?
     /// A group opening or closing, and how far it is open.
@@ -577,7 +579,14 @@ struct OpenPagesOverview: View {
         }
         .overlay(alignment: .topLeading) {
             if let group = shownGroup {
-                TabGroupBar(name: group.name, onBack: closeGroup)
+                TabGroupBar(
+                    name: group.name,
+                    onBack: closeGroup,
+                    onAddTabs: { fillingGroup = group },
+                    onRename: { beginRename(group) },
+                    onUngroup: { ungroupFromInside(group) },
+                    onClose: { closeFromInside(group) }
+                )
                     .padding(.top, 8)
                     .padding(.horizontal, 20)
                     .opacity(reveal > 0.99 ? contentOpacity : 0)
@@ -619,6 +628,11 @@ struct OpenPagesOverview: View {
             TextField("group.name", text: $newGroupName)
             Button("common.cancel", role: .cancel) {}
             Button("common.done") { pages.renameGroup(group.id, to: newGroupName) }
+        }
+        .sheet(item: $fillingGroup) { group in
+            AddTabsSheet(
+                group: group, store: pages, splitLayout: splitLayout, excludedCardID: excludedCardID
+            ) { add($0, to: group) }
         }
         .sheet(item: $bookmarkTarget) { target in
             BrowserBookmarkSheet(draft: target.draft, model: target.model, scheme: scheme)
@@ -1051,12 +1065,8 @@ struct OpenPagesOverview: View {
         }
     }
 
-    /// Side by side a split is wider than a cell is tall, and neither half may
-    /// be cropped away: its cell is only as tall as the split.
     private func gridAspect(of tab: OpenTab) -> CGFloat {
-        guard tab.face.isSplit else { return PageGridGeometry.aspect }
-        let page = splitLayout.page
-        return max(PageGridGeometry.aspect, page.width / page.height)
+        PageGridGeometry.aspect(of: tab, splitLayout: splitLayout)
     }
 
     private func gridCard(_ tab: OpenTab, screenWidth: CGFloat) -> some View {
@@ -1626,13 +1636,14 @@ struct OpenPagesOverview: View {
     }
 
     private func groupMenu(for tab: OpenTab, group: OpenTabGroup) -> UIMenu {
+        let addTabs = UIAction(
+            title: String(localized: "group.add_tabs"),
+            image: UIImage(systemName: "plus")
+        ) { _ in fillingGroup = group }
         let rename = UIAction(
             title: String(localized: "group.rename"),
             image: UIImage(systemName: "pencil")
-        ) { _ in
-            newGroupName = group.name
-            renamedGroup = group
-        }
+        ) { _ in beginRename(group) }
         let ungroup = UIAction(
             title: String(localized: "group.ungroup"),
             image: UIImage(systemName: "rectangle.stack.badge.minus")
@@ -1642,7 +1653,7 @@ struct OpenPagesOverview: View {
             image: UIImage(systemName: "xmark"),
             attributes: .destructive
         ) { _ in closeByHand(tab) }
-        return UIMenu(children: [[rename, ungroup], [close]].map { UIMenu(options: .displayInline, children: $0) })
+        return UIMenu(children: [[addTabs, rename, ungroup], [close]].map { UIMenu(options: .displayInline, children: $0) })
     }
 
     /// The one entry a tab has for groups: into one, or out of its own.
@@ -1959,6 +1970,54 @@ struct OpenPagesOverview: View {
     private func add(_ tab: OpenTab, to card: OpenTab) {
         AppServices.haptics.selectionChanged()
         leaveDeck(tab) { pages.add(tab, toGroup: card.id) }
+    }
+
+    /// The tabs picked in "Add tabs…". Inside the group the deck comes to rest
+    /// on the newest of them, outside on the group's card.
+    private func add(_ tabs: [OpenTab], to group: OpenTabGroup) {
+        guard !tabs.isEmpty, pages.tabGroup(group.id) != nil else { return }
+        AppServices.haptics.selectionChanged()
+        restDeckAtOnce()
+        let added = Set(tabs.map(\.id))
+        withAnimation(.spring(duration: 0.34, bounce: 0)) {
+            if groupID == nil { settleOrder() }
+            pages.add(tabs, toGroup: group.id)
+            if groupID != nil { order = pages.cards(in: group.id).map(\.id) }
+            let rest = groupID == nil
+                ? visibleTabs.firstIndex { $0.id == group.id }
+                : visibleTabs.lastIndex { added.contains($0.id) }
+            focus = CGFloat(rest ?? max(0, visibleTabs.count - 1))
+        }
+    }
+
+    private func beginRename(_ group: OpenTabGroup) {
+        newGroupName = group.name
+        renamedGroup = group
+    }
+
+    /// Its tabs are the top level's from now on; the deck stays on the one
+    /// that was in front.
+    private func ungroupFromInside(_ group: OpenTabGroup) {
+        AppServices.haptics.selectionChanged()
+        finishGroupFlight()
+        restDeckAtOnce()
+        let cards = visibleTabs
+        let front = cards.indices.contains(Int(focus.rounded())) ? cards[Int(focus.rounded())].id : nil
+        withAnimation(.easeInOut(duration: 0.22)) {
+            pages.ungroup(group.id)
+            showTopLevel()
+            if let index = visibleTabs.firstIndex(where: { $0.id == front }) { focus = CGFloat(index) }
+        }
+    }
+
+    private func closeFromInside(_ group: OpenTabGroup) {
+        AppServices.haptics.mediumImpact()
+        finishGroupFlight()
+        restDeckAtOnce()
+        withAnimation(.easeInOut(duration: 0.22)) {
+            _ = pages.closeTab(group.id)
+            showTopLevel()
+        }
     }
 
     private func removeFromGroup(_ tab: OpenTab) {

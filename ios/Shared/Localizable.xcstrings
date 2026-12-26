@@ -2139,6 +2139,66 @@
         }
       }
     },
+    "group.add": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add"
+          }
+        }
+      }
+    },
+    "group.add_count %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add %lld"
+          }
+        }
+      }
+    },
+    "group.add_empty_message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Every open tab is already in a group."
+          }
+        }
+      }
+    },
+    "group.add_empty_title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No tabs to add"
+          }
+        }
+      }
+    },
+    "group.add_tabs": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add tabs…"
+          }
+        }
+      }
+    },
+    "group.add_tabs_title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add tabs"
+          }
+        }
+      }
+    },
     "group.add_to": {
       "localizations": {
         "en": {

@@ -180,36 +180,231 @@ struct TabGroupFlightPlacement: ViewModifier, Animatable {
     }
 }
 
-/// The way back out of a group, and its name.
+/// The way back out of a group, and its name, which opens the group's menu.
 struct TabGroupBar: View {
     let name: String
     var onBack: () -> Void
+    var onAddTabs: () -> Void
+    var onRename: () -> Void
+    var onUngroup: () -> Void
+    var onClose: () -> Void
 
     @Environment(\.colorScheme) private var scheme
 
     private var side: CGFloat { MiniBrowserChromeMetrics.overviewDockHeight }
 
     var body: some View {
-        Text(verbatim: name)
-            .font(.system(size: 17, weight: .semibold))
-            .foregroundStyle(Color.primary)
-            .lineLimit(1)
-            .accessibilityAddTraits(.isHeader)
-            .frame(maxWidth: .infinity)
-            .frame(height: side)
-            // Clear of the back button, and of the gear across from it.
-            .padding(.horizontal, side + 12)
-            .overlay(alignment: .leading) {
-                Button(action: onBack) {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(Palette.ink(scheme))
-                        .frame(width: side, height: side)
-                        .contentShape(Capsule())
-                        .floatingGlassCapsule()
-                }
-                .buttonStyle(PressedButtonStyle())
-                .accessibilityLabel(Text("common.back"))
+        Menu {
+            Button(action: onAddTabs) { Label("group.add_tabs", systemImage: "plus") }
+            Button(action: onRename) { Label("group.rename", systemImage: "pencil") }
+            Button(action: onUngroup) { Label("group.ungroup", systemImage: "rectangle.stack.badge.minus") }
+            Section {
+                Button(role: .destructive, action: onClose) { Label("group.close", systemImage: "xmark") }
             }
+        } label: {
+            HStack(spacing: 5) {
+                Text(verbatim: name)
+                    .font(.system(size: 17, weight: .semibold))
+                    .lineLimit(1)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 12, weight: .bold))
+                    .accessibilityHidden(true)
+            }
+            .foregroundStyle(Palette.ink(scheme))
+            .frame(height: side)
+            .contentShape(Rectangle())
+        }
+        // Its rows from top to bottom, wherever the menu opens.
+        .menuOrder(.fixed)
+        .accessibilityAddTraits(.isHeader)
+        .frame(maxWidth: .infinity)
+        // Clear of the back button, and of the gear across from it.
+        .padding(.horizontal, side + 12)
+        .overlay(alignment: .leading) {
+            Button(action: onBack) {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(Palette.ink(scheme))
+                    .frame(width: side, height: side)
+                    .contentShape(Capsule())
+                    .floatingGlassCapsule()
+            }
+            .buttonStyle(PressedButtonStyle())
+            .accessibilityLabel(Text("common.back"))
+        }
+    }
+}
+
+/// "Add tabs…": the open tabs in no group as the tab switcher's own grid. A
+/// tap picks a card instead of opening it.
+struct AddTabsSheet: View {
+    let group: OpenTabGroup
+    let store: OpenPagesStore
+    let splitLayout: SplitCardLayout
+    /// The card of a page still on its way into the deck.
+    var excludedCardID: String?
+    var onAdd: ([OpenTab]) -> Void
+
+    @State private var chosen: Set<String> = []
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
+
+    private var tabs: [OpenTab] { store.ungroupedTabs.filter { $0.id != excludedCardID } }
+
+    var body: some View {
+        let tabs = tabs
+        // A page can close itself while the sheet is up.
+        let picked = tabs.filter { chosen.contains($0.id) }
+        NavigationStack {
+            Group {
+                if tabs.isEmpty { emptyState } else { grid(tabs) }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Palette.groupedBackground(scheme).ignoresSafeArea())
+            .navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(Text("group.add_tabs_title"))
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    ToolbarIconButton(systemName: "xmark", accessibilityKey: "common.cancel") { dismiss() }
+                }
+                if !tabs.isEmpty {
+                    ToolbarItem(placement: .confirmationAction) { addButton(picked) }
+                }
+            }
+        }
+        .presentationDragIndicator(.visible)
+    }
+
+    @ViewBuilder
+    private func addButton(_ picked: [OpenTab]) -> some View {
+        let button = Button {
+            onAdd(picked)
+            dismiss()
+        } label: {
+            Text(picked.isEmpty ? "group.add" : "group.add_count \(picked.count)")
+                .font(.system(size: 16, weight: .semibold))
+                .monospacedDigit()
+                .foregroundStyle(picked.isEmpty ? Color.secondary : Palette.onAccent(scheme))
+        }
+        .disabled(picked.isEmpty)
+        .tint(Palette.accent(scheme))
+        if #available(iOS 26.0, *) {
+            button.buttonStyle(.glassProminent)
+        } else {
+            button.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+        }
+    }
+
+    private func grid(_ tabs: [OpenTab]) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVGrid(
+                    columns: Array(
+                        repeating: GridItem(.flexible(), spacing: PageGridGeometry.columnSpacing, alignment: .top),
+                        count: PageGridGeometry.columns
+                    ),
+                    spacing: PageGridGeometry.rowSpacing
+                ) {
+                    ForEach(tabs) { tab in
+                        PickableTabCard(
+                            tab: tab, store: store, splitLayout: splitLayout,
+                            isChosen: chosen.contains(tab.id)
+                        ) {
+                            AppServices.haptics.selectionChanged()
+                            chosen.formSymmetricDifference([tab.id])
+                        }
+                        .id(tab.id)
+                    }
+                }
+                .padding(.horizontal, PageGridGeometry.margin)
+                .padding(.vertical, PageGridGeometry.rowSpacing)
+            }
+            // The newest tabs are the last ones, as in the switcher.
+            .onAppear { if let last = tabs.last { proxy.scrollTo(last.id, anchor: .bottom) } }
+        }
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 8) {
+            Text("group.add_empty_title")
+                .font(.system(size: 20, weight: .semibold))
+            Text("group.add_empty_message")
+                .font(.system(size: 16))
+                .multilineTextAlignment(.center)
+        }
+        .foregroundStyle(Palette.ink(scheme))
+        .padding(.horizontal, 40)
+    }
+}
+
+/// A grid card that is picked with a tap.
+private struct PickableTabCard: View {
+    let tab: OpenTab
+    let store: OpenPagesStore
+    let splitLayout: SplitCardLayout
+    let isChosen: Bool
+    var onTap: () -> Void
+
+    /// The pictures this card brought into memory. Others belong to the
+    /// switcher under the sheet, which shows them still.
+    @State private var loaded: [OpenPage] = []
+    @Environment(\.colorScheme) private var scheme
+
+    /// The ring lies around the picture with a gap, so it shows on every page.
+    private static let ringGap: CGFloat = 3
+    private static let ringWidth: CGFloat = 3
+
+    var body: some View {
+        let corner = OpenPagesOverview.gridCorner
+        let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
+        let reach = Self.ringGap + Self.ringWidth
+        Button(action: onTap) {
+            VStack(alignment: .leading, spacing: PageGridGeometry.labelGap) {
+                TabPicture(tab: tab, store: store, splitLayout: splitLayout, corner: corner, loadsPictures: false)
+                    .aspectRatio(PageGridGeometry.aspect(of: tab, splitLayout: splitLayout), contentMode: .fit)
+                    .clipShape(shape)
+                    .overlay { shape.strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5) }
+                    .overlay {
+                        if isChosen {
+                            RoundedRectangle(cornerRadius: corner + reach, style: .continuous)
+                                .strokeBorder(Palette.accent(scheme), lineWidth: Self.ringWidth)
+                                .padding(-reach)
+                        }
+                    }
+                    .overlay(alignment: .topTrailing) { mark.padding(8) }
+                GridPageLabel(tab: tab)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressedButtonStyle())
+        .animation(.easeOut(duration: 0.15), value: isChosen)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: tab.cardTitle))
+        .accessibilityAddTraits(isChosen ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { onTap() }
+        .task(id: tab.pages.map(\.id)) {
+            for page in tab.pages where page.shot == nil {
+                loaded.append(page)
+                await store.loadShot(of: page)
+            }
+        }
+        .onDisappear {
+            // A tab that was added is the group's card to show now.
+            for page in loaded where page.groupID == nil { store.dropShot(of: page) }
+            loaded = []
+        }
+    }
+
+    private var mark: some View {
+        ZStack {
+            Circle().fill(isChosen ? Palette.accent(scheme) : Color.black.opacity(0.35))
+            Circle().strokeBorder(isChosen ? Palette.onAccent(scheme) : .white, lineWidth: 2)
+            if isChosen {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(Palette.onAccent(scheme))
+            }
+        }
+        .frame(width: 28, height: 28)
     }
 }

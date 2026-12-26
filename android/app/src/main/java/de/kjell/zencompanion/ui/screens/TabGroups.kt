@@ -1,44 +1,79 @@
 package de.kjell.zencompanion.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -49,7 +84,11 @@ import de.kjell.zencompanion.data.OpenPage
 import de.kjell.zencompanion.data.OpenTab
 import de.kjell.zencompanion.data.OpenTabGroup
 import de.kjell.zencompanion.ui.browser.BrowserPages
+import de.kjell.zencompanion.ui.sheets.ZenSheet
 import de.kjell.zencompanion.ui.theme.LocalZenColors
+import de.kjell.zencompanion.ui.theme.ZenMenu
+import de.kjell.zencompanion.ui.theme.ZenSheetTopBar
+import de.kjell.zencompanion.util.Haptics
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -208,11 +247,12 @@ internal class TabGroupActions(
     val onNew: (OpenTab) -> Unit,
     val onAdd: (OpenTab, OpenTab) -> Unit,
     val onRemove: (OpenTab) -> Unit,
+    val onAddTabs: (OpenTab) -> Unit,
     val onRename: (OpenTab) -> Unit,
     val onUngroup: (OpenTab) -> Unit,
 ) {
     companion object {
-        val None = TabGroupActions(emptyList(), {}, { _, _ -> }, {}, {}, {})
+        val None = TabGroupActions(emptyList(), {}, { _, _ -> }, {}, {}, {}, {})
     }
 }
 
@@ -329,24 +369,55 @@ internal fun TabGroupFlightCards(
     }
 }
 
-/** Above the deck, inside a group: the way back out of it, and its name. */
+/** Above the deck, inside a group: the way back out of it, and its name, which opens the group's menu. */
 @Composable
-internal fun TabGroupBar(name: String, onBack: () -> Unit, modifier: Modifier = Modifier) {
+internal fun TabGroupBar(
+    name: String,
+    onBack: () -> Unit,
+    onMenuShown: (Boolean) -> Unit,
+    /** The menu's rows; they get what closes the menu. */
+    menu: @Composable (dismiss: () -> Unit) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val zen = LocalZenColors.current
+    var menuOpen by remember { mutableStateOf(false) }
+    ReportCardMenu(shown = menuOpen, onMenuShown)
     Box(modifier.fillMaxWidth().height(DockSide)) {
-        Text(
-            text = name,
-            color = zen.ink,
-            fontSize = 17.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
+        Box(
+            Modifier
                 .align(Alignment.Center)
                 // Clear of the back button, and of the gear across from it.
-                .padding(horizontal = DockSide + 12.dp)
-                .semantics { heading() },
-        )
+                .padding(horizontal = DockSide + 12.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .height(DockSide)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button) { menuOpen = true }
+                    .padding(start = 14.dp, end = 8.dp)
+                    .semantics { heading() },
+            ) {
+                Text(
+                    text = name,
+                    color = zen.ink,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                Icon(
+                    imageVector = Icons.Outlined.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = zen.ink,
+                    modifier = Modifier.padding(start = 2.dp).size(22.dp),
+                )
+            }
+            ZenMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                menu { menuOpen = false }
+            }
+        }
         DockButton(
             icon = Icons.AutoMirrored.Outlined.ArrowBack,
             description = stringResource(R.string.browser_back),
@@ -356,6 +427,196 @@ internal fun TabGroupBar(name: String, onBack: () -> Unit, modifier: Modifier = 
         )
     }
 }
+
+/**
+ * "Add tabs…": the open tabs in no group as the tab switcher's own grid. A tap
+ * picks a card instead of opening it. Port of iOS `AddTabsSheet`.
+ */
+@Composable
+internal fun AddTabsSheet(
+    tabs: List<OpenTab>,
+    pages: BrowserPages,
+    splitLayout: SplitCardLayout,
+    onAdd: (List<OpenTab>) -> Unit,
+    onClose: () -> Unit,
+) {
+    val context = LocalContext.current
+    val zen = LocalZenColors.current
+    var chosen by rememberSaveable { mutableStateOf(listOf<String>()) }
+    // A page can close itself while the sheet is up.
+    val picked = tabs.filter { it.id in chosen }
+    ZenSheet(onDismiss = onClose, skipPartiallyExpanded = true, containerColor = zen.grouped) {
+        Column(Modifier.fillMaxSize()) {
+            ZenSheetTopBar(
+                title = stringResource(R.string.group_add_tabs_title),
+                onClose = onClose,
+                actions = {
+                    if (tabs.isNotEmpty()) {
+                        Button(
+                            onClick = {
+                                onAdd(picked)
+                                onClose()
+                            },
+                            enabled = picked.isNotEmpty(),
+                            shapes = ButtonDefaults.shapes(),
+                        ) {
+                            Text(
+                                if (picked.isEmpty()) {
+                                    stringResource(R.string.group_add)
+                                } else {
+                                    stringResource(R.string.group_add_count, picked.size)
+                                },
+                            )
+                        }
+                    }
+                },
+            )
+            if (tabs.isEmpty()) {
+                Column(
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 40.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        stringResource(R.string.group_add_empty_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = zen.ink,
+                    )
+                    Text(
+                        stringResource(R.string.group_add_empty_message),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = zen.ink,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+                return@Column
+            }
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(PageGridGeometry.Columns),
+                // The newest tabs are the last ones, as in the switcher.
+                state = rememberLazyGridState(initialFirstVisibleItemIndex = tabs.lastIndex),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    horizontal = PageGridGeometry.Margin.dp,
+                    vertical = PageGridGeometry.RowSpacing.dp,
+                ),
+                horizontalArrangement = Arrangement.spacedBy(PageGridGeometry.ColumnSpacing.dp),
+                verticalArrangement = Arrangement.spacedBy(PageGridGeometry.RowSpacing.dp),
+            ) {
+                items(tabs, key = { it.id }) { tab ->
+                    PickableTabCard(
+                        tab = tab,
+                        pages = pages,
+                        splitLayout = splitLayout,
+                        isChosen = tab.id in chosen,
+                        onToggle = {
+                            Haptics.perform(context, Haptics.Kind.SELECTION)
+                            chosen = if (tab.id in chosen) chosen - tab.id else chosen + tab.id
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** A grid card that is picked with a tap. */
+@Composable
+private fun PickableTabCard(
+    tab: OpenTab,
+    pages: BrowserPages,
+    splitLayout: SplitCardLayout,
+    isChosen: Boolean,
+    onToggle: () -> Unit,
+) {
+    val zen = LocalZenColors.current
+    val title = cardTitle(tab)
+    val shape = RoundedCornerShape(GridCardCorner)
+    DisposableEffect(tab.id) {
+        // The pictures this card brings into memory. Others belong to the
+        // switcher under the sheet, which shows them still.
+        val loaded = tab.pages.mapNotNull { pages.session(it.id) }.filter { it.shot == null }
+        loaded.forEach(pages::loadShot)
+        onDispose {
+            // A tab that was added is the group's card to show now.
+            for (session in loaded) {
+                if (pages.store.page(session.id)?.groupId == null) pages.dropShot(session)
+            }
+        }
+    }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .toggleable(
+                value = isChosen,
+                interactionSource = null,
+                indication = null,
+                role = Role.Checkbox,
+                onValueChange = { onToggle() },
+            )
+            .clearAndSetSemantics {
+                contentDescription = title
+                role = Role.Checkbox
+                toggleableState = ToggleableState(isChosen)
+                onClick {
+                    onToggle()
+                    true
+                }
+            },
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(tabGridAspect(tab, splitLayout))
+                .drawBehind {
+                    if (!isChosen) return@drawBehind
+                    // The ring lies around the picture with a gap, so it shows on every page.
+                    val width = RingWidth.toPx()
+                    val out = RingGap.toPx() + width / 2f
+                    drawRoundRect(
+                        color = zen.accent,
+                        topLeft = Offset(-out, -out),
+                        size = Size(size.width + 2 * out, size.height + 2 * out),
+                        cornerRadius = CornerRadius(GridCardCorner.toPx() + out),
+                        style = Stroke(width),
+                    )
+                },
+        ) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .clip(shape)
+                    .background(MaterialTheme.colorScheme.surface),
+            ) {
+                GridCardPicture(tab, pages, splitLayout, loadsPictures = false)
+                Box(Modifier.fillMaxSize().border(0.5.dp, zen.ink.copy(alpha = 0.08f), shape))
+            }
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(8.dp)
+                    .size(28.dp)
+                    .background(if (isChosen) zen.accent else Color.Black.copy(alpha = 0.35f), CircleShape)
+                    .border(2.dp, if (isChosen) zen.paper else Color.White, CircleShape),
+            ) {
+                if (isChosen) {
+                    Icon(
+                        imageVector = Icons.Outlined.Check,
+                        contentDescription = null,
+                        tint = zen.paper,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(PageGridGeometry.LabelGap.dp))
+        GridCardLabel(tab)
+    }
+}
+
+private val RingGap = 3.dp
+private val RingWidth = 3.dp
 
 @Composable
 internal fun RenameGroupDialog(group: OpenTabGroup, onRename: (String) -> Unit, onDismiss: () -> Unit) {

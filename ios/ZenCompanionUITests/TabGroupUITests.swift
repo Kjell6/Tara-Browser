@@ -62,24 +62,39 @@ final class TabGroupUITests: XCTestCase {
         sleep(1)
         attach("group-of-one")
 
-        // The other two join it.
-        for (index, title) in ["Page B", "Page A"].enumerated() {
-            hold(title)
-            app.buttons["Add to group"].tap()
-            // The first makes a new one; the group that is there has only its name.
-            let group = app.buttons.matching(NSPredicate(format: "label == 'New Group'")).element(boundBy: 1)
-            XCTAssertTrue(group.waitForExistence(timeout: 4), app.debugDescription)
-            if index == 1 { attach("submenu-with-group") }
-            group.tap()
-            XCTAssertTrue(appears("New Group · \(index + 2)"), app.debugDescription)
-            sleep(1)
-            attach("group-of-\(index + 2)")
-        }
+        // The second joins it from its own menu.
+        hold("Page B")
+        app.buttons["Add to group"].tap()
+        // The first makes a new one; the group that is there has only its name.
+        let existing = app.buttons.matching(NSPredicate(format: "label == 'New Group'")).element(boundBy: 1)
+        XCTAssertTrue(existing.waitForExistence(timeout: 4), app.debugDescription)
+        attach("submenu-with-group")
+        existing.tap()
+        XCTAssertTrue(appears("New Group · 2"), app.debugDescription)
+        sleep(1)
+        attach("group-of-2")
 
-        // In, and out again.
-        card("New Group · 3").tap()
+        // The third is picked in the grid that the group's own name leads to.
+        card("New Group · 2").tap()
         let back = app.buttons["Back"].firstMatch
         XCTAssertTrue(back.waitForExistence(timeout: 4), app.debugDescription)
+        sleep(1)
+        app.buttons["New Group"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Add tabs…"].waitForExistence(timeout: 4), app.debugDescription)
+        sleep(1)
+        attach("title-menu")
+        app.buttons["Add tabs…"].tap()
+        XCTAssertTrue(app.navigationBars["Add tabs"].waitForExistence(timeout: 5), app.debugDescription)
+        sleep(1)
+        attach("add-tabs")
+        XCTAssertFalse(app.buttons["Add"].isEnabled)
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(
+            dx: app.frame.width * 0.28, dy: app.navigationBars["Add tabs"].frame.maxY + 120
+        )).tap()
+        XCTAssertTrue(app.buttons["Add 1"].waitForExistence(timeout: 4), app.debugDescription)
+        attach("add-tabs-picked")
+        app.buttons["Add 1"].tap()
+        XCTAssertTrue(appears("Page A"), app.debugDescription)
         sleep(1)
         attach("inside")
         XCTAssertTrue(card("Page A").exists)

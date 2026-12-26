@@ -58,6 +58,22 @@ class OpenPagesGroupTests {
     private fun List<OpenTab>.ids() = map { it.id }
 
     @Test
+    fun `several tabs join a group at once and only ungrouped ones are offered`() {
+        val store = store()
+        val (first, second, third, fourth) = listOf(a, b, c, d).map { store.add(it) }
+        val group = store.makeGroup(store.tab(first))
+        val other = store.makeGroup(store.tab(second))
+        assertEquals(listOf(third.id, fourth.id), store.ungroupedTabs().ids())
+
+        store.addToGroup(store.ungroupedTabs(), group.id)
+
+        assertEquals(listOf(first.id, third.id, fourth.id), store.cards(group.id).ids())
+        assertEquals(listOf(second.id), store.cards(other.id).ids())
+        assertTrue(store.ungroupedTabs().isEmpty())
+        assertTrue(store.page(third.id)!!.isKept)
+    }
+
+    @Test
     fun testAGroupIsOneCardWhereItsNewestTabStands() {
         val pages = store()
         val first = pages.add(a)

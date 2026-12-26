@@ -457,6 +457,12 @@ class OpenPagesStore(
     }
 
     /**
+     * The cards "Add tabs…" offers: a tab in another group has to leave that
+     * one first, as in its own menu.
+     */
+    fun ungroupedTabs(): List<OpenTab> = cards().filter { it.group == null }
+
+    /**
      * The tab switcher's cards: at its top level each group is one card,
      * standing where its newest tab does; inside a group, that group's tabs.
      */
@@ -604,10 +610,13 @@ class OpenPagesStore(
      * Puts a tab into a group, out of any it was in before. Sorting it in is a
      * reason to stay, so a space's untouched tab stays as well.
      */
-    fun addToGroup(tab: OpenTab, groupId: String) {
+    fun addToGroup(tab: OpenTab, groupId: String) = addToGroup(listOf(tab), groupId)
+
+    fun addToGroup(tabs: List<OpenTab>, groupId: String) {
         if (group(groupId) == null) return
         val at = now()
-        val ids = tab.pages.map { it.id }.toSet()
+        val ids = tabs.flatMap { it.pages }.map { it.id }.toSet()
+        if (ids.isEmpty()) return
         change { pages ->
             pages.map {
                 if (it.id !in ids) return@map it
