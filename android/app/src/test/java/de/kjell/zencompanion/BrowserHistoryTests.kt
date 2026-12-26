@@ -9,6 +9,7 @@ import de.kjell.zencompanion.data.historyAddress
 import de.kjell.zencompanion.data.hostsFirstVisitedSince
 import de.kjell.zencompanion.data.searchVisits
 import de.kjell.zencompanion.data.visitSuggestions
+import de.kjell.zencompanion.data.withSaved
 import de.kjell.zencompanion.data.withVisit
 import de.kjell.zencompanion.data.withVisitTitle
 import de.kjell.zencompanion.ui.screens.dayOf
@@ -214,5 +215,18 @@ class BrowserHistoryTests {
         } finally {
             BrowserHistory.onForget = null
         }
+    }
+
+    @Test
+    fun aPageOpenedWhileTheFileIsReadKeepsItsFirstVisit() {
+        val opened = BrowserVisit("https://a.example/", "New title", lastVisited = 90, visits = 1, firstVisited = 90)
+        val saved = listOf(
+            BrowserVisit("https://b.example/", "B", lastVisited = 50, visits = 1, firstVisited = 50),
+            BrowserVisit("https://a.example/", "Old title", lastVisited = 40, visits = 3, firstVisited = 10),
+        )
+        assertEquals(
+            listOf(opened.copy(visits = 4, firstVisited = 10), saved.first()),
+            withSaved(listOf(opened), saved),
+        )
     }
 }

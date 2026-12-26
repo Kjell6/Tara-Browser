@@ -185,6 +185,9 @@ class PageTranslator(
     /** The next document is the same page loaded again, because the reader wanted its original. */
     private var originalOnItsWay = false
 
+    /** [optedOut] only comes from [originalOnItsWay], not from this document's reader. */
+    private var optedOutByReload = false
+
     /** Counts the documents the page has shown. */
     private var documents = 0
 
@@ -499,6 +502,7 @@ class PageTranslator(
         // Automatic translation does not put it back under the reader, and the
         // tab stops translating the site by itself, as Safari does.
         optedOut = true
+        optedOutByReload = false
         forgetRememberedSite()
         waitingForScreen = false
         val before = _state.value
@@ -518,7 +522,11 @@ class PageTranslator(
         originalOnItsWay = true
         scope.launch {
             val reloads = attempt { page.showOriginal() }
-            if (reloads != true && documents == documentsBefore) originalOnItsWay = false
+            if (reloads != true) {
+                // It did not load again. A document that came meanwhile is another one.
+                if (documents == documentsBefore) originalOnItsWay = false
+                if (documents == documentsBefore + 1 && optedOutByReload) optedOut = false
+            }
             if (reloads == null) onFailure()
         }
     }
@@ -611,6 +619,7 @@ class PageTranslator(
         activeSinceStart = false
         screenTrigger = null
         optedOut = originalOnItsWay
+        optedOutByReload = originalOnItsWay
         originalOnItsWay = false
         val pageHost = host?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }
         if (pageHost != null) {

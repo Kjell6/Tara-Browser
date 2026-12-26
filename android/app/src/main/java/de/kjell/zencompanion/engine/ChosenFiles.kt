@@ -71,7 +71,9 @@ internal object ChosenFiles {
 
     /** Another app may name any path: never one inside this app's own storage. */
     private fun isShareable(context: Context, file: File): Boolean {
-        val own = listOf(context.dataDir, context.createDeviceProtectedStorageContext().dataDir)
+        val own = listOf(context.dataDir, context.createDeviceProtectedStorageContext().dataDir) +
+            // Downloads on their way lie there.
+            (context.getExternalFilesDirs(null) + context.externalCacheDirs).filterNotNull()
         val path = file.canonicalFile
         return own.none { path.startsWith(it.canonicalFile) }
     }

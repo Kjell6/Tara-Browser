@@ -27,6 +27,7 @@ class SiteNotifications(private val context: Context) : WebNotificationDelegate 
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
         ) {
+            notification.dismiss()
             return
         }
         createChannel()
@@ -102,6 +103,8 @@ class SiteNotifications(private val context: Context) : WebNotificationDelegate 
             NotificationManagerCompat.from(context).cancel(notification.tag, ID)
             val button = intent.getStringExtra(BUTTON)
             if (button == null) notification.click() else notification.click(button)
+            // The page hears that it is gone, too.
+            notification.dismiss()
             return notification.origin
         }
     }

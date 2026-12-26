@@ -5,8 +5,9 @@ import org.json.JSONObject
 
 /**
  * One order to clear what websites left behind. It is written down until the
- * engine has carried it out: the app may be gone a moment after the tap, and
- * then the next start does it before any page loads.
+ * engine says it has carried it out: the app may be gone a moment after the
+ * tap, and then the next start does it before any page loads. Two orders stay
+ * two, or the time between their periods would go as well.
  */
 internal data class Clearing(
     /** 0 clears everything. */
@@ -17,39 +18,34 @@ internal data class Clearing(
     val newHosts: Set<String> = emptySet(),
     /** Older sites the history lets go of with this, by host with their first visit. */
     val oldSites: Map<String, Long> = emptyMap(),
+    /** How often this was begun. */
+    val tries: Int = 0,
 ) {
-    /** One order for both, should the one before not be done yet. */
-    fun after(earlier: Clearing?): Clearing = if (earlier == null) {
-        this
-    } else {
-        Clearing(
-            since = minOf(since, earlier.since),
-            until = maxOf(until, earlier.until),
-            newHosts = newHosts + earlier.newHosts,
-            oldSites = (oldSites.keys + earlier.oldSites.keys).associateWith { host ->
-                listOfNotNull(oldSites[host], earlier.oldSites[host]).min()
-            },
-        )
-    }
-
-    fun encode(): String = JSONObject()
+    private fun toJson(): JSONObject = JSONObject()
         .put("since", since)
         .put("until", until)
         .put("newHosts", JSONArray(newHosts))
         .put("oldSites", JSONObject(oldSites))
-        .toString()
+        .put("tries", tries)
 
     companion object {
-        fun decode(text: String?): Clearing? = runCatching {
-            val stored = JSONObject(text.orEmpty())
+        fun encode(orders: List<Clearing>): String = JSONArray(orders.map { it.toJson() }).toString()
+
+        fun decode(text: String?): List<Clearing> = runCatching {
+            val stored = JSONArray(text.orEmpty())
+            List(stored.length()) { fromJson(stored.getJSONObject(it)) }
+        }.getOrDefault(emptyList())
+
+        private fun fromJson(stored: JSONObject): Clearing {
             val hosts = stored.getJSONArray("newHosts")
             val old = stored.getJSONObject("oldSites")
-            Clearing(
+            return Clearing(
                 since = stored.getLong("since"),
                 until = stored.getLong("until"),
                 newHosts = List(hosts.length(), hosts::getString).toSet(),
                 oldSites = old.keys().asSequence().associateWith(old::getLong),
+                tries = stored.getInt("tries"),
             )
-        }.getOrNull()
+        }
     }
 }

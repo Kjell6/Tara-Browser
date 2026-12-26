@@ -116,6 +116,13 @@ internal fun cleanedHistory(visits: List<BrowserVisit>): List<BrowserVisit>? {
     return if (cleaned == visits) null else cleaned
 }
 
+/**
+ * What was recorded while the file was still being read, on top of the [saved]
+ * pages. A page in both keeps the day it was first open.
+ */
+internal fun withSaved(recorded: List<BrowserVisit>, saved: List<BrowserVisit>): List<BrowserVisit> =
+    (recorded + saved).let { cleanedHistory(it) ?: it }.take(MAX_HISTORY_ENTRIES)
+
 /** [visits] with the page at [address] under its real title, once the page has one. */
 internal fun withVisitTitle(visits: List<BrowserVisit>, address: String, title: String): List<BrowserVisit> {
     if (title.isEmpty() || visits.none { it.url == address && it.title != title }) return visits
@@ -233,6 +240,9 @@ object BrowserHistory {
     private val loadLock = Any()
     private var cleared = false
 
+    /** Pages open at this time or later went while the file was still being read. */
+    private var removedFrom = Long.MAX_VALUE
+
     private val _visits = MutableStateFlow<List<BrowserVisit>>(emptyList())
     /** Newest first. */
     val visits: StateFlow<List<BrowserVisit>> = _visits.asStateFlow()
@@ -249,18 +259,15 @@ object BrowserHistory {
         file = stored
         scope.launch {
             val saved = runCatching { decode(stored.readText()) }.getOrDefault(emptyList())
-            // Older builds saved the login a page was opened with: the list is
-            // cleaned before it is shown, and the file is written again so it no
-            // longer holds the logins either.
-            val cleaned = cleanedHistory(saved)
             // Locked, because a merge into an empty list can't tell that list
             // from one a sign-out has just emptied.
             synchronized(loadLock) {
                 // A sign-out while this was reading must not bring the list back.
                 if (cleared) return@launch
-                // Anything recorded while this was reading stays on top.
-                _visits.update { (it + (cleaned ?: saved)).distinctBy(BrowserVisit::url).take(MAX_HISTORY_ENTRIES) }
-                if (cleaned != null) write()
+                _visits.update { withSaved(it, saved.filter { visit -> visit.lastVisited < removedFrom }) }
+                // Older builds saved the login a page was opened with: the file
+                // is written again so it no longer holds them either.
+                if (_visits.value != saved) write()
             }
         }
     }
@@ -286,8 +293,13 @@ object BrowserHistory {
 
     /** Takes out every page that was open at [since] or later. */
     fun removeSince(since: Long) {
-        _visits.update { visits -> visits.filter { it.lastVisited < since } }
-        scheduleSave()
+        synchronized(loadLock) {
+            removedFrom = minOf(removedFrom, since)
+            _visits.update { visits -> visits.filter { it.lastVisited < since } }
+        }
+        // At once: the app may be gone right after.
+        pendingSave?.cancel()
+        pendingSave = scope.launch { write() }
     }
 
     fun clear() {

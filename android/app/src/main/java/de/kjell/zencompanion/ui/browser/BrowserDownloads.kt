@@ -520,7 +520,8 @@ internal object BrowserDownloadCentre {
             when (result) {
                 CopyResult.SAVED -> saved(id)
                 CopyResult.CANCELLED -> remove(id)
-                CopyResult.FAILED -> fail(id, DownloadFailure.NETWORK)
+                CopyResult.SOURCE_FAILED -> fail(id, DownloadFailure.NETWORK)
+                CopyResult.FAILED -> fail(id, DownloadFailure.SAVE)
             }
         }
     }
@@ -560,7 +561,7 @@ internal object BrowserDownloadCentre {
                         CopyResult.SAVED -> saved(id)
                         // The reader stopped it, so the capsule says nothing more.
                         CopyResult.CANCELLED -> remove(id)
-                        CopyResult.FAILED -> fail(id, DownloadFailure.SAVE)
+                        CopyResult.SOURCE_FAILED, CopyResult.FAILED -> fail(id, DownloadFailure.SAVE)
                     }
                     return
                 }
@@ -749,7 +750,16 @@ internal fun enqueueWebDownload(
 }.getOrNull()
 
 /** How copying a finished file into the reader's document ended. */
-internal enum class CopyResult { SAVED, FAILED, CANCELLED }
+internal enum class CopyResult {
+    SAVED,
+
+    /** The file broke off on its way here. */
+    SOURCE_FAILED,
+
+    /** The place the reader chose does not take it. */
+    FAILED,
+    CANCELLED,
+}
 
 /** How much of a file is written between two looks at the cancel flag. */
 private const val COPY_BUFFER_BYTES = 64 * 1024
@@ -772,6 +782,7 @@ internal fun copyToDocument(
         return CopyResult.FAILED
     }
     // The document is closed even when the staged file is already gone.
+    var reading = false
     val result = try {
         output.use { out ->
             source().use { input ->
@@ -782,7 +793,9 @@ internal fun copyToDocument(
                         result = CopyResult.CANCELLED
                         break
                     }
+                    reading = true
                     val read = input.read(buffer)
+                    reading = false
                     if (read < 0) {
                         // A cancel closes the source, which can read as its end.
                         if (cancelled()) result = CopyResult.CANCELLED
@@ -795,7 +808,11 @@ internal fun copyToDocument(
             }
         }
     } catch (_: Exception) {
-        if (cancelled()) CopyResult.CANCELLED else CopyResult.FAILED
+        when {
+            cancelled() -> CopyResult.CANCELLED
+            reading -> CopyResult.SOURCE_FAILED
+            else -> CopyResult.FAILED
+        }
     }
     // A half-written file is worse than none: drop the document on failure.
     if (result != CopyResult.SAVED) discardDocument(context, destination)

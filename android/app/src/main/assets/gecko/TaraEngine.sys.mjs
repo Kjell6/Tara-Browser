@@ -85,7 +85,7 @@ function cookiesFor({ url, contextId }) {
   const now = Date.now();
   const attributes = contextId ? { geckoViewSessionContextId: contextId } : {};
   return Services.cookies
-    .getCookiesFromHost(uri.host, attributes)
+    .getCookiesFromHost(uri.host, attributes, /* the longest path first */ true)
     .filter(cookie => {
       const domain = cookie.host.startsWith(".")
         ? uri.host === cookie.host.slice(1) || uri.host.endsWith(cookie.host)
@@ -646,41 +646,50 @@ function setOldSites(sites) {
 
 const withoutWww = host => host.replace(/^www\./, "");
 
-/** The hosts that have something stored, private pages left out; null when the engine cannot say. */
-function storedHosts() {
-  return new Promise(resolve => {
+/** Whoever has something stored, private pages left out. */
+function storedPrincipals() {
+  return new Promise((resolve, reject) => {
     Services.qms.listOrigins().callback = request => {
       if (request.resultCode !== Cr.NS_OK) {
-        resolve(null);
+        reject(new Error("The engine cannot say who stored something"));
         return;
       }
-      const hosts = new Set();
+      const principals = [];
       for (const origin of request.result) {
         try {
           const principal =
             Services.scriptSecurityManager.createContentPrincipalFromOrigin(origin);
           if (!principal.originAttributes.geckoViewSessionContextId) {
-            hosts.add(withoutWww(principal.host));
+            principals.push(principal);
           }
         } catch {
           // Not a website's.
         }
       }
-      resolve(hosts);
+      resolve(principals);
     };
   });
 }
 
+/** Asks the engine's data service for a deletion, and fails when a part of it did. */
+const deleting = begin =>
+  new Promise((resolve, reject) =>
+    begin({ onDataDeleted: failed => (failed ? reject(new Error(`Not deleted: ${failed}`)) : resolve()) })
+  );
+
 /** One after the other: each reads what the one before it wrote. */
 let siteWork = Promise.resolve();
 function afterSiteWork(work) {
-  siteWork = siteWork.then(work).catch(e => console.error("Tara:", e));
+  const done = siteWork.then(work);
+  siteWork = done.catch(e => console.error("Tara:", e));
+  return done;
 }
 
 /** The history lets go of pages, by host with their first visit. Only a site that has something stored is kept. */
 function rememberSites(first) {
-  afterSiteWork(async () => {
-    const stored = await storedHosts();
+  return afterSiteWork(async () => {
+    const principals = await storedPrincipals().catch(() => null);
+    const stored = principals && new Set(principals.map(one => withoutWww(one.host)));
     const sites = oldSites();
     for (const [host, time] of Object.entries(first)) {
       sites[host] = Math.min(sites[host] ?? time, time);
@@ -695,8 +704,8 @@ function rememberSites(first) {
  * keep their own. Storage says nothing about its age: it goes only for sites
  * that were new, and that no older cookie speaks against.
  */
-function clearSince({ since, until, hosts, old }) {
-  rememberSites(old || {});
+async function clearSince({ since, until, hosts, old }) {
+  const remembered = rememberSites(old || {});
   const [movedFrom, movedTo] = Services.prefs
     .getStringPref(MOVED_PREF, "0,0")
     .split(",")
@@ -715,15 +724,15 @@ function clearSince({ since, until, hosts, old }) {
     }
     Services.cookies.remove(cookie.host, cookie.name, cookie.path, originAttributes);
   }
-  const { clearData } = Services;
-  const nothing = { onDataDeleted() {} };
-  clearData.deleteData(Ci.nsIClearDataService.CLEAR_ALL_CACHES, nothing);
-  afterSiteWork(() => clearSites(since, hosts || [], [...known]));
+  await Promise.all([
+    remembered,
+    deleting(done => Services.clearData.deleteData(Ci.nsIClearDataService.CLEAR_ALL_CACHES, done)),
+    afterSiteWork(() => clearSites(since, hosts || [], [...known])),
+  ]);
 }
 
-function clearSites(since, hosts, known) {
-  const { clearData } = Services;
-  const nothing = { onDataDeleted() {} };
+async function clearSites(since, hosts, known) {
+  const gone = new Set();
   const sites = oldSites();
   const recent = Object.keys(sites).filter(host => sites[host] >= since);
   for (const host of new Set([...hosts, ...recent])) {
@@ -731,10 +740,16 @@ function clearSites(since, hosts, known) {
       continue;
     }
     delete sites[host];
-    for (const name of [host, "www." + host]) {
-      clearData.deleteDataFromHost(name, true, Ci.nsIClearDataService.CLEAR_DOM_QUOTA, nothing);
-    }
+    gone.add(host);
   }
+  const principals = (await storedPrincipals()).filter(one => gone.has(withoutWww(one.host)));
+  await Promise.all(
+    principals.map(one =>
+      deleting(done =>
+        Services.clearData.deleteDataFromPrincipal(one, true, Ci.nsIClearDataService.CLEAR_DOM_QUOTA, done)
+      )
+    )
+  );
   setOldSites(sites);
 }
 

@@ -182,6 +182,9 @@ class PageSession(
     var recovery = RendererRecovery()
     /** A kept page's history file has been read into [history], or never needs to be. */
     var historyLoaded = false
+
+    /** How many page views have taken the history over: one from before has no say in it any more. */
+    var historyHandovers = 0
     /** `window.open` waiting for this page's view. */
     var pendingPopup: PendingWindow? = null
     /**
@@ -1145,8 +1148,9 @@ class BrowserPages(
             saveHistory(session)
             // The engine says once more where the page was, a moment after it
             // went to rest: better than what it last happened to report.
+            val handovers = session.historyHandovers
             view.onStateChanged = { last ->
-                if (session.pageView == null && session.history != null) keepHistory(session, last)
+                if (session.pageView == null && session.historyHandovers == handovers) keepHistory(session, last)
             }
             // The document goes with this view: no engine may stay holding
             // models for messages a page without a view cannot send.
@@ -1307,6 +1311,7 @@ class BrowserPages(
     /** The back and forward list a new page view starts from; the page view holds it from then on. */
     fun takeHistory(session: PageSession): String? {
         loadHistory(session)
+        session.historyHandovers++
         return session.history.also { session.history = null }
     }
 
@@ -1315,7 +1320,7 @@ class BrowserPages(
         val view = session.pageView
         // A sleeping page holds what its page view gave up. One whose history
         // was never read has nothing here: its file is already current.
-        keepHistory(session, (if (view != null) view.state else session.history) ?: return)
+        (if (view != null) view.state else session.history)?.let { keepHistory(session, it) }
         // What the reader did last, such as scrolling, follows a moment later.
         view?.onStateChanged = { last ->
             view.onStateChanged = null

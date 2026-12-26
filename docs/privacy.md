@@ -40,7 +40,7 @@ The app also shows the store's own review prompt: StoreKit on iPhone and Google 
 
 ## 3. Data stored locally on your device
 
-The mini-browser can be used without signing in to a Mozilla account; its pages, history, website data and site permissions are then stored on the device exactly as described here, and nothing is sent to Mozilla until you sign in.
+The mini-browser can be used without signing in to a Mozilla account; its pages, history, website data and site permissions are then stored on the device exactly as described here, and none of it is sent to Mozilla.
 
 While you use the app, the following information is kept **only on your device**:
 
@@ -103,7 +103,7 @@ Record payloads are encrypted. The only exceptions are the small `meta/global` a
 
 Your sync content (tab URLs, titles, space structure) is **encrypted on your device** (AES-256 with HMAC-SHA256 authentication) using keys derived from your account key, which Mozilla's servers never receive. Mozilla stores and relays ciphertext it cannot read.
 
-**Legal basis:** performance of a contract / necessity for the service you requested — Art. 6(1)(b) GDPR. You cannot use the sync and Send Tab features without this connection; the mini-browser works without it. Registering the phone as a device is part of Send Tab, and it happens because you signed in. If you prefer not to make these connections, sign out: the app then stops talking to Mozilla.
+**Legal basis:** performance of a contract / necessity for the service you requested — Art. 6(1)(b) GDPR. You cannot use the sync and Send Tab features without this connection; the mini-browser works without it. Registering the phone as a device is part of Send Tab, and it happens because you signed in. If you prefer not to make these connections, sign out: the app then stops talking to Mozilla about your account.
 
 Mozilla's own handling of your account data is governed by the [Mozilla Privacy Notice](https://www.mozilla.org/privacy/).
 
