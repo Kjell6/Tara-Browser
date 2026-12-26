@@ -365,6 +365,9 @@ private struct SiteBlockingCard: View {
                 }
                 .foregroundStyle(Color.primary)
             }
+            // The system's switch colour: the browser's ink around it is white
+            // in dark mode, and so is the knob.
+            .tint(Color(uiColor: .systemGreen))
             .disabled(!canChange)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 16)

@@ -4,7 +4,9 @@ import android.content.Context
 import de.kjell.zencompanion.data.BrowserHistory
 import de.kjell.zencompanion.data.ClosedPages
 import de.kjell.zencompanion.data.SitePermissions
+import de.kjell.zencompanion.data.firstVisits
 import de.kjell.zencompanion.data.hostsFirstVisitedSince
+import de.kjell.zencompanion.engine.Clearing
 import de.kjell.zencompanion.engine.Engine
 
 /**
@@ -12,7 +14,7 @@ import de.kjell.zencompanion.engine.Engine
  * pages stay. Your Zen sign-in does not live in these stores.
  */
 fun clearAllData(context: Context) {
-    Engine.clearAll(context.applicationContext)
+    Engine.clear(context.applicationContext, Clearing(since = 0, until = System.currentTimeMillis()))
     SitePermissions.clear()
     BrowserHistory.clear()
     ClosedPages.removeAll()
@@ -25,8 +27,14 @@ fun clearAllData(context: Context) {
  */
 fun clearRecentData(context: Context, since: Long) {
     val app = context.applicationContext
-    val newHosts = hostsFirstVisitedSince(BrowserHistory.visits.value, since)
+    val visits = BrowserHistory.visits.value
+    val order = Clearing(
+        since = since,
+        until = System.currentTimeMillis(),
+        newHosts = hostsFirstVisitedSince(visits, since),
+        oldSites = firstVisits(visits.filter { it.lastVisited >= since && it.firstVisited < since }),
+    )
+    Engine.clear(app, order)
     BrowserHistory.removeSince(since)
     ClosedPages.removeSince(since)
-    Engine.clearSince(app, since, newHosts)
 }

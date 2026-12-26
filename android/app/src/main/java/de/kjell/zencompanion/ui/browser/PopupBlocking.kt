@@ -261,7 +261,9 @@ internal val POPUP_WINDOW_SCRIPT = """
           var path = event.composedPath();
           for (var i = 0; i < path.length; i++) {
             if (path[i].matches && path[i].matches('a[href], area[href]')) {
-              link = String(path[i].href);
+              var href = path[i].href;
+              // A link inside an SVG picture keeps its address one level deeper.
+              link = typeof href === 'string' ? href : new URL(href.baseVal, document.baseURI).href;
               break;
             }
           }

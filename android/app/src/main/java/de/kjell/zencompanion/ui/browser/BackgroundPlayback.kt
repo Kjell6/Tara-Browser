@@ -157,6 +157,7 @@ internal val MEDIA_BACKGROUND_SCRIPT = """
       // The reader's Pause: this document and every frame under it, which gets
       // the same message and passes it on to its own frames in turn.
       function pauseHere() {
+        held.length = 0;
         try {
           allMedia().forEach(function (m) { m.pause(); });
         } catch (e) {}
@@ -410,7 +411,8 @@ internal object BackgroundPlayback {
     fun pauseAll() {
         main.post {
             main.removeCallbacks(stop)
-            frames.playingOwners().forEach { owner ->
+            // The ones silenced for a call have the same answer: they do not go on after it.
+            (frames.playingOwners() + heldPages).distinct().forEach { owner ->
                 // A page may have been destroyed between its last report and now.
                 runCatching { owner.evaluateJavascript(PAUSE_ALL_SCRIPT) }
             }
@@ -419,6 +421,8 @@ internal object BackgroundPlayback {
             titles.clear()
             privatePages.clear()
             updatePictureInPicture()
+            heldPages = emptyList()
+            SoundFocus.stopWaiting()
             SoundFocus.settle()
             stopService()
         }
@@ -526,11 +530,18 @@ internal object BackgroundPlayback {
         }
 
         fun take(context: Context?) {
+            // During a call the frames fall silent one after the other: what
+            // is left of them does not end the wait for the sound.
+            if (waiting) return
             main.removeCallbacks(giveBack)
-            waiting = false
             if (held) return
             val audio = manager ?: context?.getSystemService(AudioManager::class.java)?.also { manager = it } ?: return
             held = audio.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        }
+
+        /** The reader paused: nothing goes on by itself after the call. */
+        fun stopWaiting() {
+            waiting = false
         }
 
         fun settle() {

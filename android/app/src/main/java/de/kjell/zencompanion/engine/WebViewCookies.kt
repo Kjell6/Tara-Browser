@@ -58,6 +58,12 @@ internal object WebViewCookies {
         }
     }
 
+    /** The reader cleared everything: cookies still waiting to be moved are part of it. */
+    fun forget(context: Context) {
+        val store = File(context.dataDir, "app_webview")
+        if (store.isDirectory) thread(name = "webview-files") { store.deleteRecursively() }
+    }
+
     private fun read(file: File): List<GeckoBundle> =
         SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { database ->
             database.rawQuery("SELECT * FROM cookies", null).use { row ->

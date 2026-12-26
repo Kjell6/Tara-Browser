@@ -11,7 +11,9 @@ import android.os.Looper
 import android.util.Base64
 import android.util.Log
 import android.view.ViewConfiguration
+import android.widget.Toast
 import de.kjell.zencompanion.BuildConfig
+import de.kjell.zencompanion.R
 import de.kjell.zencompanion.data.BlockCategory
 import de.kjell.zencompanion.data.BrowserSettings
 import de.kjell.zencompanion.data.ContentBlocking as SiteBlocking
@@ -54,17 +56,28 @@ object Engine {
     private const val TAG = "TaraEngine"
     private const val PREFS = "engine"
     private const val KEY_SCRIPTS_FROM = "scripts_from"
+    private const val KEY_CLEARINGS = "clearings"
+    private const val CLEARING_WRITTEN_MS = 2_000L
+    private const val CLEARING_TRIES = 3
     private const val EXTENSION = "resource://android/assets/gecko/"
     private const val EXTENSION_ID = "engine@tara-browser"
 
-    /** An engine part that never reports back must not keep pages shut. */
+    /** How long the first page waits for old cookies and an unfinished clearing, and the reader for a word. */
     private const val READY_TIMEOUT_MS = 30_000L
+
+    private const val PART_RETRY_MS = 1_000L
 
     private const val COOKIE_TIMEOUT_MS = 5_000L
 
     private val main = Handler(Looper.getMainLooper())
     private var runtime: GeckoRuntime? = null
     private var ready = false
+
+    /** The engine's own part has reported: from here on its blocking works. */
+    private var partStarted = false
+
+    /** The orders the engine is at. */
+    private val clearingNow = LinkedHashSet<Clearing>()
     private val waiting = ArrayDeque<() -> Unit>()
 
     /** Scripts the engine's own part is not there to take yet; it would lose them. */
@@ -127,7 +140,7 @@ object Engine {
         started.webNotificationDelegate = SiteNotifications(context)
         GeckoAppShell.setApplicationContext(activities.context)
         EventDispatcher.getInstance().registerUiThreadListener(
-            BundleEventListener { _, _, _ -> WebViewCookies.move(context) { becameReady() } },
+            BundleEventListener { _, _, _ -> partReported(context) },
             "Tara:Ready",
         )
         // Which windows a page may open is the app's to say (see PopupBlocking).
@@ -135,6 +148,8 @@ object Engine {
         // http:// tries https:// first and falls back without a word. HTTPS-only
         // mode is the stricter one.
         setPref("dom.security.https_first", true)
+        // A PDF a page hands out as a download is one, not a page of its own.
+        setPref("browser.download.open_pdf_attachments_inline", false)
         // Questions to Mozilla about the network the app has no use for.
         setPref("network.captive-portal-service.enabled", false)
         setPref("network.connectivity-service.enabled", false)
@@ -146,18 +161,33 @@ object Engine {
         setPref("ui.textSelectAttentionBackground", "#ff9632")
         setPref("ui.textSelectAttentionForeground", "#000000")
         setPasskeys(BrowserSettings.getBrowserPasskeys(context))
-        started.webExtensionController.ensureBuiltIn(EXTENSION, EXTENSION_ID).accept(
-            { },
-            { error -> Log.e(TAG, "The engine's extension did not start", error) },
-        )
+        startPart(started, triesLeft = 3)
         Extensions.start(context, started)
-        main.postDelayed({ becameReady() }, READY_TIMEOUT_MS)
+        // Without that part a page would load with nothing blocked, so it waits.
+        main.postDelayed({
+            if (!partStarted) Toast.makeText(context, R.string.engine_not_started, Toast.LENGTH_LONG).show()
+        }, READY_TIMEOUT_MS)
         return started
     }
 
-    private fun becameReady() {
+    private fun startPart(started: GeckoRuntime, triesLeft: Int) {
+        started.webExtensionController.ensureBuiltIn(EXTENSION, EXTENSION_ID).accept({ }, { error ->
+            Log.e(TAG, "The engine's extension did not start", error)
+            if (triesLeft > 0) main.postDelayed({ startPart(started, triesLeft - 1) }, PART_RETRY_MS)
+        })
+    }
+
+    private fun partReported(context: Context) {
+        if (partStarted) return
+        partStarted = true
+        WebViewCookies.move(context) { carryOutClearings(context) { becameReady(context) } }
+        main.postDelayed({ becameReady(context) }, READY_TIMEOUT_MS)
+    }
+
+    private fun becameReady(context: Context) {
         if (ready) return
         ready = true
+        carryOutClearings(context)
         sendCookieExceptions(SiteBlocking.settings.value)
         unsentCode.forEach(::sendCode)
         unsentCode.clear()
@@ -334,23 +364,79 @@ object Engine {
         EventDispatcher.getInstance().dispatch("Tara:SharedCookies", message)
     }
 
-    /** Everything websites left behind, in every page's jar. */
-    fun clearAll(context: Context) = whenReady(context) {
+    /** Clears what websites left behind, now or, should the app end before, at its next start. */
+    internal fun clear(context: Context, order: Clearing) {
+        changeClearings(context) { it + order }
         PageView.visitedLinks.clear()
-        // The engine's permissions go too, and the cookie exceptions are some.
-        runtime(context).storageController.clearData(StorageController.ClearFlags.ALL)
-            .accept({ sendCookieExceptions(SiteBlocking.settings.value) }, { Log.w(TAG, "Clearing failed", it) })
-        forgetCertificates()
+        runtime(context)
+        if (ready) carryOutClearings(context)
     }
 
-    /** Cookies set at [since] or later go, and all storage of [newHosts] (see `clearRecentData`). */
-    fun clearSince(context: Context, since: Long, newHosts: Set<String>) = whenReady(context) {
-        PageView.visitedLinks.clear()
-        val message = GeckoBundle().apply {
-            putDouble("since", since.toDouble())
-            putStringArray("hosts", newHosts.toTypedArray())
+    private fun clearings(context: Context): List<Clearing> =
+        Clearing.decode(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_CLEARINGS, null))
+
+    /** Written before this returns: the app may be gone right after. */
+    private fun changeClearings(context: Context, change: (List<Clearing>) -> List<Clearing>) {
+        val orders = change(clearings(context))
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) {
+            if (orders.isEmpty()) remove(KEY_CLEARINGS) else putString(KEY_CLEARINGS, Clearing.encode(orders))
         }
-        EventDispatcher.getInstance().dispatch("Tara:ClearSince", message)
+    }
+
+    /** Begins every order that waits, each once. [done] when the engine has answered them all. */
+    private fun carryOutClearings(context: Context, done: () -> Unit = {}) {
+        val begun = clearings(context).filter { it !in clearingNow }.map { it.copy(tries = it.tries + 1) }
+        if (begun.isEmpty()) return done()
+        changeClearings(context) { clearingNow.toList() + begun }
+        clearingNow += begun
+        var left = begun.size
+        begun.forEach { order ->
+            carryOut(context, order) { cleared ->
+                // One that fails waits for the next start, but not for ever.
+                if (cleared || order.tries >= CLEARING_TRIES) {
+                    // The engine writes its files a moment after its answer.
+                    main.postDelayed({
+                        clearingNow -= order
+                        changeClearings(context) { it - order }
+                    }, CLEARING_WRITTEN_MS)
+                }
+                if (--left == 0) done()
+            }
+        }
+    }
+
+    private fun carryOut(context: Context, order: Clearing, answer: (cleared: Boolean) -> Unit) {
+        fun failed(error: Throwable?) {
+            Log.w(TAG, "Clearing failed", error)
+            answer(false)
+        }
+        if (order.since == 0L) {
+            EventDispatcher.getInstance().dispatch("Tara:ForgetSites", GeckoBundle())
+            forgetCertificates()
+            WebViewCookies.forget(context)
+            runtime(context).storageController.clearData(StorageController.ClearFlags.ALL).accept({
+                // The engine's permissions went too, and the cookie exceptions are some.
+                sendCookieExceptions(SiteBlocking.settings.value)
+                answer(true)
+            }, ::failed)
+            return
+        }
+        val message = GeckoBundle().apply {
+            putDouble("since", order.since.toDouble())
+            putDouble("until", order.until.toDouble())
+            putStringArray("hosts", order.newHosts.toTypedArray())
+            putBundle("old", firstVisitsBundle(order.oldSites))
+        }
+        EventDispatcher.getInstance().queryVoid("Tara:ClearSince", message).accept({ answer(true) }, ::failed)
+    }
+
+    private fun firstVisitsBundle(sites: Map<String, Long>) = GeckoBundle().apply {
+        sites.forEach { (host, time) -> putDouble(host, time.toDouble()) }
+    }
+
+    /** The history lets go of these sites, by host with their first visit; what they stored keeps its age. */
+    fun rememberSites(context: Context, firstVisits: Map<String, Long>) = whenReady(context) {
+        EventDispatcher.getInstance().dispatch("Tara:RememberSites", firstVisitsBundle(firstVisits))
     }
 
     /** What [jars] hold on the phone goes; what they hold in private mode, in memory, stays. */

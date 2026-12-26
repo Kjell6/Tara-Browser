@@ -101,7 +101,7 @@ open class PageView(
 
     private val bridges = HashMap<String, (method: String, args: JSONArray, isTop: Boolean, origin: String) -> Unit>()
     private val startScripts = LinkedHashMap<String, StartScript>()
-    private val beforeOpen = ArrayDeque<() -> Unit>()
+    private val beforeOpen = ArrayDeque<Waiting>()
     private var opened = false
     private var backwards = false
     private var forwards = false
@@ -231,14 +231,19 @@ open class PageView(
     private fun shown() {
         setSession(page)
         Extensions.attach(this)
-        while (beforeOpen.isNotEmpty()) beforeOpen.removeFirst().invoke()
+        while (beforeOpen.isNotEmpty()) beforeOpen.removeFirst().run()
         updateActive()
     }
 
-    /** Runs [block] once the page is open: at once when it already is. */
-    fun onceOpen(block: () -> Unit) {
-        if (isDestroyed) return
-        if (opened && page.isOpen) block() else beforeOpen += block
+    private class Waiting(val dropped: () -> Unit, val run: () -> Unit)
+
+    /** Runs [block] once the page is open: at once when it already is. [dropped] when it ends before that. */
+    fun onceOpen(dropped: () -> Unit = {}, block: () -> Unit) {
+        when {
+            isDestroyed -> dropped()
+            opened && page.isOpen -> block()
+            else -> beforeOpen += Waiting(dropped, block)
+        }
     }
 
     // Going places
@@ -456,7 +461,7 @@ open class PageView(
      * JSON, "null" for none. A page that goes away meanwhile answers "null" too.
      */
     fun evaluateJavascript(code: String, bridges: List<String> = emptyList(), result: ((String) -> Unit)? = null) {
-        onceOpen {
+        onceOpen(dropped = { result?.invoke("null") }) {
             page.pageDispatcher.queryString(
                 "Tara:Evaluate",
                 GeckoBundle().apply {
@@ -475,8 +480,7 @@ open class PageView(
         fun answer(value: String?) {
             if (waiting.isActive) waiting.resume(value)
         }
-        if (isDestroyed) return@suspendCancellableCoroutine answer(null)
-        onceOpen { page.pageDispatcher.queryString(event, message).accept({ answer(it) }, { answer(null) }) }
+        onceOpen(dropped = { answer(null) }) { page.pageDispatcher.queryString(event, message).accept({ answer(it) }, { answer(null) }) }
     }
 
     private fun onEngineEvent(event: String, message: GeckoBundle, callback: EventCallback?) {
@@ -922,7 +926,7 @@ open class PageView(
     open fun destroy() {
         if (isDestroyed) return
         isDestroyed = true
-        beforeOpen.clear()
+        while (beforeOpen.isNotEmpty()) beforeOpen.removeFirst().dropped()
         oncePainted.clear()
         page.pageDispatcher.unregisterUiThreadListener(listener, *EVENTS)
         page.navigationDelegate = null
@@ -987,10 +991,11 @@ open class PageView(
         )
 
         /** A list the app saved, or null for anything else, a file of an older version too. */
-        fun readState(saved: String): GeckoSession.SessionState? {
-            val json = runCatching { JSONObject(saved) }.getOrNull() ?: return null
-            val state = runCatching { GeckoSession.SessionState.fromString(saved) }.getOrNull()?.takeUnless(::isBlank)
-                ?: return null
+        fun readState(saved: String): GeckoSession.SessionState? = runCatching { usableState(saved) }.getOrNull()
+
+        private fun usableState(saved: String): GeckoSession.SessionState? {
+            val json = JSONObject(saved)
+            val state = GeckoSession.SessionState.fromString(saved)?.takeUnless(::isBlank) ?: return null
             // What was typed on an earlier page can linger here. The engine then
             // takes the scroll position for that page's too and drops both.
             val typedOn = json.optJSONObject("formdata")?.optString("url").orEmpty()

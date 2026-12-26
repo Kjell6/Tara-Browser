@@ -54,6 +54,7 @@ import de.kjell.zencompanion.R
 import de.kjell.zencompanion.ui.components.openURLExternally
 import de.kjell.zencompanion.ui.theme.LocalZenColors
 import de.kjell.zencompanion.ui.theme.ZenLoadingIndicator
+import de.kjell.zencompanion.ui.browser.PrivateBrowsing
 import de.kjell.zencompanion.util.FriendlyError
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -341,6 +342,7 @@ object FxAWeb {
      */
     fun wipeWebSession(context: Context) {
         val app = context.applicationContext
+        PrivateBrowsing.sweepNextTime(app, DATA_CONTEXT)
         Handler(Looper.getMainLooper()).post {
             Engine.whenReady(app) {
                 Engine.runtime(app).storageController.clearDataForSessionContext(DATA_CONTEXT)

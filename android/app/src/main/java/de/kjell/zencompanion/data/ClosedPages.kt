@@ -176,7 +176,9 @@ object ClosedPages {
     /** Takes out every page closed at [since] or later. */
     fun removeSince(since: Long) {
         synchronized(lock) { _entries.update { pages -> pages.filter { it.closedAt < since } } }
+        // At once: the app may be gone right after.
         scheduleSave()
+        saveNow()
     }
 
     fun removeAll() {

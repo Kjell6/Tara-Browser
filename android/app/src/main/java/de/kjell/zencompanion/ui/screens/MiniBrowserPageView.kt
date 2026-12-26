@@ -411,6 +411,10 @@ internal fun MiniBrowserPageView(
             }
             // The address loading right now with a certificate the reader accepted.
             var trustedOnce: String? = null
+
+            // Counts the documents asked for, so an answer that comes late
+            // knows whether the reader has gone elsewhere.
+            var navigations = 0
             // What the popup and redirect rules need from this document: a
             // load under way, when the last one finished, and the reader's
             // last touch. `null`/zero until they happen.
@@ -686,6 +690,7 @@ internal fun MiniBrowserPageView(
                         startedInFlight = navigationInFlight
                         startedOverFinished = documentFinished
                         startedUrl = url
+                        navigations++
                         navigationInFlight = true
                         // A new document has not finished, and cannot be a route.
                         documentFinished = false
@@ -762,8 +767,9 @@ internal fun MiniBrowserPageView(
                             // certificate they accepted.
                             if (certificateExceptions.isCertificateTrusted(host, fingerprint) && trustedOnce != url) {
                                 trustedOnce = url
+                                val asked = navigations
                                 Engine.trustCertificate(url, dataContext, certificate) {
-                                    if (!isDestroyed) loadUrl(url)
+                                    if (!isDestroyed && navigations == asked) loadUrl(url)
                                 }
                                 return
                             }

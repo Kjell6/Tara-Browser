@@ -651,7 +651,7 @@ struct SettingsSheet: View {
 
     // MARK: Support
 
-    /// One row on the main page; tips and the supporter app icons live on
+    /// One card on the main page; tips and the supporter app icons live on
     /// their own subpage. iOS 18 and later only (`SupporterStore.isAvailable`).
     private var supportRow: some View {
         SettingsSection(title: "Support", scheme: scheme) {
@@ -663,14 +663,7 @@ struct SettingsSheet: View {
         NavigationLink {
             SupporterPage(scheme: scheme)
         } label: {
-            SettingsRow(
-                title: "Support Tara Browser",
-                systemImage: "heart",
-                scheme: scheme,
-                subtitle: "Tips and supporter app icons"
-            ) {
-                SettingsChevron(scheme: scheme)
-            }
+            SupportCardLabel(scheme: scheme)
         }
         .buttonStyle(PressedButtonStyle())
         .groupedCard(scheme)
@@ -1227,13 +1220,10 @@ private struct PrivateTabLockRow: View {
     }
 }
 
-/// Global Site Settings: how every site is displayed and translated,
-/// and clearing what websites stored.
+/// Global Site Settings: how every site is displayed and translated.
 private struct GlobalSiteSettingsPage: View {
     @Bindable var model: SettingsModel
     let scheme: ColorScheme
-
-    @State private var isShowingClearWebsiteData = false
 
     var body: some View {
         SettingsSubpage(title: "settings.global_site_settings", scheme: scheme) {
@@ -1309,37 +1299,6 @@ private struct GlobalSiteSettingsPage: View {
                     TranslationSettingsBlock(model: model, scheme: scheme)
                 }
             }
-
-            SettingsSection(title: "settings.website_data", scheme: scheme) {
-                VStack(spacing: 0) {
-                    Button {
-                        isShowingClearWebsiteData = true
-                    } label: {
-                        SettingsRow(
-                            title: "settings.clear_website_data",
-                            systemImage: "trash",
-                            scheme: scheme,
-                            color: .red
-                        ) {
-                            EmptyView()
-                        }
-                    }
-                    .buttonStyle(PressedButtonStyle())
-                }
-                .groupedCard(scheme)
-            }
-        }
-        .confirmationDialog(
-            "settings.clear_website_data",
-            isPresented: $isShowingClearWebsiteData,
-            titleVisibility: .visible
-        ) {
-            Button("settings.clear_website_data", role: .destructive) {
-                BrowserWebsiteData.clearAll()
-            }
-            Button("common.cancel", role: .cancel) {}
-        } message: {
-            Text("settings.clear_website_data.message")
         }
     }
 

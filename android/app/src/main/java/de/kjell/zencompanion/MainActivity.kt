@@ -110,6 +110,8 @@ import kotlinx.coroutines.flow.first
 import androidx.compose.ui.unit.dp
 import de.kjell.zencompanion.ui.sheets.WhatsNewSheet
 import de.kjell.zencompanion.ui.sheets.ZenSheet
+import de.kjell.zencompanion.webapp.originOf
+import de.kjell.zencompanion.webapp.sameOrigin
 import de.kjell.zencompanion.ui.theme.ZenTheme
 import de.kjell.zencompanion.ui.theme.ZenLayout
 import de.kjell.zencompanion.widget.WidgetLink
@@ -378,7 +380,8 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
     // usual way in. A launch into the onboarding opens nothing until it is
     // done, so no keyboard comes up over it.
     val launchedIntoOnboarding = remember { showOnboarding }
-    val launchDeferred = incomingLink != null || widgetLink != null || showSettings || launchedIntoOnboarding
+    val launchDeferred = incomingLink != null || widgetLink != null || siteToShow != null ||
+        showSettings || launchedIntoOnboarding
     val launchDestination = remember { preferences.launchDestination }
     // A new tab with the field focused.
     val launchIntoSearch = !launchDeferred &&
@@ -576,7 +579,7 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
         // Leave the settings or activity sheet where the user left it. A link
         // from another app is the tab this launch is for, and a widget's tap
         // says itself where it leads.
-        if (incomingLink == null && widgetLink == null && !showSettings) {
+        if (incomingLink == null && widgetLink == null && siteToShow == null && !showSettings) {
             when (destination) {
                 // A new tab with the address field focused and the keyboard
                 // up: the browser opened it on its first frame. Only when it
@@ -617,17 +620,17 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
     // A website's notification was tapped: the tab it came from, or the site
     // again when that is gone.
     LaunchedEffect(siteToShow, showOnboarding) {
-        val origin = siteToShow ?: return@LaunchedEffect
+        val address = siteToShow ?: return@LaunchedEffect
         if (showOnboarding) return@LaunchedEffect
         viewModel.consumeSiteToShow()
         viewModel.consumeLaunchDestination()
         showSettings = false
         showWhatsNew = false
-        val page = pages.store.pages.value.lastOrNull {
-            !it.isPrivate && (it.url == origin || it.url.orEmpty().startsWith("$origin/"))
-        }
+        val open = pages.store.pages.value.filter { !it.isPrivate }
+        val page = open.lastOrNull { it.url == address } ?: open.lastOrNull { sameOrigin(it.url.orEmpty(), address) }
         if (page == null) {
-            openBrowser(origin, null, fromAnotherApp = true)
+            // A service worker's address is no page to open.
+            openBrowser(originOf(address), null, fromAnotherApp = true)
         } else {
             pages.endPeek()
             pages.activate(page.id)

@@ -89,6 +89,18 @@ enum MiniBrowserBarScroll {
         return (.keep, downRun)
     }
 
+    /// Stops at the page's end: the bounce back from it would read as
+    /// scrolling up and bring the bar back over the last lines.
+    static func pageScrollY(
+        offset: CGFloat,
+        insets: UIEdgeInsets,
+        viewportHeight: CGFloat,
+        contentHeight: CGFloat
+    ) -> CGFloat {
+        let end = max(-insets.top, contentHeight + insets.bottom - viewportHeight)
+        return min(offset, end) + insets.top
+    }
+
     /// Whether a scroll view's offset move comes from the reader: a drag, or
     /// the deceleration that follows one.
     static func isReaderScroll(isDragging: Bool, isDecelerating: Bool) -> Bool {
@@ -1121,12 +1133,12 @@ final class MiniBrowserModel {
             return
         }
         let cookies = BrowserSessionCookies.shared
-        guard !cookies.hasRestored else {
+        guard !cookies.isReady else {
             startLoading(view, history: history)
             return
         }
         Task { @MainActor [weak self] in
-            await cookies.restore()
+            await cookies.getReady()
             // A page put to sleep again in the meantime has its own web view
             // by now, and this one must not start loading after it.
             guard let self, self.webView === view else { return }
@@ -1462,8 +1474,9 @@ final class MiniBrowserModel {
         reloadScrollY = nil
         // Everything above the top edge is out of bounds; the bottom stays
         // where the content ends.
-        let topY = -scrollView.adjustedContentInset.top
-        let maxY = max(topY, scrollView.contentSize.height - scrollView.bounds.height)
+        let insets = scrollView.adjustedContentInset
+        let topY = -insets.top
+        let maxY = max(topY, scrollView.contentSize.height + insets.bottom - scrollView.bounds.height)
         let target = min(max(topY, y), maxY)
         guard abs(scrollView.contentOffset.y - target) > 1 else { return }
         scrollView.setContentOffset(

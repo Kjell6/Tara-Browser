@@ -2,7 +2,6 @@ package de.kjell.zencompanion
 
 import android.app.Application
 import android.os.Build
-import de.kjell.zencompanion.ui.browser.ImageSearchPictures
 import de.kjell.zencompanion.data.AccountStore
 import de.kjell.zencompanion.data.AppContextHolder
 import de.kjell.zencompanion.data.BrowserDownloadHistory
@@ -14,8 +13,10 @@ import de.kjell.zencompanion.data.OpenPagesStore
 import de.kjell.zencompanion.data.SitePermissions
 import de.kjell.zencompanion.data.SiteTranslationRulesStore
 import de.kjell.zencompanion.data.SnapshotCache
+import de.kjell.zencompanion.engine.Engine
 import de.kjell.zencompanion.favicon.FaviconLoader
 import de.kjell.zencompanion.ui.browser.BrowserDownloadCentre
+import de.kjell.zencompanion.ui.browser.ImageSearchPictures
 import java.io.File
 import kotlin.concurrent.thread
 
@@ -35,6 +36,7 @@ class ZenCompanionApp : Application() {
         SitePermissions.start(this)
         SiteTranslationRulesStore.start(this)
         BrowserHistory.start(this)
+        BrowserHistory.onForget = { Engine.rememberSites(this, it) }
         ClosedPages.start(this)
         BrowserDownloadHistory.start(this)
         BrowserDownloadCentre.init(this)

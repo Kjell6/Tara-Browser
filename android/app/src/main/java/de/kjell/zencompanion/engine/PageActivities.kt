@@ -27,6 +27,9 @@ internal class PageActivities(app: Application) :
     Application.ActivityLifecycleCallbacks {
     private var front = WeakReference<ComponentActivity>(null)
 
+    /** What still waits for an answer, by the screen it was asked over. */
+    private val waiting = HashMap<Activity, MutableList<() -> Unit>>()
+
     /**
      * What the engine asks the system with. The password manager's sheet opens
      * over the page like this, instead of alone on a black screen.
@@ -53,11 +56,16 @@ internal class PageActivities(app: Application) :
         val activity = front.get() ?: return GeckoResult.fromException(IllegalStateException("No screen in front"))
         val answer = GeckoResult<Intent>()
         var launcher: ActivityResultLauncher<IntentSenderRequest>? = null
+        val giveUp = {
+            launcher?.unregister()
+            answer.completeExceptionally(IllegalStateException("Screen gone"))
+        }
         launcher = activity.activityResultRegistry.register(
             "page-${UUID.randomUUID()}",
             StartIntentSenderForResult(),
         ) { result ->
             launcher?.unregister()
+            waiting[activity]?.remove(giveUp)
             val data = result.data
             if (result.resultCode == Activity.RESULT_OK && data != null) {
                 answer.complete(data)
@@ -68,7 +76,9 @@ internal class PageActivities(app: Application) :
         runCatching { launcher.launch(IntentSenderRequest.Builder(intent.intentSender).build()) }.onFailure {
             launcher.unregister()
             answer.completeExceptionally(it)
+            return answer
         }
+        waiting.getOrPut(activity) { mutableListOf() } += giveUp
         return answer
     }
 
@@ -78,6 +88,8 @@ internal class PageActivities(app: Application) :
 
     override fun onActivityDestroyed(activity: Activity) {
         if (front.get() === activity) front.clear()
+        // The answer would go to a screen that is no more, and the page wait for ever.
+        waiting.remove(activity)?.forEach { it() }
     }
 
     override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
