@@ -6,13 +6,16 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
+import de.kjell.zencompanion.data.AccountStore
 import de.kjell.zencompanion.sync.SendTabProviders
+import de.kjell.zencompanion.ui.LocalDesktopBrowser
 import de.kjell.zencompanion.ui.theme.ZenTheme
 import de.kjell.zencompanion.util.Haptics
 
@@ -40,7 +43,10 @@ class ShareActivity : ComponentActivity() {
                     ),
                 )
                 val state by viewModel.state.collectAsState()
-                val sendTabProvider = remember { SendTabProviders.create(applicationContext) }
+                val browser = remember { AccountStore.load(applicationContext)?.browser }
+                val sendTabProvider = remember {
+                    if (browser?.sendsTabs == false) null else SendTabProviders.create(applicationContext)
+                }
 
                 LaunchedEffect(viewModel) {
                     viewModel.events.collect { event ->
@@ -58,37 +64,39 @@ class ShareActivity : ComponentActivity() {
                     }
                 }
 
-                ShareScreen(
-                    url = state.url,
-                    pageTitle = state.pageTitle,
-                    spaces = state.spaces,
-                    selected = state.destination,
-                    phase = state.phase,
-                    errorText = state.errorText,
-                    saveKind = state.saveKind,
-                    savedAsPinnedFallback = state.savedAsPinnedFallback,
-                    allowsNormalTabs = state.allowsNormalTabs,
-                    bookmarkSaved = state.bookmarkSaved,
-                    bookmarkAlreadySaved = state.bookmarkAlreadySaved,
-                    onSelectDestination = viewModel::selectDestination,
-                    onSelectSaveKind = viewModel::selectSaveKind,
-                    onSave = viewModel::save,
-                    canBookmark = state.canBookmark,
-                    bookmarkMode = state.bookmarkMode,
-                    alreadySaved = state.alreadySaved,
-                    bookmarkSources = state.bookmarkSources,
-                    bookmarkDestination = state.bookmarkDestination,
-                    bookmarkTrees = state.bookmarkTrees,
-                    bookmarkTitle = state.bookmarkTitle,
-                    canSaveBookmark = state.canSaveBookmark,
-                    onAddToBookmark = viewModel::enterBookmarkMode,
-                    onSelectBookmarkDestination = viewModel::selectBookmarkDestination,
-                    onBookmarkTitleChange = viewModel::updateBookmarkTitle,
-                    onSaveBookmark = viewModel::saveBookmark,
-                    onExitBookmarkMode = viewModel::exitBookmarkMode,
-                    onCancel = viewModel::cancel,
-                    sendTabProvider = sendTabProvider,
-                )
+                CompositionLocalProvider(LocalDesktopBrowser provides browser) {
+                    ShareScreen(
+                        url = state.url,
+                        pageTitle = state.pageTitle,
+                        spaces = state.spaces,
+                        selected = state.destination,
+                        phase = state.phase,
+                        errorText = state.errorText,
+                        saveKind = state.saveKind,
+                        savedAsPinnedFallback = state.savedAsPinnedFallback,
+                        allowsNormalTabs = state.allowsNormalTabs,
+                        bookmarkSaved = state.bookmarkSaved,
+                        bookmarkAlreadySaved = state.bookmarkAlreadySaved,
+                        onSelectDestination = viewModel::selectDestination,
+                        onSelectSaveKind = viewModel::selectSaveKind,
+                        onSave = viewModel::save,
+                        canBookmark = state.canBookmark,
+                        bookmarkMode = state.bookmarkMode,
+                        alreadySaved = state.alreadySaved,
+                        bookmarkSources = state.bookmarkSources,
+                        bookmarkDestination = state.bookmarkDestination,
+                        bookmarkTrees = state.bookmarkTrees,
+                        bookmarkTitle = state.bookmarkTitle,
+                        canSaveBookmark = state.canSaveBookmark,
+                        onAddToBookmark = viewModel::enterBookmarkMode,
+                        onSelectBookmarkDestination = viewModel::selectBookmarkDestination,
+                        onBookmarkTitleChange = viewModel::updateBookmarkTitle,
+                        onSaveBookmark = viewModel::saveBookmark,
+                        onExitBookmarkMode = viewModel::exitBookmarkMode,
+                        onCancel = viewModel::cancel,
+                        sendTabProvider = sendTabProvider,
+                    )
+                }
             }
         }
     }

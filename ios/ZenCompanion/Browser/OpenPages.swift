@@ -1354,6 +1354,36 @@ final class OpenPagesStore: MiniBrowserPageHost {
         persist()
     }
 
+    /// The spaces cover the browser. Every page goes on as it is, with its
+    /// upload, its form and its sound; what the app would need is saved.
+    func spacesOpened() {
+        guard let onScreen = activeTab?.pages else { return }
+        cancelSplitSetup()
+        for page in pages {
+            page.model.commitPendingPinSave()
+            saveIfItStays(page)
+            saveHistory(of: page)
+        }
+        for page in onScreen {
+            page.model.collapseMenu()
+            page.model.endFindOnPage()
+            page.lastUsedAt = now()
+        }
+        persist()
+    }
+
+    /// Another page was opened from the spaces: a space's tab that was only
+    /// looked at, and a page with nothing in it, do not pile up behind it.
+    func closePassing() {
+        let onScreen = Set(activeTab?.pages.map(\.id) ?? [])
+        let behind = pages.filter { !onScreen.contains($0.id) }
+        for page in behind {
+            page.model.commitPendingPinSave()
+            saveIfItStays(page)
+        }
+        removePages(behind.filter { !$0.isKept }, closedAs: nil)
+    }
+
     /// Saves what would stay if the browser closed now, without taking any
     /// page off screen: the app may be ended in the background while the
     /// browser is up.
@@ -1566,6 +1596,8 @@ final class OpenPagesStore: MiniBrowserPageHost {
     @discardableResult
     func capture(_ page: OpenPage) async -> UIImage? {
         guard let webView = page.model.webView, webView.window != nil,
+              // A fullscreen player is not the page its card shows.
+              webView.fullscreenState == .notInFullscreen,
               webView.bounds.width > 0, webView.bounds.height > 0 else { return nil }
         // A web view that runs on under the status bar pictures the page
         // from where it starts, as the card shows it.

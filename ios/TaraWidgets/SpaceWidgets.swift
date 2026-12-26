@@ -142,7 +142,7 @@ struct SpaceWidget: Widget {
                 }
         }
         .configurationDisplayName("Space")
-        .description("Open one of your Zen spaces.")
+        .description("Open one of your desktop spaces.")
         .supportedFamilies([.systemSmall])
         .contentMarginsDisabled()
     }
@@ -193,7 +193,7 @@ struct SpaceWidgetView: View {
                 Text("No spaces yet")
                     .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(WidgetInk.primary(scheme))
-                Text("Spaces come from Zen")
+                Text("Spaces come from Desktop Sync")
                     .font(.system(size: 12))
                     .foregroundStyle(WidgetInk.secondary(scheme))
             }
@@ -257,7 +257,7 @@ struct AllSpacesWidgetView: View {
                     VStack(spacing: 2) {
                         Text("No spaces yet").font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(WidgetInk.primary(scheme))
-                        Text("Spaces come from Zen").font(.system(size: 12))
+                        Text("Spaces come from Desktop Sync").font(.system(size: 12))
                             .foregroundStyle(WidgetInk.secondary(scheme))
                     }
                 }

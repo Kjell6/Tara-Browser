@@ -74,7 +74,7 @@ struct LiveShareSession: ShareSessioning {
     }
 
     func refresh() async throws -> ZenSnapshot {
-        try await SpacesSyncService.refresh()
+        try await DesktopSync.current.refresh()
     }
 
     func addTab(
@@ -84,7 +84,7 @@ struct LiveShareSession: ShareSessioning {
         folderId: String?,
         kind: SaveKind
     ) async throws -> AddTabOutcome {
-        try await SpacesSyncService.addTab(
+        try await DesktopSync.current.addTab(
             url: url,
             title: title,
             to: spaceId,
@@ -122,7 +122,7 @@ struct LiveShareSession: ShareSessioning {
     }
 
     func refreshZenBookmarks() async -> [BookmarkNode]? {
-        try? await BookmarksSyncService.fetchTree()
+        try? await DesktopSync.current.fetchBookmarks()
     }
 
     /// Off the main thread: a tree can hold thousands of bookmarks.

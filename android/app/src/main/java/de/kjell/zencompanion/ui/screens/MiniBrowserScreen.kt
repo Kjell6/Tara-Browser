@@ -2,6 +2,7 @@ package de.kjell.zencompanion.ui.screens
 
 import androidx.compose.material3.FilledTonalIconButton
 import de.kjell.zencompanion.BuildConfig
+import de.kjell.zencompanion.ui.LocalDesktopBrowser
 import de.kjell.zencompanion.ui.browser.rememberImageSearchPicker
 import de.kjell.zencompanion.ui.browser.PlaybackWebView
 import de.kjell.zencompanion.ui.browser.ImageSearchOutcome
@@ -208,6 +209,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.WebViewFeature
 import de.kjell.zencompanion.R
 import de.kjell.zencompanion.util.FriendlyError
+import de.kjell.zencompanion.sync.DesktopSync
 import de.kjell.zencompanion.sync.BookmarksReadOnlyException
 import de.kjell.zencompanion.sync.BookmarksSyncService
 import de.kjell.zencompanion.sync.BookmarkNode
@@ -1698,7 +1700,7 @@ internal fun liveBookmarkStore(appContext: Context): BookmarkStore = object : Bo
                 // ever opened): read the folders now, so the sheet offers the
                 // account's places. A failed read keeps the root fallback.
                 if (cached[BookmarksSource.ZEN]?.isEmpty() == true) {
-                    runCatching { BookmarksSyncService.fetchTree(appContext) }.getOrNull()
+                    runCatching { DesktopSync.current(appContext).fetchBookmarks() }.getOrNull()
                         ?.let { cached + (BookmarksSource.ZEN to it) }
                         ?: cached
                 } else {
@@ -1968,8 +1970,10 @@ private fun BrowserPageScreen(
             }
         }
     }
+    // On its way to its card the cover is a picture, not a button.
+    val canUnlock by rememberUpdatedState(pageVisible)
     val unlockPage: () -> Unit = {
-        context.fragmentActivity()?.let { activity ->
+        context.fragmentActivity()?.takeIf { canUnlock }?.let { activity ->
             scope.launch { unlockFront(activity, pages, session) }
         }
     }
@@ -1980,7 +1984,7 @@ private fun BrowserPageScreen(
             scope.launch {
                 // Coming to the front calls off any prompt, so this one waits.
                 repeat(2) { withFrameNanos { } }
-                unlockFront(activity, pages, target)
+                if (canUnlock) unlockFront(activity, pages, target)
             }
         }
     }
@@ -4067,6 +4071,7 @@ private fun BrowserPageScreen(
                             signedIn = signedIn,
                             isPrivate = session.isPrivate,
                             url = effectiveUrl,
+                            browser = LocalDesktopBrowser.current,
                         ),
                         onSendToDevice = {
                             Haptics.perform(context, Haptics.Kind.SELECTION)
@@ -6143,8 +6148,8 @@ private fun goBackPastError(webView: WebView?, state: MiniBrowserViewModel.State
 
 /**
  * What the browser does for the private tab lock as things change (iOS
- * `PrivateLockEvents`): the tab switcher or another page in front locks the
- * open one; a locked page in front asks for the system prompt by itself once
+ * `PrivateLockEvents`): the tab switcher or a normal tab in front locks the
+ * private ones; a locked page in front asks for the system prompt by itself once
  * each time it comes there; and while a private page fills the screen, the
  * system's Recents keeps no picture of it.
  */
@@ -6173,7 +6178,8 @@ private fun PrivateLockEvents(
         if (showOverview) PrivateTabLock.cancelUnlockPrompt()
     }
     LaunchedEffect(overviewSettled) {
-        if (overviewSettled) PrivateTabLock.lock()
+        // A prompt tapped open on the way there does not hold the lock off.
+        if (overviewSettled) PrivateTabLock.lock(left = true)
     }
     // A split coming apart changes what is in front as well.
     val splits by pages.store.splits.collectAsState()
@@ -6230,7 +6236,7 @@ private fun PrivateLockEvents(
  * front while it was up does not leave this one open behind it.
  */
 private suspend fun unlockFront(activity: FragmentActivity, pages: BrowserPages, session: PageSession): Boolean {
-    if (!PrivateTabLock.unlock(activity, session.privateLockId, pages.frontTabLockIds())) return false
+    if (!PrivateTabLock.unlock(activity, session.privateLockId)) return false
     if (pages.active !== session) {
         PrivateTabLock.lock()
         return false

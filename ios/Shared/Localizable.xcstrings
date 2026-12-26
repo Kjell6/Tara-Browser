@@ -34,6 +34,17 @@
         }
       }
     },
+    "activity.history.footer.ardia": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Synced browsing history from Ardia. Read-only."
+          }
+        }
+      }
+    },
     "activity.search_prompt": {
       "localizations": {
         "en": {
@@ -257,6 +268,248 @@
         }
       }
     },
+    "ardia.error.folder_unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tara Browser can’t open your Ardia sync folder. Check that it still exists in the Files app. If you moved it, disconnect in Settings › Desktop Sync and connect again."
+          }
+        }
+      }
+    },
+    "ardia.error.needs_app": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Tara Browser once, then try again. Only the app can open your Ardia sync folder."
+          }
+        }
+      }
+    },
+    "ardia.error.not_a_sync_folder": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This folder has no Ardia sync in it. Choose the folder that Ardia shows under Settings › General › Sync."
+          }
+        }
+      }
+    },
+    "ardia.error.not_found": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This isn’t in Ardia anymore. Pull to refresh and try again."
+          }
+        }
+      }
+    },
+    "ardia.error.not_movable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This can’t be moved there."
+          }
+        }
+      }
+    },
+    "ardia.error.open_tab_has_no_name": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only pinned tabs can be renamed in Ardia."
+          }
+        }
+      }
+    },
+    "ardia.error.other_phrase": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This recovery phrase doesn’t match the synced data in this folder. Check the words, or choose another folder."
+          }
+        }
+      }
+    },
+    "ardia.error.still_downloading": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The files of your Ardia sync are still on their way to this phone. Open the folder in the Files app, wait a moment and try again."
+          }
+        }
+      }
+    },
+    "ardia.setup.connect": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connect"
+          }
+        }
+      }
+    },
+    "ardia.setup.connecting": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reading your sync folder…"
+          }
+        }
+      }
+    },
+    "ardia.setup.folder": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync folder"
+          }
+        }
+      }
+    },
+    "ardia.setup.folder.choose": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose folder"
+          }
+        }
+      }
+    },
+    "ardia.setup.folder.hint": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usually iCloud Drive › Ardia Sync. If Ardia uses another folder, it must be in the Files app on this phone."
+          }
+        }
+      }
+    },
+    "ardia.setup.intro": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On your computer, open Ardia’s Settings › General › Sync and turn sync on. Then choose Connect Another Device and Show Words."
+          }
+        }
+      }
+    },
+    "ardia.setup.phrase": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recovery phrase"
+          }
+        }
+      }
+    },
+    "ardia.setup.phrase.checksum": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These words don’t belong together. Check their order and spelling."
+          }
+        }
+      }
+    },
+    "ardia.setup.phrase.count %lld %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld of %2$lld words"
+          }
+        }
+      }
+    },
+    "ardia.setup.phrase.kept": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The words stay on this phone. Your synced data is encrypted with them."
+          }
+        }
+      }
+    },
+    "ardia.setup.phrase.paste": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paste"
+          }
+        }
+      }
+    },
+    "ardia.setup.phrase.placeholder": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter your 24 words"
+          }
+        }
+      }
+    },
+    "ardia.setup.phrase.unknown_word %@ %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%1$@” (word %2$lld) is not a recovery phrase word."
+          }
+        }
+      }
+    },
+    "ardia.setup.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ardia"
+          }
+        }
+      }
+    },
     "blocking.ads": {
       "localizations": {
         "en": {
@@ -472,7 +725,40 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zen bookmarks are read-only for this account."
+            "value": "Synced bookmarks are read-only for this account."
+          }
+        }
+      }
+    },
+    "bookmarks.ardia_bar_only_subtitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide Other Bookmarks and other folders"
+          }
+        }
+      }
+    },
+    "bookmarks.ardia_bar_only_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bookmarks Bar only"
+          }
+        }
+      }
+    },
+    "bookmarks.ardia_subtitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Synced with Ardia"
           }
         }
       }
@@ -493,6 +779,39 @@
           "stringUnit": {
             "state": "translated",
             "value": "Delete"
+          }
+        }
+      }
+    },
+    "bookmarks.desktop_subtitle.signed_out": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set up Desktop Sync to see them"
+          }
+        }
+      }
+    },
+    "bookmarks.desktop_title %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ Bookmarks"
+          }
+        }
+      }
+    },
+    "bookmarks.desktop_title.signed_out": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desktop Bookmarks"
           }
         }
       }
@@ -1669,6 +1988,83 @@
         }
       }
     },
+    "desktop_sync.ardia.subtitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connect with your sync folder"
+          }
+        }
+      }
+    },
+    "desktop_sync.connect %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connect %@"
+          }
+        }
+      }
+    },
+    "desktop_sync.other": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Other"
+          }
+        }
+      }
+    },
+    "desktop_sync.other.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Other browsers"
+          }
+        }
+      }
+    },
+    "desktop_sync.pick.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Which browser do you use on your computer?"
+          }
+        }
+      }
+    },
+    "settings.account.ardia": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connected via sync folder"
+          }
+        }
+      }
+    },
+    "desktop_sync.zen.subtitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in with your Mozilla account"
+          }
+        }
+      }
+    },
     "error.auth": {
       "extractionState": "manual",
       "localizations": {
@@ -1752,7 +2148,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sign in to Tara Browser first."
+            "value": "Set up Desktop Sync in Tara Browser first."
           }
         }
       }
@@ -1883,12 +2279,33 @@
         }
       }
     },
+    "essentials.container.ardia": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Space"
+          }
+        }
+      }
+    },
     "essentials.container.default": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Default"
+          }
+        }
+      }
+    },
+    "essentials.desktop_empty %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No essentials in %@ yet."
           }
         }
       }
@@ -2033,12 +2450,24 @@
         }
       }
     },
-    "essentials.source.zen": {
+    "essentials.source.desktop %@": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Synced from Zen"
+            "value": "Synced from %@"
+          }
+        }
+      }
+    },
+    "essentials.source.desktop.signed_out": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Synced from your computer"
           }
         }
       }
@@ -2049,16 +2478,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Essentials"
-          }
-        }
-      }
-    },
-    "essentials.zen_empty": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No essentials in Zen yet."
           }
         }
       }
@@ -2178,6 +2597,17 @@
         }
       }
     },
+    "home.disconnect": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disconnect"
+          }
+        }
+      }
+    },
     "home.refresh_failed": {
       "extractionState": "manual",
       "localizations": {
@@ -2185,16 +2615,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Couldn't refresh. Tap to try again."
-          }
-        }
-      }
-    },
-    "home.sign_in": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sign in with Mozilla account"
           }
         }
       }
@@ -2745,7 +3165,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zen Spaces"
+            "value": "Desktop Spaces"
           }
         }
       }
@@ -2755,7 +3175,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Your spaces, pinned tabs, essentials and bookmarks. Tabs you pin here show up in Zen too."
+            "value": "Your spaces, pinned tabs, essentials and bookmarks. Tabs you pin here show up on your computer too."
           }
         }
       }
@@ -2765,7 +3185,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Everything in sync with Zen"
+            "value": "Everything in sync with your computer"
           }
         }
       }
@@ -2825,37 +3245,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Not affiliated with Mozilla or Zen Browser."
-          }
-        }
-      }
-    },
-    "onboarding.zen.later": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Later"
-          }
-        }
-      }
-    },
-    "onboarding.zen.no": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "I don’t use Zen"
-          }
-        }
-      }
-    },
-    "onboarding.zen.sign_in": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sign in with Mozilla"
+            "value": "Not affiliated with Mozilla, Zen Browser or Ardia."
           }
         }
       }
@@ -2865,7 +3255,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Need help signing in?"
+            "value": "Need help connecting?"
           }
         }
       }
@@ -2875,7 +3265,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tara Browser can bring over your spaces, tabs and bookmarks from Zen."
+            "value": "Connect the browser you use there. Its spaces, tabs and bookmarks show up here."
           }
         }
       }
@@ -2885,17 +3275,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Do you use Zen on your computer?"
-          }
-        }
-      }
-    },
-    "onboarding.zen.yes": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Yes, I use Zen"
+            "value": "Bring your tabs\nfrom your computer"
           }
         }
       }
@@ -2990,6 +3370,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sign in to Zen or Firefox with the same account to send pages there."
+          }
+        }
+      }
+    },
+    "send_tab.empty_detail.ardia": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Ardia with sync turned on on your computer to send pages there."
           }
         }
       }
@@ -3096,6 +3487,28 @@
       }
     },
     "Settings": {},
+    "licenses.apache": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apache 2.0"
+          }
+        }
+      }
+    },
+    "licenses.ardia.detail": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Logo and sync format, from the Ardia browser."
+          }
+        }
+      }
+    },
     "licenses.autoconsent": {
       "localizations": {
         "en": {
@@ -3181,7 +3594,73 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toolbar and interface icons from the Zen Browser project."
+            "value": "Logo, toolbar and interface icons from the Zen Browser project."
+          }
+        }
+      }
+    },
+    "settings.desktop_sync": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desktop Sync"
+          }
+        }
+      }
+    },
+    "settings.desktop_sync.connected %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connected with %@"
+          }
+        }
+      }
+    },
+    "settings.desktop_sync.subtitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync with your desktop browser"
+          }
+        }
+      }
+    },
+    "settings.disconnect.message": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spaces and tabs from Ardia are removed from this phone. Your open pages and browsing history stay, and nothing changes on your computer."
+          }
+        }
+      }
+    },
+    "settings.disconnect.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disconnect from Ardia?"
+          }
+        }
+      }
+    },
+    "settings.from_desktop %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "From %@"
           }
         }
       }
@@ -3216,6 +3695,17 @@
         }
       }
     },
+    "settings.save_kind.normal_disabled_caption.ardia": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn on “Sync All Open Tabs” in Ardia’s Settings → General → Sync to save normal tabs."
+          }
+        }
+      }
+    },
     "settings.unlock_private_tabs_manually": {
       "localizations": {
         "en": {
@@ -3242,16 +3732,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Preview tabs from spaces"
-          }
-        }
-      }
-    },
-    "settings.peek_space_tabs.subtitle": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tabs you open from a space float above it. Open them as a page only when you need them."
           }
         }
       }
@@ -3336,16 +3816,6 @@
         }
       }
     },
-    "settings.sync": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sync"
-          }
-        }
-      }
-    },
     "settings.sign_out.title": {
       "extractionState": "manual",
       "localizations": {
@@ -3364,16 +3834,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Spaces and tabs from your Mozilla account are removed from this phone. Your open pages and browsing history stay."
-          }
-        }
-      }
-    },
-    "settings.from_zen": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "From Zen"
           }
         }
       }
@@ -3692,16 +4152,6 @@
         }
       }
     },
-    "settings.spaces_full_screen": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Show spaces full screen"
-          }
-        }
-      }
-    },
     "settings.toolbar": {
       "localizations": {
         "en": {
@@ -3880,6 +4330,17 @@
         }
       }
     },
+    "share.saved.fallback_pinned.ardia": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved as pinned tab — turn on “Sync All Open Tabs” in Ardia’s Settings → General → Sync to save normal tabs."
+          }
+        }
+      }
+    },
     "share.saved.title": {
       "extractionState": "stale",
       "localizations": {
@@ -3897,7 +4358,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Open the app once and sign in with your Mozilla account."
+            "value": "Open the app once and connect the browser on your computer."
           }
         }
       }
@@ -3908,7 +4369,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sign in to Tara Browser"
+            "value": "Set up Desktop Sync"
           }
         }
       }
@@ -3923,22 +4384,12 @@
         }
       }
     },
-    "signedout.sign_in": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sign in with Mozilla"
-          }
-        }
-      }
-    },
     "signedout.title": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Your Zen spaces appear here"
+            "value": "Spaces from your computer appear here"
           }
         }
       }
@@ -3960,6 +4411,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Completing sign-in…"
+          }
+        }
+      }
+    },
+    "signin.help.ardia": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tara Browser reads the same folder that Ardia syncs through, so this phone needs that folder in the Files app. With the default, that means the same iCloud account as on your computer and iCloud Drive turned on. Sync through Google Drive inside Ardia doesn’t work here.\n\nYou find the 24 words in Ardia under Settings › General › Sync › Connect Another Device › Show Words, or in your Recovery Kit."
           }
         }
       }
@@ -4013,7 +4475,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Need help signing in?"
+            "value": "Need help connecting?"
           }
         }
       }
@@ -4033,7 +4495,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Can’t sign in?"
+            "value": "Can’t connect?"
           }
         }
       }
@@ -4206,6 +4668,17 @@
         }
       }
     },
+    "spaces.connecting.ardia": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reading your Ardia sync…"
+          }
+        }
+      }
+    },
     "spaces.none": {
       "extractionState": "stale",
       "localizations": {
@@ -4372,6 +4845,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sign in on your desktop browser with the same Mozilla account, then turn on “Sync your sidebar across devices” under Settings → Sync. Your spaces and pinned tabs will appear here after the next sync."
+          }
+        }
+      }
+    },
+    "sync.zero.body.ardia": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing has arrived from Ardia yet. Open Ardia on your computer and check that sync is turned on for your profiles."
           }
         }
       }
@@ -5286,26 +5770,6 @@
         }
       }
     },
-    "settings.zen_sync": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zen Sync"
-          }
-        }
-      }
-    },
-    "settings.zen_sync.subtitle": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sync with Zen over Firefox Sync."
-          }
-        }
-      }
-    },
     "settings.global_site_settings": {
       "localizations": {
         "en": {
@@ -5383,16 +5847,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Open space links in default browser"
-          }
-        }
-      }
-    },
-    "settings.open_space_links.subtitle": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Links you open from the synced spaces drawer leave Tara Browser."
           }
         }
       }
@@ -5478,16 +5932,6 @@
         }
       }
     },
-    "bookmarks.zen_short": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zen"
-          }
-        }
-      }
-    },
     "bookmarks.zen_subtitle": {
       "localizations": {
         "en": {
@@ -5518,16 +5962,6 @@
         }
       }
     },
-    "bookmarks.zen_title": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zen Bookmarks"
-          }
-        }
-      }
-    },
     "settings.saved": {
       "localizations": {
         "en": {
@@ -5554,6 +5988,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ is not affiliated with Mozilla or Zen."
+          }
+        }
+      }
+    },
+    "affiliation.disclaimer.any %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ is not affiliated with Mozilla, Zen or Ardia."
+          }
+        }
+      }
+    },
+    "affiliation.disclaimer.ardia %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ is not affiliated with Ardia."
           }
         }
       }
@@ -5633,7 +6089,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kept on this phone. Nothing is added to your Zen account."
+            "value" : "Kept on this phone. Nothing is added to your desktop browser."
           }
         }
       }

@@ -10,12 +10,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -46,7 +42,6 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -73,9 +68,6 @@ import kotlin.math.abs
 // right edge, or by swiping on past its last card. They close with a tap or a
 // drag on the strip of browser that stays, by swiping right on the first
 // space, or with the system back gesture.
-//
-// With "Show spaces full screen" on, the card leaves the screen whole and a
-// grip on the spaces' start edge takes the strip's place as the way back.
 
 /**
  * The drawer's motion as plain numbers, so it can be tested without a view.
@@ -102,13 +94,8 @@ object DrawerMotion {
     val OverscrollClose: Dp = 60.dp
 
     /** How far the browser moves aside on a screen this wide. */
-    fun travel(widthPx: Float, maxTravelPx: Float, fullScreen: Boolean = false): Float =
-        if (fullScreen) {
-            // Full screen: the card leaves the screen whole, cap or not.
-            widthPx.coerceAtLeast(0f)
-        } else {
-            minOf(widthPx * WidthShare, maxTravelPx).coerceAtLeast(0f)
-        }
+    fun travel(widthPx: Float, maxTravelPx: Float): Float =
+        minOf(widthPx * WidthShare, maxTravelPx).coerceAtLeast(0f)
 
     /**
      * Whether a drag released past the last space closes the drawer: dragged
@@ -436,95 +423,6 @@ fun DrawerReturnStrip(
                 onClick { drawer.close(); true }
             },
     )
-}
-
-/**
- * The grip on the start edge of the spaces when they fill the screen: the
- * browser card is out of sight there, so this is the way back. A tap closes
- * it, and a drag to the right brings the browser in with the drawer's own
- * motion. The mirror of [DrawerGrip], which lies on the overview's right edge.
- *
- * The grip itself never moves, so the finger is read in local coordinates.
- * A system bar or a cutout at the start edge keeps it clear. The system's own
- * back swipe owns that edge, so the grip asks for it back only where iOS has
- * the same edge gesture (the leading-edge swipe that closes the drawer); the
- * exclusion is the nail-sized grip, not the screen.
- */
-@Composable
-fun DrawerBackHandle(drawer: SpacesDrawerState, modifier: Modifier = Modifier) {
-    if (!drawer.isOpen) return
-    val layoutDirection = LocalLayoutDirection.current
-    val startInset = WindowInsets.safeDrawing.asPaddingValues().calculateStartPadding(layoutDirection)
-    Box(
-        modifier
-            .padding(start = startInset)
-            .size(width = 32.dp, height = 120.dp)
-            // It shows with the spaces, under the last stretch of the finger.
-            .graphicsLayer { alpha = ((drawer.progress - 0.5f) * 2f).coerceIn(0f, 1f) }
-            .systemGestureExclusion()
-            .pointerInput(drawer) {
-                try {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        val tracker = VelocityTracker()
-                        var claimed = false
-                        var cancelled = false
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id }
-                            // The system took the touch away: not a tap.
-                            if (event.isSystemCancel()) {
-                                cancelled = true
-                                break
-                            }
-                            if (change == null) {
-                                cancelled = true
-                                break
-                            }
-                            if (!change.pressed) break
-                            val moved = change.position - down.position
-                            if (!claimed) {
-                                if (moved.getDistance() <= viewConfiguration.touchSlop) continue
-                                // To the left is the pager's, and a vertical
-                                // drag is not ours either: leave both alone.
-                                if (moved.x <= 0f || abs(moved.x) <= abs(moved.y)) {
-                                    cancelled = true
-                                    break
-                                }
-                                claimed = true
-                                tracker.addPosition(down.uptimeMillis, down.position)
-                            }
-                            change.consume()
-                            tracker.addPosition(change.uptimeMillis, change.position)
-                            // To the right is back toward the browser.
-                            drawer.track(-(change.position.x - down.position.x).coerceAtLeast(0f))
-                        }
-                        if (claimed) {
-                            drawer.endTracking(if (cancelled) 0f else -tracker.calculateVelocity().x)
-                        } else if (!cancelled) {
-                            drawer.close()
-                        }
-                    }
-                } finally {
-                    if (drawer.isTracking) drawer.endTracking(0f)
-                }
-            }
-            .semantics {
-                contentDescription = "Back to browser"
-                role = Role.Button
-                onClick { drawer.close(); true }
-            },
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        Box(
-            Modifier
-                .padding(start = 5.dp)
-                .size(width = 6.dp, height = 56.dp)
-                .shadow(2.dp, CircleShape)
-                .background(Color.Black.copy(alpha = 0.38f), CircleShape)
-                .border(1.dp, Color.White.copy(alpha = 0.7f), CircleShape),
-        )
-    }
 }
 
 /**
