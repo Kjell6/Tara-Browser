@@ -130,6 +130,10 @@ struct MiniBrowserView: View {
     @State private var deckGeneration = 0
     /// The card growing back into its page, and how far it has got.
     @State private var expandingCardID: String?
+    /// The group the overview shows; nil at its top level.
+    @State private var overviewGroupID: String?
+    /// Whether the overview has been up: only then is there a level to go back to.
+    @State private var overviewSeen = false
     @State private var cardExpansion: CGFloat = 0
     /// Where the grid's cards sit, for the page to fly into and out of.
     @State private var gridFrames = GridCardFrames()
@@ -653,6 +657,9 @@ struct MiniBrowserView: View {
         }
         // Here rather than on the body: the body's modifier chain is at the
         // compiler's limit. The backdrop is always on screen.
+        .onChange(of: showOverview, initial: true) { _, isShown in
+            if isShown { overviewSeen = true }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .taraShowTabSwitcher)) { _ in
             showOverviewFromWidget()
         }
@@ -1334,6 +1341,7 @@ struct MiniBrowserView: View {
                 canSave: canSave,
                 onOpen: openVisit,
                 onOpenClosed: openClosedPage,
+                onOpenClosedGroup: openClosedGroup,
                 onOpenURL: openArchiveURL
             ))
             .modifier(BrowserDownloadsPresenter(isPresented: $downloadsShown, onOpen: openDownloadPage))
@@ -2125,6 +2133,7 @@ struct MiniBrowserView: View {
             pages: pages,
             spaces: allSpaces,
             saveKind: allowsNormalTabs ? model.saveKind : .pinned,
+            groupID: $overviewGroupID,
             hiddenCardID: hiddenCardID,
             expandingCardID: expandingCardID,
             expansion: cardExpansion,
@@ -2450,11 +2459,29 @@ private extension MiniBrowserView {
     /// How far up the finger has to go for the page to reach its card's size.
     private var pullTravel: CGFloat { max(screenSize.height * 0.32, 1) }
 
+    /// Where the overview comes up for a page: on the level the reader left it
+    /// at. The page's own group before it was ever up, and once the page has no
+    /// card on that level: taken out of the group, say, or the group is gone.
+    private func overviewLevel(for tab: OpenTab?) -> String? {
+        guard let tab else { return overviewGroupID.flatMap(pages.tabGroup)?.id }
+        guard overviewSeen, pages.cards(in: overviewGroupID).contains(where: { $0.contains(tab.primary.id) })
+        else { return tab.groupID }
+        return overviewGroupID
+    }
+
+    /// The group the reader is in: the one the overview shows, or the one of
+    /// the page on screen.
+    private var openGroupID: String? { showOverview ? overviewGroupID : activeTab?.groupID }
+
+    /// The card a tab lands on: its group's at the overview's top level.
+    private func cardID(of tab: OpenTab) -> String {
+        overviewGroupID == nil ? tab.groupID.flatMap(pages.tabGroup)?.id ?? tab.id : tab.id
+    }
+
     /// The tab's place in the deck: the front, unless it was just swiped to.
     private var activeDeckIndex: Int {
-        let ordered = pages.deckTabs
-        guard let id = pages.activeID.flatMap({ pages.tabID(for: $0) }),
-              let index = ordered.firstIndex(where: { $0.id == id }) else {
+        let ordered = pages.cards(in: overviewGroupID)
+        guard let index = ordered.firstIndex(where: { $0.contains(pages.activeID) }) else {
             return max(0, ordered.count - 1)
         }
         return index
@@ -2482,7 +2509,7 @@ private extension MiniBrowserView {
         if TabLayout.stored(in: AppServices.preferences) == .grid { return gridCardPose() }
         let deck = PageDeckGeometry(
             screen: CGSize(width: cardSpan.width, height: screenSize.height),
-            count: CGFloat(pages.tabs.count),
+            count: CGFloat(pages.cards(in: overviewGroupID).count),
             topInset: overviewTopInset
         )
         let place = CGFloat(activeDeckIndex)
@@ -2501,8 +2528,8 @@ private extension MiniBrowserView {
     /// width, its top edge, and only as much of the page as the cell shows.
     /// Nil until the grid has laid the cell out.
     private func gridCardPose() -> PageCardPose? {
-        guard let tabID = pages.activeID.flatMap({ pages.tabID(for: $0) }),
-              let cell = gridFrames.frames[tabID], cell.width > 1 else { return nil }
+        guard let tab = activeTab,
+              let cell = gridFrames.frames[cardID(of: tab)], cell.width > 1 else { return nil }
         let pageHeight = max(1, screenSize.height - overviewTopInset)
         let scale = cell.width / cardSpan.width
         return PageCardPose(
@@ -2528,7 +2555,8 @@ private extension MiniBrowserView {
         // list about to come up must not hold one that has. Before the deck's
         // order and size are read below.
         pages.closeExpired()
-        aheadReveal = activeDeckIndex < pages.tabs.count - 1 ? 0 : 1
+        overviewGroupID = overviewLevel(for: tab)
+        aheadReveal = activeDeckIndex < pages.cards(in: overviewGroupID).count - 1 ? 0 : 1
         // A new tab's fog lies in the page's layer, which flies over the deck:
         // left there, it would hide the other cards until the page has landed.
         revealingNewPage = false
@@ -2546,7 +2574,7 @@ private extension MiniBrowserView {
         if !keepsMenu {
             withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) { model.collapseMenu() }
         }
-        hiddenCardID = tab.id
+        hiddenCardID = cardID(of: tab)
         // Round from the first point on: the display's own curve, so nothing
         // changes where the page meets the screen's edge.
         if let card = cardPose() { pagePose.corner = card.corner }
@@ -2735,6 +2763,7 @@ private extension MiniBrowserView {
         // A fade-out still running must not hide the deck coming back.
         transitionEpoch += 1
         overviewHoldsCards = false
+        if !showOverview { overviewGroupID = overviewLevel(for: activeTab) }
         showOverview = true
         overviewControls = true
         // With no flight, a private page is covered as the deck fades in
@@ -2776,6 +2805,9 @@ private extension MiniBrowserView {
     private func closeOverview(to tab: OpenTab) {
         guard expandingCardID == nil else { return }
         let page = pages.representative(of: tab)
+        // A page can come back from elsewhere, the history say, while the
+        // overview shows another level: it has no card to grow out of there.
+        let hasCard = pages.cards(in: overviewGroupID).contains { $0.id == tab.id }
         if pageFloats {
             // Tapped while the page was still landing.
             if tab.contains(pages.activeID) {
@@ -2792,7 +2824,7 @@ private extension MiniBrowserView {
         pages.beginSwitching()
         pages.activate(page.id)
         pages.finishSwitching(after: .seconds(1.5))
-        guard !reduceMotion else {
+        guard !reduceMotion, hasCard else {
             fadeOverviewOut()
             return
         }
@@ -2944,7 +2976,21 @@ private extension MiniBrowserView {
     private func openClosedPage(_ closed: ClosedPage) {
         guard let url = URL(string: closed.url) else { return }
         ClosedPagesStore.shared.remove(id: closed.id)
-        let page = pages.open(url: url, title: closed.title)
+        // Opened from inside a group it belongs there, as from its plus.
+        let page = pages.open(url: url, title: closed.title, groupID: openGroupID)
+        guard showOverview, let tab = pages.tab(containing: page.id) else { return }
+        closeOverview(to: tab)
+    }
+
+    /// A group from the archive: all its tabs come back as a group, the one
+    /// used last on screen.
+    private func openClosedGroup(_ entry: ClosedEntry) {
+        guard let group = entry.group else { return }
+        let addresses = entry.pages.reversed().compactMap { page in
+            URL(string: page.url).map { (url: $0, title: page.title) }
+        }
+        guard let page = pages.openGroup(name: group.name, pages: addresses) else { return }
+        ClosedPagesStore.shared.remove(entry)
         guard showOverview, let tab = pages.tab(containing: page.id) else { return }
         closeOverview(to: tab)
     }
@@ -2980,7 +3026,8 @@ private extension MiniBrowserView {
         overviewHeldPageID = pages.activeID
         overviewContentFade = 1
         overviewHoldsCards = true
-        pages.open(url: nil).openedFromOverview = true
+        // Inside a group the plus is the group's.
+        pages.open(url: nil, groupID: overviewGroupID).openedFromOverview = true
         overviewControls = false
         withAnimation(.easeOut(duration: Self.overviewFade)) {
             overviewContentFade = 0
@@ -3012,7 +3059,7 @@ private extension MiniBrowserView {
         // a swipe.
         pages.releaseSwitchingOrder()
         guard !reduceMotion else {
-            pages.open(url: nil)
+            openNewPageBeside()
             return
         }
         AppServices.haptics.selectionChanged()
@@ -3036,6 +3083,11 @@ private extension MiniBrowserView {
         slideInNewPage(from: paneWidth + PageHostView.pageGap, speed: 0)
     }
 
+    /// A new page beside the one on screen: in its group, when it is in one.
+    private func openNewPageBeside() {
+        pages.open(url: nil, groupID: pages.active?.groupID)
+    }
+
     /// The new page opens at once where it is seen, [offset] from its place,
     /// and slides the rest of the way while its search comes up: the sheet
     /// does not wait for the slide to end.
@@ -3046,7 +3098,7 @@ private extension MiniBrowserView {
             peeking = true
             revealingNewPage = false
             pageSwipe = offset
-            pages.open(url: nil)
+            openNewPageBeside()
         }
         let arriving = pages.activeID
         // On the next turn: placed and moved in one update, nothing would move.
@@ -3223,7 +3275,7 @@ private extension MiniBrowserView {
                     holdSplitSwipePicture(of: id)
                     activateSwiped(id)
                     if let closing { pages.close(closing) }
-                case .newPage: pages.open(url: nil)
+                case .newPage: openNewPageBeside()
                 case .stay: break
                 }
                 if swipe == swipeCount {
@@ -3318,7 +3370,11 @@ private extension MiniBrowserView {
             searchLeaves = true
             overviewControls = true
             // Cancelled before the cards were gone, they come back from there.
-            if !showOverview { overviewContentFade = 0 }
+            if !showOverview {
+                overviewContentFade = 0
+                // Back to the level its plus was tapped on.
+                overviewGroupID = overviewLevel(for: pages.tab(containing: page.id))
+            }
             // The page leaving gets no card.
             overviewHeldPageID = nil
             overviewHoldsCards = true
@@ -3966,6 +4022,7 @@ private struct BrowserArchivePresenter: ViewModifier {
     var canSave: Bool
     var onOpen: (BrowserVisit) -> Void
     var onOpenClosed: (ClosedPage) -> Void
+    var onOpenClosedGroup: (ClosedEntry) -> Void
     var onOpenURL: (URL) -> Void
 
     func body(content: Content) -> some View {
@@ -3976,6 +4033,7 @@ private struct BrowserArchivePresenter: ViewModifier {
                 canSave: canSave,
                 onOpen: onOpen,
                 onOpenClosed: onOpenClosed,
+                onOpenClosedGroup: onOpenClosedGroup,
                 onOpenURL: { url, _ in onOpenURL(url) }
             )
             .presentationDragIndicator(.visible)

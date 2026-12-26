@@ -63,6 +63,8 @@ data class OpenPage(
      * All, until it is closed itself.
      */
     val staysOpen: Boolean = false,
+    /** The tab group this page is in; null for a tab on its own. */
+    val groupId: String? = null,
 ) {
     val isKept: Boolean get() = keptAt != null
     val isPrivate: Boolean get() = privateProfile != null
@@ -141,21 +143,43 @@ data class RaisedBarPlace(val side: SplitPane, val ratio: Float) {
 }
 
 /**
+ * Tabs that share one card in the tab switcher. The pages say which group they
+ * are in; a group goes with its last page. Local to this phone.
+ */
+data class OpenTabGroup(val id: String, val name: String) {
+    companion object {
+        /** Every new group's name. */
+        const val NEW_NAME = "New Group"
+    }
+}
+
+/**
  * One card in the tab switcher and one stop in the swipe order: a normal
- * page, or a split's two pages in their split order.
+ * page, or a split's two pages in their split order. In the tab switcher
+ * alone it can also be a whole group ([OpenPagesStore.cards]).
  */
 data class OpenTab(
-    /** The page id for a normal tab, the split id for a split. */
+    /** The page id for a normal tab, the split id for a split, the group id for a group. */
     val id: String,
     val split: OpenSplit?,
-    /** In split order: first (top/left), second (bottom/right). */
+    /** In split order: first (top/left), second (bottom/right). For a group the pages of all its tabs. */
     val pages: List<OpenPage>,
+    val group: OpenTabGroup? = null,
+    /** A group's tabs in the deck's order; empty for anything else. */
+    val members: List<OpenTab> = emptyList(),
 ) {
+    /** The tab a card shows: a group's front one, otherwise this one. */
+    val face: OpenTab get() = members.lastOrNull() ?: this
+    /** The group this tab is in. A split's halves are always in the same one. */
+    val groupId: String? get() = if (group == null) pages.firstOrNull()?.groupId else null
     val primary: OpenPage get() = pages.first()
     val secondary: OpenPage? get() = pages.getOrNull(1)
-    val isSplit: Boolean get() = pages.size == 2
-    /** A split goes as one tab, so one half is enough to keep it. */
-    val staysOpen: Boolean get() = pages.any { it.staysOpen }
+    val isSplit: Boolean get() = split != null
+    /**
+     * A split goes as one tab, so one half is enough to keep it. In a group
+     * each tab answers for itself.
+     */
+    val staysOpen: Boolean get() = group == null && pages.any { it.staysOpen }
 
     fun contains(pageId: String?): Boolean {
         if (pageId == null) return false
@@ -165,8 +189,12 @@ data class OpenTab(
     fun page(id: String?): OpenPage? = pages.firstOrNull { it.id == id }
 }
 
-/** What one read of `pages.json` brought back: the pages, and splits both halves kept. */
-internal data class StoredPages(val pages: List<OpenPage>, val splits: List<OpenSplit>)
+/** What one read of `pages.json` brought back: the pages, splits both halves kept, and the groups. */
+internal data class StoredPages(
+    val pages: List<OpenPage>,
+    val splits: List<OpenSplit>,
+    val groups: List<OpenTabGroup> = emptyList(),
+)
 
 private data class DecodedPage(
     val page: OpenPage,
@@ -242,6 +270,9 @@ class OpenPagesStore(
      */
     private val recordClosedPage: (url: String?, title: String?, reason: ClosedPageReason, at: Long) -> Unit =
         ClosedPages::record,
+    /** The same for a group that closes as a whole. */
+    private val recordClosedGroup: (name: String, pages: List<ClosedAddress>, reason: ClosedPageReason, at: Long) -> Unit =
+        ClosedPages::recordGroup,
     /**
      * Where the list is written. In place by default; the app hands it to a
      * thread of its own, for title updates while a page is loading.
@@ -257,6 +288,7 @@ class OpenPagesStore(
     private val loaded = read()
     private val _pages = MutableStateFlow(loaded.pages)
     private val _splits = MutableStateFlow(loaded.splits)
+    private val _groups = MutableStateFlow(loaded.groups)
     private val _activeId = MutableStateFlow<String?>(null)
     private val _pendingSplitFirstId = MutableStateFlow<String?>(null)
     /** The half each split was last used in. Not persisted. */
@@ -267,6 +299,9 @@ class OpenPagesStore(
 
     /** Splits joining two pages as one tab. Local like the pages themselves. */
     val splits: StateFlow<List<OpenSplit>> = _splits
+
+    /** Tab groups, the oldest first. Local like the pages themselves. */
+    val groups: StateFlow<List<OpenTabGroup>> = _groups
 
     /** The page on screen; null while the browser is closed. */
     val activeId: StateFlow<String?> = _activeId
@@ -421,6 +456,28 @@ class OpenPagesStore(
         return known + tabs().filter { it.id !in seen }
     }
 
+    /**
+     * The cards "Add tabs…" offers: a tab in another group has to leave that
+     * one first, as in its own menu.
+     */
+    fun ungroupedTabs(): List<OpenTab> = cards().filter { it.group == null }
+
+    /**
+     * The tab switcher's cards: at its top level each group is one card,
+     * standing where its newest tab does; inside a group, that group's tabs.
+     */
+    fun cards(groupId: String? = null): List<OpenTab> {
+        val ordered = deckTabs()
+        if (groupId != null) return ordered.filter { it.groupId == groupId }
+        val seen = HashSet<String>()
+        return ordered.asReversed().mapNotNull { tab ->
+            val group = tab.groupId?.let(::group) ?: return@mapNotNull tab
+            if (!seen.add(group.id)) return@mapNotNull null
+            val members = ordered.filter { it.groupId == group.id }
+            OpenTab(id = group.id, split = null, pages = members.flatMap { it.pages }, group = group, members = members)
+        }.asReversed()
+    }
+
     /** The pages the deck's tabs stand for, in the same order. */
     fun deckOrder(): List<OpenPage> = deckTabs().map(::representative)
 
@@ -429,11 +486,13 @@ class OpenPagesStore(
         val active = _activeId.value ?: return null to null
         // A new page without an address stands right of the page it was opened
         // from, wherever that one is, until it loads and takes its own place.
-        if (_sortOrder.value == TabSortOrder.CREATED && page(active)?.url?.isEmpty() == true) {
-            return recencyTabs().dropLast(1).lastOrNull() to null
-        }
-        val ordered = deckTabs()
         val current = tabContaining(active) ?: return null to null
+        if (_sortOrder.value == TabSortOrder.CREATED && page(active)?.url?.isEmpty() == true) {
+            return recencyTabs().dropLast(1).lastOrNull { it.groupId == current.groupId } to null
+        }
+        // The swipe stays where the reader is: among a group's tabs, or among
+        // those in none.
+        val ordered = deckTabs().filter { it.groupId == current.groupId }
         val index = ordered.indexOfFirst { it.id == current.id }
         if (index < 0) return null to null
         return ordered.getOrNull(index - 1) to ordered.getOrNull(index + 1)
@@ -477,6 +536,8 @@ class OpenPagesStore(
         activates: Boolean = true,
         /** A preview that becomes a page keeps its own. */
         id: String = UUID.randomUUID().toString(),
+        /** The group to open in; what a page opens is in that page's own. */
+        groupId: String? = null,
     ): OpenPage {
         val page = OpenPage(
             privateProfile = privateProfile,
@@ -486,6 +547,7 @@ class OpenPagesStore(
             lastUsedAt = now(),
             openedFromSpace = openedFromSpace,
             openerId = openerId,
+            groupId = groupId?.let(::group)?.id ?: openerId?.let(::page)?.groupId,
         )
         // The page it replaces on screen was in use until now. Its whole tab
         // was, so both halves of a split count as used together.
@@ -532,6 +594,80 @@ class OpenPagesStore(
         setActiveId(id)
     }
 
+    // MARK: - Tab groups
+
+    fun group(id: String): OpenTabGroup? = _groups.value.firstOrNull { it.id == id }
+
+    /** Puts a tab into a group of its own. */
+    fun makeGroup(tab: OpenTab): OpenTabGroup {
+        val group = OpenTabGroup(id = UUID.randomUUID().toString(), name = OpenTabGroup.NEW_NAME)
+        _groups.value += group
+        addToGroup(tab, group.id)
+        return group
+    }
+
+    /**
+     * Puts a tab into a group, out of any it was in before. Sorting it in is a
+     * reason to stay, so a space's untouched tab stays as well.
+     */
+    fun addToGroup(tab: OpenTab, groupId: String) = addToGroup(listOf(tab), groupId)
+
+    fun addToGroup(tabs: List<OpenTab>, groupId: String) {
+        if (group(groupId) == null) return
+        val at = now()
+        val ids = tabs.flatMap { it.pages }.map { it.id }.toSet()
+        if (ids.isEmpty()) return
+        change { pages ->
+            pages.map {
+                if (it.id !in ids) return@map it
+                it.copy(groupId = groupId, keptAt = it.keptAt ?: at.takeIf { _ -> it.url.isNotEmpty() })
+            }
+        }
+    }
+
+    /**
+     * Brings a closed group back with all its pages, given in their order.
+     * They join without coming on screen. Returns the last one's id.
+     */
+    fun addGroup(name: String, addresses: List<ClosedAddress>): String? {
+        if (addresses.isEmpty()) return null
+        val group = OpenTabGroup(id = UUID.randomUUID().toString(), name = name)
+        val at = now()
+        val added = addresses.mapIndexed { index, address ->
+            OpenPage(
+                id = UUID.randomUUID().toString(),
+                url = address.url,
+                title = address.title.orEmpty(),
+                keptAt = at,
+                // Apart in time, so they keep their order in the deck.
+                lastUsedAt = at - addresses.size + index,
+                groupId = group.id,
+            )
+        }
+        _groups.value += group
+        change { it + added }
+        return added.last().id
+    }
+
+    /** Takes a tab out of its group. It stays open on its own. */
+    fun removeFromGroup(tab: OpenTab) {
+        val ids = tab.pages.map { it.id }.toSet()
+        change { pages -> pages.map { if (it.id in ids) it.copy(groupId = null) else it } }
+    }
+
+    /** Ends a group; its tabs stay open. */
+    fun ungroup(groupId: String) {
+        change { pages -> pages.map { if (it.groupId == groupId) it.copy(groupId = null) else it } }
+    }
+
+    /** A name of only blanks leaves the one it had. */
+    fun renameGroup(groupId: String, name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        _groups.value = _groups.value.map { if (it.id == groupId) it.copy(name = trimmed) else it }
+        change { it }
+    }
+
     // MARK: - Split view
 
     /**
@@ -567,9 +703,12 @@ class OpenPagesStore(
         // A tab kept open that takes a page in keeps that one too: the split is
         // one tab, and it has to come back whole.
         val staysOpen = page(firstId)?.staysOpen == true || page(secondId)?.staysOpen == true
+        // One tab is in one group: the page that takes the other in decides.
+        val groupId = page(firstId)?.groupId
         change(splits = nextSplits) { pages ->
             pages.map { page ->
-                val used = if (page.id in onScreen) page.copy(lastUsedAt = at) else page
+                val used = (if (page.id in onScreen) page.copy(lastUsedAt = at) else page)
+                    .let { if (it.id == secondId) it.copy(groupId = groupId) else it }
                 if (staysOpen && (page.id == firstId || page.id == secondId)) {
                     used.copy(staysOpen = true, keptAt = page.keptAt ?: at)
                 } else {
@@ -667,10 +806,13 @@ class OpenPagesStore(
     fun closeSplitPane(pageId: String): Boolean = close(pageId) != null
 
     /**
-     * Closes a whole card in the tab switcher. For a split both pages close
-     * together.
+     * Closes a whole card in the tab switcher. A split's pages and a group's
+     * tabs close together.
      */
     fun closeTab(tabId: String): Boolean {
+        if (group(tabId) != null) {
+            return removePages(_pages.value.filter { it.groupId == tabId }, ClosedPageReason.MANUAL) != null
+        }
         val tab = tab(tabId)
         if (tab != null && tab.isSplit) {
             return removePages(tab.pages, ClosedPageReason.MANUAL) != null
@@ -828,7 +970,7 @@ class OpenPagesStore(
         val goneIds = gone.map { it.id }.toSet()
         val activePage = _activeId.value?.let { active -> gone.firstOrNull { it.id == active } }
         val activeSplit = activePage?.let { splitContaining(it.id) }
-        for (page in gone) recordClosed(page, reason)
+        recordClosed(gone, reason)
         val nextSplits = _splits.value.filterNot { it.firstId in goneIds || it.secondId in goneIds }
         change(splits = nextSplits) { pages ->
             pages.filterNot { it.id in goneIds }.map { page ->
@@ -873,10 +1015,11 @@ class OpenPagesStore(
             return
         }
         // Every page the reader closed, written down before any of them goes.
-        for (page in _pages.value) recordClosed(page, ClosedPageReason.MANUAL)
+        recordClosed(_pages.value, ClosedPageReason.MANUAL)
         val ids = _pages.value.map { it.id }
         _pages.value = emptyList()
         _splits.value = emptyList()
+        _groups.value = emptyList()
         lastActiveHalf.clear()
         _pendingSplitFirstId.value = null
         setActiveId(null)
@@ -949,19 +1092,47 @@ class OpenPagesStore(
     /**
      * Pages past the chosen lifetime close by themselves. The page on
      * screen is in use, so it is never one of them, nor is a tab kept open; a
-     * split goes as one tab.
+     * split goes as one tab. A group goes as a whole, once all its tabs may.
      */
     fun closeExpired(lifetime: KeptPageLifetime) {
         val span = lifetime.millis ?: return
         val deadline = now() - span
-        for (tab in tabs()) {
-            if (tab.contains(_activeId.value) || tab.staysOpen) continue
+        for (tab in cards()) {
+            if (tab.contains(_activeId.value) || tab.pages.any { it.staysOpen }) continue
             if (!tab.pages.all { it.isKept && it.lastUsedAt <= deadline }) continue
-            if (tab.isSplit) {
+            if (tab.isSplit || tab.group != null) {
                 removePages(tab.pages, ClosedPageReason.AUTOMATIC)
             } else {
                 closeByItself(tab.primary.id)
             }
+        }
+    }
+
+    /**
+     * Writes down what closes together. A group that goes as a whole stays one
+     * in the archive; a tab that leaves others behind goes there on its own.
+     */
+    private fun recordClosed(gone: List<OpenPage>, reason: ClosedPageReason?) {
+        if (reason == null) return
+        val goneIds = gone.map { it.id }.toSet()
+        val staying = _pages.value.filterNot { it.id in goneIds }.mapNotNull { it.groupId }.toSet()
+        val recorded = HashSet<String>()
+        for (page in gone) {
+            val group = page.groupId?.let(::group)
+            if (group == null || group.id in staying) {
+                recordClosed(page, reason)
+                continue
+            }
+            if (!recorded.add(group.id)) continue
+            // In the deck's order, so the group comes back with the same card in front.
+            val members = deckTabs().flatMap { it.pages }
+                .filter { it.id in goneIds && it.groupId == group.id && !it.isPrivate && it.url.isNotEmpty() }
+            recordClosedGroup(
+                group.name,
+                members.map { ClosedAddress(it.url, PageTitle.usable(it.title, it.url)) },
+                reason,
+                now(),
+            )
         }
     }
 
@@ -1005,7 +1176,10 @@ class OpenPagesStore(
             val next = transform(_pages.value)
             _pages.value = next
             if (splits != _splits.value) _splits.value = splits
-            unwritten.set(StoredPages(next, splits))
+            // A group goes with its last page.
+            val used = next.mapNotNull { it.groupId }.toSet()
+            if (_groups.value.any { it.id !in used }) _groups.value = _groups.value.filter { it.id in used }
+            unwritten.set(StoredPages(next, splits, _groups.value))
         }
         // Only title changes may wait. Startup expiry relies on both recency and split membership.
         if (immediate) writeNow() else disk.execute(::writeNow)
@@ -1023,7 +1197,7 @@ class OpenPagesStore(
             // A full disk must not take the app down: the list in memory still
             // holds and the next write tries again.
             val written = runCatching {
-                temp.writeText(encode(persisted(stored.pages), stored.splits))
+                temp.writeText(encode(persisted(stored.pages), stored.splits, stored.groups))
                 temp.moveOver(File(dir, FILE_NAME))
             }.getOrDefault(false)
             if (!written) {
@@ -1066,7 +1240,11 @@ class OpenPagesStore(
             shared?.setSortOrder(order)
         }
 
-        internal fun encode(pages: List<OpenPage>, splits: List<OpenSplit> = emptyList()): String {
+        internal fun encode(
+            pages: List<OpenPage>,
+            splits: List<OpenSplit> = emptyList(),
+            groups: List<OpenTabGroup> = emptyList(),
+        ): String {
             val array = JSONArray()
             for (page in pages) {
                 val item = JSONObject()
@@ -1084,6 +1262,11 @@ class OpenPagesStore(
                 // reader's Settings default starts it.
                 page.desktop?.let { item.put("desktop", it) }
                 if (page.staysOpen) item.put("staysOpen", true)
+                // Absent for a tab on its own.
+                groups.firstOrNull { it.id == page.groupId }?.let {
+                    item.put("groupID", it.id)
+                    item.put("groupName", it.name)
+                }
                 // The split both pages belong to, and which side this one is.
                 // Absent for a normal page or one whose split is gone.
                 val split = splits.firstOrNull { it.firstId == page.id || it.secondId == page.id }
@@ -1107,10 +1290,17 @@ class OpenPagesStore(
             val array = JSONArray(raw)
             // A page without an address is only a new tab: it is never put
             // back, however it reached the file.
+            val groups = LinkedHashMap<String, OpenTabGroup>()
             val decoded = (0 until array.length()).mapNotNull { index ->
                 val item = array.getJSONObject(index)
                 val url = item.getString("url")
                 if (url.isEmpty()) return@mapNotNull null
+                val groupId = item.optString("groupID").ifEmpty { null }
+                if (groupId != null) {
+                    groups.getOrPut(groupId) {
+                        OpenTabGroup(groupId, item.optString("groupName").ifEmpty { OpenTabGroup.NEW_NAME })
+                    }
+                }
                 val page = OpenPage(
                     id = item.getString("id"),
                     url = url,
@@ -1138,6 +1328,7 @@ class OpenPagesStore(
                         null
                     },
                     staysOpen = item.optBoolean("staysOpen"),
+                    groupId = groupId,
                 )
                 DecodedPage(
                     page = page,
@@ -1185,7 +1376,7 @@ class OpenPagesStore(
                     ratio = OpenSplit.clampRatio(ratios[splitId] ?: OpenSplit.DEFAULT_RATIO),
                 )
             }
-            return StoredPages(pages, splits)
+            return StoredPages(pages, splits, groups.values.toList())
         }
     }
 }

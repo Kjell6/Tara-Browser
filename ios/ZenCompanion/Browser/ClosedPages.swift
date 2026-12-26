@@ -8,6 +8,13 @@ enum ClosedPageReason: String, Codable, CaseIterable {
     case automatic
 }
 
+/// A tab group that closed as a whole. Its pages stay together in the archive.
+struct ClosedTabGroup: Codable, Equatable {
+    /// One per close, so the same name twice is two groups.
+    let id: UUID
+    var name: String
+}
+
 /// One page the reader closed, kept so it can be opened again. A page closed
 /// twice is two entries, unless the second close follows at once.
 struct ClosedPage: Codable, Identifiable, Equatable {
@@ -18,11 +25,37 @@ struct ClosedPage: Codable, Identifiable, Equatable {
     var title: String?
     var closedAt: Date
     var reason: ClosedPageReason
+    /// The group it closed with; nil for a page that closed on its own.
+    var group: ClosedTabGroup?
 
     /// The site's name as the history rows print it: no `www`, no scheme.
     var host: String {
         let host = URL(string: url)?.host ?? url
         return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+    }
+}
+
+/// One row of the archive: a page, or a group's pages together.
+struct ClosedEntry: Identifiable, Equatable {
+    let group: ClosedTabGroup?
+    /// Newest first; never empty.
+    var pages: [ClosedPage]
+
+    var id: UUID { group?.id ?? pages[0].id }
+
+    /// [pages] as rows, in their order: a group stands where its first page does.
+    static func rows(of pages: [ClosedPage]) -> [ClosedEntry] {
+        var rows: [ClosedEntry] = []
+        var places: [UUID: Int] = [:]
+        for page in pages {
+            if let group = page.group, let place = places[group.id] {
+                rows[place].pages.append(page)
+                continue
+            }
+            if let group = page.group { places[group.id] = rows.count }
+            rows.append(ClosedEntry(group: page.group, pages: [page]))
+        }
+        return rows
     }
 }
 
@@ -39,7 +72,8 @@ struct ClosedPage: Codable, Identifiable, Equatable {
 final class ClosedPagesStore {
     static let shared = ClosedPagesStore()
 
-    /// How many pages are kept; a new close pushes the oldest out.
+    /// How many pages are kept; a new close pushes the oldest out. A group
+    /// that is partly inside stays whole.
     static let maxEntries = 100
     /// A page closed longer ago than this is gone.
     static let maxAge: TimeInterval = 30 * 24 * 60 * 60
@@ -84,7 +118,8 @@ final class ClosedPagesStore {
         guard let address = BrowserHistoryStore.address(of: url) else { return }
         let name = title.flatMap { $0.isEmpty ? nil : $0 }
         var updated = entries
-        if let top = updated.first, top.url == address,
+        // A page in a group closed with it: another tab with its address is no second telling.
+        if let top = updated.first, top.group == nil, top.url == address,
            date.timeIntervalSince(top.closedAt) >= 0,
            date.timeIntervalSince(top.closedAt) <= Self.duplicateInterval {
             // The page's own close, told twice: it stays one entry, under the
@@ -106,6 +141,28 @@ final class ClosedPagesStore {
         scheduleSave()
     }
 
+    /// Remembers a group that closed as a whole, its pages in the order they
+    /// had. With fewer than two web pages there is no group to bring back.
+    func record(
+        group name: String, pages: [(url: URL?, title: String?)], reason: ClosedPageReason, at date: Date = Date()
+    ) {
+        let group = ClosedTabGroup(id: UUID(), name: name)
+        let closed = pages.compactMap { page in
+            BrowserHistoryStore.address(of: page.url).map { address in
+                ClosedPage(
+                    id: UUID(), url: address, title: page.title.flatMap { $0.isEmpty ? nil : $0 },
+                    closedAt: date, reason: reason, group: group
+                )
+            }
+        }
+        guard closed.count > 1 else {
+            for page in pages { record(url: page.url, title: page.title, reason: reason, at: date) }
+            return
+        }
+        entries = Self.pruned(closed.reversed() + entries, now: date)
+        scheduleSave()
+    }
+
     /// Drops what is older than 30 days, and what a full list pushes out.
     func prune(now: Date = Date()) {
         let pruned = Self.pruned(entries, now: now)
@@ -122,6 +179,13 @@ final class ClosedPagesStore {
         let removed = entries.remove(at: index)
         scheduleSave()
         return removed
+    }
+
+    /// Takes a whole row out of the list.
+    func remove(_ entry: ClosedEntry) {
+        let gone = Set(entry.pages.map(\.id))
+        entries.removeAll { gone.contains($0.id) }
+        scheduleSave()
     }
 
     /// Takes out every page closed at `since` or later.
@@ -152,7 +216,9 @@ final class ClosedPagesStore {
         pages.compactMap { page in
             guard let address = BrowserHistoryStore.address(of: URL(string: page.url)) else { return nil }
             guard address != page.url else { return page }
-            return ClosedPage(id: page.id, url: address, title: page.title, closedAt: page.closedAt, reason: page.reason)
+            var cleaned = page
+            cleaned.url = address
+            return cleaned
         }
     }
 
@@ -160,12 +226,13 @@ final class ClosedPagesStore {
     /// than `maxEntries`.
     nonisolated static func pruned(_ pages: [ClosedPage], now: Date) -> [ClosedPage] {
         let oldest = now.addingTimeInterval(-maxAge)
-        return Array(
-            pages
-                .filter { $0.closedAt >= oldest }
-                .sorted { $0.closedAt > $1.closedAt }
-                .prefix(maxEntries)
-        )
+        let newest = pages
+            .filter { $0.closedAt >= oldest }
+            .sorted { $0.closedAt > $1.closedAt }
+        let groups = Set(newest.prefix(maxEntries).compactMap { $0.group?.id })
+        return newest.enumerated().filter { index, page in
+            index < maxEntries || page.group.map { groups.contains($0.id) } == true
+        }.map(\.element)
     }
 
     private func scheduleSave() {

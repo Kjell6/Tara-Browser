@@ -310,6 +310,19 @@
     <string name="kept_empty_title">No open pages</string>
     <string name="kept_empty_message">Tap + to open a page.</string>
     <string name="kept_close_page">Close tab</string>
+    <string name="group_add">Add</string>
+    <string name="group_add_count">Add %1$d</string>
+    <string name="group_add_empty_message">Every open tab is already in a group.</string>
+    <string name="group_add_empty_title">No tabs to add</string>
+    <string name="group_add_tabs">Add tabs…</string>
+    <string name="group_add_tabs_title">Add tabs</string>
+    <string name="group_add_to">Add to group</string>
+    <string name="group_new">New Group</string>
+    <string name="group_remove">Remove from group</string>
+    <string name="group_rename">Rename group</string>
+    <string name="group_name">Name</string>
+    <string name="group_ungroup">Ungroup</string>
+    <string name="group_close">Close group</string>
     <string name="kept_current_page">Current page</string>
     <string name="browser_copy_link">Copy Link</string>
     <string name="browser_copied">Copied</string>
@@ -516,6 +529,12 @@
     <string name="archive_history">History</string>
     <string name="archive_empty_title">No archived tabs yet</string>
     <string name="archive_empty_text">Tabs you close, and tabs you leave unused, show up here.</string>
+    <plurals name="archive_tab_count">
+        <item quantity="one">%d tab</item>
+        <item quantity="other">%d tabs</item>
+    </plurals>
+    <string name="archive_show_tabs">Show tabs</string>
+    <string name="archive_hide_tabs">Hide tabs</string>
     <string name="archive_closed_automatically">Archived</string>
     <string name="archive_footer_twelve_hours">Tabs you haven’t used for 12 hours are archived here.</string>
     <string name="archive_footer_twenty_four_hours">Tabs you haven’t used for 24 hours are archived here.</string>

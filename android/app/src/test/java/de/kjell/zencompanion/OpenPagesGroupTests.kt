@@ -1,0 +1,370 @@
+package de.kjell.zencompanion
+
+import de.kjell.zencompanion.data.ClosedPage
+import de.kjell.zencompanion.data.ClosedPageReason
+import de.kjell.zencompanion.data.ClosedPages
+import de.kjell.zencompanion.data.ClosedTabGroup
+import de.kjell.zencompanion.data.KeptPageLifetime
+import de.kjell.zencompanion.data.MAX_CLOSED_PAGES
+import de.kjell.zencompanion.data.OpenPage
+import de.kjell.zencompanion.data.OpenPagesStore
+import de.kjell.zencompanion.data.OpenTab
+import de.kjell.zencompanion.data.OpenTabGroup
+import de.kjell.zencompanion.data.ClosedAddress
+import de.kjell.zencompanion.data.closedEntries
+import de.kjell.zencompanion.data.prunedClosedPages
+import de.kjell.zencompanion.data.withClosedPage
+import de.kjell.zencompanion.ui.screens.TabGroupHand
+import de.kjell.zencompanion.ui.screens.cardMatchesId
+import de.kjell.zencompanion.ui.screens.shownPages
+import de.kjell.zencompanion.ui.screens.tabCardTitle
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+/** Tab groups in the store and on their cards. iOS port: `TabGroupTests.swift`. */
+class OpenPagesGroupTests {
+    @get:Rule val folder = TemporaryFolder()
+
+    private var clock = 1_000L
+    private val a = "https://a.example/"
+    private val b = "https://b.example/"
+    private val c = "https://c.example/"
+    private val d = "https://d.example/"
+
+    private fun store(dir: File = folder.root) =
+        OpenPagesStore(
+            dir,
+            now = { clock },
+            recordClosedPage = { url, _, _, _ -> closed += null to listOf(url) },
+            recordClosedGroup = { name, pages, _, _ -> closed += name to pages.map { it.url } },
+        )
+
+    /** What went to the archive: a group's name, or null, and its addresses. */
+    private val closed = mutableListOf<Pair<String?, List<String?>>>()
+
+    private fun OpenPagesStore.add(url: String?, groupId: String? = null, openerId: String? = null): OpenPage {
+        clock += 1
+        return open(url.orEmpty(), openerId = openerId, groupId = groupId)
+    }
+
+    private fun OpenPagesStore.tab(page: OpenPage): OpenTab = tabContaining(page.id)!!
+    private fun List<OpenTab>.ids() = map { it.id }
+
+    @Test
+    fun `several tabs join a group at once and only ungrouped ones are offered`() {
+        val store = store()
+        val (first, second, third, fourth) = listOf(a, b, c, d).map { store.add(it) }
+        val group = store.makeGroup(store.tab(first))
+        val other = store.makeGroup(store.tab(second))
+        assertEquals(listOf(third.id, fourth.id), store.ungroupedTabs().ids())
+
+        store.addToGroup(store.ungroupedTabs(), group.id)
+
+        assertEquals(listOf(first.id, third.id, fourth.id), store.cards(group.id).ids())
+        assertEquals(listOf(second.id), store.cards(other.id).ids())
+        assertTrue(store.ungroupedTabs().isEmpty())
+        assertTrue(store.page(third.id)!!.isKept)
+    }
+
+    @Test
+    fun testAGroupIsOneCardWhereItsNewestTabStands() {
+        val pages = store()
+        val first = pages.add(a)
+        val second = pages.add(b)
+        val third = pages.add(c)
+
+        val group = pages.makeGroup(pages.tab(first))
+        assertEquals("New Group", group.name)
+        assertEquals("Making a group moves nothing", listOf(group.id, second.id, third.id), pages.cards().ids())
+
+        pages.addToGroup(pages.tab(third), group.id)
+        assertEquals(listOf(second.id, group.id), pages.cards().ids())
+        assertEquals(listOf(first.id, third.id), pages.cards(group.id).ids())
+        assertEquals(third.id, pages.cards().last().face.id)
+    }
+
+    @Test
+    fun testEveryNewGroupHasTheSameName() {
+        val pages = store()
+        val first = pages.add(a)
+        val second = pages.add(b)
+        pages.makeGroup(pages.tab(first))
+        pages.makeGroup(pages.tab(second))
+        assertEquals(listOf("New Group", "New Group"), pages.groups.value.map { it.name })
+    }
+
+    @Test
+    fun testAGroupGoesWithItsLastTab() {
+        val pages = store()
+        val first = pages.add(a)
+        val second = pages.add(b)
+        val group = pages.makeGroup(pages.tab(first))
+        pages.addToGroup(pages.tab(second), group.id)
+
+        pages.closeTab(first.id)
+        assertNotNull(pages.group(group.id))
+        pages.removeFromGroup(pages.tab(second))
+        assertTrue(pages.groups.value.isEmpty())
+        assertEquals(listOf(second.id), pages.cards().ids())
+    }
+
+    @Test
+    fun testClosingAGroupClosesItsTabsAndUngroupingKeepsThem() {
+        val pages = store()
+        val first = pages.add(a)
+        val second = pages.add(b)
+        val third = pages.add(c)
+        val group = pages.makeGroup(pages.tab(second))
+        pages.addToGroup(pages.tab(third), group.id)
+
+        pages.ungroup(group.id)
+        assertEquals(listOf(first.id, second.id, third.id), pages.cards().ids())
+
+        val again = pages.makeGroup(pages.tab(second))
+        pages.addToGroup(pages.tab(third), again.id)
+        assertTrue(pages.closeTab(again.id))
+        assertEquals(listOf(first.id), pages.pages.value.map { it.id })
+        assertEquals(first.id, pages.activeId.value)
+        assertTrue(pages.groups.value.isEmpty())
+    }
+
+    @Test
+    fun testNewTabsAndLinksStayInTheGroup() {
+        val pages = store()
+        val first = pages.add(a)
+        val group = pages.makeGroup(pages.tab(first))
+
+        assertEquals("A link's new tab", group.id, pages.page(pages.add(b, openerId = first.id).id)?.groupId)
+        assertEquals("The plus inside the group", group.id, pages.page(pages.add(null, groupId = group.id).id)?.groupId)
+        assertNull("A tab opened elsewhere", pages.page(pages.add(c).id)?.groupId)
+        assertNull(pages.page(pages.add(d, groupId = "gone").id)?.groupId)
+    }
+
+    @Test
+    fun testASplitIsInOneGroup() {
+        val pages = store()
+        val first = pages.add(a)
+        val second = pages.add(b)
+        val group = pages.makeGroup(pages.tab(first))
+
+        val split = pages.makeSplit(first.id, second.id)!!
+        assertEquals(group.id, pages.page(second.id)?.groupId)
+        assertEquals(listOf(split.id), pages.cards(group.id).ids())
+        val card = pages.cards().first()
+        assertFalse("Two pages alone do not make a card a split", card.isSplit)
+        assertTrue(card.face.isSplit)
+    }
+
+    @Test
+    fun testRenamingIgnoresBlanks() {
+        val pages = store()
+        val group = pages.makeGroup(pages.tab(pages.add(a)))
+        pages.renameGroup(group.id, "  Japan ")
+        assertEquals("Japan", pages.group(group.id)?.name)
+        pages.renameGroup(group.id, "   ")
+        assertEquals("Japan", pages.group(group.id)?.name)
+    }
+
+    @Test
+    fun testGroupsComeBackAfterARestart() {
+        val pages = store()
+        val first = pages.add(a)
+        val second = pages.add(b)
+        val group = pages.makeGroup(pages.tab(first))
+        pages.addToGroup(pages.tab(second), group.id)
+        pages.renameGroup(group.id, "Japan")
+
+        val restored = store()
+        assertEquals(listOf(OpenTabGroup(group.id, "Japan")), restored.groups.value)
+        assertEquals(listOf(group.id), restored.cards().ids())
+        assertEquals(listOf(first.id, second.id), restored.cards(group.id).ids())
+    }
+
+    @Test
+    fun testCloseAllLeavesAKeptTabItsGroup() {
+        val pages = store()
+        val first = pages.add(a)
+        val second = pages.add(b)
+        val group = pages.makeGroup(pages.tab(first))
+        pages.addToGroup(pages.tab(second), group.id)
+        pages.setStaysOpen(pages.tab(first), true)
+
+        pages.closeAll()
+        assertEquals(listOf(first.id), pages.cards(group.id).ids())
+        pages.setStaysOpen(pages.tab(first), false)
+        pages.closeAll()
+        assertTrue(pages.groups.value.isEmpty())
+    }
+
+    // MARK: - The address bar's swipe
+
+    @Test
+    fun testTheSwipeStaysInTheGroupAndOutsideSkipsIt() {
+        val pages = store()
+        val (first, second, third, fourth) = listOf(a, b, c, d).map { pages.add(it) }
+        val group = pages.makeGroup(pages.tab(second))
+        pages.addToGroup(pages.tab(fourth), group.id)
+
+        assertEquals(second.id, pages.neighbours().first?.id)
+        assertNull(pages.neighbours().second)
+        clock += 1
+        pages.activate(third.id)
+        assertEquals(first.id, pages.neighbours().first?.id)
+        assertNull(pages.neighbours().second)
+    }
+
+    // MARK: - The archive
+
+    @Test
+    fun testAClosedGroupStaysTogetherAndComesBackWhole() {
+        val pages = store()
+        val first = pages.add(a)
+        val second = pages.add(b)
+        val third = pages.add(c)
+        val group = pages.makeGroup(pages.tab(second))
+        pages.addToGroup(pages.tab(third), group.id)
+        pages.renameGroup(group.id, "Japan")
+
+        pages.closeTab(group.id)
+        assertEquals(listOf<Pair<String?, List<String?>>>("Japan" to listOf(b, c)), closed)
+
+        clock += 10
+        val last = pages.addGroup("Japan", listOf(ClosedAddress(b, "B"), ClosedAddress(c, null)))
+        val card = pages.cards().last { it.group != null }
+        assertEquals(first.id, pages.activeId.value)
+        assertEquals("Japan", card.group?.name)
+        assertEquals(listOf(b, c), card.members.map { it.primary.url })
+        assertEquals(last, card.face.id)
+        assertTrue(card.pages.all { it.isKept })
+        assertNull(pages.addGroup("Empty", emptyList()))
+    }
+
+    @Test
+    fun testAClosedGroupKeepsItsFrontCard() {
+        val pages = store()
+        val first = pages.add(a)
+        val second = pages.add(b)
+        val group = pages.makeGroup(pages.tab(first))
+        pages.addToGroup(pages.tab(second), group.id)
+        // Leaving one and showing the other happen in the same moment.
+        pages.activate(first.id)
+        pages.closeTab(group.id)
+        assertEquals(listOf<Pair<String?, List<String?>>>("New Group" to listOf(b, a)), closed)
+    }
+
+    @Test
+    fun testATabClosedOutOfAGroupIsArchivedOnItsOwn() {
+        val pages = store()
+        val first = pages.add(a)
+        val second = pages.add(b)
+        val group = pages.makeGroup(pages.tab(first))
+        pages.addToGroup(pages.tab(second), group.id)
+        pages.close(first.id)
+        assertEquals(listOf<Pair<String?, List<String?>>>(null to listOf(a)), closed)
+    }
+
+    @Test
+    fun testCloseAllKeepsGroupsTogether() {
+        val pages = store()
+        val first = pages.add(a)
+        pages.add(b)
+        val third = pages.add(c)
+        val group = pages.makeGroup(pages.tab(first))
+        pages.addToGroup(pages.tab(third), group.id)
+        pages.closeAll()
+        assertEquals(listOf("New Group" to listOf(a, c), null to listOf(b)), closed)
+    }
+
+    @Test
+    fun testAnUnusedGroupIsArchivedOnlyAsAWhole() {
+        val hour = 60 * 60 * 1_000L
+        val pages = store()
+        val first = pages.add(a)
+        val second = pages.add(b)
+        val group = pages.makeGroup(pages.tab(first))
+        pages.addToGroup(pages.tab(second), group.id)
+        clock += 20 * hour
+        pages.activate(second.id)
+        pages.add(c)
+
+        clock += 10 * hour
+        pages.closeExpired(KeptPageLifetime.DAY)
+        assertEquals("One of its tabs is still in use", 2, pages.cards(group.id).size)
+        clock += 20 * hour
+        pages.closeExpired(KeptPageLifetime.DAY)
+        assertNull(pages.group(group.id))
+        assertEquals(listOf<Pair<String?, List<String?>>>("New Group" to listOf(a, b)), closed)
+    }
+
+    @Test
+    fun testTheArchivesLimitNeverCutsAGroup() {
+        val group = ClosedTabGroup("g", "Japan")
+        val now = 1_000_000L
+        val pages = (0 until MAX_CLOSED_PAGES + 5).map { index ->
+            ClosedPage(
+                "$index", "https://a.example/$index", null, now - index, ClosedPageReason.MANUAL,
+                group.takeIf { index in 98..102 },
+            )
+        }
+        val kept = prunedClosedPages(pages, now)
+        assertEquals(103, kept.size)
+        assertEquals(5, closedEntries(kept).single { it.group != null }.pages.size)
+    }
+
+    @Test
+    fun testATabWithAGroupedAddressDoesNotTakeItsPlaceInTheArchive() {
+        val group = ClosedTabGroup("g", "Japan")
+        val grouped = listOf(b, a).mapIndexed { index, url ->
+            ClosedPage("$index", url, null, 1_000L, ClosedPageReason.MANUAL, group)
+        }
+        val pages = withClosedPage(grouped, ClosedPage("x", b, null, 1_000L, ClosedPageReason.MANUAL))
+        assertEquals(listOf(1, 2), closedEntries(pages).map { it.pages.size })
+    }
+
+    @Test
+    fun testGroupsInTheArchiveSurviveARestart() {
+        val file = File(folder.root, "closed-pages.json")
+        ClosedPages.start(file)
+        ClosedPages.recordGroup("Japan", listOf(ClosedAddress(a, "A"), ClosedAddress(b, null)), ClosedPageReason.MANUAL)
+        ClosedPages.recordGroup("Alone", listOf(ClosedAddress(c, "C")), ClosedPageReason.MANUAL)
+        ClosedPages.saveNow()
+        val saved = ClosedPages.entries.value
+        ClosedPages.start(file)
+        assertEquals(saved, ClosedPages.entries.value)
+        val rows = closedEntries(saved)
+        assertEquals(listOf(null, "Japan"), rows.map { it.group?.name })
+        assertEquals(listOf(b, a), rows[1].pages.map { it.url })
+        ClosedPages.remove(rows[1])
+        assertEquals(listOf(c), ClosedPages.entries.value.map { it.url })
+        ClosedPages.removeAll()
+    }
+
+    // MARK: - The card
+
+    @Test
+    fun testAGroupsCardHasItsNameItsCountAndItsFrontPictures() {
+        val pages = store()
+        val opened = listOf(a, b, c, d).map { pages.add(it) }
+        val group = pages.makeGroup(pages.tab(opened[0]))
+        opened.drop(1).forEach { pages.addToGroup(pages.tab(it), group.id) }
+
+        val card = pages.cards().single()
+        assertEquals("New Group · 4", tabCardTitle(card, "Private Tab", "New Page"))
+        assertEquals(opened.takeLast(TabGroupHand.Shown).map { it.id }, card.shownPages.map { it.id })
+        assertTrue(cardMatchesId(card, group.id))
+        assertFalse("A page inside is not the group's card", cardMatchesId(card, opened[0].id))
+    }
+
+    @Test
+    fun testCardsUnderTheHandLieUnderItsLastOne() {
+        assertEquals(listOf(2, 2, 2, 1, 0), (0 until 5).map { TabGroupHand.behind(it, 5) })
+        assertEquals(0, TabGroupHand.behind(0, 1))
+    }
+}

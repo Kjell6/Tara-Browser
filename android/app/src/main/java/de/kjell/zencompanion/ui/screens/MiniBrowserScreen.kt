@@ -237,6 +237,7 @@ import de.kjell.zencompanion.ui.browser.downloadPercent
 import de.kjell.zencompanion.ui.browser.downloadReferrer
 import de.kjell.zencompanion.ui.browser.downloadSummary
 import de.kjell.zencompanion.data.ClosedPages
+import de.kjell.zencompanion.data.ClosedAddress
 import de.kjell.zencompanion.ui.browser.translation.PageTranslationMessage
 import de.kjell.zencompanion.ui.browser.translation.PageTranslationState
 import de.kjell.zencompanion.ui.browser.translation.PageTranslationTrigger
@@ -611,8 +612,30 @@ fun MiniBrowserScreen(
         return Rect(page.left * d, page.top * d, page.right * d, page.bottom * d)
     }
 
+    /** The tab group the overview shows; null at its top level. */
+    var overviewGroupId by rememberSaveable { mutableStateOf<String?>(null) }
+
+    /** Whether the overview has been up: only then is there a level to go back to. */
+    val overviewSeen = rememberSaveable { booleanArrayOf(false) }
+    SideEffect { if (showOverview) overviewSeen[0] = true }
+
+    /**
+     * Where the overview comes up for a page: on the level the reader left it
+     * at. The page's own group before it was ever up, and once the page has no
+     * card on that level: taken out of the group, say, or the group is gone.
+     */
+    fun overviewLevel(pageId: String?): String? {
+        if (pageId == null) return overviewGroupId?.takeIf { pages.store.group(it) != null }
+        val known = overviewSeen[0] && pages.store.cards(overviewGroupId).any { it.contains(pageId) }
+        return if (known) overviewGroupId else pages.store.page(pageId)?.groupId
+    }
+
+    /** The card a page lands on: its group's at the overview's top level. */
+    fun cardIdOf(pageId: String): String =
+        pages.store.page(pageId)?.groupId?.takeIf { overviewGroupId == null } ?: pageId
+
     fun activeDeckIndex(): Int {
-        val ordered = pages.store.deckTabs()
+        val ordered = pages.store.cards(overviewGroupId)
         val activeId = pages.active?.id
         val found = if (activeId != null) ordered.indexOfFirst { it.contains(activeId) } else -1
         return found.takeIf { it >= 0 } ?: (ordered.size - 1).coerceAtLeast(0)
@@ -625,7 +648,7 @@ fun MiniBrowserScreen(
      */
     fun gridCardPose(): PageCardPose? {
         val id = pages.active?.id ?: return null
-        val cell = gridFrames.bounds(id) ?: return null
+        val cell = gridFrames.bounds(cardIdOf(id)) ?: return null
         if (activeSplitNow != null) {
             val pose = splitCardPoseFor(
                 screen = screen,
@@ -657,7 +680,7 @@ fun MiniBrowserScreen(
     fun cardPose(): PageCardPose? {
         if (screen.width <= 0f || screen.height <= 0f) return null
         if (tabLayout == TabLayout.GRID) return gridCardPose()
-        val deck = PageDeckGeometry(screen, tabCount, bottomBand, topBand, density.density)
+        val deck = PageDeckGeometry(screen, pages.store.cards(overviewGroupId).size, bottomBand, topBand, density.density)
         val place = activeDeckIndex().toFloat()
         val card = deck.frame(place, place)
         if (activeSplitNow != null) {
@@ -716,6 +739,7 @@ fun MiniBrowserScreen(
         // focus and order from before. A page coming back keeps its deck.
         if (!pageFloats) {
             deckGeneration++
+            overviewGroupId = overviewLevel(page.id)
             // The new grid lays its cells out afresh; the old places are stale.
             gridFrames.cells.clear()
         }
@@ -723,10 +747,10 @@ fun MiniBrowserScreen(
         excludedCardId = null
         scope.launch {
             cardExpansion.snapTo(0f)
-            aheadReveal.snapTo(if (activeDeckIndex() < pages.store.tabs().size - 1) 0f else 1f)
+            aheadReveal.snapTo(if (activeDeckIndex() < pages.store.cards(overviewGroupId).size - 1) 0f else 1f)
         }
         page.viewModel.collapseMenu()
-        hiddenCardId = page.id
+        hiddenCardId = cardIdOf(page.id)
         cardPose()?.let {
             floatCorner = it.corner
             floatCardScale = it.scale
@@ -900,6 +924,7 @@ fun MiniBrowserScreen(
         committingPull = false
         overviewControls = true
         dockHandoff = false
+        overviewGroupId = overviewLevel(pages.active?.id)
         showOverview = true
         transition {
             cardExpansion.snapTo(0f)
@@ -1010,11 +1035,14 @@ fun MiniBrowserScreen(
         pages.beginSwitching()
         pages.activate(page.id)
         pages.finishSwitching(afterMs = BrowserPages.CHOSEN_SETTLE_MS)
+        // A page can come back from elsewhere, the history say, while the
+        // overview shows another level: the deck then only fades over it.
+        val hasCard = pages.store.cards(overviewGroupId).any { it.group == null && it.contains(page.id) }
         overviewControls = false
         swipedUnderCard[0] = false
         // In the grid the card grows out of its cell the same way, while the
         // other cells fade (see `OpenPagesOverview`).
-        expandingCardId = page.id
+        expandingCardId = page.id.takeIf { hasCard }
         if (pages.frontTabIsPrivate()) {
             privateCoverHolds = true
             scope.launch { privateCoverFade.snapTo(1f) }
@@ -1079,7 +1107,7 @@ fun MiniBrowserScreen(
         if (excludedCardId != null || committingPull) return
         pages.releaseSwitchingOrder()
         newPageFade.snap(0f)
-        val arriving = pages.open(null)
+        val arriving = pages.open(null, groupId = overviewGroupId)
         arriving.openedFromTabSwitcher = true
         arriving.startSearchHeld()
         // The deck stays as it was while it goes: no card joins it on the way out.
@@ -1113,6 +1141,7 @@ fun MiniBrowserScreen(
         // Given up before the cards were gone, they come back from there.
         if (!showOverview) {
             deckGeneration++
+            overviewGroupId = overviewLevel(leaving.id)
             gridFrames.cells.clear()
             newPageFade.snap(1f)
         }
@@ -1403,6 +1432,8 @@ fun MiniBrowserScreen(
                         bottomBandPx = bottomBand,
                         splitLayout = splitLayout,
                         recede = { if (excludedCardId != null) newPageFade.value else 0f },
+                        groupId = overviewGroupId,
+                        onSetGroupId = { overviewGroupId = it },
                         onOpen = ::closeOverview,
                         onOpenTab = { tab -> closeOverview(pages.store.representative(tab)) },
                         onPin = { page, destination ->
@@ -1463,9 +1494,15 @@ fun MiniBrowserScreen(
                         .graphicsLayer { alpha = if (excludedCardId != null) 1f - newPageFade.value else 1f },
                 )
             }
-            if (BuildConfig.TEST_LABEL.isNotEmpty() && deckSettled) {
+            // Inside a group its name and the way back stand there.
+            if (BuildConfig.TEST_LABEL.isNotEmpty() && deckSettled && overviewGroupId == null) {
+                // For now a tap changes how a group's cards lie, to compare the two.
                 TestLabelPill(
-                    label = BuildConfig.TEST_LABEL,
+                    label = "${BuildConfig.TEST_LABEL} · ${if (TabGroupLook.isStack) "Stack" else "Hand"}",
+                    onClick = {
+                        Haptics.perform(context, Haptics.Kind.SELECTION)
+                        TabGroupLook.isStack = !TabGroupLook.isStack
+                    },
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .statusBarsPadding()
@@ -1653,7 +1690,16 @@ fun MiniBrowserScreen(
                 // A closed page comes back as a page of its own, never a
                 // private one, and leaves the list.
                 ClosedPages.remove(closed.id)
-                val reopened = pages.store.page(pages.open(closed.url, title = closed.title).id)
+                // Opened from inside a group it belongs there, as from its plus.
+                val group = if (showOverview) overviewGroupId else pages.active?.id?.let(pages.store::page)?.groupId
+                val reopened = pages.store.page(pages.open(closed.url, title = closed.title, groupId = group).id)
+                historyVisible = false
+                if (showOverview && reopened != null) closeOverview(reopened)
+            },
+            onOpenClosedGroup = { entry ->
+                val addresses = entry.pages.asReversed().map { ClosedAddress(it.url, it.title) }
+                val reopened = pages.openGroup(entry.group?.name.orEmpty(), addresses)
+                if (reopened != null) ClosedPages.remove(entry)
                 historyVisible = false
                 if (showOverview && reopened != null) closeOverview(reopened)
             },
@@ -3012,6 +3058,8 @@ private fun BrowserPageScreen(
     }
     val splitNavigationInsetDp = navigationBarInset.value
     val singleClearanceDp = reservedBottom.value
+    // A new page beside this one is in its group, when it is in one.
+    fun groupBeside(): String? = pages.active?.id?.let(pages.store::page)?.groupId
     // The same neighbours the deck shows this page between.
     val switchingOrder by pages.store.switchingOrder.collectAsState()
     val sortOrder by pages.store.sortOrder.collectAsState()
@@ -3146,7 +3194,7 @@ private fun BrowserPageScreen(
                         // screen may be an earlier arrival: it no longer is one.
                         arrivingId[0] = null
                         arrivingWay.snap(1f)
-                        val arriving = pages.open(null)
+                        val arriving = pages.open(null, groupId = groupBeside())
                         arrivingId[0] = arriving.id
                         arriving.startSearchHeld()
                         try {
@@ -3254,7 +3302,7 @@ private fun BrowserPageScreen(
                 // The page on screen may be an earlier arrival: no longer.
                 arrivingId[0] = null
                 arrivingWay.snap(1f)
-                val arriving = pages.open(null)
+                val arriving = pages.open(null, groupId = groupBeside())
                 arrivingId[0] = arriving.id
                 arriving.startSearchHeld()
                 try {

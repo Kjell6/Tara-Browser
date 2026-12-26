@@ -38,6 +38,44 @@ struct ClosedPageRow: View {
     }
 }
 
+/// A tab group in the archive: its name, and how many tabs come back with it.
+struct ClosedGroupRow: View {
+    let entry: ClosedEntry
+
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "rectangle.stack.fill")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(Palette.ink(scheme))
+                .frame(width: 26, height: 26)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: entry.group?.name ?? "")
+                    .zenFont(16, weight: .medium, design: .rounded)
+                    .foregroundStyle(Palette.ink(scheme))
+                    .lineLimit(1)
+                Text(verbatim: secondaryText)
+                    .zenFont(12, design: .rounded)
+                    .foregroundStyle(Palette.ink(scheme).opacity(0.4))
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            Text(verbatim: entry.pages[0].closedAt.formatted(.relative(presentation: .named)))
+                .zenFont(12, design: .rounded)
+                .foregroundStyle(Palette.ink(scheme).opacity(0.4))
+                .lineLimit(1)
+        }
+        .contentShape(Rectangle())
+    }
+
+    private var secondaryText: String {
+        let count = String(localized: "archive.tab_count \(entry.pages.count)")
+        guard entry.pages[0].reason == .automatic else { return count }
+        return "\(count) · \(String(localized: "archive.closed_automatically"))"
+    }
+}
+
 /// The archive's first screen: when unused tabs are archived, then every page
 /// this phone closed, newest first and grouped under the day it closed.
 ///
@@ -50,10 +88,14 @@ struct ClosedPageRow: View {
 struct ClosedPagesView: View {
     /// Opens a page as a new one, out of the list.
     var onOpen: (ClosedPage) -> Void
+    /// Brings a whole group back.
+    var onOpenGroup: (ClosedEntry) -> Void
     var preferences: PreferencesStoring = AppServices.preferences
 
     @Environment(\.colorScheme) private var scheme
     @State private var lifetime: KeptPageLifetime?
+    /// The groups whose tabs are listed.
+    @State private var openGroups: Set<UUID> = []
 
     private var store: ClosedPagesStore { .shared }
 
@@ -87,8 +129,15 @@ struct ClosedPagesView: View {
             } else {
                 ForEach(days, id: \.day) { group in
                     Section {
-                        ForEach(group.pages) { page in
-                            row(page)
+                        ForEach(ClosedEntry.rows(of: group.pages)) { entry in
+                            if entry.group != nil {
+                                groupRow(entry)
+                                if openGroups.contains(entry.id) {
+                                    ForEach(entry.pages) { row($0).padding(.leading, 26) }
+                                }
+                            } else {
+                                row(entry.pages[0])
+                            }
                         }
                     } header: {
                         // The platform's own section header, sized and
@@ -123,6 +172,38 @@ struct ClosedPagesView: View {
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
+        }
+    }
+
+    /// The row brings the group back; the chevron lists its tabs, for one alone.
+    private func groupRow(_ entry: ClosedEntry) -> some View {
+        let isOpen = openGroups.contains(entry.id)
+        return HStack(spacing: 4) {
+            Button {
+                onOpenGroup(entry)
+            } label: {
+                ClosedGroupRow(entry: entry)
+            }
+            .buttonStyle(.plain)
+            Button {
+                withAnimation { openGroups.formSymmetricDifference([entry.id]) }
+            } label: {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Palette.ink(scheme).opacity(0.4))
+                    .rotationEffect(.degrees(isOpen ? 90 : 0))
+                    .frame(width: 32, height: 36)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(Text(isOpen ? "archive.hide_tabs" : "archive.show_tabs"))
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            Button(role: .destructive) {
+                store.remove(entry)
+            } label: {
+                Label("history.delete", systemImage: "trash")
+            }
         }
     }
 
