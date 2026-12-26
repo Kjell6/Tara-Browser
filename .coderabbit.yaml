@@ -37,6 +37,8 @@ reviews:
     - "!**/*.jks"
     - "!**/*.xcuserstate"
     - "!**/.DS_Store"
+    # For the review of #254 only: at most 100 files are reviewed at once.
+    - "!android/app/src/test/**"
     # Generated or vendored output.
     - "!android/build/**"
     - "!android/app/build/**"
