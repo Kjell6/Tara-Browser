@@ -67,21 +67,23 @@ import de.kjell.zencompanion.data.LaunchDestination
 import de.kjell.zencompanion.data.OnboardingChoices
 import de.kjell.zencompanion.data.OnboardingOpening
 import de.kjell.zencompanion.data.SearchEngine
+import de.kjell.zencompanion.sync.DesktopBrowser
 import de.kjell.zencompanion.ui.components.DefaultBrowser
 import de.kjell.zencompanion.ui.components.rememberDefaultBrowserRequest
 import de.kjell.zencompanion.ui.components.rememberIsDefaultBrowser
+import de.kjell.zencompanion.ui.desktopsync.ConnectBrowserButton
 import de.kjell.zencompanion.ui.theme.LocalZenColors
 import de.kjell.zencompanion.ui.theme.ZenLayout
 
 internal enum class OnboardingStep { WELCOME, SEARCH, PRIVACY, ARCHIVE, FORK, SPACES, DEFAULT_BROWSER, START, MORE }
 
 /**
- * The pages in order. The default browser comes late: its button can leave
+ * The pages in order. What the sync brings is shown once it is connected. The default browser comes late: its button can leave
  * the app, and by then the rest is chosen.
  */
-internal fun onboardingPath(usesZen: Boolean, offersDefaultBrowser: Boolean): List<OnboardingStep> = buildList {
+internal fun onboardingPath(isConnected: Boolean, offersDefaultBrowser: Boolean): List<OnboardingStep> = buildList {
     addAll(listOf(OnboardingStep.WELCOME, OnboardingStep.SEARCH, OnboardingStep.PRIVACY, OnboardingStep.ARCHIVE, OnboardingStep.FORK))
-    if (usesZen) add(OnboardingStep.SPACES)
+    if (isConnected) add(OnboardingStep.SPACES)
     if (offersDefaultBrowser) add(OnboardingStep.DEFAULT_BROWSER)
     add(OnboardingStep.START)
     add(OnboardingStep.MORE)
@@ -105,7 +107,7 @@ fun OnboardingFlow(
     /** The reader's own engines; the one in use is offered beside the built-in ones. */
     customEngines: List<SearchEngine>,
     isSignedIn: Boolean,
-    onSignIn: () -> Unit,
+    onSignIn: (DesktopBrowser) -> Unit,
     onSignInHelp: () -> Unit,
     onOpenChangelog: () -> Unit,
     onFinish: (OnboardingChoices) -> Unit,
@@ -118,7 +120,6 @@ fun OnboardingFlow(
     var step by rememberSaveable { mutableStateOf(OnboardingStep.WELCOME) }
     var forward by remember { mutableStateOf(true) }
     var welcomeReady by rememberSaveable { mutableStateOf(false) }
-    var usesZen by rememberSaveable { mutableStateOf(false) }
     var signInTried by rememberSaveable { mutableStateOf(false) }
     var feature by rememberSaveable { mutableStateOf(OnboardingFeature.PEEK) }
 
@@ -131,7 +132,8 @@ fun OnboardingFlow(
     )
 
     val path = onboardingPath(
-        usesZen = usesZen,
+        // The spaces page stays until it is left, also when the session ends on it.
+        isConnected = isSignedIn || step == OnboardingStep.SPACES,
         offersDefaultBrowser = !isDefaultBrowser || step == OnboardingStep.DEFAULT_BROWSER,
     )
     val index = path.indexOf(step).coerceAtLeast(0)
@@ -149,16 +151,16 @@ fun OnboardingFlow(
         val fork = path.indexOf(OnboardingStep.FORK)
         when {
             index < fork -> go(OnboardingStep.FORK)
-            step == OnboardingStep.SPACES -> next()
+            step == OnboardingStep.FORK -> next()
             else -> go(OnboardingStep.MORE)
         }
     }
 
-    // The sign-in went through on the Zen page: on to the start page. Being
+    // The sign-in went through: on to what the sync brings. Being
     // signed in already moves nothing.
     var wasSignedIn by rememberSaveable { mutableStateOf(isSignedIn) }
     LaunchedEffect(isSignedIn) {
-        if (isSignedIn && !wasSignedIn && step == OnboardingStep.SPACES) next()
+        if (isSignedIn && !wasSignedIn && step == OnboardingStep.FORK) next()
         wasSignedIn = isSignedIn
     }
 
@@ -227,7 +229,13 @@ fun OnboardingFlow(
                             Box(Modifier.width(width).height(6.dp).background(dotInk.copy(alpha = alpha), CircleShape))
                         }
                     }
-                    if (step !in listOf(OnboardingStep.WELCOME, OnboardingStep.FORK, OnboardingStep.SPACES, OnboardingStep.DEFAULT_BROWSER, OnboardingStep.MORE)) {
+                    // On the desktop question it is the "no" to the button below.
+                    val skips = when (step) {
+                        OnboardingStep.FORK -> !isSignedIn
+                        OnboardingStep.SEARCH, OnboardingStep.PRIVACY, OnboardingStep.ARCHIVE, OnboardingStep.START -> true
+                        else -> false
+                    }
+                    if (skips) {
                         TextButton(onClick = ::skip, modifier = Modifier.align(Alignment.CenterEnd)) {
                             Text(
                                 stringResource(R.string.onboarding_skip),
@@ -276,15 +284,10 @@ fun OnboardingFlow(
                     OnboardingStep.WELCOME ->
                         if (opening == OnboardingOpening.UPDATE) R.string.onboarding_update_start else R.string.onboarding_welcome_start
                     OnboardingStep.MORE -> R.string.onboarding_more_finish
-                    OnboardingStep.FORK -> R.string.onboarding_zen_yes
-                    // Signed in already, it simply goes on.
-                    OnboardingStep.SPACES -> if (isSignedIn) R.string.onboarding_continue else R.string.onboarding_zen_sign_in
                     OnboardingStep.DEFAULT_BROWSER -> R.string.onboarding_default_set
                     else -> R.string.onboarding_continue
                 }
                 val secondary = when (step) {
-                    OnboardingStep.FORK -> R.string.onboarding_zen_no
-                    OnboardingStep.SPACES -> if (isSignedIn) null else R.string.onboarding_zen_later
                     OnboardingStep.DEFAULT_BROWSER -> R.string.onboarding_default_not_now
                     else -> null
                 }
@@ -299,33 +302,32 @@ fun OnboardingFlow(
                 ) {
                     val container by animateColorAsState(if (onWelcome) WelcomeInk else zen.accent, tween(800), label = "button")
                     val content by animateColorAsState(if (onWelcome) WelcomeButtonInk else zen.paper, tween(800), label = "buttonInk")
-                    OnboardingPrimaryButton(
-                        text = stringResource(primary),
-                        onClick = {
-                            when (step) {
-                                OnboardingStep.FORK -> { usesZen = true; go(OnboardingStep.SPACES) }
-                                OnboardingStep.SPACES ->
-                                    if (isSignedIn) next() else { signInTried = true; onSignIn() }
-                                OnboardingStep.DEFAULT_BROWSER -> requestDefaultBrowser()
-                                else -> next()
-                            }
-                        },
-                        enabled = chromeShown,
-                        container = container,
-                        content = content,
-                    )
+                    if (step == OnboardingStep.FORK && !isSignedIn) {
+                        ConnectBrowserButton(
+                            onConnect = { signInTried = true; onSignIn(it) },
+                            full = true,
+                        )
+                    } else {
+                        OnboardingPrimaryButton(
+                            text = stringResource(primary),
+                            onClick = {
+                                when (step) {
+                                    OnboardingStep.DEFAULT_BROWSER -> requestDefaultBrowser()
+                                    else -> next()
+                                }
+                            },
+                            enabled = chromeShown,
+                            container = container,
+                            content = content,
+                        )
+                    }
                     if (secondary != null) {
                         OnboardingSecondaryButton(
                             text = stringResource(secondary),
-                            onClick = {
-                                if (step == OnboardingStep.FORK) {
-                                    usesZen = false
-                                    go(if (isDefaultBrowser) OnboardingStep.START else OnboardingStep.DEFAULT_BROWSER)
-                                } else next()
-                            },
+                            onClick = ::next,
                         )
                     }
-                    AnimatedVisibility(step == OnboardingStep.SPACES && signInTried && !isSignedIn) {
+                    AnimatedVisibility(step == OnboardingStep.FORK && signInTried && !isSignedIn) {
                         TextButton(onClick = onSignInHelp) {
                             Text(stringResource(R.string.onboarding_zen_sign_in_help), color = zen.ink.copy(alpha = 0.55f), fontSize = 15.sp)
                         }

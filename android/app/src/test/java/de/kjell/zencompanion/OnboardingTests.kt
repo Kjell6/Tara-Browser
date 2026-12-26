@@ -53,24 +53,24 @@ class OnboardingTests {
     // Which pages it has
 
     @Test
-    fun defaultBrowserPageComesAfterTheZenPagesAndBeforeTheStart() {
+    fun theSpacesPageShowsOnlyOnceConnectedAndTheDefaultBrowserComesAfterIt() {
         val late = listOf(OnboardingStep.DEFAULT_BROWSER, OnboardingStep.START, OnboardingStep.MORE)
         assertEquals(
             listOf(OnboardingStep.FORK) + late,
-            onboardingPath(usesZen = false, offersDefaultBrowser = true).takeLast(4),
+            onboardingPath(isConnected = false, offersDefaultBrowser = true).takeLast(4),
         )
         assertEquals(
             listOf(OnboardingStep.FORK, OnboardingStep.SPACES) + late,
-            onboardingPath(usesZen = true, offersDefaultBrowser = true).takeLast(5),
+            onboardingPath(isConnected = true, offersDefaultBrowser = true).takeLast(5),
         )
     }
 
     @Test
     fun theDefaultBrowserIsNotAskedForAgain() {
-        for (usesZen in listOf(false, true)) {
-            val pages = onboardingPath(usesZen, offersDefaultBrowser = false)
+        for (isConnected in listOf(false, true)) {
+            val pages = onboardingPath(isConnected, offersDefaultBrowser = false)
             assertFalse(OnboardingStep.DEFAULT_BROWSER in pages)
-            assertEquals(onboardingPath(usesZen, offersDefaultBrowser = true) - OnboardingStep.DEFAULT_BROWSER, pages)
+            assertEquals(onboardingPath(isConnected, offersDefaultBrowser = true) - OnboardingStep.DEFAULT_BROWSER, pages)
         }
     }
 

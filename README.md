@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <sub>Tara Browser is not affiliated with, endorsed by, or an official product of Zen Browser.</sub>
+  <sub>Tara Browser is not affiliated with, endorsed by, or an official product of Zen Browser or Ardia.</sub>
 </p>
 
 <p align="center">
@@ -33,7 +33,7 @@
 
 **Tabs tidy up on their own.** Tabs you haven't looked at in a while move to the Archive. You choose when, from 12 hours to a month, or never, and "Keep tab open" spares single tabs.
 
-**Everything in sync with Zen.** Your spaces, pinned tabs, essentials and bookmarks from Zen. Tabs you pin on your phone show up in Zen too. Sign in with the Mozilla account you already use, with no server of ours in between.
+**Everything in sync with Zen.** Your spaces, pinned tabs, essentials and bookmarks from Zen. Tabs you pin on your phone show up in Zen too. Sign in with the Mozilla account you already use, with no server of ours in between. Using [Ardia](https://github.com/ardia-browser/ardia) on your computer? Connect that instead, with your sync folder and recovery phrase.
 
 **More to discover.**
 - Long-press a link to preview it

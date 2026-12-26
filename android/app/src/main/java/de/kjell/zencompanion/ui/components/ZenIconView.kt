@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,6 +27,7 @@ import java.util.Base64
 
 /**
  * Port of `ZenIconView` (Shared/ZenTheme.swift): renders Zen vector assets,
+ * Ardia's symbols,
  * synced data-URL icons (emoji-as-SVG or raster), fallback emojis/text, or a
  * small dot.
  */
@@ -59,7 +61,17 @@ fun ZenIconView(
             } else 0
         }
 
+        val symbol = remember(clean) { ArdiaSymbols.icon(clean) }
+
         when {
+            symbol != null -> {
+                Icon(
+                    imageVector = symbol,
+                    contentDescription = null,
+                    tint = tint,
+                    modifier = Modifier.size(size * 0.88f),
+                )
+            }
             emoji != null -> {
                 // Emoji static icons arrive as `<text>` inside an SVG data URL.
                 Text(

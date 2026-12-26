@@ -53,31 +53,6 @@ final class SettingsModelTests: XCTestCase {
         XCTAssertFalse(prefs.hasObject(PreferenceKeys.openIntoSearch, scope: .standard))
     }
 
-    // MARK: - Spaces full screen
-
-    func testSpacesFullScreenIsOffByDefaultAndPersists() {
-        let prefs = FakePreferences()
-        let model = makeModel(prefs)
-        XCTAssertFalse(model.spacesFullScreen)
-
-        model.spacesFullScreen = true
-
-        XCTAssertTrue(prefs.bool(PreferenceKeys.spacesFullScreen, scope: .standard))
-        XCTAssertTrue(makeModel(prefs).spacesFullScreen)
-    }
-
-    func testSpacesFullScreenCanBeTurnedOffAgain() {
-        let prefs = FakePreferences()
-        prefs.setBool(true, PreferenceKeys.spacesFullScreen, scope: .standard)
-        let model = makeModel(prefs)
-        XCTAssertTrue(model.spacesFullScreen)
-
-        model.spacesFullScreen = false
-
-        XCTAssertFalse(prefs.bool(PreferenceKeys.spacesFullScreen, scope: .standard))
-        XCTAssertFalse(makeModel(prefs).spacesFullScreen)
-    }
-
     // MARK: - Browser controls mode
 
     func testControlsModeIsStandardByDefaultAndPersists() {
@@ -223,7 +198,7 @@ final class SettingsModelTests: XCTestCase {
         XCTAssertFalse(access.showsAccountEmail)
         XCTAssertFalse(access.showsSignOut)
         XCTAssertFalse(access.showsSaveKind)
-        XCTAssertFalse(access.showsEssentialsColumns)
+        XCTAssertFalse(access.showsEssentialsColumns(.three))
         XCTAssertFalse(access.showsLaunchDestinationSpaces)
     }
 
@@ -233,7 +208,8 @@ final class SettingsModelTests: XCTestCase {
         XCTAssertTrue(access.showsAccountEmail)
         XCTAssertTrue(access.showsSignOut)
         XCTAssertTrue(access.showsSaveKind)
-        XCTAssertTrue(access.showsEssentialsColumns)
+        XCTAssertTrue(access.showsEssentialsColumns(.three))
+        XCTAssertFalse(access.showsEssentialsColumns(.automatic))
         XCTAssertTrue(access.showsLaunchDestinationSpaces)
     }
 }
@@ -252,5 +228,5 @@ private final class FakeSignerOut: SessionSigningOut {
 
     private(set) var signOutCount = 0
 
-    func signOut() { signOutCount += 1 }
+    func signOut(announces: Bool) { signOutCount += 1 }
 }

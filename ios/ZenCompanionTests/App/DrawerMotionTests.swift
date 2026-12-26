@@ -22,53 +22,11 @@ final class DrawerMotionTests: XCTestCase {
         XCTAssertEqual(DrawerMotion.travel(forWidth: 0), 0)
     }
 
-    func testFullScreenTravelIsTheWholeWidth() {
-        XCTAssertEqual(DrawerMotion.travel(forWidth: 402, fullScreen: true), 402)
-        // No 560 cap on a wide screen: the spaces take all of it.
-        XCTAssertEqual(DrawerMotion.travel(forWidth: 1024, fullScreen: true), 1024)
-        XCTAssertEqual(DrawerMotion.travel(forWidth: 640, fullScreen: true), 640)
-        XCTAssertEqual(DrawerMotion.travel(forWidth: 0, fullScreen: true), 0)
-    }
-
-    func testTravelWithoutFullScreenStaysTheShare() {
-        XCTAssertEqual(DrawerMotion.travel(forWidth: 402, fullScreen: false), 402 * 0.88, accuracy: 0.001)
-        XCTAssertEqual(DrawerMotion.travel(forWidth: 1024, fullScreen: false), 560)
-        // The same as no flag at all, so existing callers keep their motion.
-        XCTAssertEqual(
-            DrawerMotion.travel(forWidth: 402, fullScreen: false),
-            DrawerMotion.travel(forWidth: 402)
-        )
-    }
-
-    /// Landscape keeps the sensor housing in the side insets, and the drawer is
-    /// laid out inside them. Full screen the card has to clear them too, or a
-    /// strip of the browser stays at the leading edge.
-    func testFullScreenTravelClearsTheSideInsets() {
-        // iPhone 17 in landscape: 874 points the window, 62 either side.
-        XCTAssertEqual(DrawerMotion.travel(forWidth: 750, fullScreen: true, sideInsets: 124), 874)
-        XCTAssertEqual(DrawerMotion.travel(forWidth: 402, fullScreen: true, sideInsets: 0), 402)
-        // Nothing adds an inset that is not there, nor a negative one.
-        XCTAssertEqual(DrawerMotion.travel(forWidth: 750, fullScreen: true, sideInsets: -10), 750)
-    }
-
-    func testSideInsetsLeaveTheShareAlone() {
-        // With a strip of browser left on purpose, the insets change nothing.
-        XCTAssertEqual(DrawerMotion.travel(forWidth: 750, fullScreen: false, sideInsets: 124), 560)
-        XCTAssertEqual(
-            DrawerMotion.travel(forWidth: 402, fullScreen: false, sideInsets: 124),
-            DrawerMotion.travel(forWidth: 402)
-        )
-    }
-
     /// The card is the whole window in landscape, so past the safe area's
     /// trailing edge it travels the inset further and leaves the same strip.
     func testTrailingInsetLengthensTheShare() {
-        XCTAssertEqual(DrawerMotion.travel(forWidth: 750, sideInsets: 124, trailingInset: 62), 622)
+        XCTAssertEqual(DrawerMotion.travel(forWidth: 750, trailingInset: 62), 622)
         XCTAssertEqual(DrawerMotion.travel(forWidth: 402, trailingInset: 0), DrawerMotion.travel(forWidth: 402))
-        // Full screen already clears both insets: nothing on top of that.
-        XCTAssertEqual(
-            DrawerMotion.travel(forWidth: 750, fullScreen: true, sideInsets: 124, trailingInset: 62), 874
-        )
     }
 
     // MARK: - Progress

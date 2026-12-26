@@ -3,6 +3,8 @@ package de.kjell.zencompanion.util
 import androidx.annotation.StringRes
 import de.kjell.zencompanion.R
 import de.kjell.zencompanion.sync.SyncError
+import de.kjell.zencompanion.sync.ardia.ArdiaEditException
+import de.kjell.zencompanion.sync.ardia.ArdiaSyncException
 import java.io.IOException
 import java.net.ConnectException
 import java.net.SocketException
@@ -29,6 +31,13 @@ object FriendlyError {
         is SyncError.TargetMissing -> R.string.error_target_missing
         is SyncError.IncompleteRead -> R.string.error_incomplete_read
         is SyncError.UnsupportedSyncVersion -> R.string.error_unsupported_sync_version
+        is ArdiaSyncException.FolderUnavailable -> R.string.ardia_error_folder_unavailable
+        is ArdiaSyncException.NotASyncFolder -> R.string.ardia_error_not_a_sync_folder
+        is ArdiaSyncException.OtherPhrase -> R.string.ardia_error_other_phrase
+        is ArdiaSyncException.StillDownloading -> R.string.ardia_error_still_downloading
+        is ArdiaEditException.NotFound, is ArdiaEditException.Changed -> R.string.ardia_error_not_found
+        is ArdiaEditException.NotMovable -> R.string.ardia_error_not_movable
+        is ArdiaEditException.OpenTabHasNoName -> R.string.ardia_error_open_tab_has_no_name
         is SyncError.Network -> if (isOffline(error)) R.string.error_offline else R.string.error_network
         else -> if (isOffline(error)) R.string.error_offline else R.string.error_generic
     }
