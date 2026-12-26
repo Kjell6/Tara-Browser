@@ -3,6 +3,7 @@ package de.kjell.zencompanion.engine
 import android.os.Handler
 import android.os.Looper
 import java.security.cert.X509Certificate
+import org.mozilla.gecko.GeckoAppShell
 import org.mozilla.geckoview.AllowOrDeny
 import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoSession
@@ -113,6 +114,8 @@ class PendingWindow internal constructor(
     /** The reader's tap opened it, not the page on its own. */
     val hasGesture: Boolean,
     private val dataContext: String?,
+    /** Both sides of a window are private or neither is: the engine insists. */
+    internal val inPrivateMode: Boolean,
     private val answer: GeckoResult<GeckoSession>,
 ) {
     private var answered = false
@@ -140,9 +143,19 @@ class PendingWindow internal constructor(
             found(url)
             return
         }
-        val shim = PageView.newSession(dataContext)
+        val exposed = dataContext != null && !inPrivateMode
+        if (exposed && Extensions.keepsPrivateApart(GeckoAppShell.getApplicationContext())) {
+            // Its opener was of the kind extensions could reach, and is gone by now.
+            drop()
+            return
+        }
+        val shim = PageView.newSession(dataContext, inPrivateMode)
+        if (exposed) Extensions.watchExposed(shim)
         val main = Handler(Looper.getMainLooper())
-        val close = Runnable { if (shim.isOpen) shim.close() }
+        val close = Runnable {
+            if (shim.isOpen) shim.close()
+            Extensions.windowClosed(shim)
+        }
         shim.navigationDelegate = object : GeckoSession.NavigationDelegate {
             override fun onLoadRequest(
                 session: GeckoSession,

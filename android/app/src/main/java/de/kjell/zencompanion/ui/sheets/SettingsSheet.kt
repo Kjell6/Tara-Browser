@@ -48,6 +48,8 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -75,6 +77,7 @@ import de.kjell.zencompanion.data.LaunchDestination
 import de.kjell.zencompanion.data.SaveKind
 import de.kjell.zencompanion.data.SearchEngine
 import de.kjell.zencompanion.data.SearchEngineValidation
+import de.kjell.zencompanion.engine.Extensions
 import de.kjell.zencompanion.sync.ZenSpaces
 import de.kjell.zencompanion.ui.PreferencesState
 import de.kjell.zencompanion.ui.theme.LocalZenColors
@@ -155,12 +158,30 @@ fun SettingsSheet(
     onSignOut: () -> Unit,
     onOpenOnboarding: () -> Unit,
     onDone: () -> Unit,
+    /** Opens on the extensions: one's own page by its id, or their list for an empty one. */
+    startsAtExtension: String? = null,
 ) {
     var showSignOutDialog by remember { mutableStateOf(false) }
     // Saved: a theme flip or a rotation recreates the activity, and the sheet
     // must come back on the page it was showing, not at its root.
     var page by rememberSaveable(stateSaver = SettingsPageSaver) {
-        mutableStateOf(SettingsPage.MAIN)
+        mutableStateOf(
+            when {
+                startsAtExtension == null -> SettingsPage.MAIN
+                startsAtExtension.isEmpty() -> SettingsPage.EXTENSIONS
+                else -> SettingsPage.EXTENSION
+            },
+        )
+    }
+    var extensionId by rememberSaveable { mutableStateOf(startsAtExtension.orEmpty()) }
+    // Asked for another one while the sheet is up: "Settings" once it was added.
+    var openedFor by rememberSaveable { mutableStateOf(startsAtExtension) }
+    LaunchedEffect(startsAtExtension) {
+        if (startsAtExtension == openedFor) return@LaunchedEffect
+        openedFor = startsAtExtension
+        if (startsAtExtension == null) return@LaunchedEffect
+        extensionId = startsAtExtension
+        page = if (startsAtExtension.isEmpty()) SettingsPage.EXTENSIONS else SettingsPage.EXTENSION
     }
     // Kept here, not inside each page: a page leaves the composition when
     // another opens, and Back must find it where it was left.
@@ -317,6 +338,37 @@ fun SettingsSheet(
                 }
                 return@ZenSheet
             }
+            SettingsPage.EXTENSIONS -> {
+                SettingsSubpage(
+                    scrollState = scrollStates.getValue(page),
+                    title = stringResource(R.string.extensions_page_title),
+                    onBack = { page = page.parent },
+                    onDone = onDone,
+                ) {
+                    SettingsExtensionsBody(
+                        onOpen = {
+                            extensionId = it.id
+                            page = SettingsPage.EXTENSION
+                        },
+                    )
+                }
+                return@ZenSheet
+            }
+            SettingsPage.EXTENSION -> {
+                val installed by Extensions.installed.collectAsState()
+                // The place on the page of the one before says nothing about this one.
+                LaunchedEffect(extensionId) { scrollStates.getValue(SettingsPage.EXTENSION).scrollTo(0) }
+                SettingsSubpage(
+                    scrollState = scrollStates.getValue(page),
+                    title = installed?.firstOrNull { it.id == extensionId }?.name
+                        ?: stringResource(R.string.extensions_title),
+                    onBack = { page = page.parent },
+                    onDone = onDone,
+                ) {
+                    SettingsExtensionBody(id = extensionId, onGone = { page = SettingsPage.EXTENSIONS })
+                }
+                return@ZenSheet
+            }
             SettingsPage.REGIONAL_FILTERS -> {
                 SettingsSubpage(
                     scrollState = scrollStates.getValue(page),
@@ -426,6 +478,7 @@ fun SettingsSheet(
                 onOpenSearch = { page = SettingsPage.SEARCH },
                 onOpenPrivacy = { page = SettingsPage.PRIVACY },
                 onOpenGlobal = { page = SettingsPage.GLOBAL },
+                onOpenExtensions = { page = SettingsPage.EXTENSIONS },
             )
 
             SettingsFeedbackSection()
@@ -880,6 +933,7 @@ private fun SettingsLaunchDestinationRow(
 /** Which screen the sheet shows; [parent] is where Back leads. */
 private enum class SettingsPage {
     MAIN, SEARCH, ESSENTIALS, BOOKMARKS, TABS, GLOBAL, PRIVACY, REGIONAL_FILTERS, ADD_ENGINE, ZEN_SYNC, LICENSES,
+    EXTENSIONS, EXTENSION,
 
     /** The Essentials page opened from Zen Sync. */
     ZEN_ESSENTIALS;
@@ -889,6 +943,7 @@ private enum class SettingsPage {
             ADD_ENGINE -> SEARCH
             REGIONAL_FILTERS -> PRIVACY
             ZEN_ESSENTIALS -> ZEN_SYNC
+            EXTENSION -> EXTENSIONS
             else -> MAIN
         }
 }

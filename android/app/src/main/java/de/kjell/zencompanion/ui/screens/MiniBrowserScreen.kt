@@ -6,6 +6,7 @@ import de.kjell.zencompanion.ui.browser.rememberImageSearchPicker
 import de.kjell.zencompanion.ui.browser.BrowserPageView
 import de.kjell.zencompanion.ui.browser.onWhite
 import de.kjell.zencompanion.engine.Engine
+import de.kjell.zencompanion.engine.Extensions
 import de.kjell.zencompanion.engine.PageView
 import de.kjell.zencompanion.ui.browser.ImageSearchOutcome
 import de.kjell.zencompanion.ui.browser.ImageSearchSource
@@ -372,6 +373,8 @@ fun MiniBrowserScreen(
     onDismiss: () -> Unit,
     /** The deck's Settings button; nil on screens without a settings sheet. */
     onOpenSettings: (() -> Unit)? = null,
+    /** The page menu's Extensions page leads to their settings. */
+    onManageExtensions: () -> Unit = {},
     /** The Zen archive, its content handed to the history sheet; nil signed out. */
     zenArchive: (@Composable (onOpenUrl: (String) -> Unit) -> Unit)? = null,
     /** When unused tabs are archived, shown and changed at the archive's top. */
@@ -1342,6 +1345,7 @@ fun MiniBrowserScreen(
                     onShowOverview = ::fadeOverviewIn,
                     onReturnToOverview = ::returnToOverview,
                     onOpenDownloads = { downloadsVisible = true },
+                    onManageExtensions = onManageExtensions,
                     onLeave = ::leaveBrowser,
                 )
                 }
@@ -1889,6 +1893,7 @@ private fun BrowserPageScreen(
     onReturnToOverview: (PageSession) -> Unit,
     /** The downloads sheet, shown over the browser, not over a page. */
     onOpenDownloads: () -> Unit,
+    onManageExtensions: () -> Unit,
     /** The way out of the browser; with the spaces behind it the page closes instead. */
     onLeave: () -> Unit,
     modifier: Modifier = Modifier,
@@ -2041,6 +2046,8 @@ private fun BrowserPageScreen(
     val state by key(session.id) { viewModel.state.collectAsState() }
     // This page's translation, as the menu and the download question show it.
     val translation by key(session.id) { session.translation.state.collectAsState() }
+    val extensions by Extensions.installed.collectAsState()
+    val runsExtensions = extensions.orEmpty().any { it.isOn }
     // The browser's downloads, not this page's: a popup that started a file
     // may be gone while the capsule still reports it here.
     val downloadTasks by BrowserDownloadCentre.tasks.collectAsState()
@@ -2437,9 +2444,9 @@ private fun BrowserPageScreen(
             startingSplitId != null && !state.isAddressFocused -> cancelSplitPicker()
             state.findVisible -> viewModel.closeFind()
             // The menu sits over everything, the reader too: it closes first.
-            // Site Settings is a page inside the menu: back returns to the
-            // menu's own page, not out of the browser.
-            state.menuSiteSettings -> viewModel.closeSiteSettings()
+            // Site Settings and Extensions are pages inside the menu: back
+            // returns to the menu's own page, not out of the browser.
+            state.menuPage != MiniBrowserViewModel.State.MenuPage.MAIN -> viewModel.backToMenu()
             state.menuExpanded -> viewModel.collapseMenu()
             state.readerArticle != null -> viewModel.closeReader()
             else -> when (viewModel.onBackPressed(pageView?.canGoBack() == true)) {
@@ -4211,6 +4218,7 @@ private fun BrowserPageScreen(
                         },
                         onPrint = { pageView?.printPage() },
                         onOpenDownloads = onOpenDownloads,
+                        onManageExtensions = onManageExtensions.takeIf { runsExtensions && !pages.frontTabIsPrivate() },
                         onPin = {
                             Haptics.perform(context, Haptics.Kind.CONFIRM)
                             viewModel.triggerPinBanner()
@@ -5093,6 +5101,7 @@ private fun PageStack(
                                     takeWakeLoad = { session.wakeLoad.also { session.wakeLoad = null } },
                                     onPageViewCreated = { view ->
                                         session.pageView = view
+                                        Extensions.frontChanged()
                                     },
                                     onPageViewReleased = { view ->
                                         pages.pageViewReleased(session, view)

@@ -80,4 +80,7 @@ raising it, check on a device, in a release build,
     also one the site has set again since,
 12. a sign-in with Google or Apple on another site; if one fails, it must work
     with "Block ads and trackers" off for that site,
-13. `adb logcat -s GeckoConsole` shows no error from `Tara*.sys.mjs`.
+13. an extension from the store: added, its popup, off and on, not in a private tab, removed;
+    one from a file, and one added just before the app is ended: "On" only if it runs
+    (see [android-extensions.md](android-extensions.md)),
+14. `adb logcat -s GeckoConsole` shows no error from `Tara*.sys.mjs`.

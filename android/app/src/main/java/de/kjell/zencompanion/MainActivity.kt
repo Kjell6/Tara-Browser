@@ -83,6 +83,8 @@ import de.kjell.zencompanion.ui.screens.incomingWebLink
 import de.kjell.zencompanion.ui.screens.rememberDisplayCornerRadius
 import de.kjell.zencompanion.ui.screens.rememberSpacesDrawerState
 import de.kjell.zencompanion.ui.screens.webLinkAction
+import de.kjell.zencompanion.engine.Extensions
+import de.kjell.zencompanion.ui.sheets.ExtensionOverlays
 import de.kjell.zencompanion.ui.sheets.SettingsSheet
 import de.kjell.zencompanion.ui.sheets.SignInHelpSheet
 import de.kjell.zencompanion.ui.sheets.SyncedActivityContent
@@ -298,6 +300,8 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
     }
 
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    /** Settings open on the extensions: see [SettingsSheet]. */
+    var settingsExtension by rememberSaveable { mutableStateOf<String?>(null) }
     var showSignIn by remember { mutableStateOf(false) }
     var showSignInHelp by remember { mutableStateOf(false) }
     val sessionNotice by viewModel.sessionNotice.collectAsState()
@@ -539,6 +543,7 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
                 Lifecycle.Event.ON_START -> {
                     viewModel.reload()
                     viewModel.appCameToForeground()
+                    Extensions.updateIfDue()
                     pages.closeExpired()
                     pages.appCameBack()
                 }
@@ -666,6 +671,7 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
             }
             // The search essentials live in Settings.
             WidgetLink.Essentials -> {
+                settingsExtension = null
                 showSettings = true
             }
             is WidgetLink.Space -> {
@@ -813,7 +819,14 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
                 essentials = widgetEssentials,
                 overviewRequests = overviewRequests,
                 onDismiss = {},
-                onOpenSettings = { showSettings = true },
+                onOpenSettings = {
+                    settingsExtension = null
+                    showSettings = true
+                },
+                onManageExtensions = {
+                    settingsExtension = ""
+                    showSettings = true
+                },
                 zenArchive = zenArchive,
                 keptPageLifetime = preferences.keptPageLifetime,
                 onSetKeptPageLifetime = { viewModel.setKeptPageLifetime(it) },
@@ -1099,7 +1112,25 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
                 showOnboarding = true
             },
             onDone = { showSettings = false },
+            startsAtExtension = settingsExtension,
         )
+    }
+
+    // After Settings, so that a question stands over it.
+    ExtensionOverlays(
+        onManage = { id ->
+            settingsExtension = id
+            showSettings = true
+        },
+    )
+    // An extension opened a tab, or the reader one of its pages.
+    DisposableEffect(pages) {
+        pages.onBrowserWanted = {
+            showSettings = false
+            pages.endPeek()
+            drawer.showRequestedPage()
+        }
+        onDispose { pages.onBrowserWanted = null }
     }
 
     if (showSignIn) {

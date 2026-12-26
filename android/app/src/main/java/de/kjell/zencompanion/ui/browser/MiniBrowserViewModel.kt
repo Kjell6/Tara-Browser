@@ -247,9 +247,12 @@ class MiniBrowserViewModel(
         val suggestionRows: List<AddressSuggestion> = emptyList(),
         /** The page was reloaded once with nothing blocked. */
         val showingOriginal: Boolean = false,
-        /** The site's own blocking switches, as a page inside the open menu. */
-        val menuSiteSettings: Boolean = false,
+        /** What the open menu shows. */
+        val menuPage: MenuPage = MenuPage.MAIN,
     ) {
+        /** The menu's own rows, and the pages that push in from the side. */
+        enum class MenuPage { MAIN, SITE_SETTINGS, EXTENSIONS }
+
         /** Normal saves always target the space root, so folder rows are hidden. */
         val hideFolders: Boolean get() = saveKind == SaveKind.NORMAL
     }
@@ -1066,7 +1069,7 @@ class MiniBrowserViewModel(
     }
 
     fun collapseMenu() {
-        _state.update { it.copy(menuExpanded = false, menuSiteSettings = false) }
+        _state.update { it.copy(menuExpanded = false, menuPage = State.MenuPage.MAIN) }
     }
 
     private val _bookmarkDraft = MutableStateFlow<BookmarkDraft?>(null)
@@ -1099,22 +1102,22 @@ class MiniBrowserViewModel(
             it.copy(
                 showingOriginal = showing,
                 menuExpanded = if (showing) false else it.menuExpanded,
-                menuSiteSettings = if (showing) false else it.menuSiteSettings,
+                menuPage = if (showing) State.MenuPage.MAIN else it.menuPage,
             )
         }
     }
 
     /**
-     * Opens the site's switches as a page inside the menu. The panel stays one
-     * surface instead of stacking a sheet on top of it.
+     * Opens the site's switches or the extensions as a page inside the menu.
+     * The panel stays one surface instead of stacking a sheet on top of it.
      */
-    fun openSiteSettings() {
-        _state.update { it.copy(menuExpanded = true, menuSiteSettings = true) }
+    fun openMenuPage(page: State.MenuPage) {
+        _state.update { it.copy(menuExpanded = true, menuPage = page) }
     }
 
     /** Back to the menu's own page. The menu stays open. */
-    fun closeSiteSettings() {
-        _state.update { it.copy(menuSiteSettings = false) }
+    fun backToMenu() {
+        _state.update { it.copy(menuPage = State.MenuPage.MAIN) }
     }
 
     // MARK: - Page tools

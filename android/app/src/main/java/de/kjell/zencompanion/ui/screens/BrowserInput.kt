@@ -14,7 +14,7 @@ fun formatBrowserInput(query: String): String {
 }
 
 /** Schemes a person may type as-is. Anything else (javascript:, file:, intent:, …) searches. */
-private val TYPED_SCHEMES = setOf("http", "https", "about", "mailto", "tel")
+private val TYPED_SCHEMES = setOf("http", "https", "about", "mailto", "tel", "moz-extension")
 private val SCHEME_PREFIX = Regex("^([A-Za-z][A-Za-z0-9+.-]*):")
 private val LOCALHOST = Regex("^localhost(?::\\d{1,5})?(?:[/?#]\\S*)?$", RegexOption.IGNORE_CASE)
 private val HOST_LIKE = Regex("^([^\\s/?#:.]+(?:\\.[^\\s/?#:.]+)+)(?::\\d{1,5})?(?:[/?#]\\S*)?$")
@@ -23,7 +23,8 @@ private val IPV4 = Regex("^\\d{1,3}(?:\\.\\d{1,3}){3}$")
 /**
  * The URL that [text] names, or null when it should be searched. Same rules
  * as iOS `BrowserInput.typedURL`:
- * - an `http`, `https`, `about`, `mailto` or `tel` URL is taken as typed;
+ * - an `http`, `https`, `about`, `mailto` or `tel` URL is taken as typed, here
+ *   also the address of an extension's page;
  * - `localhost` and IPv4 hosts (with optional port and path) get `http://`;
  * - `host.tld` with an optional port and path gets `https://` when the last
  *   label has a letter, so `3.14` and `site:example.com` search.

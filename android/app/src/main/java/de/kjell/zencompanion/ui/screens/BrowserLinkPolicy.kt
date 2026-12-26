@@ -39,10 +39,11 @@ internal fun openInAppMessage(appLabel: String?): String {
 }
 
 /**
- * Schemes the engine renders itself: http(s) plus the page-internal ones.
- * Every other scheme belongs to another app.
+ * Schemes the engine renders itself: http(s) plus the page-internal ones and
+ * extensions' own pages, which it guards itself. Every other scheme belongs to
+ * another app.
  */
-private val WEB_SCHEMES = setOf("http", "https", "about", "data", "blob", "file", "javascript")
+private val WEB_SCHEMES = setOf("http", "https", "about", "data", "blob", "file", "javascript", "moz-extension")
 
 /** True when a page may load this scheme at all. */
 internal fun schemeLoadsInPage(scheme: String?): Boolean =
