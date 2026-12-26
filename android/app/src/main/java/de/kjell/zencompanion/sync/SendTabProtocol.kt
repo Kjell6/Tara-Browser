@@ -10,9 +10,9 @@ import java.util.Base64
  * can show as-is.
  */
 sealed class SendTabException(message: String) : Exception(message) {
-    object NotSignedIn : SendTabException("Sign in with your Mozilla account to send tabs.")
+    object NotSignedIn : SendTabException("Set up Desktop Sync to send tabs.")
     object NoDevices : SendTabException(
-        "No other device can receive tabs yet. Open Firefox or Tara Browser on it once, then try again.",
+        "No other device can receive tabs yet. Open the browser or Tara Browser on it once, then try again.",
     )
     object DeviceNeedsReconnect : SendTabException(
         "That device's keys can't be read. Open Firefox or Tara Browser on it once, then try again.",

@@ -97,6 +97,7 @@ android {
             resources.srcDir(rootProject.file("../shared/contract/fixtures/wire"))
             resources.srcDir(rootProject.file("../shared/contract/fixtures/auth"))
             resources.srcDir(rootProject.file("../shared/contract/fixtures/bookmarks"))
+            resources.srcDir(rootProject.file("../shared/contract/fixtures/ardia"))
             resources.srcDir(rootProject.file("../shared/contract/http"))
             resources.srcDir(rootProject.file("../shared/contract/protection"))
         }

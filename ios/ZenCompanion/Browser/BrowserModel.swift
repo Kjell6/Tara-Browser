@@ -166,7 +166,8 @@ final class BrowserModel {
     /// and essentials are what this app displays, and they only sync when Zen's
     /// "Sync your sidebar across devices" switch is on.
     var showSyncSetupHint: Bool {
-        !snapshot.spaces.isEmpty && !snapshot.hasSyncedTabs && !syncSetupHintDismissed
+        DesktopSync.browser.needsSidebarSwitch
+            && !snapshot.spaces.isEmpty && !snapshot.hasSyncedTabs && !syncSetupHintDismissed
     }
 
     var currentTheme: ZenSpaceTheme? {

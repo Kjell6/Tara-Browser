@@ -84,6 +84,7 @@ import androidx.compose.ui.unit.dp
 import androidx.webkit.WebViewFeature
 import com.google.mlkit.nl.translate.TranslateLanguage
 import de.kjell.zencompanion.R
+import de.kjell.zencompanion.ui.DesktopSyncText
 import de.kjell.zencompanion.ui.components.appShortName
 import de.kjell.zencompanion.data.BrowserSettings
 import de.kjell.zencompanion.data.BookmarksSource
@@ -918,8 +919,8 @@ internal fun SettingsBookmarksBody(
                 onCheckedChange = { onSetEnabled(BookmarksSource.LOCAL, it) },
             )
             ZenSwitchListItem(
-                headline = stringResource(R.string.settings_bookmarks_zen),
-                supportingText = stringResource(R.string.settings_bookmarks_zen_detail),
+                headline = DesktopSyncText.bookmarksTitle(),
+                supportingText = DesktopSyncText.bookmarksSubtitle(),
                 leadingContent = {
                     // A 24dp slot like the Material icon above, so both
                     // headlines start at the same x.
@@ -934,8 +935,8 @@ internal fun SettingsBookmarksBody(
             // Only while Zen's bookmarks are actually in use.
             if (signedIn && preferences.bookmarksZenEnabled) {
                 ZenSwitchListItem(
-                    headline = stringResource(R.string.settings_bookmarks_toolbar_only),
-                    supportingText = stringResource(R.string.settings_bookmarks_toolbar_only_detail),
+                    headline = DesktopSyncText.barOnlyTitle(),
+                    supportingText = DesktopSyncText.barOnlySubtitle(),
                     icon = Icons.Outlined.Bookmarks,
                     checked = preferences.bookmarksZenToolbarOnly,
                     onCheckedChange = onSetZenToolbarOnly,
@@ -944,7 +945,7 @@ internal fun SettingsBookmarksBody(
         }
         // Only while Zen's bookmarks are actually in use.
         if (signedIn && preferences.bookmarksZenEnabled) {
-            SettingsFootnote(stringResource(R.string.affiliation_disclaimer, appShortName()))
+            SettingsFootnote(DesktopSyncText.disclaimer())
         }
     }
 }

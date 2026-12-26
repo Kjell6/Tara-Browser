@@ -103,6 +103,7 @@ import de.kjell.zencompanion.data.ContentBlocking
 import de.kjell.zencompanion.data.ContentBlockingSettings
 import de.kjell.zencompanion.data.ForceDarkSchedule
 import de.kjell.zencompanion.data.SitePermission
+import de.kjell.zencompanion.ui.LocalDesktopBrowser
 import de.kjell.zencompanion.ui.components.openURLExternally
 import de.kjell.zencompanion.ui.motion.rememberReducedMotion
 import de.kjell.zencompanion.ui.screens.BrowserActionNoticeBanner
@@ -1067,6 +1068,7 @@ private fun PeekMoreButton(
                 signedIn = signedIn,
                 isPrivate = peek.isPrivate,
                 url = url,
+                browser = LocalDesktopBrowser.current,
             )
             val bookmarkIcon = if (state.bookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder
             val keepCount = (if (webPage) 1 else 0) + (if (canAddEssential) 1 else 0) + (if (canSend) 1 else 0)
