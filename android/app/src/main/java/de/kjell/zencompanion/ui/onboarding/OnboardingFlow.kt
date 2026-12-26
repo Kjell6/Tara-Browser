@@ -132,7 +132,8 @@ fun OnboardingFlow(
     )
 
     val path = onboardingPath(
-        isConnected = isSignedIn,
+        // The spaces page stays until it is left, also when the session ends on it.
+        isConnected = isSignedIn || step == OnboardingStep.SPACES,
         offersDefaultBrowser = !isDefaultBrowser || step == OnboardingStep.DEFAULT_BROWSER,
     )
     val index = path.indexOf(step).coerceAtLeast(0)

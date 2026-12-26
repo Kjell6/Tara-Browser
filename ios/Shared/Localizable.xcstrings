@@ -2043,17 +2043,6 @@
         }
       }
     },
-    "desktop_sync.title": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Desktop Sync"
-          }
-        }
-      }
-    },
     "settings.account.ardia": {
       "extractionState": "manual",
       "localizations": {

@@ -84,7 +84,8 @@ struct OnboardingView: View {
     @State private var returnedFromSettings = false
 
     private var path: [Page] {
-        Page.path(isConnected: hasSpaces, offersDefaultBrowser: offersDefaultBrowser)
+        // The spaces page stays until it is left, also when the session ends on it.
+        Page.path(isConnected: hasSpaces || page == .spaces, offersDefaultBrowser: offersDefaultBrowser)
     }
 
     /// Spaces need Desktop Sync.
