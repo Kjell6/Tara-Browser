@@ -807,6 +807,7 @@ internal fun OpenPagesOverview(
             val front = ordered.getOrNull(kotlin.math.round(focus.value).toInt())?.id
             flight = null
             pages.store.ungroup(card.id)
+            leftGroupId = front
             showTopLevel()
             order.indexOf(front).takeIf { it >= 0 }?.let { focus.snap(it.toFloat()) }
         },
@@ -2155,7 +2156,9 @@ private fun GridPageCard(
     // A picture dropped while the page was off screen comes back from disk,
     // and a card scrolled out of the grid lets go of its own the way a card
     // far from the deck's focus does.
-    LaunchedEffect(tab.shownPages.map { it.id }) {
+    // Every page counts, not only those shown: one that joins at the back has
+    // a picture to let go of.
+    LaunchedEffect(tab.pages.map { it.id }) {
         for (member in tab.shownPages) pages.session(member.id)?.let(pages::loadShot)
         dropHiddenShots(tab, pages)
     }
@@ -2519,7 +2522,7 @@ private fun OpenPageCard(
     val near by remember {
         derivedStateOf { currentOffset().let { it > -PICTURE_CARDS_BEHIND && it < PICTURE_CARDS_AHEAD } }
     }
-    LaunchedEffect(tab.shownPages.map { it.id }, near) {
+    LaunchedEffect(tab.pages.map { it.id }, near) {
         for (member in tab.shownPages) {
             val shotSession = pages.session(member.id) ?: continue
             if (near) pages.loadShot(shotSession) else pages.dropShot(shotSession)

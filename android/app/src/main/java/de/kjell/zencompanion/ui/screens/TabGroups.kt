@@ -597,8 +597,10 @@ private fun PickableTabCard(
                     .align(Alignment.TopEnd)
                     .padding(8.dp)
                     .size(28.dp)
-                    .background(if (isChosen) zen.accent else Color.Black.copy(alpha = 0.35f), CircleShape)
-                    .border(2.dp, if (isChosen) zen.paper else Color.White, CircleShape),
+                    // Light with a dark edge while empty: on a white page a dark
+                    // one would look like a filled dot.
+                    .background(if (isChosen) zen.accent else Color.White.copy(alpha = 0.75f), CircleShape)
+                    .border(2.dp, if (isChosen) zen.paper else Color.Black.copy(alpha = 0.45f), CircleShape),
             ) {
                 if (isChosen) {
                     Icon(

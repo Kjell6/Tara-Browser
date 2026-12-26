@@ -273,6 +273,8 @@ struct AddTabsSheet: View {
             }
         }
         .presentationDragIndicator(.visible)
+        // The group can go while the sheet is up, with its last tab.
+        .onChange(of: store.tabGroup(group.id) == nil) { _, gone in if gone { dismiss() } }
     }
 
     @ViewBuilder
@@ -384,6 +386,7 @@ private struct PickableTabCard: View {
         .accessibilityAction { onTap() }
         .task(id: tab.pages.map(\.id)) {
             for page in tab.pages where page.shot == nil {
+                guard !Task.isCancelled else { return }
                 loaded.append(page)
                 await store.loadShot(of: page)
             }
@@ -397,8 +400,10 @@ private struct PickableTabCard: View {
 
     private var mark: some View {
         ZStack {
-            Circle().fill(isChosen ? Palette.accent(scheme) : Color.black.opacity(0.35))
-            Circle().strokeBorder(isChosen ? Palette.onAccent(scheme) : .white, lineWidth: 2)
+            // Light with a dark edge while empty: on a white page a dark one
+            // would look like a filled dot.
+            Circle().fill(isChosen ? Palette.accent(scheme) : Color.white.opacity(0.75))
+            Circle().strokeBorder(isChosen ? Palette.onAccent(scheme) : Color.black.opacity(0.45), lineWidth: 2)
             if isChosen {
                 Image(systemName: "checkmark")
                     .font(.system(size: 13, weight: .bold))

@@ -319,7 +319,8 @@ struct OpenPagesOverview: View {
     @State private var newGroupName = ""
     /// The group "Add tabs…" picks tabs for.
     @State private var fillingGroup: OpenTabGroup?
-    /// The group the reader just came out of: the grid comes back on its card.
+    /// The group the reader just came out of, or its front tab where that was
+    /// the group's end: the grid comes back on its card.
     @State private var leftGroupID: String?
     /// A group opening or closing, and how far it is open.
     @State private var groupFlight: TabGroupFlight?
@@ -1116,7 +1117,9 @@ struct OpenPagesOverview: View {
         .accessibilityAction(.default) { openGridCard(tab) }
         .accessibilityAction(named: Text("kept.close_page")) { closeByHand(tab) }
         .accessibilityHidden(spacesDrawer?.isOpen == true)
-        .task(id: tab.shownPages.map(\.id)) {
+        // Every page counts, not only those shown: one that joins at the back
+        // has a picture to let go of.
+        .task(id: tab.pages.map(\.id)) {
             for page in tab.shownPages { await pages.loadShot(of: page) }
             await pages.dropHiddenShots(of: tab)
         }
@@ -1129,7 +1132,12 @@ struct OpenPagesOverview: View {
         .onDisappear {
             gridFrames.frames[tab.id] = nil
             guard TabLayout.stored(in: AppServices.preferences) == .grid else { return }
-            for page in tab.pages { pages.dropShot(of: page) }
+            // Gone into a group, out of one or to another level: the card that
+            // shows the page from now on needs its picture.
+            let cards = visibleTabs
+            let scrolledAway = cards.contains { $0.id == tab.id }
+            let shown = scrolledAway ? [] : Set(cards.flatMap(\.shownPages).map(\.id))
+            for page in tab.pages where !shown.contains(page.id) { pages.dropShot(of: page) }
         }
     }
 
@@ -2006,6 +2014,7 @@ struct OpenPagesOverview: View {
         withAnimation(.easeInOut(duration: 0.22)) {
             pages.ungroup(group.id)
             showTopLevel()
+            leftGroupID = front
             if let index = visibleTabs.firstIndex(where: { $0.id == front }) { focus = CGFloat(index) }
         }
     }
@@ -2377,7 +2386,7 @@ private struct OpenPageCard: View {
                 tab: tab, isCurrent: isCurrent, isHidden: hidesPicture || spacesDrawer?.isOpen == true,
                 onOpen: onOpen, onClose: onClose
             ))
-            .task(id: NearCard(isNear: isNear, pageIDs: tab.shownPages.map(\.id))) {
+            .task(id: NearCard(isNear: isNear, pageIDs: tab.pages.map(\.id))) {
                 if isNear {
                     for page in tab.shownPages { await store.loadShot(of: page) }
                     await store.dropHiddenShots(of: tab)

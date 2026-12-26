@@ -116,7 +116,7 @@ final class TabGroupUITests: XCTestCase {
         XCTAssertTrue(app.buttons["4 open pages"].waitForExistence(timeout: 8), app.debugDescription)
         sleep(2)
         app.buttons["4 open pages"].tap()
-        XCTAssertTrue(app.staticTexts["New Group"].waitForExistence(timeout: 5), "The switcher opens in the page's group")
+        XCTAssertTrue(app.buttons["New Group"].waitForExistence(timeout: 5), "The switcher opens in the page's group")
         sleep(1)
         attach("inside-with-new-tab")
 
