@@ -6,11 +6,12 @@ import UIKit
 ///
 /// Android port: `BookmarkDestinationNames` in `ui/bookmarks/BookmarkDestinations.kt`.
 enum BookmarkDestinationNames {
-    /// "Tara Bookmarks" (the app's name, `AppBrand.name`) or "Zen Bookmarks".
+    /// "Tara Bookmarks" (the app's name, `AppBrand.name`) or the desktop
+    /// browser's ("Zen Bookmarks").
     static func sourceTitle(_ source: BookmarksSource) -> String {
         switch source {
         case .local: return String(localized: "bookmarks.app_title \(AppBrand.name)")
-        case .zen: return String(localized: "bookmarks.zen_title")
+        case .zen: return DesktopSyncText.bookmarksTitle
         }
     }
 
@@ -85,11 +86,11 @@ enum BookmarkDestinationNames {
         return "\(shortTitle(destination.source)) · \(folder)"
     }
 
-    /// "Tara" (`AppBrand.name`) or "Zen".
+    /// "Tara" (`AppBrand.name`) or the desktop browser's name.
     static func shortTitle(_ source: BookmarksSource) -> String {
         switch source {
         case .local: return AppBrand.name
-        case .zen: return String(localized: "bookmarks.zen_short")
+        case .zen: return DesktopSync.browser.name
         }
     }
 }

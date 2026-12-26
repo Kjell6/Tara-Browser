@@ -14,6 +14,7 @@ import de.kjell.zencompanion.data.BrowserSettings
 import de.kjell.zencompanion.data.SaveKind
 import de.kjell.zencompanion.data.SavedPage
 import de.kjell.zencompanion.data.SnapshotCache
+import de.kjell.zencompanion.sync.DesktopSync
 import de.kjell.zencompanion.sync.BookmarkNode
 import de.kjell.zencompanion.sync.BookmarkNodeKind
 import de.kjell.zencompanion.sync.BookmarkSaveResult
@@ -101,7 +102,7 @@ internal class AndroidShareRepository(context: Context) : ShareRepository {
         get() = SnapshotCache.cachedSnapshotShared
     override fun lastSpaceId(): String? = SnapshotCache.lastSpaceId(appContext)
     override fun setLastSpaceId(id: String?) = SnapshotCache.setLastSpaceId(appContext, id)
-    override suspend fun refresh(): ZenSpaces.ZenSnapshot = SpacesSyncService.refresh(appContext)
+    override suspend fun refresh(): ZenSpaces.ZenSnapshot = DesktopSync.current(appContext).refresh()
     override suspend fun addTab(
         url: String,
         title: String,
@@ -109,7 +110,7 @@ internal class AndroidShareRepository(context: Context) : ShareRepository {
         folderId: String?,
         kind: SaveKind,
     ): SpacesSyncService.AddTabOutcome =
-        SpacesSyncService.addTab(appContext, url, title, spaceId, folderId, kind)
+        DesktopSync.current(appContext).addTab(url, title, spaceId, folderId, kind)
     override fun errorText(error: Exception): String =
         appContext.getString(FriendlyError.messageRes(error))
     override fun noSpacesErrorText(): String = appContext.getString(R.string.share_no_spaces)
@@ -126,7 +127,7 @@ internal class AndroidShareRepository(context: Context) : ShareRepository {
             // account's Work folder is selectable. A failed read falls back
             // to the root (the empty map entry is simply absent).
             val tree = cached ?: if (source == BookmarksSource.ZEN) {
-                runCatching { BookmarksSyncService.fetchTree(appContext) }.getOrNull()
+                runCatching { DesktopSync.current(appContext).fetchBookmarks() }.getOrNull()
             } else {
                 null
             }
@@ -142,7 +143,7 @@ internal class AndroidShareRepository(context: Context) : ShareRepository {
     }
     override suspend fun refreshZenBookmarks(): List<BookmarkNode>? = withContext(Dispatchers.IO) {
         try {
-            BookmarksSyncService.fetchTree(appContext)
+            DesktopSync.current(appContext).fetchBookmarks()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

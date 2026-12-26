@@ -36,13 +36,9 @@ struct BrowserArchiveSheet: View {
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
-        // Leading, so the history is its own glass button on the left; Done
-        // keeps the trailing confirmation placement and its own capsule.
         ToolbarItem(placement: .topBarLeading) {
-            Button {
+            ToolbarIconButton(systemName: "clock.arrow.circlepath", accessibilityKey: "archive.history") {
                 showsHistory = true
-            } label: {
-                Text("archive.history")
             }
         }
         ToolbarItem(placement: .confirmationAction) {

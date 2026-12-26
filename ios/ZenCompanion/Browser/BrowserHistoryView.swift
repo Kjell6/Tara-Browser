@@ -35,6 +35,9 @@ struct BrowserHistoryView: View {
                 placement: .navigationBarDrawer(displayMode: .always),
                 prompt: Text("history.search")
             )
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) { ClearDataButton() }
+            }
     }
 
     @ViewBuilder

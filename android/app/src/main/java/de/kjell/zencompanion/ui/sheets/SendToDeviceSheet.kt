@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import de.kjell.zencompanion.R
 import de.kjell.zencompanion.sync.SendTabDevice
 import de.kjell.zencompanion.sync.SendTabProvider
+import de.kjell.zencompanion.ui.DesktopSyncText
 import de.kjell.zencompanion.ui.sendtab.SendToDeviceModel
 import de.kjell.zencompanion.ui.theme.ZenTheme
 import de.kjell.zencompanion.ui.theme.LocalZenColors
@@ -131,7 +132,7 @@ fun SendToDeviceSheet(
 
                     SendToDeviceModel.Phase.EMPTY -> SendTabStatus(
                         title = stringResource(R.string.send_tab_empty),
-                        detail = stringResource(R.string.send_tab_empty_detail),
+                        detail = DesktopSyncText.noSendTargets(),
                         icon = Icons.Outlined.Devices,
                     )
 

@@ -3,10 +3,16 @@ import Observation
 import os
 
 /// Whether the page menu offers "Send to Device": a signed-in account (demo
-/// included), an http(s) page, and never in private browsing.
+/// included) with a browser that takes pages, an http(s) page, and never in
+/// private browsing.
 enum SendToDeviceMenu {
-    static func isVisible(signedIn: Bool, isPrivate: Bool, url: URL?) -> Bool {
-        guard signedIn, !isPrivate, let scheme = url?.scheme?.lowercased() else { return false }
+    static func isVisible(
+        signedIn: Bool,
+        isPrivate: Bool,
+        url: URL?,
+        browser: DesktopBrowser = DesktopSync.browser
+    ) -> Bool {
+        guard signedIn, browser.sendsTabs, !isPrivate, let scheme = url?.scheme?.lowercased() else { return false }
         return scheme == "http" || scheme == "https"
     }
 }

@@ -1064,7 +1064,8 @@ final class MiniBrowserModelTests: XCTestCase {
 
         XCTAssertEqual(
             model.pinNotice,
-            String(localized: "share.saved.fallback_pinned"),
+            // Worded for the browser this simulator happens to be connected with.
+            ZenCompanion.DesktopSyncText.savedPinnedInstead,
             "a normal-to-pinned fallback must surface a readable notice"
         )
     }
@@ -1307,6 +1308,39 @@ final class MiniBrowserModelTests: XCTestCase {
         XCTAssertEqual(offsetAfterBarOpens(contentHeight: 2_000, from: 1_450), 1_510)
         XCTAssertEqual(offsetAfterBarOpens(contentHeight: 2_000, from: 1_000), 1_000)
         XCTAssertEqual(offsetAfterBarOpens(contentHeight: 540, from: 0), 0)
+    }
+
+    func testThePageGetsScrollRoomForTheKeyboard() {
+        let webView = MiniBrowserWebView(
+            frame: CGRect(x: 0, y: 0, width: 320, height: 600),
+            configuration: WKWebViewConfiguration()
+        )
+        webView.setBottomClearance(50)
+
+        webView.setKeyboardOverlap(300)
+        XCTAssertEqual(webView.scrollView.contentInset.bottom, 300)
+        webView.setBottomClearance(110)
+        XCTAssertEqual(webView.scrollView.contentInset.bottom, 300)
+
+        webView.setKeyboardOverlap(0)
+        XCTAssertEqual(webView.scrollView.contentInset.bottom, 110)
+    }
+
+    func testOnlyADockedKeyboardTakesRoomFromThePage() {
+        let screen = CGRect(x: 0, y: 0, width: 834, height: 1194)
+        let docked = CGRect(x: 0, y: 794, width: 834, height: 400)
+        func overlap(_ keyboard: CGRect, page: CGRect? = nil) -> CGFloat {
+            MiniBrowserWebView.keyboardOverlap(page: page ?? screen, keyboard: keyboard, screen: screen)
+        }
+
+        XCTAssertEqual(overlap(docked), 400)
+        // Closed: it waits below the screen.
+        XCTAssertEqual(overlap(docked.offsetBy(dx: 0, dy: 400)), 0)
+        // Floating.
+        XCTAssertEqual(overlap(CGRect(x: 480, y: 700, width: 320, height: 260)), 0)
+        // The halves of a stacked split.
+        XCTAssertEqual(overlap(docked, page: CGRect(x: 0, y: 0, width: 834, height: 590)), 0)
+        XCTAssertEqual(overlap(docked, page: CGRect(x: 0, y: 604, width: 834, height: 590)), 400)
     }
 
     func testALostPageLoadsAgainWithoutAnError() {

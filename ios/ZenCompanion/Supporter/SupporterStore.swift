@@ -125,6 +125,7 @@ final class SupporterStore {
         notice = nil
         defer { purchasingProductID = nil }
 
+        await finishOpenTips()
         do {
             switch try await product.purchase() {
             case .success(let result):
@@ -224,6 +225,15 @@ final class SupporterStore {
         }
         guard Self.tipProductIDs.contains(transaction.productID) else { return }
         await transaction.finish()
+    }
+
+    /// StoreKit can lose a `finish()` made right after the purchase. While that
+    /// tip stays open, buying the same amount again only hands it back instead
+    /// of taking a new one, so anything left open is finished first.
+    private func finishOpenTips() async {
+        for await result in Transaction.unfinished {
+            await handle(result)
+        }
     }
 
     /// A tip is in: the icons unlock, and what the page said about waiting

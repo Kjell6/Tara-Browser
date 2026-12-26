@@ -1133,12 +1133,12 @@ final class MiniBrowserModel {
             return
         }
         let cookies = BrowserSessionCookies.shared
-        guard !cookies.hasRestored else {
+        guard !cookies.isReady else {
             startLoading(view, history: history)
             return
         }
         Task { @MainActor [weak self] in
-            await cookies.restore()
+            await cookies.getReady()
             // A page put to sleep again in the meantime has its own web view
             // by now, and this one must not start loading after it.
             guard let self, self.webView === view else { return }
@@ -2977,7 +2977,7 @@ final class MiniBrowserModel {
                     kind: kind
                 )
                 if outcome.fellBackToPinned {
-                    showPinNotice(String(localized: "share.saved.fallback_pinned"), duration: 6.0)
+                    showPinNotice(DesktopSyncText.savedPinnedInstead, duration: 6.0)
                 }
                 // Pinned, the page belongs to the space.
                 host?.pageWasPinned(self, url: pin.url)
