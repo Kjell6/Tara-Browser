@@ -131,6 +131,8 @@ object Engine {
         // http:// tries https:// first and falls back without a word. HTTPS-only
         // mode is the stricter one.
         setPref("dom.security.https_first", true)
+        // A PDF a page hands out as a download is one, not a page of its own.
+        setPref("browser.download.open_pdf_attachments_inline", false)
         // Questions to Mozilla about the network the app has no use for.
         setPref("network.captive-portal-service.enabled", false)
         setPref("network.connectivity-service.enabled", false)
