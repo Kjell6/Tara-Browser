@@ -434,6 +434,22 @@ final class MiniBrowserWebView: WKWebView {
 
     private var topEdgeHidden = false
 
+    private var fullscreenObservation: NSKeyValueObservation?
+
+    /// In fullscreen the web view belongs to WebKit; once back, it goes to
+    /// the host that shows it and takes on what changed meanwhile.
+    private func observeFullscreen() {
+        guard fullscreenObservation == nil else { return }
+        fullscreenObservation = observe(\.fullscreenState) { [weak self] _, _ in
+            // WebKit restores its own state in the same turn, so ours follows.
+            DispatchQueue.main.async {
+                guard let self, self.fullscreenState == .notInFullscreen else { return }
+                PageHostView.fullscreenEnded(self)
+                self.applyClearances()
+            }
+        }
+    }
+
     /// iOS 26 no longer adds the keyboard to a scroll view whose
     /// `contentInsetAdjustmentBehavior` is `.never`, so the page does it here.
     private(set) var keyboardOverlap: CGFloat = 0
@@ -475,6 +491,8 @@ final class MiniBrowserWebView: WKWebView {
     }
 
     private func applyClearances() {
+        // A fullscreen player has no chrome over it to stay clear of.
+        guard fullscreenState == .notInFullscreen else { return }
         scrollClearanceIsChanging = true
         if #available(iOS 26.0, *) { applyObscuredInsets() }
         // The keyboard covers the bar, so the two do not add up.
@@ -536,6 +554,7 @@ final class MiniBrowserWebView: WKWebView {
     override func didMoveToWindow() {
         super.didMoveToWindow()
         if linkPress.view == nil { addGestureRecognizer(linkPress) }
+        observeFullscreen()
         configureScrollEdgeEffects()
         installKeyboardAccessory()
         syncRefreshControl()
