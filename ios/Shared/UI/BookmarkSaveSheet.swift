@@ -463,15 +463,15 @@ struct BookmarkSourceIcon: View {
     let source: BookmarksSource
     var size: CGFloat = 17
 
-    static func symbol(_ source: BookmarksSource) -> String {
+    static func symbol(_ source: BookmarksSource) -> Image {
         switch source {
-        case .local: return "bookmark"
+        case .local: return Image(systemName: "bookmark")
         case .zen: return DesktopSync.browser.symbol
         }
     }
 
     var body: some View {
-        Image(systemName: Self.symbol(source))
+        Self.symbol(source)
             .font(.system(size: size, weight: .medium))
     }
 }

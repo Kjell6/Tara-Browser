@@ -64,7 +64,7 @@ struct SpaceSwitcher: View {
     /// The bookmark glyph for the app's own page, the connected browser's
     /// symbol for the synced one.
     private func bookmarkGlyph(for source: BookmarksSource) -> some View {
-        Image(systemName: BookmarkSourceIcon.symbol(source))
+        BookmarkSourceIcon.symbol(source)
             .font(.system(size: iconSize * 0.82, weight: .semibold))
     }
 

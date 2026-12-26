@@ -31,7 +31,7 @@ enum class DesktopBrowser(
     @DrawableRes val symbol: Int,
 ) {
     ZEN("zen", "Zen", R.drawable.browser_zen, R.drawable.ic_zen_ring),
-    ARDIA("ardia", "Ardia", R.drawable.browser_ardia, R.drawable.ic_ardia_horizon),
+    ARDIA("ardia", "Ardia", R.drawable.browser_ardia, R.drawable.ic_ardia_hills),
     ;
 
     // What sets the browsers apart in the app's own screens. Every `when`

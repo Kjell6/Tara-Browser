@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 
 /// The desktop browser this app syncs with. There is one account at a time,
 /// so there is one of these at a time.
@@ -26,11 +26,12 @@ enum DesktopBrowser: String, Codable, CaseIterable, Identifiable, Sendable {
     }
 
     /// Marks what comes from this browser among the app's own icons, such as
-    /// its bookmarks: a plain symbol that recalls the logo.
-    var symbol: String {
+    /// its bookmarks: a plain symbol that recalls the logo. It follows the
+    /// font's size and weight, whether the system's or our own.
+    var symbol: Image {
         switch self {
-        case .zen: "circle.circle"
-        case .ardia: "sun.horizon"
+        case .zen: Image(systemName: "circle.circle")
+        case .ardia: Image("ardia.hills")
         }
     }
 
