@@ -457,8 +457,8 @@ struct FolderTreeNode: Identifiable, Hashable {
     }
 }
 
-/// A bookmark source's mark: the bookmark for the app's own bookmarks, a
-/// plain ring for Zen's (Zen's logo is not ours to use).
+/// A bookmark source's mark: the bookmark for the app's own bookmarks,
+/// the connected browser's symbol for the synced ones.
 struct BookmarkSourceIcon: View {
     let source: BookmarksSource
     var size: CGFloat = 17
@@ -466,7 +466,7 @@ struct BookmarkSourceIcon: View {
     static func symbol(_ source: BookmarksSource) -> String {
         switch source {
         case .local: return "bookmark"
-        case .zen: return "circle.circle"
+        case .zen: return DesktopSync.browser.symbol
         }
     }
 

@@ -25,6 +25,15 @@ enum DesktopBrowser: String, Codable, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    /// Marks what comes from this browser among the app's own icons, such as
+    /// its bookmarks: a plain symbol that recalls the logo.
+    var symbol: String {
+        switch self {
+        case .zen: "circle.circle"
+        case .ardia: "sun.horizon"
+        }
+    }
+
     /// The one offered by name wherever sync can be set up: nearly every reader
     /// has it. The rest are one tap further, in `others`.
     static let suggested = DesktopBrowser.zen

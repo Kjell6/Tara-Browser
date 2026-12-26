@@ -637,7 +637,7 @@
     <string name="desktop_sync_other_title">Other browsers</string>
     <string name="desktop_sync_zen_subtitle">Sign in with your Mozilla account</string>
     <string name="desktop_sync_ardia_subtitle">Connect with your sync folder</string>
-    <string name="settings_desktop_sync_subtitle">Sync with the browser on your computer.</string>
+    <string name="settings_desktop_sync_subtitle">Sync with your desktop browser</string>
     <string name="settings_account_ardia">Connected via sync folder</string>
     <string name="settings_desktop_sync_connected">Connected with %1$s</string>
     <string name="ardia_setup_intro">On your computer, open Ardia’s Settings › General › Sync and turn sync on. Then choose Connect Another Device and Show Words.</string>

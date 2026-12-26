@@ -13,12 +13,13 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import de.kjell.zencompanion.R
 import de.kjell.zencompanion.data.BookmarksSource
+import de.kjell.zencompanion.sync.DesktopBrowser
+import de.kjell.zencompanion.ui.LocalDesktopBrowser
 
 /**
  * One bookmark source's mark: the outlined bookmark for the app's own list,
- * a plain ring for Zen (Zen's logo is not ours to use). Both read as outlines,
+ * the connected browser's symbol for the synced ones. Both read as outlines,
  * so the two sources tell apart at a glance.
  *
  * iOS: `BookmarkSourceIcon` in `Shared/UI/BookmarkSaveSheet.swift`.
@@ -38,7 +39,7 @@ internal fun BookmarkSourceIcon(
             modifier = modifier.size(size),
         )
         BookmarksSource.ZEN -> Image(
-            painter = painterResource(R.drawable.ic_zen_ring),
+            painter = painterResource((LocalDesktopBrowser.current ?: DesktopBrowser.ZEN).symbol),
             contentDescription = null,
             colorFilter = ColorFilter.tint(tint),
             modifier = modifier.size(size),

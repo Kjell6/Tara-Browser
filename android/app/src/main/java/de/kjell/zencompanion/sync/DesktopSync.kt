@@ -24,9 +24,14 @@ enum class DesktopBrowser(
      * next to its name; never in ads or store images.
      */
     @DrawableRes val logo: Int,
+    /**
+     * Marks what comes from this browser among the app's own icons, such as
+     * its bookmarks: a plain symbol that recalls the logo.
+     */
+    @DrawableRes val symbol: Int,
 ) {
-    ZEN("zen", "Zen", R.drawable.browser_zen),
-    ARDIA("ardia", "Ardia", R.drawable.browser_ardia),
+    ZEN("zen", "Zen", R.drawable.browser_zen, R.drawable.ic_zen_ring),
+    ARDIA("ardia", "Ardia", R.drawable.browser_ardia, R.drawable.ic_ardia_horizon),
     ;
 
     // What sets the browsers apart in the app's own screens. Every `when`
