@@ -108,6 +108,8 @@ import kotlinx.coroutines.flow.first
 import androidx.compose.ui.unit.dp
 import de.kjell.zencompanion.ui.sheets.WhatsNewSheet
 import de.kjell.zencompanion.ui.sheets.ZenSheet
+import de.kjell.zencompanion.webapp.originOf
+import de.kjell.zencompanion.webapp.sameOrigin
 import de.kjell.zencompanion.ui.theme.ZenTheme
 import de.kjell.zencompanion.ui.theme.ZenLayout
 import de.kjell.zencompanion.widget.WidgetLink
@@ -612,17 +614,17 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
     // A website's notification was tapped: the tab it came from, or the site
     // again when that is gone.
     LaunchedEffect(siteToShow, showOnboarding) {
-        val origin = siteToShow ?: return@LaunchedEffect
+        val address = siteToShow ?: return@LaunchedEffect
         if (showOnboarding) return@LaunchedEffect
         viewModel.consumeSiteToShow()
         viewModel.consumeLaunchDestination()
         showSettings = false
         showWhatsNew = false
-        val page = pages.store.pages.value.lastOrNull {
-            !it.isPrivate && (it.url == origin || it.url.orEmpty().startsWith("$origin/"))
-        }
+        val open = pages.store.pages.value.filter { !it.isPrivate }
+        val page = open.lastOrNull { it.url == address } ?: open.lastOrNull { sameOrigin(it.url.orEmpty(), address) }
         if (page == null) {
-            openBrowser(origin, null, fromAnotherApp = true)
+            // A service worker's address is no page to open.
+            openBrowser(originOf(address), null, fromAnotherApp = true)
         } else {
             pages.endPeek()
             pages.activate(page.id)
