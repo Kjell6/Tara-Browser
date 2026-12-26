@@ -18,6 +18,8 @@ protocol MiniBrowserPageHost: AnyObject {
     /// `window.close()`.
     func pageRequestedClose(_ model: MiniBrowserModel)
     func pageDidChange(_ model: MiniBrowserModel)
+    func pagePrivacyDidChange()
+    func extensionLoadProtectionEnded()
     func pageDidFinishLoading(_ model: MiniBrowserModel)
     func pageWasPinned(_ model: MiniBrowserModel, url: URL)
     /// Returns true when the page was out of sight and simply went to sleep.
@@ -304,16 +306,27 @@ final class OpenPagesStore: MiniBrowserPageHost {
                 .appendingPathComponent("OpenPages", isDirectory: true)
         )
         store.observeSystem()
+        BrowserExtensions.connect(store)
         return store
     }()
 
     /// Pages with a live web view, the one on screen included. A live page
     /// comes back instantly with its scripts still running; each one costs a
     /// web content process.
-    static let liveLimit = 4
+    nonisolated static let liveLimit = 4
 
     /// Oldest first; new pages join at the end, or right after their opener.
-    private(set) var pages: [OpenPage] = []
+    private(set) var pages: [OpenPage] = [] {
+        didSet { notifyPagesChange() }
+    }
+    /// Pages opened, closed, or came to the front. For the extensions.
+    @ObservationIgnored var onPagesChange: (() -> Void)?
+    // Moving a live preview into pages must never look like closing its tab.
+    @ObservationIgnored private var promotingPeek = false
+
+    private func notifyPagesChange() {
+        if !promotingPeek { onPagesChange?() }
+    }
     /// Splits joining two pages as one tab. Local like the pages themselves.
     private(set) var splits: [OpenSplit] = []
     /// The page on screen; nil while the browser is closed.
@@ -322,6 +335,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
             // Another page came to the front (a link from another app, say):
             // the picker went with the page it was opened from.
             if pendingSplitFirstID != nil, pendingSplitFirstID != activeID { pendingSplitFirstID = nil }
+            if activeID != oldValue { notifyPagesChange() }
             guard let activeID, let split = split(containing: activeID) else { return }
             lastActiveHalf[split.id] = activeID
         }
@@ -340,7 +354,9 @@ final class OpenPagesStore: MiniBrowserPageHost {
     /// A tab from a space, floating over the spaces instead of opening: not a
     /// page yet. It never enters `pages`, is never saved and keeps out of the
     /// tab switcher, so it either goes or becomes a real page.
-    private(set) var peek: MiniBrowserModel?
+    private(set) var peek: MiniBrowserModel? {
+        didSet { notifyPagesChange() }
+    }
     /// Where the preview came from, so its controls know what opening means.
     private(set) var peekOrigin: PeekOrigin?
     /// Where the finger held the link that raised the preview, in window
@@ -388,6 +404,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
     private var orderBeforeReturning: [String]?
     @ObservationIgnored private var isReturning = false
     @ObservationIgnored private var switchingRelease: Task<Void, Never>?
+    @ObservationIgnored private let sessionCookies: BrowserSessionCookies?
     @ObservationIgnored private let makeModel: @MainActor (URL?) -> MiniBrowserModel
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
@@ -396,12 +413,14 @@ final class OpenPagesStore: MiniBrowserPageHost {
         preferences: PreferencesStoring = AppServices.preferences,
         now: @escaping () -> Date = Date.init,
         closedPages: ClosedPagesStore? = nil,
+        sessionCookies: BrowserSessionCookies? = nil,
         makeModel: @escaping @MainActor (URL?) -> MiniBrowserModel = { MiniBrowserModel(initialURL: $0) }
     ) {
         self.directory = directory
         self.preferences = preferences
         self.now = now
         self.closedPages = closedPages ?? ClosedPagesStore.shared
+        self.sessionCookies = sessionCookies
         self.makeModel = makeModel
         let saved = Self.read(from: directory)
         pages = saved.map { saved in
@@ -683,7 +702,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
         peekAnchor = anchor
         peekLift = lift
         peekOpening = false
-        model.wake(history: nil)
+        model.wake(history: nil, session: sessionCookies)
     }
 
     /// Lets the preview go: its web view is released and nothing stays behind.
@@ -729,6 +748,11 @@ final class OpenPagesStore: MiniBrowserPageHost {
         if case .link(let from) = peekOrigin {
             opener = pages.first { $0.model === from }
         }
+        promotingPeek = true
+        defer {
+            promotingPeek = false
+            notifyPagesChange()
+        }
         released(peekOrigin)
         peek = nil
         peekOrigin = nil
@@ -760,6 +784,11 @@ final class OpenPagesStore: MiniBrowserPageHost {
         guard case .link(let from) = peekOrigin, let model = peek,
               let opener = pages.first(where: { $0.model === from }), opener.id == activeID else {
             return openPeekAsPage()
+        }
+        promotingPeek = true
+        defer {
+            promotingPeek = false
+            notifyPagesChange()
         }
         released(peekOrigin)
         peek = nil
@@ -864,6 +893,11 @@ final class OpenPagesStore: MiniBrowserPageHost {
         guard let opener = pages.first(where: { $0.model === from }) else {
             openPeekAsPage()
             return nil
+        }
+        promotingPeek = true
+        defer {
+            promotingPeek = false
+            notifyPagesChange()
         }
         released(peekOrigin)
         peek = nil
@@ -1038,9 +1072,9 @@ final class OpenPagesStore: MiniBrowserPageHost {
         saveHistory(of: page)
     }
 
-    private func wake(_ page: OpenPage, onScreen: Bool) {
+    private func wake(_ page: OpenPage, onScreen: Bool, navigation: MiniBrowserModel.WakeNavigation = .restore) {
         guard page.model.webView == nil else { return }
-        page.model.wake(history: page.history ?? storedHistory(of: page), onScreen: onScreen)
+        page.model.wake(history: page.history ?? storedHistory(of: page), onScreen: onScreen, navigation: navigation, session: sessionCookies)
         page.history = nil
         // A locked private page loads behind its cover, without a sound.
         if PrivateTabLock.shared.isLocked(page: page.model.privateLockID) {
@@ -1114,15 +1148,23 @@ final class OpenPagesStore: MiniBrowserPageHost {
         }
     }
 
+    func extensionLoadProtectionEnded() {
+        // Leave the WebKit delegate callback before detaching a web view.
+        Task { @MainActor [weak self] in self?.trimLivePages() }
+    }
+
     /// Keeps the most recently used pages live. Both halves of the split on
     /// screen stay awake, whatever the limit.
-    private func trimLivePages(limit: Int = OpenPagesStore.liveLimit) {
+    private func trimLivePages(limit: Int = OpenPagesStore.liveLimit, protecting target: OpenPage? = nil) {
         let tabPages = activeTab?.pages ?? []
-        let awake = Set(tabPages.map(\.id))
+        var awake = Set(tabPages.map(\.id))
+        if let target { awake.insert(target.id) }
+        // A later wake may trim this page before its first request starts.
+        for page in pages where page.model.hasPendingExtensionNavigation { awake.insert(page.id) }
         let live = pages
             .filter { $0.model.webView != nil && !awake.contains($0.id) }
             .sorted { $0.lastUsedAt > $1.lastUsedAt }
-        for page in live.dropFirst(max(0, limit - tabPages.count)) {
+        for page in live.dropFirst(max(0, limit - awake.count)) {
             putToSleep(page)
         }
     }
@@ -1435,6 +1477,26 @@ final class OpenPagesStore: MiniBrowserPageHost {
         _ = insert(page, after: opener)
     }
 
+    // MARK: - For the extensions
+
+    /// A page an extension opened. Behind the one on screen it still loads.
+    func openFromExtension(_ url: URL, after opener: MiniBrowserModel?, inFront: Bool) -> OpenPage? {
+        // Nothing an extension opens may land beside a private page.
+        let opener = pages.first { $0.model === opener } ?? active.flatMap { $0.model.isPrivate ? nil : $0 }
+        let page = insert(
+            OpenPage(model: makeModel(url), openerID: opener?.id, lastUsedAt: now()),
+            after: opener, activates: inFront
+        )
+        if !inFront { wakeForExtension(page) }
+        return page
+    }
+
+    func wakeForExtension(_ page: OpenPage, navigation: MiniBrowserModel.WakeNavigation = .restore) {
+        page.model.protectExtensionLoad()
+        wake(page, onScreen: false, navigation: navigation)
+        trimLivePages(protecting: page)
+    }
+
     /// A long press on a link. From a page it peeks the link over the browser;
     /// inside the preview it loads there, so the reader can go on browsing it.
     @discardableResult
@@ -1459,6 +1521,8 @@ final class OpenPagesStore: MiniBrowserPageHost {
         guard let page = pages.first(where: { $0.model === model }) else { return }
         close(page.id)
     }
+
+    func pagePrivacyDidChange() { onPagesChange?() }
 
     func pageDidChange(_ model: MiniBrowserModel) {
         guard pages.contains(where: { $0.model === model && $0.isKept }) else { return }

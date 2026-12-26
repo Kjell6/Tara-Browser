@@ -2,7 +2,7 @@
 
 **Controller:** Kjell Behrends, Dorfstraße 7, 23701 Eutin, Germany  
 **Contact:** [Support@Kjell.cc](mailto:Support@Kjell.cc)  
-**Last updated:** 25 December 2026
+**Last updated:** 26 December 2026
 
 Tara Browser ("the app") is an independent mobile app. It lets you view the spaces and tabs of your own Mozilla account Sync and send links into them. This policy explains which data the app processes, where it goes, and what rights you have.
 
@@ -17,6 +17,7 @@ Tara Browser ("the app") is an independent mobile app. It lets you view the spac
 - While you type in the mini-browser address field, that text is sent to the **suggestion service of the search engine you chose** (DuckDuckGo, Google, Ecosia, Brave, or Bing). An engine you added yourself has no suggestion service, so nothing is sent until you submit. Tara Browser does not run a suggestion server.
 - **Page translation runs on your device.** iPhone uses Apple's Translation, Android uses Google ML Kit. Only the language packs are downloaded from Apple or Google; the page's text stays on the phone (see section 5.7).
 - The mini-browser's ad and tracker lists are **checked once a day** with the **EasyList project** and the other list projects named in section 5.4. The check names the copy the app already holds, so a new copy is downloaded only when the list changed; on first use it asks for the full list. The system web view checks pages against a list of unsafe sites (see sections 5.4 and 5.5).
+- **Optional iOS extensions and userscripts** can read, change and send data from pages you allow. Downloads and update checks send extension identifiers to the selected store (Google or Mozilla). See section 5.9.
 - All remaining data stays **on your device**: Keychain / Android Keystore and local app storage.
 - Signing out removes the account's local data — the stored credentials, the cached preview data, the cached website icons, the cached Zen bookmark tree, and the Send Tab keys with the tabs received — and clears the Mozilla sign-in page's own web session. It also asks Mozilla's server to end the session; if the phone is offline, that request fails and the local sign-out still completes. The mini-browser's open pages, history, website data and site permissions belong to the device, not to the account, and stay until you remove them or delete the app.
 
@@ -32,7 +33,7 @@ The app contains:
 - **No social plug-ins**
 - **No developer-operated endpoints** of any kind
 
-Nothing about you is transmitted to, stored by, or visible to the developer. Data that leaves the device goes only to the recipients named in sections 5 and 6: Mozilla; the websites whose tabs you sync, the websites you open in the mini-browser and the other hosts their pages load from; Google (its public favicon service, and on Android the translation models and the language-identification model); Apple (the translation language packs on iPhone, and the payment when you leave a tip on iPhone); the EasyList project, Peter Lowe, AdGuard, GitHub (for HaGeZi's, uBlock Origin's and, when it is on, RU AdList's list) and, for regional lists that are on, eyeo (Adblock Plus) for the daily list downloads; and, while you type a search, the suggestion endpoint of the search engine you selected.
+Nothing about you is transmitted to, stored by, or visible to the developer. Data that leaves the device goes only to the recipients named in sections 5 and 6: Mozilla; the websites whose tabs you sync, the websites you open in the mini-browser and the other hosts their pages load from; Google (Chrome Web Store downloads and update checks on iOS, its public favicon service, and on Android the translation models and the language-identification model); Apple (the translation language packs on iPhone, and the payment when you leave a tip on iPhone); the EasyList project, Peter Lowe, AdGuard, GitHub (for HaGeZi's, uBlock Origin's and, when it is on, RU AdList's list) and, for regional lists that are on, eyeo (Adblock Plus) for the daily list downloads; and, while you type a search, the suggestion endpoint of the search engine you selected. When you enable extensions or userscripts, their code can also contact third parties as described in section 5.9.
 
 The app also shows the store's own review prompt: StoreKit on iPhone and Google Play In-App Review on Android. The store shows it and decides when; nothing about it reaches the developer.
 
@@ -212,9 +213,20 @@ On iOS 18 and later you can leave an optional one-time tip, as often as you like
 
 **Legal basis:** performance of a contract — Art. 6(1)(b) GDPR.
 
+### 5.9 Extensions and userscripts (iOS)
+
+Tara Browser keeps your userscripts, installed extension packages and permission choices on this device. They do not sync through your Mozilla account. They remain after sign-out. You can turn them off or remove them in Settings. Reload open pages to clear scripts already running on them. Neither feature runs in private tabs.
+
+- **Userscripts.** You can paste JavaScript or choose a local file. Tara Browser checks the syntax and shows which pages match before you save. It does not send the source to a script service or fetch script updates.
+- **Extension stores.** On iOS 18.4 or later you can install extensions from the Chrome Web Store and Firefox Add-ons. Opening a store loads its website. A download or update check sends the extension identifier and your IP address to the relevant store operator (Google or Mozilla). Google also receives a browser compatibility version. Tara Browser checks enabled store extensions once a day while the app is in use. With no enabled extensions, it makes no update requests. Updates requesting more access wait for approval. You can also check manually.
+- **Local extension files.** Load from File copies a ZIP, CRX3 or XPI package into Tara Browser after you approve its access. Tara Browser sends no package or identifier to an extension store for local installs and never checks them for updates. Use Reload from File to replace a local copy. Only open files you trust. A replacement can read data saved by the previous version.
+- **Third-party code.** Depending on the access you grant, an extension or script can read and change page contents, including information you enter, and send data to services chosen by its author. Extensions may also request access to cookies, tabs or browsing activity. Review the permissions, source and author’s privacy terms before enabling them. Removing code cannot recall information it already sent.
+
 ---
 
 ## 6. International data transfers
+
+Chrome Web Store requests go to Google. Extensions and userscripts may send information to other countries depending on their authors and the services they use. See section 5.9.
 
 Mozilla Corporation is based in the United States. Mozilla states that it participates in the EU–U.S. Data Privacy Framework (EU adequacy decision) and offers Standard Contractual Clauses as described in the [Mozilla Privacy Notice](https://www.mozilla.org/privacy/). Mozilla acts as an independent controller of the account and sync data described above.
 

@@ -707,6 +707,9 @@ struct SpacesBrowserView: View {
             }
         }
         .task(id: model.isSignedIn) { await model.initialLoad() }
+        .onAppear {
+            BrowserExtensions.openInBrowser = { presentBrowser(url: $0, title: nil) }
+        }
         .onChange(of: account?.uid) { _, _ in
             // The sign-in sheet can replace the session under this screen.
             // The browser model follows the account; the open pages do not go

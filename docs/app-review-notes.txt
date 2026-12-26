@@ -8,6 +8,12 @@ Tara Browser (formerly Z-Sync) is a web browser. The browser works without any a
 4. Tap the bold text "Your Zen spaces appear here" five times quickly, within two seconds. Sample spaces with pinned tabs, folders and essentials appear under the banner "Sample data — not connected to a Mozilla account".
 5. To leave it: gear icon (top right of the tab overview) → Settings → Zen Sync → the red icon to the right of "Sample data" → "Exit sample data".
 
+OPTIONAL BROWSER EXTENSIONS AND USERSCRIPTS
+
+Open Settings > Extensions on iOS 18.4 or later. Users can install extensions from the Chrome Web Store and Firefox Add-ons. Enabled store extensions are checked daily while the app is in use. Updates requesting additional access require approval. To test, open either store, choose an extension, tap Add to Tara and review its access. Tara Browser checks the package signature and uses WKWebExtension. WebKit supports a subset of Chrome and Firefox extension APIs. Load from File accepts local ZIP, CRX3 and XPI WebExtensions. Local files can be unsigned and require the same access confirmation. They run through WKWebExtension and receive no store updates. Choose Reload from File on the extension’s settings page to replace it. Remove or disable extensions in Settings > Extensions.
+
+For local userscripts, open Userscripts on the same screen (directly in Settings on earlier systems). Choose Write or Paste Script, enter example.com and the code document.title = "Review", then review access and save. Load https://example.com in a regular tab. Tara Browser runs the script in a separate WKContentWorld on matching main pages. Neither feature runs in private tabs.
+
 BACKGROUND AUDIO (Guideline 2.5.4)
 
 Audio or video started on a web page keeps playing when the user leaves the app. To test: open https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3 in Tara Browser, tap play, then go to the Home Screen. The music continues. A screen recording from a physical iPhone is attached.

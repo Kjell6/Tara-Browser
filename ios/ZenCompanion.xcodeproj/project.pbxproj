@@ -7,6 +7,17 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		03A32CCD8EB474AEEB6CAF71 /* MozillaPackage.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC916012C2CBD8016F146368 /* MozillaPackage.swift */; };
+		A8974F1D9CE0FB9C95F45676 /* ZIPFoundation in Frameworks */ = {isa = PBXBuildFile; productRef = B2DAC161286AB81C5C558CCC /* ZIPFoundation */; };
+		CD2D03E72297F14F03A95EAA /* addons-public.cer in Resources */ = {isa = PBXBuildFile; fileRef = E5437A7B91742AE4ACA2535D /* addons-public.cer */; };
+		3F832D5D18C5692CCC5F3F9F /* ExtensionCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F4EDAEFC67A6122366DCE90 /* ExtensionCenter.swift */; };
+		5284E16D8B27694549D5106D /* ExtensionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AC00724986CBDB4DE211BFD /* ExtensionTests.swift */; };
+		AFE795739695E13733A813CA /* ExtensionTabs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A7259B61B3E842AB3DDB9B2 /* ExtensionTabs.swift */; };
+		CB195FC0D577F4E577C11B7E /* ExtensionPackage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0868D125F40439910FFA1EA5 /* ExtensionPackage.swift */; };
+		D7457F60BB35BA228E5129B4 /* ExtensionAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = 627529C695BB839767845369 /* ExtensionAccess.swift */; };
+		E3B0C884D7A039C0B2E09A95 /* ExtensionViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A01D4212AE5B16C664BA3A1 /* ExtensionViews.swift */; };
+		2E0BBF6E2B8E411D9B6171CA /* UserScriptViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 633BD2741BB7477C9F0F2577 /* UserScriptViews.swift */; };
+		9111A5CB272A435B89B1E8E7 /* UserScripts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9EA7E0EE4021448CB01DA9E3 /* UserScripts.swift */; };
 		0001575C4A2E93C6536545C1 /* SearchEssentialsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF14E70D8B856D05B071E0DC /* SearchEssentialsTests.swift */; };
 		0014697E0293D12EAE8CE5A9 /* Nebelwald.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E8C03FE7BFC349ECA40EC1B /* Nebelwald.swift */; };
 		009B48D6F134D4D072BDE24E /* AppIconChoice.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6D0C4FAAAA6DD24F7F78790 /* AppIconChoice.swift */; };
@@ -507,6 +518,16 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		AC916012C2CBD8016F146368 /* MozillaPackage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MozillaPackage.swift; sourceTree = "<group>"; };
+		E5437A7B91742AE4ACA2535D /* addons-public.cer */ = {isa = PBXFileReference; path = "addons-public.cer"; sourceTree = "<group>"; };
+		0868D125F40439910FFA1EA5 /* ExtensionPackage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtensionPackage.swift; sourceTree = "<group>"; };
+		627529C695BB839767845369 /* ExtensionAccess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtensionAccess.swift; sourceTree = "<group>"; };
+		6A7259B61B3E842AB3DDB9B2 /* ExtensionTabs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtensionTabs.swift; sourceTree = "<group>"; };
+		7F4EDAEFC67A6122366DCE90 /* ExtensionCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtensionCenter.swift; sourceTree = "<group>"; };
+		8A01D4212AE5B16C664BA3A1 /* ExtensionViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtensionViews.swift; sourceTree = "<group>"; };
+		633BD2741BB7477C9F0F2577 /* UserScriptViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserScriptViews.swift; sourceTree = "<group>"; };
+		9EA7E0EE4021448CB01DA9E3 /* UserScripts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserScripts.swift; sourceTree = "<group>"; };
+		9AC00724986CBDB4DE211BFD /* ExtensionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtensionTests.swift; sourceTree = "<group>"; };
 		000382D0A6923C670C285088 /* SendTabInbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SendTabInbox.swift; sourceTree = "<group>"; };
 		03629B49D02E11D929CD63FE /* BrowserSessionCookies.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserSessionCookies.swift; sourceTree = "<group>"; };
 		03E31402C72BACC97622B259 /* wire-space-object-dots.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "wire-space-object-dots.json"; sourceTree = "<group>"; };
@@ -836,7 +857,34 @@
 		FFA32F65959E8883AD4480AA /* ActivityModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityModelTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
+/* Begin PBXFrameworksBuildPhase section */
+		1F6E4464C3F225F39DF60C10 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A8974F1D9CE0FB9C95F45676 /* ZIPFoundation in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
 /* Begin PBXGroup section */
+		92C7BF90FB897062A103E4ED /* Extensions */ = {
+			isa = PBXGroup;
+			children = (
+				627529C695BB839767845369 /* ExtensionAccess.swift */,
+				7F4EDAEFC67A6122366DCE90 /* ExtensionCenter.swift */,
+				0868D125F40439910FFA1EA5 /* ExtensionPackage.swift */,
+				6A7259B61B3E842AB3DDB9B2 /* ExtensionTabs.swift */,
+				8A01D4212AE5B16C664BA3A1 /* ExtensionViews.swift */,
+				E5437A7B91742AE4ACA2535D /* addons-public.cer */,
+				AC916012C2CBD8016F146368 /* MozillaPackage.swift */,
+				633BD2741BB7477C9F0F2577 /* UserScriptViews.swift */,
+				9EA7E0EE4021448CB01DA9E3 /* UserScripts.swift */,
+			);
+			path = Extensions;
+			sourceTree = "<group>";
+		};
 		026460472600F98DA38A0489 /* TaraWidgets */ = {
 			isa = PBXGroup;
 			children = (
@@ -1102,6 +1150,7 @@
 				99226E43F0C000AD4B24352A /* ClosedPagesView.swift */,
 				0FD44FD714EB979C79AD86B7 /* DesktopViewportScript.swift */,
 				066DB7F2F4C4D3C0593A0A44 /* ExternalBrowser.swift */,
+				92C7BF90FB897062A103E4ED /* Extensions */,
 				0CC749B960B161A4C63DB0D8 /* ImageSearch.swift */,
 				9CBAD279EF1D7E9EADFAA6E9 /* LinkLift.swift */,
 				29BDECE22C281907CD422AF2 /* MiniBrowserChrome.swift */,
@@ -1169,6 +1218,7 @@
 				CABBB3726008273641F25468 /* EssentialsColumnsTests.swift */,
 				3B5ED845C6FEB068E5855189 /* EssentialsGroupingTests.swift */,
 				FB60E1F84F3263F61B0BC9F0 /* FaviconTests.swift */,
+				9AC00724986CBDB4DE211BFD /* ExtensionTests.swift */,
 				DF413DDBDCD5D665DE6CE667 /* HistoryDayHeaderTests.swift */,
 				25F7A02352104CF4FC571962 /* LinkCleaningTests.swift */,
 				BC796B22A3407B1B5E73DB9F /* LocalBookmarksStoreTests.swift */,
@@ -1508,6 +1558,7 @@
 			buildPhases = (
 				21567588E2D6DAAD7B535877 /* Sources */,
 				15D8488F45D33A18593408CE /* Resources */,
+				1F6E4464C3F225F39DF60C10 /* Frameworks */,
 				FBE1AF45209FBE4B654B65F9 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
@@ -1518,6 +1569,7 @@
 			);
 			name = ZenCompanion;
 			packageProductDependencies = (
+				B2DAC161286AB81C5C558CCC /* ZIPFoundation */,
 			);
 			productName = ZenCompanion;
 			productReference = 7634EBBE3E8E98B649C6916D /* ZenCompanion.app */;
@@ -1614,6 +1666,9 @@
 			);
 			mainGroup = B515A856A32DFF1AF60B0EFF;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				63A5710E9F8E2A2C59AED96B /* XCRemoteSwiftPackageReference "ZIPFoundation" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 971F90D4B0417D43356DBB47 /* Products */;
 			projectDirPath = "";
@@ -1646,6 +1701,7 @@
 				699800F6215C65150F90EAA0 /* IconPreviews.xcassets in Resources */,
 				88352E0C9E3D48B3556FD585 /* Localizable.xcstrings in Resources */,
 				AB1A32F58C4152B0887CE2C2 /* PrivacyInfo.xcprivacy in Resources */,
+				CD2D03E72297F14F03A95EAA /* addons-public.cer in Resources */,
 				910687F8F40285494818BE17 /* autoconsent.js in Resources */,
 				0A9F046A0C54F048A0224368 /* darkreader-LICENSE.txt in Resources */,
 				A4E38491E3C425F41EB4037D /* darkreader.js in Resources */,
@@ -1803,6 +1859,14 @@
 				95AE4123D3E813C9D9925542 /* EssentialsColumns.swift in Sources */,
 				B9D4F3E9FDBC21D07F728C9C /* EssentialsViews.swift in Sources */,
 				D55BBA101CD1A8595519A851 /* ExternalBrowser.swift in Sources */,
+				D7457F60BB35BA228E5129B4 /* ExtensionAccess.swift in Sources */,
+				3F832D5D18C5692CCC5F3F9F /* ExtensionCenter.swift in Sources */,
+				CB195FC0D577F4E577C11B7E /* ExtensionPackage.swift in Sources */,
+				AFE795739695E13733A813CA /* ExtensionTabs.swift in Sources */,
+				E3B0C884D7A039C0B2E09A95 /* ExtensionViews.swift in Sources */,
+				03A32CCD8EB474AEEB6CAF71 /* MozillaPackage.swift in Sources */,
+				2E0BBF6E2B8E411D9B6171CA /* UserScriptViews.swift in Sources */,
+				9111A5CB272A435B89B1E8E7 /* UserScripts.swift in Sources */,
 				7CA92F63A850939C64756259 /* FaviconDiscovery.swift in Sources */,
 				83E68893A873F42FB75B283D /* FaviconLoader.swift in Sources */,
 				4DB362A4286CC6A7F6B01FEE /* FaviconView.swift in Sources */,
@@ -1967,6 +2031,7 @@
 				D128B34C055D9E3AE3F17D3A /* FaviconDiscovery.swift in Sources */,
 				13CF8D63B35A17CF202747C4 /* FaviconLoader.swift in Sources */,
 				ABC65ED3C284166D4AE6CB40 /* FaviconTests.swift in Sources */,
+				5284E16D8B27694549D5106D /* ExtensionTests.swift in Sources */,
 				D5F9D426569E871F28088F1F /* FaviconView.swift in Sources */,
 				C07B997D37AFFB46749AAB3E /* FriendlyError.swift in Sources */,
 				6245D49B3658E8FDF5056960 /* FxAClient.swift in Sources */,
@@ -2581,6 +2646,25 @@
 			defaultConfigurationName = Debug;
 		};
 /* End XCConfigurationList section */
+/* Begin XCRemoteSwiftPackageReference section */
+		63A5710E9F8E2A2C59AED96B /* XCRemoteSwiftPackageReference "ZIPFoundation" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/weichsel/ZIPFoundation.git";
+			requirement = {
+				kind = exactVersion;
+				version = 0.9.21;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		B2DAC161286AB81C5C558CCC /* ZIPFoundation */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 63A5710E9F8E2A2C59AED96B /* XCRemoteSwiftPackageReference "ZIPFoundation" */;
+			productName = ZIPFoundation;
+		};
+/* End XCSwiftPackageProductDependency section */
+
 	};
 	rootObject = 2C345BB7C959E6B074CE4070 /* Project object */;
 }

@@ -608,6 +608,13 @@ struct MiniBrowserView: View {
         reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.35, dampingFraction: 0.86)
     }
 
+    private var offersExtension: Bool {
+        // One message at a time above the bar; the offer comes back after it.
+        !model.isPrivate && !privateLocked && !showOverview && !addressEditing && !model.menuExpanded && !linkPeekShowing
+            && model.pinNotice == nil && model.actionNotice == nil && inbox.hint == nil
+            && downloads.tasks.isEmpty
+    }
+
     /// How far a toast or pill sits above the screen bottom: the two-row
     /// chrome's old fixed lift normally, and the dock it now sits on in
     /// minimal mode.
@@ -1273,6 +1280,16 @@ struct MiniBrowserView: View {
                         .zIndex(5)
                 }
 
+                if offersExtension {
+                    ExtensionOffer(page: model.pageURL, scheme: barScheme)
+                        .frame(maxWidth: MiniBrowserChromeMetrics.maxWidth)
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, noticeLift)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                        .environment(\.colorScheme, barScheme)
+                        .zIndex(5)
+                }
+
                 AnyView(chrome)
                     // Private pages wear the dark chrome, with the system's
                     // own white for its glyphs; the overview keeps the app's look.
@@ -1337,6 +1354,7 @@ struct MiniBrowserView: View {
                 onOpenURL: openArchiveURL
             ))
             .modifier(BrowserDownloadsPresenter(isPresented: $downloadsShown, onOpen: openDownloadPage))
+            .extensionSheets(model: model)
             .modifier(PageTranslationTask(translator: model.translation))
             .confirmationDialog(
                 Text("kept.close_all_title"),
