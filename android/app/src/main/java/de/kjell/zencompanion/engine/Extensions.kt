@@ -767,12 +767,12 @@ object Extensions {
         val before = _updates.value[id]
         // The engine takes a store it cannot reach for one without news.
         if (!isOnline()) {
-            if (!quiet) report(id, ExtensionUpdate.FAILED)
+            if (!quiet) report(id, outcomeFor(id, asks, ExtensionUpdate.FAILED))
             return
         }
         report(id, ExtensionUpdate.CHECKING)
         if (asks) asking += id
-        val outcome = try {
+        val found = try {
             val result = controller.update(extension.engine)
             // The reader may take their time over the question, the network may not.
             val updated = if (asks) result.await() else withTimeout(UPDATE_TIMEOUT_MS) { result.await() }
@@ -786,6 +786,9 @@ object Extensions {
         } finally {
             asking -= id
         }
+        // Looked at in person and no longer there: the maker took it back.
+        if (asks && found == ExtensionUpdate.CURRENT) needsApproval(id, false)
+        val outcome = outcomeFor(id, asks, found)
         report(
             id,
             when {
@@ -797,6 +800,10 @@ object Extensions {
         )
         if (outcome == ExtensionUpdate.UPDATED) refresh()
     }
+
+    /** An update known to wait still waits when a later look at the store fails or brings nothing. */
+    private fun outcomeFor(id: String, asks: Boolean, found: ExtensionUpdate) =
+        if (!asks && found != ExtensionUpdate.UPDATED && id in needApproval()) ExtensionUpdate.NEEDS_APPROVAL else found
 
     private fun report(id: String, state: ExtensionUpdate?) =
         _updates.update { if (state == null) it - id else it + (id to state) }

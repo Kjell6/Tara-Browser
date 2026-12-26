@@ -108,6 +108,9 @@ list of scripts. A runner of the app's own would repeat that with less.
 - A popup cannot open the phone's file picker; the options page, a normal tab, can.
 - An update check the store does not answer looks like "Up to date" to the app; only
   being offline is told apart.
+- The engine writes its start-up list about 1.5 seconds after an extension is added. If
+  the app is killed before that, the extension is listed as on but does not run, and off
+  and on again helps only until the next start. It may vanish later; adding it again works.
 - Themes cannot be added; the store's button does nothing.
 - The store's word "works on Android" is about Firefox. The app promises nothing.
 

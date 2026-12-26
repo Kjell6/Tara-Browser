@@ -151,8 +151,9 @@ private fun UpdateCheck(updates: Map<String, ExtensionUpdate>) {
         checking || states.isEmpty() -> null
         ExtensionUpdate.FAILED in states -> R.string.extensions_update_failed
         ExtensionUpdate.UPDATED in states -> R.string.extension_update_updated
-        ExtensionUpdate.CURRENT in states -> R.string.extension_update_current
-        else -> null
+        // One that waits for a yes says so in its own row.
+        ExtensionUpdate.NEEDS_APPROVAL in states -> null
+        else -> R.string.extension_update_current
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         result?.let {
