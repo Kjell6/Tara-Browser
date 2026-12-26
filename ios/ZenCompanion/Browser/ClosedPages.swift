@@ -187,6 +187,12 @@ final class ClosedPagesStore {
         scheduleSave()
     }
 
+    /// Takes out every page closed at `since` or later.
+    func removeSince(_ since: Date) {
+        entries.removeAll { $0.closedAt >= since }
+        scheduleSave()
+    }
+
     func removeAll() {
         entries = []
         saveTask?.cancel()
