@@ -4563,6 +4563,8 @@ private fun PageStack(
     BackHandler(enabled = requests.isFullscreen && LocalSpacesDrawer.current?.isOpen != true) {
         requests.exitFullscreen()
     }
+    // Another page came forward, such as a link from another app.
+    LaunchedEffect(active.id) { requests.exitFullscreen() }
     // While that video plays, leaving the app may enter Picture in Picture.
     // Never for a private page while the lock is on: a PiP window is the
     // system's, above any cover, and would keep showing the video.
