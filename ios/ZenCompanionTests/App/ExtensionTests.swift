@@ -88,6 +88,30 @@ final class ExtensionTests: XCTestCase {
     }
 
     @available(iOS 18.4, *)
+    func testLocalCRXAndXPIStaySeparateFromTheStore() async throws {
+        let center = makeCenter()
+        let bytes = try Data(contentsOf: chromeExtension(version: "1"))
+        let (crx, storeID) = try signedPackage(bytes)
+        for (format, data) in [("crx", crx), ("xpi", bytes)] {
+            let url = directory.appendingPathComponent("example." + format)
+            try data.write(to: url)
+            let candidate = try await center.localCandidate(from: url)
+            XCTAssertTrue(ExtensionStore.isLocal(candidate.id))
+            XCTAssertNotEqual(candidate.id, storeID)
+            XCTAssertNil(candidate.mozillaGUID)
+            center.discard(candidate)
+            XCTAssertEqual(try Data(contentsOf: url), data)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: candidate.archive.path))
+        }
+        let damaged = directory.appendingPathComponent("broken.crx")
+        try crx.dropLast().write(to: damaged)
+        do {
+            _ = try await center.localCandidate(from: damaged)
+            XCTFail("Truncated CRX accepted")
+        } catch { XCTAssertEqual(error as? ExtensionInstallError, .invalidFile) }
+    }
+
+    @available(iOS 18.4, *)
     func testLocalBadFiles() async throws {
         let center = makeCenter()
         let valid = #"{"manifest_version":3,"name":"Probe","version":"1"}"#

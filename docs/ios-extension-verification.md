@@ -52,3 +52,9 @@ Chrome Bitwarden started with scripting and notification errors. Chrome Privacy 
 ## Release limits
 
 An update that needs more access waits for approval. A failed startup can restore the old package and its permissions. Extension-owned state modified by the replacement may survive that rollback. Private tabs do not receive the extension controller. Local userscripts remain available separately for scripts that do not need privileged userscript APIs.
+
+## Local imports, December 26
+
+On the iOS 27 iPhone simulator the Files picker offered ZIP, CRX and XPI files. Selecting SponsorBlock 6.1.7 (XPI) opened the access review. After confirmation it appeared as Local file alongside a separate Firefox Add-ons install. Reload from File showed the access review again for the same version. The original store entry remained separate.
+
+A temporary integration test also installed and started SponsorBlock 6.1.7 (XPI), Chrome uBlock Origin Lite 2026.1223.54 (CRX3) and Firefox uBO Lite 2026.1223.54 (ZIP) from local files. These checks cover installation and startup. The connection tests above used store installs. The physical iPhone test predated file import and did not identify specific packages.
