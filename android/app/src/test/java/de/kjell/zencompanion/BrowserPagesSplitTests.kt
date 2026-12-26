@@ -276,6 +276,42 @@ class BrowserPagesSplitTests {
     }
 
     @Test
+    fun openingTheSpacesLeavesEveryPageAwakeAndTheOneOnScreenThere() {
+        val dir = folder.newFolder()
+        val (pages, store) = browser(dir)
+        val behind = pages.open(a, title = "A")
+        val shown = pages.open(b, title = "B")
+        val generations = listOf(behind, shown).map { it.pageViewGeneration }
+
+        pages.spacesOpened()
+
+        assertSame(shown, pages.active)
+        assertEquals(listOf(behind, shown), pages.live.toList())
+        assertSame(behind, pages.session(behind.id))
+        assertEquals(generations, listOf(behind, shown).map { it.pageViewGeneration })
+        // Saved all the same: the app can end while the spaces are open.
+        assertTrue(store.pages.value.all { it.isKept })
+        assertEquals(2, browser(dir).second.pages.value.size)
+    }
+
+    @Test
+    fun aSpacesTabOnlyLookedAtGoesOnceAnotherIsOpenedFromTheSpaces() {
+        val (pages, store) = browser()
+        val own = pages.open(a)
+        val lookedAt = pages.open(b, openedFromSpace = true)
+        pages.spacesOpened()
+        assertSame("Still there to come back to", lookedAt, pages.active)
+
+        val next = pages.open(c, openedFromSpace = true)
+        pages.closePassing()
+
+        assertEquals(listOf(own.id, next.id), store.pages.value.map { it.id })
+        assertSame(next, pages.active)
+        assertEquals(listOf(own, next), pages.live.toList())
+        assertNull(pages.session(lookedAt.id))
+    }
+
+    @Test
     fun aSplitWithANewAddressGetsItsOwnLiveSession() {
         val (pages, store) = browser()
         val first = pages.open(a)

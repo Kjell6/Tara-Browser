@@ -446,6 +446,7 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
     fun openPage(url: String?, title: String?, openedFromSpace: Boolean, appOffer: AppOffer? = null) {
         pages.updateSpaces(spaces, currentSpace.id)
         pages.open(url, title, openedFromSpace, appOffer = appOffer)
+        if (drawer.isOpen) pages.closePassing()
         // A sheet would cover the page; close it like tapping a link does.
         showSettings = false
         drawer.showRequestedPage()
@@ -515,12 +516,12 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
         }
     }
 
-    // Showing the spaces leaves the browser, as going home did: the pages that
-    // stay are saved and put to sleep, the others go. A space's preview belongs
+    // The spaces only cover the browser: its pages are saved but go on as they
+    // are, or an upload would end and a form be lost. A space's preview belongs
     // to the spaces: with them gone, its card closes.
     LaunchedEffect(drawer.isOpen) {
         if (drawer.isOpen) {
-            if (pages.active != null) pages.leaveBrowser()
+            pages.spacesOpened()
         } else if (pages.peek != null && pages.peekOrigin !is PeekOrigin.Link) {
             peekCloseRequest += 1
         }
@@ -948,7 +949,10 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
                     if (peekFromSpace) {
                         // The card's tab becomes an open page: the drawer gets
                         // out of the way and the browser shows the page.
-                        if (pages.openPeekAsPage() != null) drawer.showRequestedPage()
+                        if (pages.openPeekAsPage() != null) {
+                            pages.closePassing()
+                            drawer.showRequestedPage()
+                        }
                     } else {
                         // A link opens in the page it was pressed on. If that
                         // page went while the card was up, the link becomes a

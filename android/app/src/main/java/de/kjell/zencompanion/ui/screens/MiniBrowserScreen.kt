@@ -2899,10 +2899,17 @@ private fun BrowserPageScreen(
     }
     // The receded backdrop is always a dark ground.
     val statusOnDark = pageRecedes || splitStatusPageIsDark
-    LaunchedEffect(systemBars, pageVisible, statusOnDark, chromeIsDark) {
+    LaunchedEffect(systemBars, pageVisible, statusOnDark, chromeIsDark, drawerOpen, ambient.isDark) {
         if (systemBars == null || !pageVisible) return@LaunchedEffect
-        systemBars.isAppearanceLightStatusBars = !statusOnDark
-        systemBars.isAppearanceLightNavigationBars = !chromeIsDark
+        // Over the spaces the bars sit on the app's own ground.
+        systemBars.isAppearanceLightStatusBars = !(if (drawerOpen) ambient.isDark else statusOnDark)
+        systemBars.isAppearanceLightNavigationBars = !(if (drawerOpen) ambient.isDark else chromeIsDark)
+    }
+    // The page stays awake behind the spaces, but the keyboard is not for it.
+    LaunchedEffect(drawerOpen) {
+        if (!drawerOpen) return@LaunchedEffect
+        focusManager.clearFocus()
+        hideAddressKeyboard()
     }
 
     // Asking for a language pack: one clear question before about 30 MB comes
@@ -2913,6 +2920,7 @@ private fun BrowserPageScreen(
     // covers this page too, and so does a fullscreen video, so the question
     // waits until it closes. A locked private page asks once it is open again.
     if (pageVisible &&
+        !drawerOpen &&
         session === pages.active &&
         state.readerArticle == null &&
         !requests.isFullscreen &&
@@ -6104,12 +6112,14 @@ private fun PrivateLockEvents(
     // Landed in the tab switcher: the private page locks. Not while it is
     // still on its way there, so a lock never cuts into that move.
     val overviewSettled = showOverview && !pageFloats
+    // The spaces over the page lock it as well.
+    val drawerOpen = LocalSpacesDrawer.current?.isOpen == true
     // On the way to the tab switcher: a prompt for the page goes.
     LaunchedEffect(showOverview) {
         if (showOverview) PrivateTabLock.cancelUnlockPrompt()
     }
-    LaunchedEffect(overviewSettled) {
-        if (overviewSettled) PrivateTabLock.lock()
+    LaunchedEffect(overviewSettled, drawerOpen) {
+        if (overviewSettled || drawerOpen) PrivateTabLock.lock()
     }
     // A split coming apart changes what is in front as well.
     val splits by pages.store.splits.collectAsState()
@@ -6124,7 +6134,7 @@ private fun PrivateLockEvents(
     // anew; a prompt that only took the app from the front does not.
     var asked by remember { mutableStateOf<String?>(null) }
     val askKey = if (
-        lock.isLocked(lockId) && !lock.manual && !showOverview && !pageFloats &&
+        lock.isLocked(lockId) && !lock.manual && !showOverview && !pageFloats && !drawerOpen &&
         lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
     ) {
         "$lockId-${lock.lockCount}"

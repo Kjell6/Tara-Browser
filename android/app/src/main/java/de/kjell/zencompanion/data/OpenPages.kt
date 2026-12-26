@@ -946,6 +946,25 @@ class OpenPagesStore(
         }
     }
 
+    /** What [endSession] would not carry on goes, but for the tab on screen. The others stay as they are. */
+    fun closePassing(leaving: (OpenPage) -> PageExit) {
+        val onScreen = activeTab?.pages?.map { it.id }.orEmpty().toSet()
+        val exits = _pages.value.filter { it.id !in onScreen }.associate { it.id to leaving(it) }
+        for (page in _pages.value) exits[page.id]?.let { promote(page, it) }
+        val gone = _pages.value.filter { it.id in exits && !it.isKept }
+        if (gone.isEmpty()) return
+        val goneIds = gone.map { it.id }.toSet()
+        change(splits = _splits.value.filter { it.firstId !in goneIds && it.secondId !in goneIds }) { pages ->
+            pages.filter { it.id !in goneIds }
+                .map { it.copy(openerId = it.openerId?.takeIf { opener -> opener !in goneIds }) }
+        }
+        gone.forEach {
+            recordDiscarded(it, exits.getValue(it.id))
+            removeFiles(it.id)
+            onPageRemoved(it.id)
+        }
+    }
+
     /**
      * Pages past the chosen lifetime close by themselves. The page on
      * screen is in use, so it is never one of them, nor is a tab kept open; a
