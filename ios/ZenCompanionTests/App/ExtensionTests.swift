@@ -624,22 +624,33 @@ final class ExtensionTests: XCTestCase {
         let archive = try file(zip([
             "manifest.json": """
             {"manifest_version":3,"name":"Storage","version":"1.0","permissions":["storage"],
-             "background":{"service_worker":"worker.js"}}
+             "options_ui":{"page":"storage.html"}}
             """,
-            "worker.js": "chrome.storage.local.set({marker: 'stored before removal'});"
+            "storage.html": #"<script src="write.js"></script>"#,
+            "write.js": """
+            browser.storage.local.set({marker: 'stored before removal'}).then(
+                () => { document.title = 'stored'; },
+                error => { document.title = "failed: " + String(error); }
+            );
+            """
         ]))
         try original.install(await original.candidate(for: darkReader, archive: archive))
         try await waitUntil { original.isReady(self.darkReader) }
+        // Querying dataRecords while WebKit creates the database can race
+        // the first write. Wait for storage.local.set to resolve first.
+        do {
+            let page = try XCTUnwrap(original.optionsPage(of: darkReader))
+            try await waitUntil {
+                page.webView.title == "stored" || page.webView.title?.hasPrefix("failed: ") == true
+            }
+            guard page.webView.title == "stored" else { return XCTFail(page.webView.title ?? "Write failed") }
+        }
         let types = WKWebExtensionController.allExtensionDataTypes
         func storedBytes(_ center: ExtensionCenter) async -> Int {
             let records = await center.controller.dataRecords(ofTypes: types)
             return Int(records.first { $0.uniqueIdentifier == darkReader }?.totalSizeInBytes ?? 0)
         }
-        var bytes = await storedBytes(original)
-        for _ in 0..<50 where bytes == 0 {
-            try await Task.sleep(for: .milliseconds(100))
-            bytes = await storedBytes(original)
-        }
+        let bytes = await storedBytes(original)
         XCTAssertGreaterThan(bytes, 0)
         try original.remove(darkReader)
         try await waitUntil { original.removing.isEmpty }
