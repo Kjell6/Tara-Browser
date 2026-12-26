@@ -527,7 +527,7 @@ struct SettingsSheet: View {
 
     // MARK: Browsing
 
-    /// Three rows, each opening its own page. No values on the right: the
+    /// One row per topic, each opening its own page. No values on the right: the
     /// choices are made on the page, not previewed here.
     private var browsingSection: some View {
         SettingsSection(title: "settings.browsing", scheme: scheme) {
@@ -575,6 +575,30 @@ struct SettingsSheet: View {
                     }
                 }
                 .buttonStyle(PressedButtonStyle())
+
+                SettingsHairline(scheme: scheme)
+                if #available(iOS 18.4, *) {
+                    NavigationLink {
+                        ExtensionsSettingsPage(scheme: scheme)
+                    } label: {
+                        SettingsRow(
+                            title: "Extensions", systemImage: "puzzlepiece.extension", scheme: scheme,
+                            subtitle: "Experimental"
+                        ) {
+                            SettingsChevron(scheme: scheme)
+                        }
+                    }
+                    .buttonStyle(PressedButtonStyle())
+                } else {
+                    NavigationLink {
+                        UserScriptsPage(scheme: scheme)
+                    } label: {
+                        SettingsRow(title: "Userscripts", systemImage: "chevron.left.forwardslash.chevron.right", scheme: scheme) {
+                            SettingsChevron(scheme: scheme)
+                        }
+                    }
+                    .buttonStyle(PressedButtonStyle())
+                }
             }
             .groupedCard(scheme)
         }
@@ -699,7 +723,7 @@ struct SettingsSheet: View {
 
 /// The shared frame of a Browser subpage: a scrolling column of cards on the
 /// grouped background, titled in the navigation bar.
-private struct SettingsSubpage<Content: View>: View {
+struct SettingsSubpage<Content: View>: View {
     let title: LocalizedStringKey
     let scheme: ColorScheme
     @ViewBuilder var content: Content
@@ -1506,7 +1530,7 @@ private struct LicensesSettingsPage: View {
 // MARK: - Row building blocks
 
 /// Uppercase label above a card.
-private struct SettingsSection<Content: View>: View {
+struct SettingsSection<Content: View>: View {
     let title: LocalizedStringKey
     let scheme: ColorScheme
     @ViewBuilder var content: Content
@@ -1524,7 +1548,7 @@ private struct SettingsSection<Content: View>: View {
     }
 }
 
-private struct SettingsHairline: View {
+struct SettingsHairline: View {
     let scheme: ColorScheme
 
     var body: some View {
@@ -1536,7 +1560,7 @@ private struct SettingsHairline: View {
 }
 
 /// The settings flavour of `ListRow`: the app's ink, a muted subtitle.
-private struct SettingsRow<Trailing: View>: View {
+struct SettingsRow<Trailing: View>: View {
     let title: LocalizedStringKey
     let systemImage: String
     let scheme: ColorScheme
@@ -1645,7 +1669,7 @@ private struct BookmarksSettingsPage: View {
     }
 }
 
-private struct SettingsToggleRow: View {
+struct SettingsToggleRow: View {
     let title: LocalizedStringKey
     let systemImage: String
     let scheme: ColorScheme
@@ -1664,7 +1688,7 @@ private struct SettingsToggleRow: View {
     }
 }
 
-private struct SettingsChevron: View {
+struct SettingsChevron: View {
     let scheme: ColorScheme
 
     var body: some View {

@@ -293,6 +293,13 @@ class BlockList(
         private fun splitOptions(text: String): List<String> =
             if (text.isEmpty()) emptyList() else text.split(',').map { it.trim() }.filter { it.isNotEmpty() }
 
+        /**
+         * The app's own exceptions, for sites a list breaks. Google's cookie
+         * question reports each answer to `play.google.com/log` and does not go
+         * on to the page the reader wanted when that fails.
+         */
+        private const val SITE_FIXES = "@@||play.google.com/log^\$domain=consent.google.com|consent.youtube.com"
+
         fun parse(text: String): BlockList {
             val anywhere = HashSet<String>()
             val thirdParty = HashSet<String>()
@@ -309,7 +316,7 @@ class BlockList(
             val allowedPages = HashSet<String>()
             var version: String? = null
 
-            text.lineSequence().forEach { raw ->
+            (text.lineSequence() + SITE_FIXES).forEach { raw ->
                 val line = raw.trim()
                 if (line.isEmpty() || line.startsWith("[")) return@forEach
                 if (line.startsWith("!")) {
