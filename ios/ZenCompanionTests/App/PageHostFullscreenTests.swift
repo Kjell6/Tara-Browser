@@ -49,6 +49,28 @@ final class PageHostFullscreenTests: XCTestCase {
         XCTAssertTrue(other.superview === host)
     }
 
+    func testThePageHearsOfItsOwnWidthAgainAfterwards() async throws {
+        let (host, webView) = try await fullscreenPage()
+        var widths: [CGFloat] = []
+        host.pageWidthDidChange = { widths.append($0) }
+
+        try await leaveFullscreen(webView)
+
+        XCTAssertEqual(widths, [402])
+    }
+
+    /// A private tab that locks closes its media, and must not leave WebKit's
+    /// fullscreen window over the lock's cover.
+    func testClosingAllMediaEndsFullscreen() async throws {
+        let (host, webView) = try await fullscreenPage()
+
+        webView.closeAllMediaPresentations(completionHandler: nil)
+
+        try await wait("fullscreen ends") { webView.fullscreenState == .notInFullscreen }
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertTrue(webView.superview === host)
+    }
+
     private func fullscreenPage() async throws -> (PageHostView, MiniBrowserWebView) {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
@@ -80,7 +102,8 @@ final class PageHostFullscreenTests: XCTestCase {
     }
 
     private func wait(_ what: String, until done: () -> Bool) async throws {
-        for _ in 0..<100 where !done() { try await Task.sleep(for: .milliseconds(100)) }
+        // Up to a minute: WebKit's processes start slowly on a busy Mac.
+        for _ in 0..<600 where !done() { try await Task.sleep(for: .milliseconds(100)) }
         guard done() else {
             XCTFail("Timed out before \(what)")
             throw CancellationError()

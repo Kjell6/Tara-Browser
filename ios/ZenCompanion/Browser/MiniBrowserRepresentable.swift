@@ -408,6 +408,9 @@ final class PageHostView: UIView {
         addSubview(view)
         // A page locked meanwhile keeps its site hidden here too.
         applyLock()
+        // A page that loaded elsewhere, in fullscreen above all, was zoomed
+        // for that width: the next layout reports this one again.
+        laidOutWidth = 0
         setNeedsLayout()
         layoutIfNeeded()
     }
