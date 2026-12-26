@@ -3,10 +3,12 @@ package de.kjell.zencompanion
 import de.kjell.zencompanion.data.SearchEssentialsStore
 import android.app.PictureInPictureParams
 import android.app.Activity
+import android.app.ActivityManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.util.Rational
 import androidx.activity.compose.BackHandler
 import androidx.fragment.app.FragmentActivity
@@ -48,7 +50,9 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.withResumed
+import androidx.lifecycle.lifecycleScope
 import de.kjell.zencompanion.review.PlayInAppReview
+import de.kjell.zencompanion.supporter.SupporterStore
 import de.kjell.zencompanion.sync.ZenSpaces
 import de.kjell.zencompanion.ui.AppViewModel
 import de.kjell.zencompanion.ui.browser.AppOffer
@@ -210,6 +214,9 @@ class MainActivity : FragmentActivity() {
         // A playback service the system refused to start in the background
         // gets its second chance now that the app is in front.
         BackgroundPlayback.appResumed()
+        // A pending tip approved while the app was in the background, or a
+        // tip found after launching offline, is picked up on coming back.
+        SupporterStore.shared(this).refreshOnResume(lifecycleScope)
     }
 
     /**
@@ -236,6 +243,30 @@ class MainActivity : FragmentActivity() {
     override fun onStop() {
         super.onStop()
         if (!isChangingConfigurations) PrivateTabLock.lock()
+        applyChosenIcon()
+    }
+
+    /**
+     * A new app icon goes to the launcher as the app is left. Android removes
+     * the task started through the old launcher entry within the next seconds;
+     * ending it here keeps that from hitting someone who comes right back.
+     * The open pages are saved and return with the next start.
+     */
+    private fun applyChosenIcon() {
+        if (isChangingConfigurations) return
+        if (isFinishing) {
+            SupporterStore.shared(this).applyChosenIcon()
+            return
+        }
+        // Not left for good: the screen went dark, sound plays on, or a file
+        // picker or the like is open on top. The next time will do.
+        if (!getSystemService(PowerManager::class.java).isInteractive) return
+        if (BackgroundPlayback.isPlayingAnything) return
+        val task = getSystemService(ActivityManager::class.java).appTasks
+            .firstOrNull { it.taskInfo?.topActivity?.className == MainActivity::class.java.name }
+            ?.taskInfo ?: return
+        if (!SupporterStore.shared(this).applyChosenIcon()) return
+        if (task.baseIntent.component?.className != MainActivity::class.java.name) finishAndRemoveTask()
     }
 
     override fun onUserLeaveHint() {

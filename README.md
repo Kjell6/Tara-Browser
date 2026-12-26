@@ -57,7 +57,7 @@
 
 ## Support
 
-Tara Browser is free, ad-free and made by one person. If you’d like to say thanks: a tip in the iOS app comes with new app icons, or use [GitHub Sponsors](https://github.com/sponsors/Kjell6) or [Buy Me a Coffee](https://buymeacoffee.com/kjell6).
+Tara Browser is free, ad-free and made by one person. If you’d like to say thanks: a tip in the app comes with new app icons, or use [GitHub Sponsors](https://github.com/sponsors/Kjell6) or [Buy Me a Coffee](https://buymeacoffee.com/kjell6).
 
 ## Community
 

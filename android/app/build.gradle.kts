@@ -160,6 +160,8 @@ dependencies {
     // The system's face / fingerprint / screen-lock prompt for locked private tabs.
     implementation("androidx.biometric:biometric:1.1.0")
     implementation("com.google.android.play:review-ktx:2.0.2")
+    // Tips that unlock the supporter app icons (one-time products).
+    implementation("com.android.billingclient:billing-ktx:9.2.1")
     implementation("com.caverock:androidsvg-aar:1.4")
     // Adds the cookie banner script before a page's own scripts run.
     implementation("androidx.webkit:webkit:1.18.0")

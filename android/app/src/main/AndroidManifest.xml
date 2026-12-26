@@ -91,11 +91,6 @@
             android:supportsPictureInPicture="true"
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.ZenCompanion">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-
             <!-- What makes the app offerable as a browser. -->
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -128,6 +123,127 @@
                     android:host="open" />
             </intent-filter>
         </activity>
+
+        <!-- The launcher entry: one alias per app icon, only one enabled at
+             a time (see supporter/AppIconSwitcher.kt). The classic icon is the
+             default; the supporter icons unlock with a tip. -->
+        <activity-alias
+            android:name=".LauncherDefault"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher_round"
+            android:label="@string/launcher_label"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherHalftone"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_halftone"
+            android:roundIcon="@mipmap/ic_launcher_halftone"
+            android:label="@string/launcher_label"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherPlain"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_plain"
+            android:roundIcon="@mipmap/ic_launcher_plain"
+            android:label="@string/launcher_label"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherASCII"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_ascii"
+            android:roundIcon="@mipmap/ic_launcher_ascii"
+            android:label="@string/launcher_label"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherEmbossed"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_embossed"
+            android:roundIcon="@mipmap/ic_launcher_embossed"
+            android:label="@string/launcher_label"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherSpray"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_spray"
+            android:roundIcon="@mipmap/ic_launcher_spray"
+            android:label="@string/launcher_label"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherFluted"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_fluted"
+            android:roundIcon="@mipmap/ic_launcher_fluted"
+            android:label="@string/launcher_label"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherGlow"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_glow"
+            android:roundIcon="@mipmap/ic_launcher_glow"
+            android:label="@string/launcher_label"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherPixel"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_pixel"
+            android:roundIcon="@mipmap/ic_launcher_pixel"
+            android:label="@string/launcher_label"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <!-- A website added to the Home Screen. Each start address is a document
              of its own: its own window and Recents entry beside the browser,
