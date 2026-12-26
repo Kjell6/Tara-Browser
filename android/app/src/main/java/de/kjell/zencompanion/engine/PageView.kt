@@ -3,6 +3,7 @@ package de.kjell.zencompanion.engine
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Rect
 import android.graphics.SurfaceTexture
 import android.os.Handler
@@ -14,6 +15,7 @@ import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import java.security.cert.X509Certificate
 import java.util.WeakHashMap
@@ -36,6 +38,7 @@ import org.mozilla.geckoview.WebRequestError
 import org.mozilla.geckoview.WebResponse
 import org.mozilla.geckoview.keyboardCovers
 import org.mozilla.geckoview.pageDispatcher
+import org.mozilla.geckoview.showFocusedField
 import org.mozilla.geckoview.setRunning
 import org.mozilla.geckoview.startWithCapital
 
@@ -140,6 +143,11 @@ open class PageView(
         requestLayout()
     }
 
+    /** The keyboard's height in the window, and how much of the page's foot is taken off for it. */
+    private var keyboard = 0
+    private var covered = 0
+    private val cover = Runnable { cover(coveredNow()) }
+
     private val listener = BundleEventListener { event, message, callback -> onEngineEvent(event, message, callback) }
     private var window: View? = null
 
@@ -159,6 +167,7 @@ open class PageView(
             place.copyInto(lastPlace)
             main.removeCallbacks(tellPlace)
             main.postDelayed(tellPlace, PLACE_MS)
+            if (keyboard > 0) keyboardMoved()
         }
         true
     }
@@ -775,6 +784,8 @@ open class PageView(
             pagesIn.getOrPut(root) { LinkedHashSet() } += this
             listenForKeyboard(root)
         }
+        // Brought to a window whose keyboard is up already.
+        ViewCompat.getRootWindowInsets(this)?.let { keyboardChanged(keyboardHeight(it)) }
         viewTreeObserver.addOnPreDrawListener(followPlace)
         // A new surface wakes a page by itself, a resting one too.
         if (resting) main.postDelayed({ if (resting) updateActive() }, SURFACE_MS)
@@ -783,6 +794,9 @@ open class PageView(
     override fun onDetachedFromWindow() {
         viewTreeObserver.removeOnPreDrawListener(followPlace)
         super.onDetachedFromWindow()
+        keyboard = 0
+        main.removeCallbacks(cover)
+        cover(0)
         val root = window ?: return
         window = null
         val left = pagesIn[root] ?: return
@@ -796,7 +810,49 @@ open class PageView(
     }
 
     private fun keyboardChanged(height: Int) {
-        if (page.isOpen) page.keyboardCovers(if (hasFocus()) height else 0)
+        keyboard = height
+        keyboardMoved()
+    }
+
+    /**
+     * The page gets shorter once the keys stand over its foot, or the strip it
+     * gives up would show while they rise. It is whole again as they set off.
+     */
+    private fun keyboardMoved() {
+        main.removeCallbacks(cover)
+        val next = coveredNow()
+        if (next < covered) cover(next) else if (next > covered) main.postDelayed(cover, KEYBOARD_MS)
+    }
+
+    /** Only the page the reader types in makes room: the address bar's keyboard covers it instead. */
+    private fun coveredNow(): Int {
+        val root = window ?: return 0
+        if (!hasFocus()) return 0
+        getLocationInWindow(place)
+        return coveredByKeyboard(
+            top = place[1],
+            height = height,
+            window = root.height,
+            keyboard = keyboard,
+            least = (LEAST_PAGE_DP * resources.displayMetrics.density).toInt(),
+        )
+    }
+
+    /**
+     * Takes [height] off the page's foot. The engine does not make room by
+     * itself: it has to be told how much of the change is the keyboard, so
+     * that the site keeps its layout and only what is seen of it shrinks.
+     */
+    private fun cover(height: Int) {
+        if (height == covered) return
+        val more = height > covered
+        covered = height
+        if (page.isOpen) {
+            page.keyboardCovers(height)
+            // Its own look for the field ends before slow keys have come up.
+            if (more) page.showFocusedField()
+        }
+        requestLayout()
     }
 
     /**
@@ -812,7 +868,10 @@ open class PageView(
     }
 
     override fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: Rect?) {
-        if (!moving) super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
+        if (moving) return
+        super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
+        // From one page to the other in a split the keyboard stays, and says nothing.
+        if (keyboard > 0) main.post { keyboardMoved() }
     }
 
     // Size
@@ -835,13 +894,15 @@ open class PageView(
         if (height > pageHeight) pageHeight = fullHeight
         main.removeCallbacks(settle)
         if (height != pageHeight) main.postDelayed(settle, SETTLE_MS)
+        if (changed && keyboard > 0) main.post { keyboardMoved() }
+        val shown = (pageHeight - covered).coerceAtLeast(1)
         for (i in 0 until childCount) {
             val child = getChildAt(i)
             child.measure(
                 MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
-                MeasureSpec.makeMeasureSpec(pageHeight, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(shown, MeasureSpec.EXACTLY),
             )
-            child.layout(0, 0, width, pageHeight)
+            child.layout(0, 0, width, shown)
         }
     }
 
@@ -854,6 +915,14 @@ open class PageView(
         // Between two sizes the page reaches further down than the view.
         val whole = height * texture.height / this.height.coerceAtLeast(1)
         return runCatching {
+            if (covered > 0 && whole in 1 until height) {
+                // Shorter for the keyboard: it keeps its shape, with its ground below.
+                val seen = texture.getBitmap(width, whole) ?: return null
+                return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
+                    it.eraseColor(ground)
+                    Canvas(it).drawBitmap(seen, 0f, 0f, null)
+                }
+            }
             val picture = texture.getBitmap(width, maxOf(whole, height)) ?: return null
             if (whole > height) Bitmap.createBitmap(picture, 0, 0, width, height) else picture
         }.getOrNull()
@@ -965,6 +1034,10 @@ open class PageView(
         private const val SETTLE_MS = 120L
         private const val LAST_STATE_MS = 600L
 
+        /** As long as the system's keyboard takes to come up. */
+        private const val KEYBOARD_MS = 300L
+        private const val LEAST_PAGE_DP = 48
+
         private object NoClient : PageClient
 
         private val pagesIn = WeakHashMap<View, LinkedHashSet<PageView>>()
@@ -975,11 +1048,12 @@ open class PageView(
          * none once that one leaves. Every page in the window hears it here.
          */
         private fun listenForKeyboard(root: View) = root.setOnApplyWindowInsetsListener { target, insets ->
-            val keyboard = WindowInsetsCompat.toWindowInsetsCompat(insets, target)
-                .getInsets(WindowInsetsCompat.Type.ime()).bottom
+            val keyboard = keyboardHeight(WindowInsetsCompat.toWindowInsetsCompat(insets, target))
             pagesIn[root]?.toList()?.forEach { it.keyboardChanged(keyboard) }
             target.onApplyWindowInsets(insets)
         }
+
+        private fun keyboardHeight(insets: WindowInsetsCompat) = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
 
         fun newSession(dataContext: String?, inPrivateMode: Boolean): GeckoSession = GeckoSession(
             GeckoSessionSettings.Builder()
@@ -1019,4 +1093,14 @@ internal object PageWork {
     }
 
     fun run(work: () -> Unit) = threads.execute(work)
+}
+
+/**
+ * How much of a page's foot lies behind the keyboard, all in the window's
+ * pixels. [least] of the page always stays: a split's lower page can lie
+ * behind the keys as a whole, and the engine draws nothing without a height.
+ */
+internal fun coveredByKeyboard(top: Int, height: Int, window: Int, keyboard: Int, least: Int): Int {
+    if (keyboard <= 0) return 0
+    return (top + height - (window - keyboard)).coerceIn(0, (height - least).coerceAtLeast(0))
 }

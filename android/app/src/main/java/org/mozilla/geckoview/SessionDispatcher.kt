@@ -51,8 +51,12 @@ private fun askedCapitals(input: SessionTextInput): String? = runCatching {
         .apply { isAccessible = true }.get(editable) as String
 }.getOrNull()
 
-/** How much of the page the keyboard covers, so a focused field stays in sight. */
+/** How much shorter than the page its view is while the keyboard is up. Changes nothing without that. */
 internal fun GeckoSession.keyboardCovers(height: Int) = onKeyboardHeight(height)
+
+/** Scrolls to the field being typed in, once the view has its next size. */
+internal fun GeckoSession.showFocusedField() =
+    eventDispatcher.dispatch("GeckoView:ZoomToInput", GeckoBundle().apply { putBoolean("force", true) })
 
 /** The name the engine knows a session's own jar by. */
 internal fun engineContextId(contextId: String?): String? =
