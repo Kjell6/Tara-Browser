@@ -840,7 +840,10 @@ export const TaraEngine = {
         async () => {};
       Services.obs.addObserver(adopt, "geckoview-window-created");
       for (const window of Services.wm.getEnumerator("navigator:geckoview")) {
-        adopt(window);
+        // One that is still being set up says so itself in a moment, above.
+        if (dispatcherOf(window)) {
+          adopt(window);
+        }
       }
       Services.obs.addObserver(onRequest, "http-on-modify-request");
       Services.obs.addObserver(onStop, "http-on-stop-request");
