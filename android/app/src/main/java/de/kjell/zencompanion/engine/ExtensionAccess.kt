@@ -126,9 +126,12 @@ enum class ExtensionFailure(@StringRes val text: Int) {
     OTHER(R.string.extension_error_other);
 
     companion object {
-        /** Null when the reader said no: that is an answer, not a failure. */
+        /**
+         * Null when the reader said no: that is an answer, not a failure. Neither is
+         * one the extension puts off: it comes a moment later, or with the next start.
+         */
         fun of(code: Int): ExtensionFailure? = when (code) {
-            ErrorCodes.ERROR_USER_CANCELED -> null
+            ErrorCodes.ERROR_USER_CANCELED, ErrorCodes.ERROR_POSTPONED -> null
             ErrorCodes.ERROR_NETWORK_FAILURE -> OFFLINE
             ErrorCodes.ERROR_INCORRECT_HASH,
             ErrorCodes.ERROR_CORRUPT_FILE,

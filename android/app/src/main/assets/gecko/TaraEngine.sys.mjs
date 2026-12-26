@@ -935,11 +935,20 @@ function allowOwnExtensions() {
     }
     return isUsableAddon.call(this, addon);
   };
-  // An extension may put its own update off. Not one the reader has just asked for.
-  const { hasUpgradeListener } = lazy.AddonManagerPrivate;
-  lazy.AddonManagerPrivate.hasUpgradeListener = function (id) {
-    return id !== chosenId && hasUpgradeListener.call(this, id);
-  };
+  // An extension may put its own update off, until the next start. Not one the
+  // reader has just asked for.
+  lazy.AddonManager.addInstallListener({
+    onInstallPostponed(install) {
+      if (install.addon?.id === chosenId && install.sourceURI?.schemeIs("file")) {
+        lazy.setTimeout(() => {
+          // The extension may have let it go on itself.
+          if (install.state === lazy.AddonManager.STATE_POSTPONED) {
+            install.continuePostponedInstall();
+          }
+        }, 0);
+      }
+    },
+  });
   restoreOwnExtensions().catch(e => console.error("Tara:", e));
 }
 
@@ -1035,7 +1044,13 @@ export const TaraEngine = {
         }
         return gone;
       };
-      allowOwnExtensions();
+      // It changes the engine's own parts. If they are different one day, only
+      // unsigned files stop working, not the browser.
+      try {
+        allowOwnExtensions();
+      } catch (e) {
+        console.error("Tara: own extensions", e);
+      }
       lazy.AddonManager.addAddonListener({
         onInstalled: onExtensionChanged,
         onEnabled: onExtensionChanged,

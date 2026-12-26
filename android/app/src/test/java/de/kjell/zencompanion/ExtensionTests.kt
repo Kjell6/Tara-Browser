@@ -82,6 +82,7 @@ class ExtensionTests {
     @Test
     fun `a no from the reader is no failure`() {
         assertNull(ExtensionFailure.of(ErrorCodes.ERROR_USER_CANCELED))
+        assertNull(ExtensionFailure.of(ErrorCodes.ERROR_POSTPONED))
         assertEquals(ExtensionFailure.OFFLINE, ExtensionFailure.of(ErrorCodes.ERROR_NETWORK_FAILURE))
         assertEquals(ExtensionFailure.UNSIGNED, ExtensionFailure.of(ErrorCodes.ERROR_SIGNEDSTATE_REQUIRED))
         assertEquals(ExtensionFailure.BLOCKED, ExtensionFailure.of(ErrorCodes.ERROR_BLOCKLISTED))
