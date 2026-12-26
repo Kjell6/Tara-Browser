@@ -94,7 +94,11 @@ internal fun SettingsExtensionsBody(onOpen: (Extension) -> Unit) {
     if (installed != null) {
         Section(
             stringResource(R.string.extensions_installed_section),
-            action = { if (all.isNotEmpty()) UpdateCheck(updates) },
+            action = {
+                // One from a file never changes by itself: there is nothing to look up.
+                val fromStore = all.filter { !it.isLocal }.map { it.id }.toSet()
+                if (fromStore.isNotEmpty()) UpdateCheck(updates.filterKeys { it in fromStore })
+            },
         ) {
             if (all.isEmpty()) ZenListItem(headline = stringResource(R.string.extensions_empty))
             all.forEach { extension ->
@@ -230,7 +234,7 @@ internal fun SettingsExtensionBody(id: String, onGone: () -> Unit) {
             )
             if (extension.isLocal) {
                 Text(
-                    stringResource(R.string.extension_local),
+                    stringResource(if (extension.isUnsigned) R.string.extension_local_unsigned else R.string.extension_local),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -253,9 +257,15 @@ internal fun SettingsExtensionBody(id: String, onGone: () -> Unit) {
         extension.storeUrl?.let { address ->
             OutsideRow(R.string.extension_store_page, Icons.Outlined.Storefront) { Extensions.tabs?.openPage(address) }
         }
-        UpdateRow(extension, updates[id], free)
         if (extension.isLocal) {
-            FileRow(R.string.extension_reload_file, subtitle = null, enabled = free, rememberExtensionFile(extension))
+            FileRow(
+                R.string.extension_reload_file,
+                subtitle = R.string.extension_update_updated.takeIf { updates[id] == ExtensionUpdate.UPDATED },
+                enabled = free,
+                rememberExtensionFile(extension),
+            )
+        } else {
+            UpdateRow(extension, updates[id], free)
         }
     }
 

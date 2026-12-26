@@ -10,6 +10,7 @@ import androidx.annotation.StringRes
 import androidx.core.content.edit
 import de.kjell.zencompanion.R
 import de.kjell.zencompanion.ui.screens.hasValidatedNetwork
+import java.io.File
 import java.lang.ref.WeakReference
 import java.util.Collections
 import java.util.WeakHashMap
@@ -30,6 +31,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import org.mozilla.gecko.EventDispatcher
@@ -40,6 +42,7 @@ import org.mozilla.geckoview.GeckoRuntime
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.WebExtension
 import org.mozilla.geckoview.WebExtension.DisabledFlags
+import org.mozilla.geckoview.WebExtension.SignedStateFlags
 import org.mozilla.geckoview.WebExtensionController
 
 /** An extension the reader added, as it is right now. */
@@ -63,6 +66,9 @@ class Extension(
 
     /** The reader loaded this version from a file of their own. */
     val isLocal: Boolean = isLocal(data.downloadUrl)
+
+    /** Mozilla's signature is missing: the reader's own word was enough. */
+    val isUnsigned: Boolean = isUnsigned(data.signedState)
 
     /** Mozilla blocked it, or this browser cannot run it: there is nothing to switch on. */
     val canTurnOn: Boolean = canTurnOn(data.disabledFlags)
@@ -90,6 +96,8 @@ class Extension(
         internal fun isRunning(baseUrl: String?): Boolean = !baseUrl.isNullOrEmpty()
 
         internal fun isLocal(source: String?): Boolean = source?.startsWith("file:", ignoreCase = true) == true
+
+        internal fun isUnsigned(state: Int): Boolean = state <= SignedStateFlags.MISSING
 
         @StringRes
         internal fun offReason(flags: Int, enabled: Boolean = false, running: Boolean = false): Int? = when {
@@ -121,6 +129,8 @@ class ExtensionQuestion internal constructor(
     val restartsPrivateTabs: Boolean,
     /** It comes from a file of the reader's own, not from the store. */
     val isLocal: Boolean,
+    /** And Mozilla has not signed it. */
+    val isUnsigned: Boolean,
     /** The version it takes the place of, for [Kind.RELOAD]. */
     val replaces: String?,
     private val done: (Boolean) -> Unit,
@@ -520,7 +530,7 @@ object Extensions {
 
     /**
      * Adds the extension in a file the reader chose, by the same way as one from
-     * the store: the engine checks Mozilla's signature, then the reader is asked.
+     * the store, but it needs no signature by Mozilla: the question says so.
      * With [replaces], an id, it has to be that very extension again.
      */
     fun loadFile(file: Uri, replaces: String? = null) {
@@ -533,11 +543,14 @@ object Extensions {
         ChosenFiles.open(context, listOf(file)) { opened ->
             scope.launch {
                 try {
-                    val copy = opened.singleOrNull()
+                    val copy = opened.singleOrNull()?.path
+                        ?.let { withContext(Dispatchers.IO) { ExtensionFile.prepare(File(it), ChosenFiles.place(context)) } }
+                        ?.let(Uri::fromFile)
                     if (copy == null) {
                         _news.value = ExtensionNews.Failed(null, ExtensionFailure.BROKEN)
                         return@launch
                     }
+                    Engine.chosenExtension(context, copy.path)
                     chosenFile = ChosenExtension(copy.path, replaces)
                     val known = _installed.value.orEmpty().map { it.id }
                     val added = controller.install(
@@ -556,6 +569,7 @@ object Extensions {
                     }
                 } finally {
                     chosenFile = null
+                    orNull { Engine.chosenExtension(context, null) }
                     _loadingFile.value = false
                     if (replaces != null) _busy.update { it - replaces }
                 }
@@ -675,6 +689,7 @@ object Extensions {
                         restartsPrivateTabs = kind == ExtensionQuestion.Kind.ADD &&
                             apart != true && tabs?.hasPrivatePages() == true,
                         isLocal = isLocal,
+                        isUnsigned = isLocal && Extension.isUnsigned(extension.metaData.signedState),
                         replaces = replaces,
                         done = done,
                     ),
@@ -817,12 +832,15 @@ object Extensions {
 
     // Updates
 
-    /** Once a day at most, for the ones that are on. */
+    /**
+     * Once a day at most, for the ones that are on. One from a file stays what
+     * the reader chose: a version from elsewhere never takes its place.
+     */
     fun updateIfDue() {
         val prefs = prefs() ?: return
         // An update starts the extension anew, and its open pages with it: a
         // script being written there must not go because a day has passed.
-        val on = _installed.value.orEmpty().filter { it.isOn && !isInUse(it) }
+        val on = _installed.value.orEmpty().filter { it.isOn && !it.isLocal && !isInUse(it) }
         if (on.isEmpty() || !isOnline()) return
         val now = System.currentTimeMillis()
         // A clock set back must not stop updates for good.
@@ -839,7 +857,7 @@ object Extensions {
 
     private fun isOnline() = hasValidatedNetwork(app?.getSystemService(ConnectivityManager::class.java))
 
-    /** The reader wants to know now: every one is looked up, and what needs more access is only marked. */
+    /** The reader wants to know now: every one from the store is looked up, and what needs more access is only marked. */
     fun checkForUpdates() {
         scope.launch { _installed.value.orEmpty().forEach { update(it, asks = false, quiet = false) } }
     }
@@ -852,6 +870,7 @@ object Extensions {
     private suspend fun update(extension: Extension, asks: Boolean, quiet: Boolean) {
         val controller = controller ?: return
         val id = extension.id
+        if (extension.isLocal) return
         if (_updates.value[id] == ExtensionUpdate.CHECKING) return
         val before = _updates.value[id]
         // The engine takes a store it cannot reach for one without news.

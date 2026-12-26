@@ -12,13 +12,13 @@ and Gecko does not install Chrome's.
 
 ## Rules
 
-- **Signed by Mozilla.** The engine takes only such files. Of all websites only the
-  store can add one (`ExtensionStore.isFrom`); the other way is a file the reader
-  chooses, see below.
+- **From the store: signed by Mozilla.** The engine takes only such files from there,
+  as an update too. Of all websites only the store can add one (`ExtensionStore.isFrom`).
+- **From a file: whatever the reader chooses**, signed or not, for good. See below.
 - **Asked first.** Adding, more access in an update, and access asked for later each
   need a yes. No screen to ask on, or a sheet swiped away, is a no.
 - **Updates never widen access on their own.** Once a day an extension that is on is
-  looked up. One that wants more is refused and marked until the reader reviews it;
+  looked up, unless it came from a file. One that wants more is refused and marked until the reader reviews it;
   the old version keeps running. The engine replaces a version only once the new one
   is complete, so an update that breaks off changes nothing. There is no switch for
   this; the small button beside "Installed" in Settings checks at once.
@@ -86,22 +86,42 @@ an extension. Private tabs are, once:
 
 ## From a file
 
-"Load from File" takes an `.xpi` file signed by Mozilla through the engine's normal
-installation: same signature check, same question, same rules for private tabs. The
-question names the source ("Local file") and the version. The words are those of iOS.
+"Load from File" takes an `.xpi` or `.zip` file through the engine's normal installation:
+same question, same rules for private tabs. The question names the source ("Local file")
+and the version. The words are those of iOS.
 
-- Mozilla signs files outside its store after an automatic check only. The question
-  says so.
+- **No signature needed.** Without one the question says that nobody has checked the
+  file. It is a notice, not a barrier. For a signed one it says that Mozilla may not have
+  checked it: files outside its store are signed automatically.
+- **It stays.** After a restart, a day, or a new version of the engine it still runs.
+- **Nothing replaces it by itself.** It is left out of the daily look for updates, also
+  when the store has a newer one. New versions come with "Reload from File", or when the
+  reader adds the extension from the store.
 - A file of an extension that is already there replaces it, older versions too, and
   keeps what it saved. The question is then "Reload …?" with both versions.
 - "Reload from File" on a loaded extension's page takes that same extension only.
-- The engine looks for updates of these as well: in the store, or at the address the
-  file names. After such an update it no longer counts as a local file.
-- Not signed, damaged, a theme, a Chrome extension: nothing is added, and a message
-  says why. An unsigned file without an id of its own reads as "damaged, or not signed":
-  the engine does not tell these apart.
-- Unsigned files would run in this build of the engine only with its signature check
-  off (`xpinstall.signatures.required`), for every extension. That is not done.
+- `ExtensionFile` gives an unsigned file without an id one made from its name: the same
+  name is the same extension. It also takes files packed inside one folder.
+- Damaged, a theme, made for Chrome only: nothing is added, and a message says why. So is
+  what Mozilla has blocked by its id.
+
+### How the signature check stays on for the store
+
+The engine's own switch (`xpinstall.signatures.required`) knows only all or nothing. It
+stays on. `TaraEngine.allowOwnExtensions` makes two exceptions:
+
+- while a chosen file is being installed, that one path needs no signature,
+- an installed extension that came from a file (`sourceURI` is `file:`) counts as signed.
+  The engine writes that down itself, so it lasts.
+
+A store file or an update that lacks Mozilla's signature or was changed is still refused.
+A new version of the engine looks at all extensions before `TaraEngine` is there and turns
+these off; `restoreOwnExtensions` turns them on again right after. If the engine loses its
+list of extensions (a damaged `extensions.json`), unsigned ones have to be loaded again.
+
+This rests on the engine's internals (`AddonInternal.isCorrectlySigned`,
+`XPIDatabase.isUsableAddon`). If they change, unsigned files are refused again; the store's
+protection does not depend on it. Check it with every new version of the engine.
 
 ## On means running
 

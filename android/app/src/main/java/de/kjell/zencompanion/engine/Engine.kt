@@ -448,6 +448,11 @@ object Engine {
         ask(context, "Tara:TurnExtension", message)
     }
 
+    /** The extension file the reader chose needs no signature by Mozilla, until this is told null. */
+    suspend fun chosenExtension(context: Context, path: String?) {
+        ask(context, "Tara:ChosenExtension", GeckoBundle().apply { putString("path", path) })
+    }
+
     /** What [jars] hold on the phone goes; what they hold in private mode, in memory, stays. */
     suspend fun clearOutsidePrivateMode(context: Context, jars: Set<String>) {
         val message = GeckoBundle().apply {

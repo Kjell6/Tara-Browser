@@ -305,7 +305,9 @@ private fun ExtensionQuestionSheet(question: ExtensionQuestion) {
                 }
                 if (question.isLocal) {
                     Text(
-                        text = stringResource(R.string.extension_local_trust),
+                        text = stringResource(
+                            if (question.isUnsigned) R.string.extension_local_unsigned_trust else R.string.extension_local_trust,
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.padding(horizontal = 8.dp),

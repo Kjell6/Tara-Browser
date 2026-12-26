@@ -894,6 +894,64 @@ async function turnExtension({ id, on }) {
   await keepExtensions();
 }
 
+/** The file the reader chose, for as long as the engine installs it, and the extension in it. */
+let chosenFile = null;
+let chosenId = null;
+
+/** Installed from a file the reader chose. The engine keeps where one came from. */
+function isOwn(addon) {
+  return (
+    addon.type === "extension" &&
+    addon.location?.name === "app-profile" &&
+    !!addon.sourceURI?.startsWith("file:")
+  );
+}
+
+/**
+ * The engine goes on asking for Mozilla's signature. Only what the reader
+ * chose as a file does without one: while it is installed, and from then on.
+ * Whatever comes from the store or as an update still needs it.
+ */
+function allowOwnExtensions() {
+  const { AddonInternal, XPIDatabase } = lazy.XPIExports;
+  const { get } = Object.getOwnPropertyDescriptor(AddonInternal.prototype, "isCorrectlySigned");
+  Object.defineProperty(AddonInternal.prototype, "isCorrectlySigned", {
+    configurable: true,
+    get() {
+      return get.call(this) || isOwn(this);
+    },
+  });
+  // The engine asks this about every file it has just read, right before it
+  // looks at the signature.
+  const { isUsableAddon } = XPIDatabase;
+  XPIDatabase.isUsableAddon = function (addon) {
+    if (chosenFile && !addon.inDatabase && addon._sourceBundle?.path === chosenFile) {
+      chosenId = addon.id;
+      if (addon.signedState <= lazy.AddonManager.SIGNEDSTATE_MISSING) {
+        addon.signedState = lazy.AddonManager.SIGNEDSTATE_NOT_REQUIRED;
+        // Mozilla's word in the file counts only with Mozilla's signature.
+        addon.recommendationState = null;
+      }
+    }
+    return isUsableAddon.call(this, addon);
+  };
+  // An extension may put its own update off. Not one the reader has just asked for.
+  const { hasUpgradeListener } = lazy.AddonManagerPrivate;
+  lazy.AddonManagerPrivate.hasUpgradeListener = function (id) {
+    return id !== chosenId && hasUpgradeListener.call(this, id);
+  };
+  restoreOwnExtensions().catch(e => console.error("Tara:", e));
+}
+
+/** A new version of the engine looks at all extensions before this file is there, and turns these off. */
+async function restoreOwnExtensions() {
+  await lazy.AddonManager.readyPromise;
+  const { XPIDatabase } = lazy.XPIExports;
+  for (const addon of await XPIDatabase.getAddonList(a => a.appDisabled && isOwn(a))) {
+    await XPIDatabase.updateAddonDisabledState(addon);
+  }
+}
+
 const onExtensionChanged = addon => {
   if (addon.type === "extension" && !addon.isBuiltin) {
     keepExtensions().catch(e => console.error("Tara:", addon.id, e));
@@ -902,6 +960,10 @@ const onExtensionChanged = addon => {
 
 const COMMANDS = {
   "Tara:TurnExtension": turnExtension,
+  "Tara:ChosenExtension"({ path }) {
+    chosenFile = path || null;
+    chosenId = null;
+  },
   "Tara:TranslationMissing": async pair => String(await translationMissing(pair)),
   /** Loading a pair's models once leaves their files on the phone. */
   async "Tara:TranslationDownload"({ source, target }) {
@@ -973,6 +1035,7 @@ export const TaraEngine = {
         }
         return gone;
       };
+      allowOwnExtensions();
       lazy.AddonManager.addAddonListener({
         onInstalled: onExtensionChanged,
         onEnabled: onExtensionChanged,

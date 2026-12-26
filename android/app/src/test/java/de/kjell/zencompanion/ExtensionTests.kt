@@ -23,6 +23,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.mozilla.geckoview.WebExtension.DisabledFlags
 import org.mozilla.geckoview.WebExtension.InstallException.ErrorCodes
+import org.mozilla.geckoview.WebExtension.SignedStateFlags
 
 class ExtensionTests {
     @Test
@@ -144,6 +145,12 @@ class ExtensionTests {
         for (address in listOf(null, "", "https://example.com/a.xpi", "file://host/a.xpi", "not an address")) {
             assertNull("$address", localPath(address))
         }
+    }
+
+    @Test
+    fun `only Mozilla's signature counts as signed`() {
+        for (state in listOf(-2, SignedStateFlags.UNKNOWN, SignedStateFlags.MISSING)) assertTrue(Extension.isUnsigned(state))
+        for (state in listOf(SignedStateFlags.PRELIMINARY, SignedStateFlags.SIGNED)) assertFalse(Extension.isUnsigned(state))
     }
 
     @Test
