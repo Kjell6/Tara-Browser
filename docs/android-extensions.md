@@ -117,7 +117,8 @@ stays on. `TaraEngine.allowOwnExtensions` makes two exceptions:
 A store file or an update that lacks Mozilla's signature or was changed is still refused.
 A new version of the engine looks at all extensions before `TaraEngine` is there and turns
 these off; `restoreOwnExtensions` turns them on again right after. If the engine loses its
-list of extensions (a damaged `extensions.json`), unsigned ones have to be loaded again.
+list of extensions (a damaged `extensions.json`) or finds a file in it changed, unsigned
+ones have to be loaded again.
 
 This rests on the engine's internals (`AddonInternal.isCorrectlySigned`,
 `XPIDatabase.isUsableAddon`). If they change, unsigned files are refused again; the store's

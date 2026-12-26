@@ -31,6 +31,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
@@ -280,6 +282,9 @@ object Extensions {
     /** That file, and the extension it has to be, if it is to replace one. */
     private var chosenFile: ChosenExtension? = null
 
+    /** One at a time: an update must not end after the file that took its place. */
+    private val installing = Mutex()
+
     private class ChosenExtension(val path: String?, val replaces: String?)
 
     var tabs: ExtensionTabs? = null
@@ -440,6 +445,14 @@ object Extensions {
         }.also { listing = it }
     }
 
+    /** Until the list is up to date: another change may have started it anew. */
+    private suspend fun listed() {
+        do {
+            val current = listing
+            current?.join()
+        } while (listing !== current)
+    }
+
     /**
      * What private tabs kept on the phone before the first extension came. The
      * reader was told it is lost, and it would be back from the next start on.
@@ -539,7 +552,10 @@ object Extensions {
         if (_loadingFile.value || replaces != null && replaces in _busy.value) return
         _loadingFile.value = true
         // Not removed or switched meanwhile: the file would bring it back.
-        if (replaces != null) _busy.update { it + replaces }
+        if (replaces != null) {
+            _busy.update { it + replaces }
+            report(replaces, null)
+        }
         ChosenFiles.open(context, listOf(file)) { opened ->
             scope.launch {
                 try {
@@ -552,11 +568,28 @@ object Extensions {
                     }
                     Engine.chosenExtension(context, copy.path)
                     chosenFile = ChosenExtension(copy.path, replaces)
-                    val known = _installed.value.orEmpty().map { it.id }
-                    val added = controller.install(
-                        copy.toString(),
-                        WebExtensionController.INSTALLATION_METHOD_FROM_FILE,
-                    ).await()
+                    var known = emptyList<String>()
+                    // An update that hangs must not hold the file up for good.
+                    val isFree = withTimeoutOrNull(UPDATE_TIMEOUT_MS) {
+                        while (!installing.tryLock()) delay(100)
+                        true
+                    }
+                    if (isFree == null) {
+                        _news.value = ExtensionNews.Failed(null, ExtensionFailure.TIMEOUT)
+                        return@launch
+                    }
+                    val added = try {
+                        known = _installed.value.orEmpty().map { it.id }
+                        controller.install(
+                            copy.toString(),
+                            WebExtensionController.INSTALLATION_METHOD_FROM_FILE,
+                        ).await().also {
+                            refresh()
+                            listed()
+                        }
+                    } finally {
+                        installing.unlock()
+                    }
                     // A new one has its own news; this one has its row to say so.
                     if (added != null && added.id in known) report(added.id, ExtensionUpdate.UPDATED)
                 } catch (e: CancellationException) {
@@ -594,6 +627,11 @@ object Extensions {
             val chosen = chosenFile?.takeIf { it.path != null && it.path == localPath(extension.location) }
             if (chosen == null && !ExtensionStore.isFrom(extension.location)) {
                 refuse(ExtensionFailure.NOT_FROM_STORE)
+                return answer
+            }
+            // It would take the place of the app's own part of the engine.
+            if (extension.id == Engine.EXTENSION_ID) {
+                refuse(ExtensionFailure.BROKEN)
                 return answer
             }
             if (chosen?.replaces != null && chosen.replaces != extension.id) {
@@ -709,10 +747,7 @@ object Extensions {
             if (!isNew) return
             scope.launch {
                 // Its settings are one tap away from the news, so the list has to know it by then.
-                do {
-                    val current = listing
-                    current?.join()
-                } while (listing !== current)
+                listed()
                 _news.value = ExtensionNews.Added(extension.id, extension.metaData.name ?: extension.id)
             }
         }
@@ -880,19 +915,28 @@ object Extensions {
         }
         report(id, ExtensionUpdate.CHECKING)
         if (asks) asking += id
-        val found = try {
-            val result = controller.update(extension.engine)
-            // The reader may take their time over the question, the network may not.
-            val updated = if (asks) result.await() else withTimeout(UPDATE_TIMEOUT_MS) { result.await() }
-            if (updated != null) ExtensionUpdate.UPDATED else ExtensionUpdate.CURRENT
-        } catch (_: TimeoutCancellationException) {
-            ExtensionUpdate.FAILED
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            if (id in needApproval()) ExtensionUpdate.NEEDS_APPROVAL else ExtensionUpdate.FAILED
-        } finally {
-            asking -= id
+        val found = installing.withLock {
+            // Meanwhile removed, or replaced by a file of the reader's own.
+            val current = _installed.value.orEmpty().firstOrNull { it.id == id }
+            if (current == null || current.isLocal) {
+                asking -= id
+                report(id, null)
+                return
+            }
+            try {
+                val result = controller.update(current.engine)
+                // The reader may take their time over the question, the network may not.
+                val updated = if (asks) result.await() else withTimeout(UPDATE_TIMEOUT_MS) { result.await() }
+                if (updated != null) ExtensionUpdate.UPDATED else ExtensionUpdate.CURRENT
+            } catch (_: TimeoutCancellationException) {
+                ExtensionUpdate.FAILED
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (id in needApproval()) ExtensionUpdate.NEEDS_APPROVAL else ExtensionUpdate.FAILED
+            } finally {
+                asking -= id
+            }
         }
         // Looked at in person and no longer there: the maker took it back.
         if (asks && found == ExtensionUpdate.CURRENT) needsApproval(id, false)

@@ -60,7 +60,7 @@ object Engine {
     private const val CLEARING_WRITTEN_MS = 2_000L
     private const val CLEARING_TRIES = 3
     private const val EXTENSION = "resource://android/assets/gecko/"
-    private const val EXTENSION_ID = "engine@tara-browser"
+    internal const val EXTENSION_ID = "engine@tara-browser"
 
     /** How long the first page waits for old cookies and an unfinished clearing, and the reader for a word. */
     private const val READY_TIMEOUT_MS = 30_000L

@@ -59,6 +59,25 @@ class ExtensionFileTests {
     }
 
     @Test
+    fun `a language is found however it is written`() {
+        val file = prepared(
+            "manifest.json" to """{"name":"My __MSG_name__","default_locale":"en_US"}""",
+            "_locales/en-us/messages.json" to """{"name":{"message":"Test $1"}}""",
+        )
+        assertEquals(idOf(prepared("manifest.json" to """{"name":"My Test $1"}""")), idOf(file))
+    }
+
+    @Test
+    fun `an id the engine would not read moves to where it does`() {
+        val file = prepared("manifest.json" to """{"manifest_version":3,"name":"Mine","applications":{"gecko":{"id":"me@example.com"}}}""")
+        assertEquals("me@example.com", idOf(file))
+        val other = prepared(
+            "manifest.json" to """{"name":"Mine","browser_specific_settings":{"gecko_android":{}},"applications":{"gecko":{"strict_min_version":"120.0"}}}""",
+        )
+        assertEquals("120.0", settings(other).getString("strict_min_version"))
+    }
+
+    @Test
     fun `one with an id stays as it is, in either place`() {
         for (key in listOf("browser_specific_settings", "applications")) {
             val file = packed("manifest.json" to """{"name":"Mine","$key":{"gecko":{"id":"me@example.com"}}}""")
@@ -89,9 +108,18 @@ class ExtensionFileTests {
             "mine/manifest.json" to """{"name":"Mine","applications":{"gecko":{"id":"me@example.com"}}}""",
             "mine/js/c.js" to "one",
             "__MACOSX/mine/._c.js" to "x",
+            ".DS_Store" to "x",
         )
         assertEquals("one", read(file, "js/c.js"))
         ZipFile(file).use { zip -> assertEquals(setOf("manifest.json", "js/c.js"), zip.entries().asSequence().map { it.name }.toSet()) }
+    }
+
+    @Test
+    fun `a signed one in a folder comes out unchanged`() {
+        val manifest = """{ "name" : "Signed" }"""
+        val file = prepared("a/manifest.json" to manifest, "a/META-INF/mozilla.rsa" to "x")
+        assertEquals(manifest, read(file, "manifest.json"))
+        assertEquals("x", read(file, "META-INF/mozilla.rsa"))
     }
 
     @Test
