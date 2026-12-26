@@ -93,6 +93,8 @@ struct BrowserDialog: Identifiable {
 /// until it is back on screen.
 struct BrowserDialogPresenter: ViewModifier {
     let model: MiniBrowserModel
+    /// The spaces cover the page: its questions wait until they are gone.
+    var held = false
 
     /// The dialog on screen. Kept apart from the model's list: SwiftUI ignores
     /// a new alert while the last one is still animating out, and a page's
@@ -119,7 +121,7 @@ struct BrowserDialogPresenter: ViewModifier {
             } message: { current in
                 message(for: current)
             }
-            .task(id: model.dialogs.first?.id) {
+            .task(id: held ? nil : model.dialogs.first?.id) {
                 await showNext()
             }
     }
@@ -127,7 +129,7 @@ struct BrowserDialogPresenter: ViewModifier {
     private func showNext() async {
         let wasShowing = shown != nil
         shown = nil
-        guard let next = model.dialogs.first else { return }
+        guard !held, let next = model.dialogs.first else { return }
         if wasShowing {
             try? await Task.sleep(for: Self.dismissalDelay)
             guard !Task.isCancelled else { return }

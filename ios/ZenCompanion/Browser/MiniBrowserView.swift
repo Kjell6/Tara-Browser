@@ -686,7 +686,10 @@ struct MiniBrowserView: View {
                 return
             }
         }
-        if flying { openOverview() } else { fadeOverviewIn() }
+        guard !flying else { return openOverview() }
+        // The keyboard of a field in the page would stay up over the spaces.
+        AddressKeyboard.resignNow()
+        fadeOverviewIn()
     }
 
     /// Behind the page's clear web view. A new tab lets the fog below show
@@ -1332,7 +1335,7 @@ struct MiniBrowserView: View {
             .ignoresSafeArea(.keyboard)
             .modifier(DrawerAccessibility(drawer: spacesDrawer, shownWhenOpen: false))
             .presentationBackground(pages.active == nil ? Palette.background(scheme) : barBackground)
-            .modifier(BrowserDialogPresenter(model: model))
+            .modifier(BrowserDialogPresenter(model: model, held: spacesDrawer?.isOpen == true))
             .modifier(BrowserArchivePresenter(
                 isPresented: $historyShown,
                 allSpaces: allSpaces,

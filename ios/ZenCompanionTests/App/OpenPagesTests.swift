@@ -173,6 +173,17 @@ final class OpenPagesTests: XCTestCase {
         XCTAssertEqual(store(directory: directory).pages.map(\.url), [a, b])
     }
 
+    func testOpeningTheSpacesEndsTheSplitPicker() {
+        let pages = store()
+        let page = pages.open(url: a)
+        pages.beginSplitSetup(from: page.id)
+
+        pages.spacesOpened()
+
+        XCTAssertFalse(pages.isSettingUpSplit)
+        XCTAssertEqual(pages.activeID, page.id)
+    }
+
     func testASpacesTabOnlyLookedAtGoesOnceAnotherIsOpenedFromTheSpaces() {
         let pages = store()
         let own = pages.open(url: a)

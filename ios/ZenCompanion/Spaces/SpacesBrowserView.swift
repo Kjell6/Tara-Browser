@@ -811,6 +811,7 @@ struct SpacesBrowserView: View {
         // A sheet would cover the page, like every other way into the browser.
         // What's New comes only once and stays: the page waits under it.
         if activeSheet != .whatsNew { activeSheet = nil }
+        if drawer.isOpen { openPages.closePassing() }
         drawer.showRequestedPage()
     }
 

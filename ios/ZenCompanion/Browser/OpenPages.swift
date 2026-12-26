@@ -1316,6 +1316,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
     /// upload, its form and its sound; what the app would need is saved.
     func spacesOpened() {
         guard let onScreen = activeTab?.pages else { return }
+        cancelSplitSetup()
         for page in pages {
             page.model.commitPendingPinSave()
             saveIfItStays(page)
@@ -1323,6 +1324,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
         }
         for page in onScreen {
             page.model.collapseMenu()
+            page.model.endFindOnPage()
             page.lastUsedAt = now()
         }
         persist()
