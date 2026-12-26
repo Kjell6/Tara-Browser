@@ -247,6 +247,21 @@ final class MiniBrowserWebView: WKWebView {
         linkLift = nil
     }
 
+    override init(frame: CGRect, configuration: WKWebViewConfiguration) {
+        super.init(frame: frame, configuration: configuration)
+        if #available(iOS 26.0, *) {
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(keyboardWillChangeFrame),
+                name: UIResponder.keyboardWillChangeFrameNotification,
+                object: nil
+            )
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         if event?.type == .touches {
             lastTouchAt = CACurrentMediaTime()
@@ -419,20 +434,63 @@ final class MiniBrowserWebView: WKWebView {
 
     private var topEdgeHidden = false
 
+    /// iOS 26 no longer adds the keyboard to a scroll view whose
+    /// `contentInsetAdjustmentBehavior` is `.never`, so the page does it here.
+    private(set) var keyboardOverlap: CGFloat = 0
+
+    func setKeyboardOverlap(_ overlap: CGFloat) {
+        let target = max(0, overlap.rounded())
+        guard abs(target - keyboardOverlap) > 0.5 else { return }
+        keyboardOverlap = target
+        applyClearances()
+    }
+
+    /// The keyboard in screen coordinates while a field of this page has it.
+    private var keyboardFrame: CGRect?
+
+    @available(iOS 26.0, *)
+    @objc private func keyboardWillChangeFrame(_ note: Notification) {
+        let isOurs = scrollView.subviews.contains(where: \.isFirstResponder)
+        keyboardFrame = isOurs ? note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect : nil
+        updateKeyboardOverlap()
+    }
+
+    /// Also runs on layout: turning the device or resizing the page moves its
+    /// bottom edge, and the keyboard may have been reported before that.
+    private func updateKeyboardOverlap() {
+        guard let keyboardFrame, let screen = window?.screen else { return setKeyboardOverlap(0) }
+        setKeyboardOverlap(Self.keyboardOverlap(
+            page: convert(bounds, to: screen.coordinateSpace),
+            keyboard: keyboardFrame,
+            screen: screen.bounds
+        ))
+    }
+
+    /// How much of the page's bottom the keyboard covers. A floating iPad
+    /// keyboard ends above the screen's bottom edge: the page shows below it
+    /// and it can be moved away, so it takes no room.
+    static func keyboardOverlap(page: CGRect, keyboard: CGRect, screen: CGRect) -> CGFloat {
+        guard keyboard.maxY >= screen.maxY - 0.5 else { return 0 }
+        return max(0, page.maxY - keyboard.minY)
+    }
+
     private func applyClearances() {
         scrollClearanceIsChanging = true
         if #available(iOS 26.0, *) { applyObscuredInsets() }
-        if abs(scrollView.contentInset.bottom - bottomClearance) > 0.5 {
-            let growth = bottomClearance - scrollView.contentInset.bottom
+        // The keyboard covers the bar, so the two do not add up.
+        let bottomInset = max(bottomClearance, keyboardOverlap)
+        if abs(scrollView.contentInset.bottom - bottomInset) > 0.5 {
+            let growth = bottomInset - scrollView.contentInset.bottom
             let insets = scrollView.adjustedContentInset
             let offset = scrollView.contentOffset.y
             let endOffset = scrollView.contentSize.height + insets.bottom - scrollView.bounds.height
             let atEnd = offset > -insets.top + 0.5 && offset >= endOffset - 0.5
-            scrollView.contentInset.bottom = bottomClearance
-            scrollView.verticalScrollIndicatorInsets.bottom = bottomClearance
+            scrollView.contentInset.bottom = bottomInset
+            scrollView.verticalScrollIndicatorInsets.bottom = bottomInset
             // Scrolling the last lines clear of an open bar would fold it again,
             // so a page at its end moves up with it, timed like `barMotion`.
-            if atEnd, growth > 0 {
+            // With the keyboard, WebKit scrolls to the field itself.
+            if atEnd, growth > 0, keyboardOverlap == 0 {
                 let follow = { self.scrollView.contentOffset.y = endOffset + growth }
                 if UIAccessibility.isReduceMotionEnabled {
                     UIView.animate(withDuration: 0.15, delay: 0, options: [.curveEaseOut, .allowUserInteraction], animations: follow)
@@ -497,6 +555,7 @@ final class MiniBrowserWebView: WKWebView {
     override func layoutSubviews() {
         super.layoutSubviews()
         installKeyboardAccessory()
+        updateKeyboardOverlap()
         // The find bar can appear and go without a callback; every layout pass
         // checks whether the refresh control belongs in the scroll view now.
         syncRefreshControl()
