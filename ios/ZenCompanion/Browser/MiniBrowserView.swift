@@ -687,8 +687,15 @@ struct MiniBrowserView: View {
             }
         }
         guard !flying else { return openOverview() }
-        // The keyboard of a field in the page would stay up over the spaces.
+        // The keyboard of a field in the page would stay up over the spaces,
+        // and come back with the page's next question if the field kept focus.
         AddressKeyboard.resignNow()
+        for page in activeTab?.pages ?? [] {
+            page.model.webView?.evaluateJavaScript(
+                "document.activeElement && document.activeElement.blur()",
+                completionHandler: nil
+            )
+        }
         fadeOverviewIn()
     }
 
