@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The way into Desktop Sync, one capsule in two parts: the browser almost
-/// everyone uses is one tap, the others are in the menu attached to it.
+/// everyone uses is one tap, the others are in the list attached to it.
 struct ConnectBrowserButton: View {
     /// `full` is the onboarding's main button, `compact` the pill in the spaces.
     enum Size { case full, compact }
@@ -9,6 +9,10 @@ struct ConnectBrowserButton: View {
     let size: Size
     let scheme: ColorScheme
     let onConnect: (DesktopBrowser) -> Void
+
+    @State private var showsOthers = false
+    /// Tapped in the list, which is still closing.
+    @State private var picked: DesktopBrowser?
 
     private var isFull: Bool { size == .full }
     private var ink: Color { Palette.onAccent(scheme) }
@@ -39,19 +43,7 @@ struct ConnectBrowserButton: View {
                 .fill(ink.opacity(0.35))
                 .frame(width: 1, height: isFull ? 30 : 22)
 
-            Menu {
-                Section("desktop_sync.other.title") {
-                    ForEach(DesktopBrowser.others) { browser in
-                        Button { onConnect(browser) } label: {
-                            Text(verbatim: browser.name)
-                            Text(DesktopSyncText.howToConnect(browser))
-                            if let logo = Self.menuLogo(browser) {
-                                Image(uiImage: logo).renderingMode(.original)
-                            }
-                        }
-                    }
-                }
-            } label: {
+            Button { showsOthers = true } label: {
                 HStack(spacing: 5) {
                     Text("desktop_sync.other")
                         .zenFont(isFull ? 16 : 15, weight: .medium, design: .rounded)
@@ -63,7 +55,21 @@ struct ConnectBrowserButton: View {
                 .padding(.leading, isFull ? 20 : 12)
                 .padding(.trailing, isFull ? 24 : 16)
                 .frame(minHeight: isFull ? 56 : 44)
+                .background(ink.opacity(showsOthers ? 0.2 : 0))
                 .contentShape(Rectangle())
+            }
+            .buttonStyle(PressedButtonStyle())
+            // A popover, not a menu: a menu opens on top of the button it
+            // belongs to.
+            .popover(isPresented: $showsOthers, arrowEdge: isFull ? .bottom : .top) {
+                others
+                    .presentationCompactAdaptation(.popover)
+                    // Its sheet can only come up once the list is gone.
+                    .onDisappear {
+                        guard let browser = picked else { return }
+                        picked = nil
+                        onConnect(browser)
+                    }
             }
             .accessibilityLabel(Text("desktop_sync.other.title"))
             .accessibilityIdentifier("connect-other")
@@ -73,12 +79,39 @@ struct ConnectBrowserButton: View {
         .clipShape(Capsule(style: .continuous))
     }
 
-    /// A menu draws a picture at its own size, so the logo comes small.
-    private static func menuLogo(_ browser: DesktopBrowser) -> UIImage? {
-        guard let logo = UIImage(named: browser.logoAsset) else { return nil }
-        let size = CGSize(width: 28, height: 28)
-        return UIGraphicsImageRenderer(size: size).image { _ in
-            logo.draw(in: CGRect(origin: .zero, size: size))
+    private var others: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("desktop_sync.other.title")
+                .zenFont(15, weight: .medium, design: .rounded)
+                .foregroundStyle(Palette.ink(scheme).opacity(0.7))
+                .accessibilityAddTraits(.isHeader)
+            ForEach(DesktopBrowser.others) { browser in
+                Button {
+                    picked = browser
+                    showsOthers = false
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(browser.logoAsset)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 32, height: 32)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(verbatim: browser.name)
+                                .zenFont(17, weight: .semibold, design: .rounded)
+                                .foregroundStyle(Palette.ink(scheme))
+                            Text(DesktopSyncText.howToConnect(browser))
+                                .zenFont(14, design: .rounded)
+                                .foregroundStyle(Palette.ink(scheme).opacity(0.7))
+                        }
+                        .fixedSize()
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(PressedButtonStyle())
+                .accessibilityIdentifier("connect-\(browser.rawValue)")
+            }
         }
+        .padding(18)
     }
 }

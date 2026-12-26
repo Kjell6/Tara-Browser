@@ -373,11 +373,7 @@ struct SpacesBrowserView: View {
             ZStack {
                 SpaceBlendBackground(
                     spaces: model.snapshot.spaces,
-                    swipe: swipe,
-                    systemScheme: scheme,
-                    // TEST (dark-mode experiment): follow the system appearance
-                    // so Light and Dark Mode visibly differ. Revert by deleting.
-                    darkenDots: scheme == .dark
+                    swipe: swipe
                 )
                 .ignoresSafeArea()
 
@@ -385,7 +381,10 @@ struct SpacesBrowserView: View {
                     // The browser is the search and Settings has moved up to
                     // its overview, so the spaces open straight into content.
                     if !isSignedIn || model.snapshot.spaces.isEmpty {
-                        spacelessPager(scheme: effectiveScheme)
+                        // Reads the appearance itself: signed out, SwiftUI does
+                        // not update what is inside the geometry reader when it
+                        // changes, and the page stayed light in the dark.
+                        SchemeReader { spacelessPager(scheme: $0) }
                     } else {
                         if model.showSyncSetupHint {
                             SyncSetupHint(scheme: effectiveScheme) {
@@ -1285,6 +1284,15 @@ struct SpacesBrowserView: View {
     }
 }
 
+/// Hands its content the system's appearance and builds it again when that
+/// changes, whether or not the view around it is updated.
+private struct SchemeReader<Content: View>: View {
+    @ViewBuilder let content: (ColorScheme) -> Content
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View { content(scheme) }
+}
+
 // MARK: - Background that melts with the swipe
 
 /// The spaces screen's background, mixed at the pager's live position. Reading
@@ -1293,8 +1301,11 @@ struct SpacesBrowserView: View {
 private struct SpaceBlendBackground: View {
     let spaces: [ZenSpace]
     let swipe: SpaceSwipeState
-    let systemScheme: ColorScheme
-    let darkenDots: Bool
+
+    @Environment(\.colorScheme) private var systemScheme
+    // TEST (dark-mode experiment): follow the system appearance
+    // so Light and Dark Mode visibly differ. Revert by deleting.
+    private var darkenDots: Bool { systemScheme == .dark }
 
     var body: some View {
         if swipe.position < 0, let first = spaces.first {
