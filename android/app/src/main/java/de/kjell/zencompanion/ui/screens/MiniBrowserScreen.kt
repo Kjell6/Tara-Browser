@@ -6143,8 +6143,8 @@ private fun goBackPastError(webView: WebView?, state: MiniBrowserViewModel.State
 
 /**
  * What the browser does for the private tab lock as things change (iOS
- * `PrivateLockEvents`): the tab switcher or another page in front locks the
- * open one; a locked page in front asks for the system prompt by itself once
+ * `PrivateLockEvents`): the tab switcher or a normal tab in front locks the
+ * private ones; a locked page in front asks for the system prompt by itself once
  * each time it comes there; and while a private page fills the screen, the
  * system's Recents keeps no picture of it.
  */
@@ -6230,7 +6230,7 @@ private fun PrivateLockEvents(
  * front while it was up does not leave this one open behind it.
  */
 private suspend fun unlockFront(activity: FragmentActivity, pages: BrowserPages, session: PageSession): Boolean {
-    if (!PrivateTabLock.unlock(activity, session.privateLockId, pages.frontTabLockIds())) return false
+    if (!PrivateTabLock.unlock(activity, session.privateLockId)) return false
     if (pages.active !== session) {
         PrivateTabLock.lock()
         return false
