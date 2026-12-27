@@ -191,6 +191,7 @@ class PageSession(
     var historyHandovers = 0
     /** `window.open` waiting for this page's view. */
     var pendingPopup: PendingWindow? = null
+    var allowPopupAppRedirect = false
     /**
      * A link chosen while the page slept. It is newer than what the page was
      * showing, so it loads on top of the restored back/forward list (Back then

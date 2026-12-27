@@ -675,7 +675,7 @@ fun SpacePeekOverlay(
                 key(peek.pageViewGeneration) {
                     Box(Modifier.fillMaxSize().graphicsLayer { alpha = pageAlpha }) {
                     MiniBrowserPageView(
-                        isPreview = true,
+                        canOfferApps = false,
                         // After a renderer crash the replacement loads where the
                         // reader had got to, not the link the peek began with.
                         initialUrl = state.currentUrl.ifEmpty { peek.startUrl },
@@ -696,7 +696,7 @@ fun SpacePeekOverlay(
                         holder = remember { MovablePageView().also { peek.viewHolder = it } },
                         onPageViewCreated = { peek.pageView = it },
                         onPageViewReleased = { peek.pageView = null },
-                        onOpenPopup = { window, _ -> peek.openPopupInPlace(window) },
+                        onOpenPopup = { window, _, _ -> peek.openPopupInPlace(window) },
                         onCloseWindow = { close() },
                         // The preview has no second window and no browser around
                         // it, so everything the page asks for happens in the card

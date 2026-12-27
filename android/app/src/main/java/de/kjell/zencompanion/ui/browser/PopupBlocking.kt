@@ -203,6 +203,7 @@ internal class PopupWindowReport(
     val url: String?,
     val sized: Boolean,
     val openedAt: Long,
+    val mainFrame: Boolean,
 )
 
 /**
@@ -216,11 +217,12 @@ internal class PopupWindowBridge {
     private var link: String? = null
     private var tappedAt = 0L
 
-    fun opening(url: String?, features: String?, now: Long = SystemClock.uptimeMillis()) {
+    fun opening(url: String?, features: String?, now: Long = SystemClock.uptimeMillis(), mainFrame: Boolean = true) {
         report = PopupWindowReport(
             url = url?.trim()?.takeIf { it.isNotEmpty() },
             sized = PopupBlocking.sizedFeatures(features),
             openedAt = now,
+            mainFrame = mainFrame,
         )
     }
 

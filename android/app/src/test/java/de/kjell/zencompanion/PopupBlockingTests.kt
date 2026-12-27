@@ -2,6 +2,7 @@ package de.kjell.zencompanion
 
 import de.kjell.zencompanion.ui.browser.POPUP_WINDOW_SCRIPT
 import de.kjell.zencompanion.ui.browser.PopupBlocking
+import de.kjell.zencompanion.ui.browser.PopupWindowBridge
 import de.kjell.zencompanion.ui.browser.PopupWindowDecision
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -12,6 +13,16 @@ class PopupBlockingTests {
     private val page = "https://news.example/article"
 
     // MARK: - Popups
+
+    @Test
+    fun popupReportsKeepTheOriginatingFrameForOneWindowOnly() {
+        val bridge = PopupWindowBridge()
+        bridge.opening("market://details?id=example", null, now = 100, mainFrame = false)
+        assertEquals(false, bridge.take(101)?.mainFrame)
+        assertEquals(null, bridge.take(102))
+        bridge.opening("mailto:test@example.com", null, now = 110, mainFrame = true)
+        assertEquals(true, bridge.take(111)?.mainFrame)
+    }
 
     @Test
     fun opensATappedLinkToAnotherSite() {
