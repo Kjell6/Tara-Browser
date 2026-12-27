@@ -143,6 +143,17 @@ final class FormFieldHintsTests: XCTestCase {
         XCTAssertEqual(found, ["a": "given-name", "b": "none"])
     }
 
+    /// Setting up the blocker for a page clears every script first.
+    func testTheAppsOwnScriptsComeBackAfterBlockingIsSetUp() throws {
+        let model = MiniBrowserModel(initialURL: nil, preferences: FakePreferences())
+        let webView = MiniBrowserWebDriver.attach(to: model)
+        model.prepareBlocking(for: try XCTUnwrap(URL(string: "https://example.com/")))
+        let sources = webView.configuration.userContentController.userScripts.map(\.source)
+        for script in [FormFieldHints.script, BrowserLinkClicks.script, BrowserPageShow.script] {
+            XCTAssertEqual(sources.filter { $0 == script }.count, 1)
+        }
+    }
+
     // MARK: - Moving on to another field
 
     private final class Counter: NSObject, WKScriptMessageHandlerWithReply {
