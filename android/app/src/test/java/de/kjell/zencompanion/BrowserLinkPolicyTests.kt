@@ -2,6 +2,7 @@ package de.kjell.zencompanion
 
 import de.kjell.zencompanion.ui.components.ExternalLinkRoute
 import de.kjell.zencompanion.ui.components.externalLinkRoute
+import de.kjell.zencompanion.ui.screens.AppOfferWindow
 import de.kjell.zencompanion.ui.screens.BrowserHitMenu
 import de.kjell.zencompanion.ui.screens.BrowserLinkAction
 import de.kjell.zencompanion.ui.screens.OPEN_IN_APP_ACTION
@@ -55,6 +56,42 @@ class BrowserLinkPolicyTests {
         askBeforeApps = askBeforeApps,
         hasApp = { hasApp },
     )
+
+    @Test
+    fun inferredAppRequestsAlwaysAskAndNeverLeaveFromFrames() {
+        for (scheme in listOf("market", "intent", "tel", "mailto", "sms")) {
+            for (ask in listOf(true, false)) {
+                assertEquals(BrowserLinkAction.ASK, browserLinkAction(scheme, false, true, ask, inferred = true))
+                assertEquals(BrowserLinkAction.BLOCK, browserLinkAction(scheme, false, false, ask, inferred = true))
+            }
+        }
+        assertEquals(BrowserLinkAction.LOAD_IN_PAGE, browserLinkAction("https", false, true, false, inferred = true))
+    }
+
+    @Test
+    fun oneOfferPerTouchOrExplicitLoad() {
+        val window = AppOfferWindow()
+        assertFalse(window.available(now = 100, touchAt = 0, loadAt = 0, loading = true))
+        assertFalse(window.available(now = 100, touchAt = 0, loadAt = 90, loading = false))
+        assertTrue(window.available(now = 100, touchAt = 0, loadAt = 90, loading = true))
+        window.consume(100)
+        assertFalse(window.available(now = 101, touchAt = 0, loadAt = 90, loading = true))
+        assertTrue(window.available(now = 150, touchAt = 120, loadAt = 90, loading = false))
+        window.consume(150)
+        assertFalse(window.available(now = 180, touchAt = 120, loadAt = 90, loading = true))
+        assertTrue(window.available(now = 210, touchAt = 120, loadAt = 200, loading = true))
+        assertFalse(window.available(now = 5200, touchAt = 120, loadAt = 200, loading = true))
+    }
+
+    @Test
+    fun oneOfferPerTrustedLinkActivationWithoutATouch() {
+        val window = AppOfferWindow()
+        assertTrue(window.available(now = 100, touchAt = 0, loadAt = 0, loading = false, actionAt = 99))
+        window.consume(100)
+        assertFalse(window.available(now = 101, touchAt = 0, loadAt = 0, loading = false, actionAt = 99))
+        assertTrue(window.available(now = 300, touchAt = 0, loadAt = 0, loading = false, actionAt = 299))
+        assertFalse(window.available(now = 5400, touchAt = 0, loadAt = 0, loading = false, actionAt = 400))
+    }
 
     /** Off, the default: a tapped link to another app's scheme opens it at once. */
     @Test
