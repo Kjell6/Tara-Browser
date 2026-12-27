@@ -494,6 +494,25 @@ final class TabGroupTests: XCTestCase {
         }
     }
 
+    /// In a hand a split's card is narrower than the page.
+    func testBothHalvesOfASplitFillANarrowerCard() {
+        for (layout, card) in [
+            (SplitCardLayout(screen: CGSize(width: 400, height: 800), top: 24, leading: 0, trailing: 0),
+             CGSize(width: 170, height: 388)),
+            (SplitCardLayout(screen: CGSize(width: 800, height: 400), top: 10, leading: 20, trailing: 10),
+             CGSize(width: 330, height: 195)),
+        ] {
+            let narrowed = layout.narrowed(to: card)
+            XCTAssertEqual(narrowed.sideBySide, layout.sideBySide)
+            XCTAssertEqual(narrowed.page.width / narrowed.page.height, card.width / card.height, accuracy: 0.001)
+            let frames = narrowed.frames(ratio: 0.5, lift: 1)
+            XCTAssertEqual(frames.second.maxX, narrowed.page.maxX, accuracy: 0.01)
+            XCTAssertEqual(frames.second.maxY, narrowed.page.maxY, accuracy: 0.01)
+            // A card of the page's own shape is left alone.
+            XCTAssertEqual(layout.narrowed(to: layout.page.size), layout)
+        }
+    }
+
     /// Where a card of the hand ends once it is scaled, turned and raised.
     private func bounds(of behind: Int, in hand: TabGroupHand) -> CGRect {
         let card = CGRect(x: hand.size.width - hand.width, y: 0, width: hand.width, height: hand.size.height)

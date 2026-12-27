@@ -85,6 +85,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import kotlin.math.cos
@@ -195,6 +196,18 @@ internal fun Modifier.groupRing(
         style = Stroke(width),
     )
 }
+
+/**
+ * Fades a card together with the ring around it. A fading layer cuts off what
+ * reaches past its edges, so this one is wider than the card on every side.
+ */
+internal fun Modifier.fadeWithRing(alpha: () -> Float): Modifier = layout { measurable, constraints ->
+    val room = RingRoom.roundToPx()
+    val card = measurable.measure(constraints.offset(2 * room, 2 * room))
+    layout(card.width - 2 * room, card.height - 2 * room) { card.place(-room, -room) }
+}.graphicsLayer { this.alpha = alpha() }.padding(RingRoom)
+
+private val RingRoom = 4.dp
 
 /** The cards behind a group's front one. A group of one tab has none. */
 @Composable

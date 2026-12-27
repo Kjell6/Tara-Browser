@@ -162,15 +162,16 @@ struct TabGroupHand {
 }
 
 /// A card's picture cut to the width it has in a hand, from the page's left
-/// edge. A private page's eyes stay in the middle of what shows.
+/// edge. A private page's eyes stay in the middle of what shows, and both
+/// halves of a split fit into it.
 struct HandCrop: ViewModifier {
-    let isPrivate: Bool
+    let fits: Bool
     let size: CGSize
     let width: CGFloat
 
     func body(content: Content) -> some View {
         content
-            .frame(width: isPrivate ? width : size.width, height: size.height)
+            .frame(width: fits ? width : size.width, height: size.height)
             .frame(width: width, alignment: .leading)
     }
 }
@@ -197,7 +198,7 @@ struct TabGroupFan: View {
                 let behind = cards.count - index
                 TabPicture(tab: member, store: store, splitLayout: splitLayout, corner: corner, loadsPictures: false)
                     .modifier(HandCrop(
-                        isPrivate: !member.isSplit && member.primary.model.isPrivate, size: size, width: hand.width
+                        fits: member.fitsHand, size: size, width: hand.width
                     ))
                     .clipShape(shape)
                     .overlay { TabGroupRing(color: tab.group?.color, shape: shape) }
@@ -258,7 +259,7 @@ struct GridGroupPicture: View {
             let face = tab.face
             TabPicture(tab: face, store: store, splitLayout: splitLayout, corner: corner)
                 .modifier(HandCrop(
-                    isPrivate: !face.isSplit && face.primary.model.isPrivate, size: size,
+                    fits: face.fitsHand, size: size,
                     width: hidesFront ? size.width : hand.width
                 ))
                 .animation(.easeOut(duration: 0.2), value: hidesFront)
@@ -277,6 +278,9 @@ struct GridGroupPicture: View {
 }
 
 extension OpenTab {
+    /// Its picture takes the shape a hand gives it instead of being cut.
+    @MainActor var fitsHand: Bool { isSplit || primary.model.isPrivate }
+
     /// The pages whose pictures this card shows. A big group shows only its
     /// front ones.
     var shownPages: [OpenPage] {
