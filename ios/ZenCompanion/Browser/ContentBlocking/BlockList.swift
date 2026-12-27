@@ -237,7 +237,12 @@ struct BlockList: Sendable {
         "subdocument", "frame", "ping", "beacon", "media", "font", "object", "other", "websocket",
     ]
 
-    static func parse(_ text: String) -> BlockList {
+    /// The app's own exceptions, for sites a list breaks. Google's cookie
+    /// question reports each answer to `play.google.com/log` and does not go
+    /// on to the page the reader wanted when that fails.
+    static let siteFixes = "@@||play.google.com/log^$domain=consent.google.com|consent.youtube.com"
+
+    static func parse(_ text: String, siteFixes: String = BlockList.siteFixes) -> BlockList {
         var anywhere = Set<String>()
         var thirdParty = Set<String>()
         var scopedSeen: [String: Set<ScopedRule>] = [:]
@@ -253,7 +258,7 @@ struct BlockList: Sendable {
         var allowedPages = Set<String>()
         var version: String?
 
-        text.enumerateLines { raw, _ in
+        (text + "\n" + siteFixes).enumerateLines { raw, _ in
             var line = raw.trimmingCharacters(in: .whitespaces)
             // The lines arrive bridged from Foundation, where every look at a
             // character is a message send. Their own storage reads far faster.

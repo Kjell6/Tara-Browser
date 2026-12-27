@@ -122,6 +122,10 @@ struct HomeView: View {
             model.load()
             if let link = WidgetLinkInbox.take() { model.pendingWidgetLink = link }
         }
+        .task(id: scenePhase == .active) {
+            guard #available(iOS 18.4, *), scenePhase == .active else { return }
+            await ExtensionCenter.shared.runAutomaticUpdates()
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { model.reloadIfSignedOut() }
             // The app may be ended while away: the browser's session cookies
