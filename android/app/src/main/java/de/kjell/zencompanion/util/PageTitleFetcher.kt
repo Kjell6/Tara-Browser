@@ -8,7 +8,7 @@ import java.net.URI
 
 /**
  * Reads the start of an http(s) document and returns its browser tab title.
- * The share sheet has no WebView, so this is how a shared link gets the name
+ * The share sheet has no page open, so this is how a shared link gets the name
  * a browser would show. Only the first 64KB is kept: `<title>` is in `<head>`.
  */
 internal suspend fun fetchRemotePageTitle(url: String): String? =

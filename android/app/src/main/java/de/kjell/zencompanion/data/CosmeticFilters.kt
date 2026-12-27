@@ -410,7 +410,7 @@ class CosmeticFilters(
 
         /**
          * The rules as one style sheet: at most 500 selectors per rule. A
-         * WebView silently drops a rule that is too long, so the selectors are
+         * browser may drop a rule that is too long, so the selectors are
          * split.
          */
         fun css(selectors: List<String>): String = cssChunks(selectors).joinToString("\n")

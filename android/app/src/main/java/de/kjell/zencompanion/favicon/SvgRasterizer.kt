@@ -9,7 +9,7 @@ import com.caverock.androidsvg.SVG
  * the platform cannot decode SVG (Android above API 30 only, via `ImageDecoder`).
  *
  * Uses AndroidSVG, a small pure-Java renderer, so it works on every supported
- * API level and needs no WebView. The result goes into the loader's normal
+ * API level and needs no browser engine. The result goes into the loader's normal
  * in-memory cache, so this runs at most once per icon per launch.
  */
 internal object SvgRasterizer {
@@ -23,7 +23,7 @@ internal object SvgRasterizer {
         // off, which is how chatgpt.com's 180px mark showed up). The converse
         // breaks too: a 32x32 octicon shrinks into the top-left corner. Pinning
         // the document size to the target makes AndroidSVG fit the viewBox into
-        // it. iOS gets this for free: its WebView renderer is handed an explicit
+        // it. iOS gets this for free: its WKWebView renderer is handed an explicit
         // width/height on the <svg> element before drawing.
         parsed.setDocumentWidth(size.toFloat())
         parsed.setDocumentHeight(size.toFloat())

@@ -22,6 +22,7 @@ import de.kjell.zencompanion.data.ClosedPage
 import de.kjell.zencompanion.data.KeptPageLifetime
 import de.kjell.zencompanion.ui.sheets.ZenSheet
 import de.kjell.zencompanion.ui.theme.LocalZenColors
+import de.kjell.zencompanion.ui.sheets.ClearDataButton
 import de.kjell.zencompanion.ui.theme.ZenSheetTopBar
 
 /** The sheet's two views: this phone's closed tabs, and its history behind them. */
@@ -85,6 +86,8 @@ internal fun BrowserArchiveSheet(
                                 contentDescription = stringResource(R.string.archive_history),
                             )
                         }
+                    } else {
+                        ClearDataButton()
                     }
                 },
             )

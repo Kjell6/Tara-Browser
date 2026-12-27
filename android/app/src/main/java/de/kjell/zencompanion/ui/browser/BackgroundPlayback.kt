@@ -1,17 +1,22 @@
 package de.kjell.zencompanion.ui.browser
 
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
-import android.webkit.JavascriptInterface
 import android.view.View
-import android.webkit.WebView
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import de.kjell.zencompanion.BuildConfig
+import de.kjell.zencompanion.StoreScreenshots
 import de.kjell.zencompanion.data.ImageSearch
+import de.kjell.zencompanion.engine.PageView
+import org.json.JSONArray
 
 /** The name the page's script knows the media bridge by. */
 internal const val MEDIA_BRIDGE_NAME = "TaraMedia"
@@ -33,8 +38,7 @@ internal const val MEDIA_BRIDGE_NAME = "TaraMedia"
  * frame. Each frame answers for itself under its own id, so a parent that falls
  * silent does not hide a player inside one of its frames.
  *
- * The script is idempotent: without document-start support it is injected once
- * the page's document has committed, which may be after its own scripts ran.
+ * The script is idempotent.
  */
 internal val MEDIA_BACKGROUND_SCRIPT = """
     (function () {
@@ -71,6 +75,7 @@ internal val MEDIA_BACKGROUND_SCRIPT = """
       var frameId = Math.random().toString(36).slice(2);
       var lastPlaying = null;
       var lastVideo = null;
+      var lastAudible = null;
       var lastTitle = null;
       // Players a page keeps outside its document (`new Audio(url).play()`):
       // remembered from their first play(), so they count and pause too.
@@ -81,7 +86,7 @@ internal val MEDIA_BACKGROUND_SCRIPT = """
           if (!this.__taraWatched) {
             this.__taraWatched = true;
             var element = this;
-            ['play', 'playing', 'pause', 'ended', 'emptied'].forEach(function (name) {
+            ['play', 'playing', 'pause', 'ended', 'emptied', 'volumechange'].forEach(function (name) {
               element.addEventListener(name, function (event) {
                 // Only a player that plays stays remembered: a page that makes
                 // a new Audio per sound does not pile up finished ones. Its
@@ -117,13 +122,14 @@ internal val MEDIA_BACKGROUND_SCRIPT = """
         return list;
       }
       function mediaState() {
-        var state = { playing: false, video: false };
+        var state = { playing: false, video: false, audible: false };
         try {
           var media = allMedia();
           for (var i = 0; i < media.length; i++) {
             var m = media[i];
             if (m.paused || m.ended) continue;
             state.playing = true;
+            if (!m.muted && m.volume > 0) state.audible = true;
             if (typeof HTMLVideoElement !== 'undefined' && m instanceof HTMLVideoElement) {
               state.video = true;
             }
@@ -131,27 +137,27 @@ internal val MEDIA_BACKGROUND_SCRIPT = """
         } catch (e) {}
         return state;
       }
-      function send(playing, video, title) {
-        try {
-          var bridge = window.$MEDIA_BRIDGE_NAME;
-          if (bridge) bridge.onMediaState(frameId, playing, video, title);
-        } catch (e) {}
+      function send(playing, video, title, audible) {
+        try { $MEDIA_BRIDGE_NAME.onMediaState(frameId, playing, video, title, audible); } catch (e) {}
       }
       function report() {
         var state = mediaState();
         var title = String(document.title || '');
-        if (state.playing === lastPlaying && state.video === lastVideo && title === lastTitle) {
+        if (state.playing === lastPlaying && state.video === lastVideo && title === lastTitle &&
+            state.audible === lastAudible) {
           return;
         }
         lastPlaying = state.playing;
         lastVideo = state.video;
         lastTitle = title;
-        send(state.playing, state.video, title);
+        lastAudible = state.audible;
+        send(state.playing, state.video, title, state.audible);
       }
 
       // The reader's Pause: this document and every frame under it, which gets
       // the same message and passes it on to its own frames in turn.
       function pauseHere() {
+        held.length = 0;
         try {
           allMedia().forEach(function (m) { m.pause(); });
         } catch (e) {}
@@ -162,12 +168,36 @@ internal val MEDIA_BACKGROUND_SCRIPT = """
         } catch (e) {}
       }
       window.__taraPauseAll = pauseHere;
+      // Another app takes the sound for a moment, a call say: what plays waits
+      // for it here and in every frame, and goes on after it.
+      var held = [];
+      function holdHere(on) {
+        try {
+          if (on) {
+            allMedia().forEach(function (m) {
+              if (m.paused || m.ended || m.muted) return;
+              held.push(m);
+              m.pause();
+            });
+          } else {
+            held.splice(0).forEach(function (m) { if (m.paused) m.play(); });
+          }
+        } catch (e) {}
+        try {
+          for (var i = 0; i < window.frames.length; i++) {
+            window.frames[i].postMessage(on ? '__tara_hold_all__' : '__tara_go_on__', '*');
+          }
+        } catch (e) {}
+      }
+      window.__taraHold = holdHere;
       window.addEventListener('message', function (event) {
         if (event.data === '__tara_pause_all__') pauseHere();
+        if (event.data === '__tara_hold_all__') holdHere(true);
+        if (event.data === '__tara_go_on__') holdHere(false);
       });
 
       // Media events do not bubble, but their capture phase passes the document.
-      ['play', 'playing', 'pause', 'ended', 'emptied'].forEach(function (name) {
+      ['play', 'playing', 'pause', 'ended', 'emptied', 'volumechange'].forEach(function (name) {
         document.addEventListener(name, report, true);
       });
       document.addEventListener('DOMContentLoaded', report, true);
@@ -176,8 +206,9 @@ internal val MEDIA_BACKGROUND_SCRIPT = """
       function leaving() {
         lastPlaying = false;
         lastVideo = false;
+        lastAudible = false;
         lastTitle = '';
-        send(false, false, '');
+        send(false, false, '', false);
       }
       window.addEventListener('pagehide', leaving);
       window.addEventListener('unload', leaving);
@@ -190,7 +221,7 @@ internal val MEDIA_BACKGROUND_SCRIPT = """
 /**
  * Which frames of which pages have sound.
  *
- * A page is one WebView, and it may hold several frames at once: the top
+ * A page may hold several frames at once: the top
  * document, an embedded player, an ad. Each frame answers only for itself, so
  * the top document going quiet does not hide a player in a frame, and a frame
  * that navigates away stops counting once it says so ([remove] drops a page
@@ -234,7 +265,7 @@ internal class PlaybackFrames<K : Any> {
         }
     }
 
-    /** The page is gone (its WebView was released): so is its sound. */
+    /** The page is gone: so is its sound. */
     fun remove(owner: K) {
         playing.remove(owner)
         recency.remove(owner)
@@ -269,10 +300,10 @@ internal class PlaybackFrames<K : Any> {
 
 /**
  * Holds a foreground service while a page is playing, so a video or a radio
- * keeps running once the reader leaves the app, and keeps the WebViews that own
+ * keeps running once the reader leaves the app, and keeps the pages that own
  * the sound for the notification's Pause action.
  *
- * Main thread only after the hop from the page's own thread in [report].
+ * Main thread only.
  */
 internal object BackgroundPlayback {
     /** A paused page waits this long before its service goes: a seek is not a stop. */
@@ -282,16 +313,19 @@ internal object BackgroundPlayback {
 
     private var appContext: Context? = null
 
-    private val frames = PlaybackFrames<WebView>()
+    private val frames = PlaybackFrames<PageView>()
+
+    /** Each page's frames that can be heard; a muted video takes no one's sound away. */
+    private val audible = HashMap<PageView, HashSet<String>>()
 
     /** The title each playing page last reported, for the notification. */
-    private val titles = HashMap<WebView, String>()
+    private val titles = HashMap<PageView, String>()
 
     /** Pages that fell silent in the background, waiting to rest. */
-    private val rests = HashMap<WebView, Runnable>()
+    private val rests = HashMap<PageView, Runnable>()
 
     /** The pages that run on a private profile: their notification stays generic. */
-    private val privatePages = HashSet<WebView>()
+    private val privatePages = HashSet<PageView>()
 
     private var started = false
     private var notifiedTitle = ""
@@ -299,7 +333,7 @@ internal object BackgroundPlayback {
 
     private val stop = Runnable {
         // Another frame may have started in the meantime: only go when all of
-        // them, in every live WebView, are quiet.
+        // them, in every live page, are quiet.
         if (frames.anyPlaying()) refresh() else stopService()
     }
 
@@ -311,37 +345,36 @@ internal object BackgroundPlayback {
      */
     fun report(
         context: Context,
-        view: WebView,
+        view: PageView,
         frameId: String,
         playing: Boolean,
         video: Boolean,
         title: String,
         isPrivate: Boolean,
+        heard: Boolean = playing,
     ) {
         val app = context.applicationContext
         main.post {
             appContext = app
+            if (view.isDestroyed) return@post
             frames.update(view, frameId, playing, video)
+            audible.getOrPut(view) { HashSet() }.run { if (playing && heard) add(frameId) else remove(frameId) }
             if (isPrivate) privatePages.add(view)
             // A private page's title is never the notification's to show.
             if (playing) titles[view] = if (isPrivate) "" else title
             else if (!frames.ownerPlays(view)) titles.remove(view)
             if (frames.ownerPlays(view)) {
                 // Sound again in a page whose window is away (the next track
-                // of a playlist): Chromium must see it as visible once more.
+                // of a playlist): it runs on once more.
                 rests.remove(view)?.let { main.removeCallbacks(it) }
-                if (view.windowVisibility != View.VISIBLE) {
-                    view.dispatchWindowVisibilityChanged(View.VISIBLE)
-                }
+                view.updateActive()
             } else if (view.windowVisibility != View.VISIBLE && !rests.containsKey(view)) {
                 // Fell silent while the app is away: after the same grace as the
-                // service, Chromium learns the window is hidden and rests, as it
-                // would without any sound. A track that starts in between keeps it.
+                // service it rests, as it would without any sound. A track that
+                // starts in between keeps it.
                 val rest = Runnable {
                     rests.remove(view)
-                    if (!frames.ownerPlays(view) && view.windowVisibility != View.VISIBLE) {
-                        view.dispatchWindowVisibilityChanged(view.windowVisibility)
-                    }
+                    view.updateActive()
                 }
                 rests[view] = rest
                 main.postDelayed(rest, STOP_DELAY_MS)
@@ -350,17 +383,20 @@ internal object BackgroundPlayback {
         }
     }
 
-    /** A page's WebView is gone: its sound is too. */
-    fun released(view: WebView) {
+    /** A page is gone: its sound is too. */
+    fun released(view: PageView) {
         main.post {
             frames.remove(view)
+            audible.remove(view)
             titles.remove(view)
             privatePages.remove(view)
             rests.remove(view)?.let { main.removeCallbacks(it) }
             if (fullscreenOwner === view) fullscreenOwner = null
             updatePictureInPicture()
+            heldPages = heldPages - view
             if (!frames.anyPlaying()) {
                 main.removeCallbacks(stop)
+                SoundFocus.settle()
                 stopService()
             } else {
                 refresh()
@@ -375,23 +411,28 @@ internal object BackgroundPlayback {
     fun pauseAll() {
         main.post {
             main.removeCallbacks(stop)
-            frames.playingOwners().forEach { owner ->
+            // The ones silenced for a call have the same answer: they do not go on after it.
+            (frames.playingOwners() + heldPages).distinct().forEach { owner ->
                 // A page may have been destroyed between its last report and now.
-                runCatching { owner.evaluateJavascript(PAUSE_ALL_SCRIPT, null) }
+                runCatching { owner.evaluateJavascript(PAUSE_ALL_SCRIPT) }
             }
             frames.clear()
+            audible.clear()
             titles.clear()
             privatePages.clear()
             updatePictureInPicture()
+            heldPages = emptyList()
+            SoundFocus.stopWaiting()
+            SoundFocus.settle()
             stopService()
         }
     }
 
     /** The page whose video is on the whole screen, if any: PiP is about it alone. */
-    private var fullscreenOwner: WebView? = null
+    private var fullscreenOwner: PageView? = null
 
-    /** A page put a view on the whole screen (`onShowCustomView`). */
-    fun fullscreenStarted(view: WebView) {
+    /** A page went to the whole screen. */
+    fun fullscreenStarted(view: PageView) {
         main.post {
             fullscreenOwner = view
             updatePictureInPicture()
@@ -399,7 +440,7 @@ internal object BackgroundPlayback {
     }
 
     /** The page's full screen ended. */
-    fun fullscreenEnded(view: WebView) {
+    fun fullscreenEnded(view: PageView) {
         main.post {
             if (fullscreenOwner === view) fullscreenOwner = null
             updatePictureInPicture()
@@ -407,10 +448,10 @@ internal object BackgroundPlayback {
     }
 
     /** Whether a frame of this page plays right now. Main thread. */
-    fun isPlaying(view: WebView): Boolean = frames.ownerPlays(view)
+    fun isPlaying(view: PageView): Boolean = frames.ownerPlays(view)
 
     /** A page's title changed: the notification follows while it plays. */
-    fun titleChanged(view: WebView) {
+    fun titleChanged(view: PageView) {
         main.post { if (frames.ownerPlays(view)) refresh() }
     }
 
@@ -438,6 +479,7 @@ internal object BackgroundPlayback {
     private fun refresh() {
         val anyPlaying = frames.anyPlaying()
         updatePictureInPicture()
+        if (audible.values.any { it.isNotEmpty() }) SoundFocus.take(appContext) else SoundFocus.settle()
         if (!anyPlaying) {
             main.removeCallbacks(stop)
             if (started) main.postDelayed(stop, STOP_DELAY_MS)
@@ -448,7 +490,85 @@ internal object BackgroundPlayback {
         start(owner)
     }
 
-    private fun start(owner: WebView) {
+    /** Another app plays now for good, or only for a moment ([held] true, then false). */
+    private fun soundTaken(held: Boolean?) {
+        if (held == null) {
+            pauseAll()
+            return
+        }
+        val pages = if (held) frames.playingOwners().also { heldPages = it } else heldPages.also { heldPages = emptyList() }
+        pages.forEach { it.evaluateJavascript("window.__taraHold && window.__taraHold($held)") }
+    }
+
+    private var heldPages: List<PageView> = emptyList()
+
+    /**
+     * The phone's sound belongs to one app at a time: a page that can be heard
+     * takes it from the music player, and gives way to a call.
+     */
+    private object SoundFocus {
+        /** Between two tracks the sound is kept, so nobody else starts in the gap. */
+        private const val KEEP_MS = 5_000L
+
+        private var held = false
+        private var waiting = false
+        private var manager: AudioManager? = null
+        private val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                    .build(),
+            )
+            .setOnAudioFocusChangeListener(::changed, main)
+            .build()
+        private val giveBack = Runnable {
+            // Paused for a call: the sound comes back to these pages after it.
+            if (waiting || !held) return@Runnable
+            held = false
+            manager?.abandonAudioFocusRequest(request)
+        }
+
+        fun take(context: Context?) {
+            // During a call the frames fall silent one after the other: what
+            // is left of them does not end the wait for the sound.
+            if (waiting) return
+            main.removeCallbacks(giveBack)
+            if (held) return
+            val audio = manager ?: context?.getSystemService(AudioManager::class.java)?.also { manager = it } ?: return
+            held = audio.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        }
+
+        /** The reader paused: nothing goes on by itself after the call. */
+        fun stopWaiting() {
+            waiting = false
+        }
+
+        fun settle() {
+            main.removeCallbacks(giveBack)
+            if (held) main.postDelayed(giveBack, KEEP_MS)
+        }
+
+        private fun changed(change: Int) {
+            when (change) {
+                AudioManager.AUDIOFOCUS_LOSS -> {
+                    held = false
+                    waiting = false
+                    soundTaken(null)
+                }
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                    waiting = true
+                    soundTaken(true)
+                }
+                AudioManager.AUDIOFOCUS_GAIN -> if (waiting) {
+                    waiting = false
+                    soundTaken(false)
+                }
+            }
+        }
+    }
+
+    private fun start(owner: PageView) {
         val app = appContext ?: return
         val isPrivate = privatePages.contains(owner)
         // The page's own title, not that of the frame that plays: an embedded
@@ -487,25 +607,33 @@ internal const val PAUSE_ALL_SCRIPT =
     "window.__taraPauseAll ? window.__taraPauseAll() " +
         ": document.querySelectorAll('video,audio').forEach(function (m) { m.pause(); })"
 
-/** The page's side of [BackgroundPlayback]. Called on a WebView thread. */
+/** The page's side of [BackgroundPlayback]. */
 internal class MediaBridge(
     private val context: Context,
-    private val view: WebView,
+    private val view: PageView,
     /** A private page's title never leaves the phone's lock screen. */
     private val isPrivate: Boolean,
     /** The private page's lock ID: while it is locked, nothing of it plays. */
     private val privateLockId: () -> String? = { null },
 ) {
-    @JavascriptInterface
-    fun onMediaState(frameId: String, playing: Boolean, playingVideo: Boolean, title: String) {
+    /** What the page script's `onMediaState` was called with. */
+    fun onMediaState(args: JSONArray) = onMediaState(
+        frameId = args.optString(0),
+        playing = args.optBoolean(1),
+        playingVideo = args.optBoolean(2),
+        title = args.optString(3),
+        audible = args.optBoolean(4),
+    )
+
+    private fun onMediaState(frameId: String, playing: Boolean, playingVideo: Boolean, title: String, audible: Boolean) {
         if (playing && PrivateTabLock.state.value.isLocked(privateLockId())) {
             // Behind its cover a locked page stays silent: it is paused at
             // once, and no notification or player ever learns of it.
-            view.post { runCatching { view.evaluateJavascript(PAUSE_ALL_SCRIPT, null) } }
+            view.evaluateJavascript(PAUSE_ALL_SCRIPT)
             BackgroundPlayback.report(context, view, frameId, false, false, "", isPrivate)
             return
         }
-        BackgroundPlayback.report(context, view, frameId, playing, playingVideo, title, isPrivate)
+        BackgroundPlayback.report(context, view, frameId, playing, playingVideo, title, isPrivate, audible)
     }
 }
 
@@ -536,15 +664,14 @@ internal object PictureInPicture {
 }
 
 /**
- * The browser's WebView, which keeps playing once the app is left.
- *
- * Chromium suspends a WebView's media as soon as its window is hidden, whatever
- * the page thinks of `document.visibilityState`. While a frame of this page
- * plays, the window keeps reporting itself visible to Chromium, so the sound
- * goes on; a silent page rests as before. [BackgroundPlayback] re-sends the
- * real visibility when the page falls silent in the background.
+ * A page of the browser, which keeps playing once the app is left: while a
+ * frame of it plays, it runs on without its window; a silent one rests.
  */
-internal class PlaybackWebView(context: Context) : WebView(context) {
+internal class BrowserPageView(context: Context, dataContext: String?) : PageView(context, dataContext) {
+    init {
+        keepsRunning = { BackgroundPlayback.isPlaying(this) }
+    }
+
     /**
      * HTTPS-only mode: every address the app loads in this page passes here
      * first, and a non-null answer is loaded in its place.
@@ -559,11 +686,10 @@ internal class PlaybackWebView(context: Context) : WebView(context) {
 
     fun searchImage(search: ImageSearch) {
         imageSearch = search
-        // At the engine's own address, so the bar and an error name it.
-        loadDataWithBaseURL(search.url, search.formPage(), "text/html", "utf-8", search.url)
+        post(search.url, search.contentType, search.body())
     }
 
-    /** A document took the page; the upload's own page is not the result yet. */
+    /** A document took the page: any other than the upload's own ends the search. */
     fun documentCommitted(url: String?) {
         if (url != imageSearch?.url) imageSearch = null
     }
@@ -574,11 +700,9 @@ internal class PlaybackWebView(context: Context) : WebView(context) {
             return
         }
         imageSearch = null
-        super.loadUrl(addressRewrite?.invoke(url) ?: url)
-    }
-
-    override fun onWindowVisibilityChanged(visibility: Int) {
-        val keepPlaying = visibility != View.VISIBLE && BackgroundPlayback.isPlaying(this)
-        super.onWindowVisibilityChanged(if (keepPlaying) View.VISIBLE else visibility)
+        val address = addressRewrite?.invoke(url) ?: url
+        // Decided here, so the request need not wait for the main thread, which
+        // is busy putting the page on screen at that very moment.
+        load(address, settled = !(BuildConfig.DEBUG && StoreScreenshots.standIn(address) != null))
     }
 }

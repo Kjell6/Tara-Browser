@@ -5,7 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Mirrors iOS `FxASocialAuthTests`: Continue with Google / Apple stays out of the sign-in WebView. */
+/** Mirrors iOS `FxASocialAuthTests`: Continue with Google / Apple stays out of the sign-in page view. */
 class SignInSocialAuthTests {
 
     @Test
