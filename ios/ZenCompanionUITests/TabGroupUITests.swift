@@ -103,6 +103,7 @@ final class TabGroupUITests: XCTestCase {
         XCTAssertTrue(appears("New Group · 3"), app.debugDescription)
         sleep(1)
         attach("outside")
+        checkGroupColor()
 
         // A new tab made inside is the group's; given up, it leads back there.
         card("New Group · 3").tap()
@@ -172,6 +173,26 @@ final class TabGroupUITests: XCTestCase {
         XCTAssertFalse(card("New Group Japan · 3").exists)
         sleep(1)
         attach("ungrouped")
+    }
+
+    private func checkGroupColor() {
+        // Give the group the blue ring from its long-press menu.
+        hold("New Group · 3")
+        let color = app.buttons["Color"]
+        XCTAssertTrue(color.waitForExistence(timeout: 4), app.debugDescription)
+        color.tap()
+        let blue = app.buttons["Blue"]
+        XCTAssertTrue(blue.waitForExistence(timeout: 4), app.debugDescription)
+        blue.tap()
+        XCTAssertTrue(blue.waitForNonExistence(timeout: 4), app.debugDescription)
+        let previousAppearance = XCUIDevice.shared.appearance
+        defer { XCUIDevice.shared.appearance = previousAppearance }
+        XCUIDevice.shared.appearance = .light
+        sleep(2)
+        attach("blue-group-light")
+        XCUIDevice.shared.appearance = .dark
+        sleep(2)
+        attach("blue-group-dark")
     }
 
     /// A card, not the hidden address bar's button of the same name.
