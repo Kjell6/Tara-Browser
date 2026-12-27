@@ -405,6 +405,8 @@ final class OpenPagesStore: MiniBrowserPageHost {
     /// the screen while the page loads the link, and the browser's bar is
     /// already back above it.
     private(set) var peekOpening = false
+    /// The tab switcher covers the page: nothing behind it can offer an app.
+    @ObservationIgnored var isShowingOverview = false
 
     /// Whether this account can write normal tabs. Follows the synced browser.
     @ObservationIgnored var allowsNormalTabs = false {
@@ -1704,7 +1706,8 @@ final class OpenPagesStore: MiniBrowserPageHost {
     // MARK: - Page reports
 
     func canOfferApp(from model: MiniBrowserModel) -> Bool {
-        peek == nil && activeTab?.pages.contains { $0.model === model } == true
+        peek == nil && !isShowingOverview && model.readerArticle == nil &&
+            activeTab?.pages.contains { $0.model === model } == true
     }
 
     /// Keep a real document, a saved tab or a tab without an opener.
@@ -1726,7 +1729,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
         let opener = pages.first { $0.model === model }
         let popup = makeModel(url ?? URL(string: "about:blank"))
         popup.inheritPrivacy(from: model, sharingData: true)
-        if userInitiated { popup.appLoadAt = CACurrentMediaTime() }
+        if userInitiated { popup.appOfferAt = CACurrentMediaTime() }
         let webView = MiniBrowserWebDriver.attach(to: popup, configuration: configuration)
         let page = OpenPage(model: popup, openerID: opener?.id, lastUsedAt: now())
         _ = insert(page, after: opener)

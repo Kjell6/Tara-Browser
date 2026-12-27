@@ -55,6 +55,32 @@ final class OpenPagesTests: XCTestCase {
         XCTAssertFalse(pages.canOfferApp(from: second.model))
         pages.endPeek()
         XCTAssertTrue(pages.canOfferApp(from: second.model))
+        // The tab switcher covers the page too: nothing behind it may offer.
+        pages.isShowingOverview = true
+        XCTAssertFalse(pages.canOfferApp(from: second.model))
+        pages.isShowingOverview = false
+        XCTAssertTrue(pages.canOfferApp(from: second.model))
+    }
+
+    func testAReaderOpenedPopupGetsOnlyAnAppOfferWindow() throws {
+        let pages = store()
+        let opener = pages.open(url: a)
+        _ = pages.openPopup(
+            from: opener.model, url: b,
+            configuration: WKWebViewConfiguration(), userInitiated: true
+        )
+        let popup = try XCTUnwrap(pages.active)
+        XCTAssertNotEqual(popup.id, opener.id)
+        XCTAssertGreaterThan(popup.model.appOfferAt, 0)
+        XCTAssertEqual(popup.model.appLoadAt, 0)
+        _ = pages.openPopup(
+            from: opener.model, url: c,
+            configuration: WKWebViewConfiguration(), userInitiated: false
+        )
+        let scripted = try XCTUnwrap(pages.active)
+        XCTAssertNotEqual(scripted.id, popup.id)
+        XCTAssertEqual(scripted.model.appOfferAt, 0)
+        XCTAssertEqual(scripted.model.appLoadAt, 0)
     }
 
     func testDismissingAppOfferOnlyClosesAnEmptyChildWindow() {

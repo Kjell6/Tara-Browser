@@ -131,10 +131,10 @@ final class BrowserNavigationPolicyTests: XCTestCase {
     func testAppOffersRequireOneRecentActionOnAVisibleMainPage() {
         var offers = BrowserNavigationPolicy.AppOfferWindow()
         func take(
-            now: Double, touch: Double = 0, load: Double = 0, loading: Bool = true,
+            now: Double, touch: Double = 0, action: Double = 0, load: Double = 0, loading: Bool = true,
             visible: Bool = true, source: Bool = true, target: Bool = true
         ) -> Bool {
-            offers.take(now: now, touchAt: touch, loadAt: load, loading: loading,
+            offers.take(now: now, touchAt: touch, actionAt: action, loadAt: load, loading: loading,
                         visible: visible, sourceMain: source, targetMain: target)
         }
         XCTAssertFalse(take(now: 1))
@@ -148,6 +148,10 @@ final class BrowserNavigationPolicyTests: XCTestCase {
         XCTAssertFalse(take(now: 15, touch: 13, load: 10))
         XCTAssertFalse(take(now: 25, load: 20))
         XCTAssertTrue(take(now: 31, load: 30))
+        // A trusted keyboard or assistive link activation needs no touch.
+        XCTAssertTrue(take(now: 41, action: 40, loading: false))
+        XCTAssertFalse(take(now: 42, action: 40, loading: false))
+        XCTAssertTrue(take(now: 47, action: 46, loading: false))
     }
 
     /// A button's script or a redirect asks, also for a message app: only a
