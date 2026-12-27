@@ -45,9 +45,25 @@ enum BrowserNavigationPolicy {
         return "\(major).\(minor)"
     }
 
-    /// Another app opens only from a link the user tapped in the main page.
-    /// Script, redirect and iframe navigations to app schemes are dropped,
-    /// matching the Android policy.
+    /// One offer per touch or browser load, even if a document never finishes.
+    /// A redirect started by the page cannot renew the time window.
+    struct AppOfferWindow {
+        private var consumedAt: TimeInterval = 0
+
+        mutating func take(
+            now: TimeInterval, touchAt: TimeInterval, loadAt: TimeInterval,
+            loading: Bool, visible: Bool, sourceMain: Bool, targetMain: Bool
+        ) -> Bool {
+            guard visible, sourceMain, targetMain else { return false }
+            let start = max(touchAt, loading ? loadAt : 0)
+            guard start > consumedAt, now - start < PopupBlocking.touchWindow else { return false }
+            consumedAt = now
+            return true
+        }
+    }
+
+    /// Another app opens only from something the user did in the main page.
+    /// What a page or an iframe starts on its own is dropped.
     static func opensExternally(userTapped: Bool, isMainFrame: Bool) -> Bool {
         userTapped && isMainFrame
     }
@@ -81,6 +97,8 @@ enum BrowserNavigationPolicy {
         "maps": "Maps",
         "googlemaps": "Maps",
         "comgooglemaps": "Maps",
+        "itms-apps": "App Store",
+        "itms-appss": "App Store",
     ]
 
     /// The app a scheme belongs to, when it is one this browser knows.
@@ -90,9 +108,9 @@ enum BrowserNavigationPolicy {
     }
 
     /// A non-web link, as Safari treats it: `mailto:`, `tel:` and their kind
-    /// open at once; every other app is asked about first. Only a tap in the
-    /// main frame counts; script, redirect and iframe navigations are dropped,
-    /// as on Android.
+    /// open at once; every other app is asked about first. [fromReader] is a
+    /// script or redirect that follows from what the reader did. That is a
+    /// guess, so it always asks.
     ///
     /// Android deliberately differs in having an "Ask before opening apps"
     /// switch: it can see which installed app claims a link. iOS can't, so
@@ -105,12 +123,13 @@ enum BrowserNavigationPolicy {
     static func externalSchemeAction(
         _ url: URL,
         tapped: Bool,
+        fromReader: Bool = false,
         mainFrame: Bool
     ) -> ExternalSchemeAction {
         guard !loadsInWebView(url) else { return .block }
-        guard opensExternally(userTapped: tapped, isMainFrame: mainFrame),
+        guard opensExternally(userTapped: tapped || fromReader, isMainFrame: mainFrame),
               let scheme = url.scheme?.lowercased() else { return .block }
-        if directSchemes.contains(scheme) { return .openNow }
+        if tapped, directSchemes.contains(scheme) { return .openNow }
         return .ask(appName: appNames[scheme])
     }
 }
