@@ -45,17 +45,18 @@ enum BrowserNavigationPolicy {
         return "\(major).\(minor)"
     }
 
-    /// One offer per touch or browser load, even if a document never finishes.
-    /// A redirect started by the page cannot renew the time window.
+    /// One offer per touch, trusted link activation or browser load, even if
+    /// a document never finishes. A redirect started by the page cannot renew
+    /// the time window.
     struct AppOfferWindow {
         private var consumedAt: TimeInterval = 0
 
         mutating func take(
-            now: TimeInterval, touchAt: TimeInterval, loadAt: TimeInterval,
-            loading: Bool, visible: Bool, sourceMain: Bool, targetMain: Bool
+            now: TimeInterval, touchAt: TimeInterval, actionAt: TimeInterval = 0,
+            loadAt: TimeInterval, loading: Bool, visible: Bool, sourceMain: Bool, targetMain: Bool
         ) -> Bool {
             guard visible, sourceMain, targetMain else { return false }
-            let start = max(touchAt, loading ? loadAt : 0)
+            let start = max(touchAt, actionAt, loading ? loadAt : 0)
             guard start > consumedAt, now - start < PopupBlocking.touchWindow else { return false }
             consumedAt = now
             return true

@@ -110,6 +110,9 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// a page loads are part of reaching it, never blocked.
     private var navigationInFlight = false
     private var appOffers = BrowserNavigationPolicy.AppOfferWindow()
+    /// The last trusted click in the main page, so a link activated by the
+    /// keyboard or an assistive technology counts as the reader's action too.
+    private var lastLinkClick: (url: URL?, at: CFTimeInterval)?
     /// The cleaned address this driver loads in place of a link. It is the
     /// link's own navigation, which the redirect rule already let through.
     private var cleanedLoad: URL?
@@ -217,6 +220,14 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
             name: BrowserPageShow.handlerName
         )
         BrowserPageShow.addScript(to: configuration.userContentController)
+        // A trusted link click in the main page, with no touch needed so the
+        // keyboard and VoiceOver can activate mailto:, tel: and app links.
+        configuration.userContentController.add(
+            BrowserLinkClicks.Handler(driver: driver),
+            contentWorld: BrowserLinkClicks.world,
+            name: BrowserLinkClicks.handlerName
+        )
+        BrowserLinkClicks.addScript(to: configuration.userContentController)
 
         let webView = MiniBrowserWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = driver
@@ -262,21 +273,48 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
               !PrivateTabLock.shared.isLocked(page: model.privateLockID) else { return false }
         let visible = webView.window?.windowScene?.activationState == .foregroundActive &&
             !webView.isHidden && (model.host?.canOfferApp(from: model) ?? true)
+        let now = CACurrentMediaTime()
         return appOffers.take(
-            now: CACurrentMediaTime(), touchAt: (webView as? MiniBrowserWebView)?.lastPageTouchAt ?? 0,
-            loadAt: model.appLoadAt, loading: allowLoad && navigationInFlight,
+            now: now, touchAt: (webView as? MiniBrowserWebView)?.lastPageTouchAt ?? 0,
+            actionAt: recentLinkClick(now: now)?.at ?? 0,
+            loadAt: max(model.appLoadAt, model.appOfferAt), loading: allowLoad && navigationInFlight,
             visible: visible,
             sourceMain: action.sourceFrame.isMainFrame, targetMain: action.targetFrame?.isMainFrame ?? true
         )
     }
 
     @MainActor
+    private func recentLinkClick(now: CFTimeInterval) -> (url: URL?, at: CFTimeInterval)? {
+        guard let click = lastLinkClick, now - click.at >= 0,
+              now - click.at < PopupBlocking.touchWindow else { return nil }
+        return click
+    }
+
+    /// Whether the page reported a trusted click on the link that [url] names.
+    @MainActor
+    private func isTrustedLinkActivation(of url: URL, now: CFTimeInterval) -> Bool {
+        guard let clicked = recentLinkClick(now: now)?.url else { return false }
+        return clicked == url || clicked.absoluteString == url.absoluteString
+    }
+
+    @MainActor
+    func linkClicked(href: String?) {
+        let trimmed = href?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        lastLinkClick = (URL(string: trimmed), CACurrentMediaTime())
+    }
+
+    @MainActor
     private func handleAppLink(_ url: URL, action: WKNavigationAction, in webView: WKWebView) {
+        let now = CACurrentMediaTime()
+        let touchAt = (webView as? MiniBrowserWebView)?.lastPageTouchAt ?? 0
+        let settled = max(model?.appLoadAt ?? 0, model?.appOfferAt ?? 0)
+        // Keyboard and assistive activations are trusted link clicks without a
+        // touch; a page script's `.click()` never reaches the trusted report.
+        let tapped = isTrustedLinkActivation(of: url, now: now) ||
+            (action.navigationType == .linkActivated && touchAt > settled)
         guard takeAppOffer(action, in: webView, allowLoad: true) else { return }
         switch BrowserNavigationPolicy.externalSchemeAction(
-            url, tapped: action.navigationType == .linkActivated &&
-                ((webView as? MiniBrowserWebView)?.lastPageTouchAt ?? 0) > (model?.appLoadAt ?? 0),
-            fromReader: true, mainFrame: true
+            url, tapped: tapped, fromReader: true, mainFrame: true
         ) {
         case .openNow: model?.openExternally(url)
         case .ask(let appName): model?.confirmExternalOpen(url, appName: appName)
@@ -1308,6 +1346,67 @@ enum BrowserPageShow {
             let persisted = (message.body as? [String: Any])?["persisted"] as? Bool ?? false
             MainActor.assumeIsolated {
                 driver?.pageShownAgain(persisted: persisted)
+            }
+        }
+    }
+}
+
+/// The main page reports a trusted click on a link, so a keyboard or assistive
+/// activation counts as the reader's own action, while a script's `.click()` or
+/// a forged message never does. Runs in an isolated world the page cannot reach.
+enum BrowserLinkClicks {
+    static let handlerName = "zenLinkClick"
+    static let world = WKContentWorld.world(name: "TaraLinkClicks")
+
+    static func addScript(to controller: WKUserContentController) {
+        controller.addUserScript(WKUserScript(
+            source: script,
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: true,
+            in: world
+        ))
+    }
+
+    static let script = """
+    (function () {
+      if (window.__zenLinkClick) return;
+      window.__zenLinkClick = true;
+      window.addEventListener('click', function (event) {
+        if (!event.isTrusted) return;
+        var href = '';
+        try {
+          var path = event.composedPath();
+          for (var i = 0; i < path.length; i++) {
+            var node = path[i];
+            if (node && node.matches && node.matches('a[href], area[href]')) {
+              var raw = node.href;
+              href = typeof raw === 'string'
+                ? raw
+                : new URL(raw.baseVal, document.baseURI).href;
+              break;
+            }
+          }
+        } catch (e) {}
+        try {
+          window.webkit.messageHandlers.\(handlerName).postMessage({ href: href });
+        } catch (e) {}
+      }, true);
+    })();
+    """
+
+    /// Weak to the driver, which owns the web view holding this handler.
+    final class Handler: NSObject, WKScriptMessageHandler {
+        private weak var driver: MiniBrowserWebDriver?
+
+        init(driver: MiniBrowserWebDriver) {
+            self.driver = driver
+        }
+
+        func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+            guard message.frameInfo.isMainFrame else { return }
+            let href = (message.body as? [String: Any])?["href"] as? String
+            MainActor.assumeIsolated {
+                driver?.linkClicked(href: href)
             }
         }
     }
