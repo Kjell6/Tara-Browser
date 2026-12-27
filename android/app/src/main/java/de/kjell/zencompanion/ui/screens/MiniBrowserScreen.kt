@@ -4199,7 +4199,7 @@ private fun BrowserPageScreen(
                         onCopyLink = {
                             if (effectiveUrl.isNotEmpty()) {
                                 copyLink(context, effectiveUrl)
-                                viewModel.confirmCopied()
+                                viewModel.collapseMenu()
                             }
                         },
                         onFind = {
