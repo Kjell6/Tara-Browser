@@ -20,6 +20,7 @@ protocol MiniBrowserPageHost: AnyObject {
     func pageDidChange(_ model: MiniBrowserModel)
     func pagePrivacyDidChange()
     func extensionLoadProtectionEnded()
+    func pageDidStartLoading(_ model: MiniBrowserModel)
     func pageDidFinishLoading(_ model: MiniBrowserModel)
     func pageWasPinned(_ model: MiniBrowserModel, url: URL)
     /// Returns true when the page was out of sight and simply went to sleep.
@@ -1724,6 +1725,11 @@ final class OpenPagesStore: MiniBrowserPageHost {
     func pageDidChange(_ model: MiniBrowserModel) {
         guard pages.contains(where: { $0.model === model && $0.isKept }) else { return }
         persist()
+    }
+
+    /// The pictures still to come were for the page before.
+    func pageDidStartLoading(_ model: MiniBrowserModel) {
+        pages.first { $0.model === model }?.laterShots?.cancel()
     }
 
     /// A page that stays is saved as soon as it has loaded, not only when the

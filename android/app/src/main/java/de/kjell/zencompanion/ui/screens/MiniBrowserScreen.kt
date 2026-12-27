@@ -5199,7 +5199,10 @@ private fun PageStack(
                                         !requests.isFullscreen,
                                     onLoadingChange = { loading ->
                                         viewModel.onLoadingChange(loading)
-                                        if (!loading) {
+                                        if (loading) {
+                                            // They were for the page before.
+                                            session.laterShots?.cancel()
+                                        } else {
                                             session.reloadScroll?.let { position ->
                                                 session.reloadScroll = null
                                                 // The scroll clamps to the new page height
