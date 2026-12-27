@@ -1741,7 +1741,11 @@ final class OpenPagesStore: MiniBrowserPageHost {
 
     /// The pictures still to come were for the page before.
     func pageDidStartLoading(_ model: MiniBrowserModel) {
-        pages.first { $0.model === model }?.laterShots?.cancel()
+        guard let page = pages.first(where: { $0.model === model }) else { return }
+        page.laterShots?.cancel()
+        // A snapshot already in WebKit or being scaled may finish after cancellation.
+        // Only captures started for the new document may replace the card now.
+        page.shotTaken = page.shotsStarted
     }
 
     /// A page that stays is saved as soon as it has loaded, not only when the

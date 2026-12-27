@@ -1305,12 +1305,13 @@ private fun OpenPagesDeck(
             val index = list.indexOfFirst { it.id == tab.id }
             if (index < 0) return
             val from = tab.groupId
+            val originalFocus = focus.value
             fun move() {
                 change()
                 // The group can have gone while the card faded: the tab stays.
                 val page = pages.store.page(tab.face.id) ?: return
                 if (page.groupId == from && closed.remove(tab.id)) {
-                    focus.snap(index.toFloat())
+                    focus.snap(originalFocus)
                 }
             }
             throwingId = tab.id
