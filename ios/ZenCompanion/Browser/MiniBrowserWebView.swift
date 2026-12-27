@@ -587,7 +587,9 @@ final class MiniBrowserWebView: WKWebView {
     func refreshKeyboardSuggestions() {
         // VoiceOver would announce the field a second time.
         guard !UIAccessibility.isVoiceOverRunning,
-              let content = scrollView.subviews.first(where: { $0.isFirstResponder }) else { return }
+              let content = scrollView.subviews.first(where: { $0.isFirstResponder }),
+              // Half a Japanese word would be lost.
+              (content as? UITextInput)?.markedTextRange == nil else { return }
         let holder = UITextField(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
         holder.alpha = 0.01
         holder.isAccessibilityElement = false

@@ -40,17 +40,21 @@ enum FormFieldHints {
     static let script = #"""
     (function () {
       // Matched against words split at case, dashes and underscores.
-      var LOGIN = /\blog ?in\b|\bsign ?in\b|\buser ?(name|id)?\b|benutzer|anmeld/;
-      var OTHER = /search|\bsuch|coupon|voucher|gutschein|\bcard|karte|\biban\b|\bcv[cv]\b|\botp\b|verif|company|firma|captcha/;
+      var LOGIN = /\blog ?in|\bsign ?in\b|\buser ?(name|id)?\b|benutzer|anmeld/;
+      var OTHER = /search|\bsuch|coupon|voucher|gutschein|\bcard|karte|\biban\b|\bcv[cv]\b|\botp\b|verif|company|firma|captcha|\bsms\b|\b[2m]fa\b|einmal|(?<!(zip|post|postal) ?)code\b|vorwahl|durchwahl|prefix|extension|\bext\b|model|device|ger\u00e4t/;
+      // "Phone (with area code)" is still the whole number.
+      var WITH_CODE = /\b(mit|inkl|incl|with|including) ((country|area) code|vorwahl)\b/g;
       var RULES = [
         ['email', /\be ?mail\b/],
         ['tel', /phone|telefon|\bmobile?\b|handy|\btel\b/],
         ['postal-code', /\bzip|\bpost(al)? ?code|postleitzahl|\bplz\b/],
+        ['name', /^((full|your) ?)?name$|\bfull ?name\b|\bvor (und )?nachname|\bfirst (and )?last ?name/],
         ['given-name', /\b(first|given) ?name|\bfname\b|vorname/],
         ['family-name', /\b(last|family) ?name|\blname\b|surname|nachname/],
         ['address-level2', /\bcity\b|\btown\b|\bort\b|\bwohnort\b|\bstadt\b/],
-        ['address-line1', /street(?! ?(no|nr|num|2))|stra(ss|\u00df)e|anschrift|\baddress ?(line)? ?1\b|^((billing|shipping|delivery|home|postal) ?)?address$/],
-        ['name', /^((full|your) ?)?name$|^vor und nachname$/]
+        ['address-line1', /street(?! ?(no|nr|num|2))|stra(ss|\u00df)e|\baddress ?(line)? ?1\b/],
+        // Only the street where city or postal code have their own field.
+        ['street-address', /anschrift|\bfull address\b|^((your|billing|shipping|delivery|home|postal) ?)?address$/]
       ];
 
       function words(text) {
@@ -85,30 +89,40 @@ enum FormFieldHints {
                 field.getAttribute('aria-label'), field.placeholder].map(words).join(' ');
       }
 
+      // The fields of the same form, or all that are in no form.
+      function together(field) {
+        if (field.form) return Array.prototype.slice.call(field.form.elements, 0, 200);
+        return Array.prototype.filter.call(field.getRootNode().querySelectorAll('input'), function (other) {
+          return !other.form;
+        }).slice(0, 200);
+      }
+
       function label(target) {
         if (!target || !target.matches || !target.matches('input')) return;
-        var form = target.form;
-        var fields = form ? form.elements : [target];
-        if (form && (form.querySelector('input[type="password"]')
-            || LOGIN.test(['action', 'name', 'id'].map(function (key) { return words(form.getAttribute(key)); }).join(' ')))) return;
-        for (var i = 0; i < fields.length && i < 200; i++) {
-          var field = fields[i];
-          if (!field.matches('input') || field.hasAttribute('autocomplete')) continue;
-          if (!/^(text|email|tel)$/.test(field.type)) continue;
-          var described = describe(field);
-          if (LOGIN.test(described) || OTHER.test(described)) continue;
+        var form = target.form, fields = together(target);
+        if (fields.some(function (field) { return field.type === 'password'; })) return;
+        if (form && LOGIN.test(['action', 'name', 'id'].map(function (key) {
+          return words(form.getAttribute(key));
+        }).join(' '))) return;
+        fields.forEach(function (field) {
+          if (!field.matches('input') || field.hasAttribute('autocomplete')) return;
+          if (!/^(text|email|tel)$/.test(field.type)) return;
+          var described = describe(field).replace(WITH_CODE, '');
+          if (LOGIN.test(described) || OTHER.test(described)) return;
           var found = hint(field);
           if (found) field.setAttribute('autocomplete', found);
-        }
+        });
         streetOnly(fields);
+      }
+
+      function kindOf(field) {
+        return (field.getAttribute('autocomplete') || '').trim().toLowerCase().split(/\s+/).pop();
       }
 
       // iOS fills "street-address" with city and postal code included. In one
       // line next to fields of their own, they would be in the form twice.
       function streetOnly(fields) {
-        var kinds = Array.prototype.map.call(fields, function (field) {
-          return (field.getAttribute('autocomplete') || '').trim().toLowerCase().split(/\s+/).pop();
-        });
+        var kinds = fields.map(kindOf);
         if (kinds.indexOf('address-level2') < 0 && kinds.indexOf('postal-code') < 0) return;
         if (kinds.indexOf('address-line1') >= 0) return;
         kinds.forEach(function (kind, i) {
@@ -121,18 +135,21 @@ enum FormFieldHints {
       function touched(event) {
         var target = event.composedPath()[0];
         if (!target || !target.closest) return;
+        watch(target.getRootNode());
         // A tap on a field's label focuses the field.
         var owner = target.closest('label');
         label(owner && owner.control ? owner.control : target);
       }
 
-      window.addEventListener('pointerdown', touched, true);
-      window.addEventListener('focusin', touched, true);
-
-      var KINDS = RULES.map(function (rule) { return rule[0]; }).concat(['street-address']);
+      var CONTACT = /^(name|(given|additional|family)-name|email|tel(-[a-z-]+)?|street-address|address-(line|level)\d|postal-code|country(-name)?|organization|bday(-[a-z]+)?)$/;
       function isContact(field) {
-        var kind = (field.getAttribute('autocomplete') || '').trim().toLowerCase().split(/\s+/).pop();
-        return field.type !== 'password' && KINDS.indexOf(kind) >= 0;
+        return field.type !== 'password' && CONTACT.test(kindOf(field));
+      }
+      function isField(node) {
+        return !!node && !!node.matches && node.matches('input, textarea');
+      }
+      function isFocused(field) {
+        return field.getRootNode().activeElement === field;
       }
 
       var refreshed = null, over = 0, soon = 0;
@@ -143,29 +160,49 @@ enum FormFieldHints {
       ['blur', 'focus', 'focusin', 'focusout'].forEach(function (type) {
         window.addEventListener(type, function (event) {
           // The page's own focus has not moved: only the app's has.
-          if (refreshed && document.activeElement === refreshed
-              && (event.target === refreshed || event.target === window)) {
+          if (refreshed && isFocused(refreshed)
+              && (event.composedPath()[0] === refreshed || event.target === window)) {
             event.stopImmediatePropagation();
             if (type === 'focusin') finish();
           }
         }, true);
       });
-      window.addEventListener('focusin', function (event) {
-        var field = event.target, last = event.relatedTarget;
-        if (!field.matches || !field.matches('input') || !last || !last.matches || !last.matches('input')) return;
-        if (field.type === 'password' || last.type === 'password') return;
-        if (!isContact(field) && !isContact(last)) return;
+
+      var last = null;
+      function moved(event) {
+        var field = event.composedPath()[0];
+        // Outside a web component, only the component itself is named.
+        var from = isField(event.relatedTarget) ? event.relatedTarget : event.relatedTarget && last;
+        if (!isField(field) || field === from) return;
+        last = field;
+        clearTimeout(soon);
+        if (!isField(from) || field.type === 'password' || from.type === 'password') return;
+        if (!isContact(field) && !isContact(from)) return;
         finish();
         // Once the keyboard has taken over the new field, and only for the
         // last of several quick moves.
-        clearTimeout(soon);
         soon = setTimeout(function () {
-          if (document.activeElement !== field) return;
+          if (!isFocused(field)) return;
           refreshed = field;
           over = setTimeout(finish, 500);
           window.webkit.messageHandlers.zenFormFieldMoved.postMessage(null);
         }, 200);
-      }, true);
+      }
+      // Never take the keyboard from someone who is typing already.
+      window.addEventListener('beforeinput', function () { clearTimeout(soon); }, true);
+
+      // Moves within a web component are not heard outside of it.
+      var watched = new WeakSet();
+      function watch(root) {
+        if (!(root instanceof ShadowRoot) || watched.has(root)) return;
+        watched.add(root);
+        root.addEventListener('focusin', touched, true);
+        root.addEventListener('focusin', moved, true);
+      }
+
+      window.addEventListener('pointerdown', touched, true);
+      window.addEventListener('focusin', touched, true);
+      window.addEventListener('focusin', moved, true);
     })();
     """#
 
