@@ -28,22 +28,20 @@ class MinimalChromeTests {
     @Test
     fun theScrolledAwayBarKeepsAStripForItsPill() {
         // TopGap 6 + pill 28 + the gap under it.
-        assertEquals(50.dp, minimizedBarHeight(pillGap = 16.dp))
+        assertEquals(52.dp, minimizedBarHeight(pillGap = 18.dp))
     }
 
     @Test
-    fun thePillReachesALittleIntoTheGestureStrip() {
-        assertEquals(16.dp, pillBottomGap(navigation = 24.dp, tappable = 0.dp, systemGestures = 24.dp))
-        // A deeper strip, or one without a visible handle, still counts.
-        assertEquals(24.dp, pillBottomGap(navigation = 24.dp, tappable = 0.dp, systemGestures = 32.dp))
-        assertEquals(16.dp, pillBottomGap(navigation = 0.dp, tappable = 0.dp, systemGestures = 24.dp))
+    fun thePillSitsRightAboveTheGestureHandle() {
+        // The handle's top edge is 14 above the screen edge.
+        assertEquals(18.dp, pillBottomGap(navigation = 24.dp, tappable = 0.dp))
+        // No handle, or buttons at the side of a phone held sideways.
+        assertEquals(8.dp, pillBottomGap(navigation = 0.dp, tappable = 0.dp))
     }
 
     @Test
     fun thePillStaysClearOfNavigationButtons() {
-        assertEquals(53.dp, pillBottomGap(navigation = 48.dp, tappable = 48.dp, systemGestures = 48.dp))
-        // Buttons at the side of a phone held sideways leave the bottom free.
-        assertEquals(8.dp, pillBottomGap(navigation = 0.dp, tappable = 0.dp, systemGestures = 0.dp))
+        assertEquals(53.dp, pillBottomGap(navigation = 48.dp, tappable = 48.dp))
     }
 
     private fun classify(dx: Float, dy: Float, allowsUp: Boolean = true) =

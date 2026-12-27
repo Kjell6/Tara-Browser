@@ -80,7 +80,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.mandatorySystemGestures
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -1390,22 +1389,22 @@ internal fun minimizedBarHeight(pillGap: Dp): Dp = TopGap + MiniPillHeight + pil
 /**
  * Air between the pill and the screen edge, as little as the system allows.
  * Over tappable buttons (three-button navigation, a taskbar) it stands just
- * clear of them. Elsewhere it reaches [PillGestureOverlap] into the strip where
- * the system takes every swipe for itself: that clears the handle, and most of
- * the pill stays above the strip for its own swipes.
+ * clear of them. With gestures it sits right above the handle, which lies in
+ * the middle of the navigation inset. That is inside the strip where the
+ * system takes swipes for itself, which is much deeper than the handle: a tap
+ * on the pill still arrives, a swipe may go to the system.
  */
-internal fun pillBottomGap(navigation: Dp, tappable: Dp, systemGestures: Dp): Dp =
+internal fun pillBottomGap(navigation: Dp, tappable: Dp): Dp =
     if (tappable > 0.dp) {
         maxOf(navigation, tappable) + PillButtonGap
     } else {
-        (maxOf(navigation, systemGestures) - PillGestureOverlap).coerceAtLeast(PillMinBottomGap)
+        (navigation / 2 + PillHandleGap).coerceAtLeast(PillMinBottomGap)
     }
 
 @Composable
 internal fun pillBottomGap(): Dp = pillBottomGap(
     navigation = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
     tappable = WindowInsets.tappableElement.asPaddingValues().calculateBottomPadding(),
-    systemGestures = WindowInsets.mandatorySystemGestures.asPaddingValues().calculateBottomPadding(),
 )
 
 /**
@@ -2069,8 +2068,8 @@ private val MiniPillHeight = 28.dp
 private val MiniPillPadding = 12.dp
 /** The loading fill's tint over the bar, as light as iOS's. */
 private const val LoadingFillAlpha = 0.1f
-/** How far the pill reaches into the system's gesture strip. */
-private val PillGestureOverlap = 8.dp
+/** From the middle of the system's gesture handle up to the pill. */
+private val PillHandleGap = 6.dp
 /** Between the pill and the system's own buttons. */
 private val PillButtonGap = 5.dp
 /** Under the pill where the system keeps nothing at the bottom edge. */
