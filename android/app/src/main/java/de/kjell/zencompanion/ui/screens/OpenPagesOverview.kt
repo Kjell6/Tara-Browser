@@ -2313,7 +2313,9 @@ private fun GridPageCard(
                     },
             ) {
                 GridCardPicture(face, pages, splitLayout)
-                if (isCurrent) {
+                // A group's color already rings the card; a second ring inside
+                // it would read as a double edge.
+                if (isCurrent && tab.group?.palette == null) {
                     Box(Modifier.fillMaxSize().border(2.dp, zen.ink.copy(alpha = 0.7f), shape))
                 }
                 // A hairline on the card's edge, as the deck's cards carry: a

@@ -5181,6 +5181,8 @@ private fun PageStack(
                                     pageZoom = state.pageZoom,
                                     pageThemeColor = state.siteThemeColor,
                                     savedHistory = { pages.takeHistory(session) },
+                                    canOfferApps = sessionOnScreen && !lock.isLocked(session.privateLockId) && pages.peek == null,
+                                    allowPopupAppRedirect = session.allowPopupAppRedirect,
                                     takePopup = { session.pendingPopup.also { session.pendingPopup = null } },
                                     takeWakeLoad = { session.wakeLoad.also { session.wakeLoad = null } },
                                     onPageViewCreated = { view ->
@@ -5190,9 +5192,10 @@ private fun PageStack(
                                     onPageViewReleased = { view ->
                                         pages.pageViewReleased(session, view)
                                     },
-                                    onOpenPopup = { window, appOffer ->
+                                    onOpenPopup = { window, appOffer, allowRedirect ->
                                         pages.capture(session)
                                         pages.open(null, openerId = session.id, popup = window, appOffer = appOffer)
+                                            .allowPopupAppRedirect = allowRedirect
                                     },
                                     onCloseWindow = { pages.close(session.id) },
                                     onBlockedPopup = { url ->

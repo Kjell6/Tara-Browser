@@ -4,7 +4,8 @@ Experimental. The reader adds unchanged extensions from Firefox Add-ons
 (addons.mozilla.org, "the store") or loads them from a file; Gecko installs, checks, updates and runs them.
 The app only answers the engine's questions, gives extensions tabs, and shows what
 there is. Code: `engine/Extensions.kt`, `ExtensionAccess.kt`,
-`ui/sheets/ExtensionOverlays.kt`, `SettingsExtensions.kt`.
+`ui/sheets/ExtensionOverlays.kt`, `SettingsExtensions.kt`. The reader's own scripts
+run without an extension, see "Userscripts".
 
 On iOS the same feature rests on WebKit and the Chrome Web Store (PR #261).
 Neither store nor code can be shared: WebKit does not run Firefox's signed files,
@@ -151,8 +152,37 @@ website either. A website's own requests stay under the app's blocker.
 
 ## Userscripts
 
-The app has no part of its own for them. An extension such as Violentmonkey runs them:
-writing, pasting, importing, `@match`, `@exclude`, `@grant`, updates.
+The app runs the reader's own scripts itself, without an extension: Settings ›
+Extensions › Userscripts. Rules, limits and texts are those of iOS
+(`Browser/Extensions/UserScripts.swift`). Code: `engine/UserScripts.kt`,
+`ui/sheets/SettingsUserScripts.kt`, `assets/gecko/TaraUserScripts.sys.mjs`.
+
+- Written, pasted or imported (UTF-8, up to 512 KB). Before it is saved, the reader
+  sees on which websites it will run.
+- **`@match`, `@include`, `@exclude`, `@run-at`** count. Without `@match` it is one exact
+  domain. A header that asks for more (`@grant` other than `none`, `@require`,
+  `@resource`, …) or has a rule nobody understands refuses the script. It never falls
+  back to more websites.
+- **Main page only, never in private tabs.** Private pages are not given any
+  (`PageView.setUserScripts`). As no extension is involved, private tabs keep their
+  sign-ins, unlike with extensions.
+- **A world of its own.** `TaraPageChild` runs each script in a sandbox set up as the
+  engine does it for an extension's user scripts: it has the document and the page's own
+  rights, but not the page's variables. The page's Content Security Policy does not stop
+  it. Another manager such as Violentmonkey has worlds of its own, so both can work on
+  one page; two scripts that change the same element still meet there.
+- The address is checked in the document itself, after redirects, and again right before
+  the script runs. The engine's own pages (errors, the PDF viewer) never match.
+- A change reaches a page with its next load. Saved in `userscripts.json`, outside of
+  backups. A file that cannot be read is left alone, and nothing runs.
+- The check for syntax errors only compiles the script (`Tara:CheckUserScript`).
+
+Run the Gecko rule and lifecycle tests from the repository root with
+`node --test android/app/src/test/js/UserScripts.test.mjs`. The Android unit tests
+cover metadata, imports and storage in `UserScriptTests`.
+
+For scripts that need `GM_` functions, updates or `@require`, an extension such as
+Violentmonkey is the way.
 
 ## What does not work
 
