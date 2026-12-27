@@ -113,6 +113,8 @@ final class FormFieldHintsTests: XCTestCase {
         XCTAssertEqual(alone, ["a": "street-address"])
         let besideCity = try await hints("<form><input id=a name=address><input id=b name=city></form>")
         XCTAssertEqual(besideCity, ["a": "address-line1", "b": "address-level2"])
+        let cityList = try await hints("<form><input id=a name=address><select autocomplete=address-level2><option>Berlin</select></form>")
+        XCTAssertEqual(cityList, ["a": "address-line1"])
     }
 
     func testFieldsWithoutAFormCountTogether() async throws {

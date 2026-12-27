@@ -134,13 +134,15 @@ enum FormFieldHints {
           || !!form && LOGIN.test(['action', 'name', 'id'].map(function (key) {
             return words(form.getAttribute(key));
           }).join(' '));
-        fields = fields.slice(0, 200).filter(function (field) { return field.matches('input'); });
+        fields = fields.slice(0, 200);
+        // A city to choose from a list counts as well, but only inputs change.
         var kinds = fields.map(function (field) {
-          if (field.hasAttribute('autocomplete') && !isOurs(field)) return kindOf(field);
+          if (!field.matches('input') || field.hasAttribute('autocomplete') && !isOurs(field)) return kindOf(field);
           return login ? null : guess(field);
         });
         var street = !login && streetOnly(kinds);
         fields.forEach(function (field, i) {
+          if (!field.matches('input')) return;
           var ours = isOurs(field);
           var kind = street && kinds[i] === 'street-address' ? 'address-line1' : kinds[i];
           if (ours || !field.hasAttribute('autocomplete')) {
@@ -188,10 +190,11 @@ enum FormFieldHints {
         clearTimeout(over);
         refreshed = null;
       }
-      // The events come late on a busy phone, so each one waits for the next.
-      function expectMore() {
+      // The events come late on a busy phone, so the time runs from the app's
+      // answer, and again from each event.
+      function expectMore(delay) {
         clearTimeout(over);
-        over = setTimeout(finish, 500);
+        over = setTimeout(finish, delay || 1000);
       }
       function tell(message) {
         return window.webkit.messageHandlers.zenFormFieldMoved.postMessage(message);
@@ -217,7 +220,7 @@ enum FormFieldHints {
           if (!isFocused(field)) return;
           finish();
           refreshed = field;
-          expectMore();
+          expectMore(5000);
           tell({}).then(function (looksAgain) {
             if (refreshed !== field) return;
             // Nothing happens to the focus then, so the page misses nothing.
