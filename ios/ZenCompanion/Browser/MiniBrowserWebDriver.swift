@@ -877,6 +877,12 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
                 sender.endRefreshing()
                 return
             }
+            // Two fingers closing at the top of a page drag it down as well.
+            // That is a zoom, not a pull.
+            if let scrollView = webView?.scrollView, scrollView.panGestureRecognizer.numberOfTouches > 1 {
+                finishRefresh()
+                return
+            }
             // A pull starts at the top: the page is reloaded from there.
             model.reload(fromTop: true)
             startRefreshDeadline()
