@@ -437,6 +437,7 @@ internal fun MiniBrowserBar(
     /** The browser's downloads list. */
     onPrint: () -> Unit,
     onOpenDownloads: () -> Unit,
+    onManageExtensions: (() -> Unit)?,
     onPin: () -> Unit,
     /** The site's own switches, on the menu's second page. */
     blockingSettings: ContentBlockingSettings,
@@ -700,6 +701,7 @@ internal fun MiniBrowserBar(
                 onShare = onShare,
                 onPrint = onPrint,
                 onOpenDownloads = onOpenDownloads,
+                onManageExtensions = onManageExtensions,
                 onPin = onPin,
                 canAddEssential = canAddEssential,
                 isEssential = isEssential,
@@ -708,8 +710,8 @@ internal fun MiniBrowserBar(
                 translation = translation,
                 onTranslateRow = onTranslateRow,
                 onDismiss = viewModel::collapseMenu,
-                onOpenSiteSettings = viewModel::openSiteSettings,
-                onBackToMenu = viewModel::closeSiteSettings,
+                onOpenPage = viewModel::openMenuPage,
+                onBackToMenu = viewModel::backToMenu,
                 splitActive = splitActive,
                 onSplitView = onSplitView,
                 onSwapSplit = { onceMenuIsGone { swapNow() } },
@@ -2709,10 +2711,10 @@ internal fun OverviewDock(
 
 /**
  * The feature this debug build is for, from `test-label.xcconfig`. Across from
- * the overview's Settings button and centred on it; touches go through it.
+ * the overview's Settings button and centred on it.
  */
 @Composable
-internal fun TestLabelPill(label: String, modifier: Modifier = Modifier) {
+internal fun TestLabelPill(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val zen = LocalZenColors.current
     Box(modifier.height(DockSide), contentAlignment = Alignment.CenterStart) {
         Text(
@@ -2723,7 +2725,9 @@ internal fun TestLabelPill(label: String, modifier: Modifier = Modifier) {
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
-                .background(zen.chrome, CircleShape)
+                .clip(CircleShape)
+                .background(zen.chrome)
+                .clickable(onClick = onClick)
                 .padding(horizontal = 14.dp, vertical = 8.dp),
         )
     }
