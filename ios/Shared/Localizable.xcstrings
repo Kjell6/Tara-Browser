@@ -5027,16 +5027,6 @@
         }
       }
     },
-    "browser.copied": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Copied"
-          }
-        }
-      }
-    },
     "browser.copy_link": {
       "localizations": {
         "en": {

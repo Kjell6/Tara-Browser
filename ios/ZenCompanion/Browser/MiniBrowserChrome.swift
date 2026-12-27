@@ -305,7 +305,6 @@ struct MiniBrowserChrome<NavBar: View>: View {
     private var ink: Color { inkOverride ?? Palette.ink(scheme) }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.spacesDrawer) private var spacesDrawer
-    @State private var copied = false
     /// What the menu leaves to do once its sheet is gone: a sheet or the
     /// find bar cannot come up while the menu's sheet still is.
     @State private var afterMenuSheet: (() -> Void)?
@@ -326,7 +325,6 @@ struct MiniBrowserChrome<NavBar: View>: View {
     private var coveredByDrawer: Bool { spacesDrawer?.isOpen == true }
     /// Where the suggestions and the bar sit on screen.
     @State private var sheetFrame: CGRect = .zero
-    @State private var copyGeneration = 0
     /// The menu's navigation row, measured so its domain is laid out the same
     /// way as the top bar's.
     @State private var menuNavigationWidth: CGFloat = 0
@@ -1768,24 +1766,17 @@ struct MiniBrowserChrome<NavBar: View>: View {
     private var copyRow: some View {
         Button {
             guard model.copyCurrentLink() else { return }
-            copyGeneration += 1
-            copied = true
-            let generation = copyGeneration
-            Task {
-                try? await Task.sleep(for: .seconds(1.6))
-                guard generation == copyGeneration else { return }
-                copied = false
-            }
+            withAnimation(motion) { model.collapseMenu() }
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: copied ? "checkmark" : "link")
+                Image(systemName: "link")
                     .font(.system(size: 16, weight: .semibold))
                     .frame(width: 24)
-                    .foregroundStyle(copied ? ink : Color.primary)
-                Text(copied ? "browser.copied" : "browser.copy_link")
+                    .foregroundStyle(Color.primary)
+                Text("browser.copy_link")
                     .zenFont(16, weight: .medium, design: .rounded)
                     .menuRowText()
-                    .foregroundStyle(copied ? ink : Color.primary)
+                    .foregroundStyle(Color.primary)
                 Spacer(minLength: 0)
             }
             .frame(minHeight: 44)
