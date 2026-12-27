@@ -119,4 +119,87 @@ final class FormFieldHintsTests: XCTestCase {
         """)
         XCTAssertEqual(found, ["a": "given-name", "b": "none"])
     }
+
+    // MARK: - Moving on to another field
+
+    private final class Counter: NSObject, WKScriptMessageHandler {
+        var count = 0
+        func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+            count += 1
+        }
+    }
+
+    /// Moves the focus from the first field to the second. Returns how often
+    /// the app was told, and which `blur` events the page heard: the second
+    /// field's meanwhile, then another field's.
+    private func move(in form: String, typing: Bool = false, component: Bool = false) async throws -> (told: Int, heard: [String]) {
+        let configuration = WKWebViewConfiguration()
+        let counter = Counter()
+        configuration.userContentController.add(counter, contentWorld: FormFieldHints.world, name: FormFieldHints.handlerName)
+        FormFieldHints.addScript(to: configuration.userContentController)
+        let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 600), configuration: configuration)
+        webView.loadHTMLString("<!doctype html><body>\(form)<p id=ready></p>", baseURL: URL(string: "https://example.com"))
+        for _ in 0 ..< 100 {
+            if (try? await webView.evaluateJavaScript("!!document.getElementById('ready')")) as? Bool == true { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        // The view is in no window, so the page gets its focus events by hand.
+        _ = try await webView.evaluateJavaScript("""
+        window.heard = [];
+        var root = document;
+        if (\(component)) {
+          var host = document.createElement('div');
+          document.body.append(host);
+          root = host.attachShadow({ mode: 'open' });
+          root.append(document.querySelector('form'));
+        }
+        var one = root.getElementById('a'), two = root.getElementById('b');
+        one.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true }));
+        one.focus(); two.focus();
+        two.dispatchEvent(new FocusEvent('focusin', { bubbles: true, composed: true, relatedTarget: one }));
+        if (\(typing)) two.dispatchEvent(new InputEvent('beforeinput', { bubbles: true, composed: true }));
+        document.addEventListener('blur', function (e) { heard.push(e.target.id); }, true);
+        true
+        """)
+        try await Task.sleep(for: .milliseconds(300))
+        let early = counter.count
+        if typing { try await Task.sleep(for: .milliseconds(300)) }
+        _ = try await webView.evaluateJavaScript("""
+        heard.length = 0;
+        two.dispatchEvent(new FocusEvent('blur'));
+        heard.push('then');
+        one.dispatchEvent(new FocusEvent('blur'));
+        true
+        """)
+        let heard = try await webView.evaluateJavaScript("heard")
+        if typing { XCTAssertEqual(early, 0, "not while someone types") }
+        let told = counter.count
+        configuration.userContentController.removeAllScriptMessageHandlers()
+        return (told, try XCTUnwrap(heard as? [String]))
+    }
+
+    func testMovingOnIsToldOnceAndUnheardByThePage() async throws {
+        let result = try await move(in: "<form><input id=a name=vorname><input id=b type=email></form>")
+        XCTAssertEqual(result.told, 1)
+        XCTAssertEqual(result.heard, ["then", "a"], "only the input being taken back stays unheard")
+        let typing = try await move(in: "<form><input id=a name=vorname><input id=b type=email></form>", typing: true)
+        XCTAssertEqual(typing.told, 1)
+    }
+
+    func testMovesIntoOtherFieldsCountToo() async throws {
+        let comment = try await move(in: "<form><input id=a type=email><input id=b name=comment></form>")
+        XCTAssertEqual(comment.told, 1)
+        let message = try await move(in: "<form><input id=a name=vorname><textarea id=b></textarea></form>")
+        XCTAssertEqual(message.told, 1)
+        let component = try await move(in: "<form><input id=a autocomplete=given-name><input id=b autocomplete=email></form>", component: true)
+        XCTAssertEqual(component.told, 1)
+    }
+
+    func testFieldsWithoutContactDataAreLeftAlone() async throws {
+        let login = try await move(in: "<form><input id=a type=email name=email><input id=b type=password></form>")
+        XCTAssertEqual(login.told, 0)
+        let plain = try await move(in: "<form><input id=a name=comment><input id=b name=note></form>")
+        XCTAssertEqual(plain.told, 0)
+        XCTAssertEqual(plain.heard, ["b", "then", "a"])
+    }
 }

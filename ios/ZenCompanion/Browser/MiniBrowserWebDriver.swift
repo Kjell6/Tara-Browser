@@ -216,9 +216,16 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
             name: BrowserPageShow.handlerName
         )
         BrowserPageShow.addScript(to: configuration.userContentController)
+        let formFields = FormFieldHints.Handler()
+        configuration.userContentController.add(
+            formFields,
+            contentWorld: FormFieldHints.world,
+            name: FormFieldHints.handlerName
+        )
         FormFieldHints.addScript(to: configuration.userContentController)
 
         let webView = MiniBrowserWebView(frame: .zero, configuration: configuration)
+        formFields.webView = webView
         webView.navigationDelegate = driver
         webView.uiDelegate = driver
         webView.allowsBackForwardNavigationGestures = true

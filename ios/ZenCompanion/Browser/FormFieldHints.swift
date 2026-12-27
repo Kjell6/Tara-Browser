@@ -10,6 +10,7 @@ import WebKit
 /// never comes near the app: iOS shows it above the keyboard, and only a tap
 /// puts it into the field.
 enum FormFieldHints {
+    static let handlerName = "zenFormFieldMoved"
     static let world = WKContentWorld.world(name: "zenFormFieldHints")
 
     static func addScript(to controller: WKUserContentController) {
@@ -31,9 +32,11 @@ enum FormFieldHints {
     /// Forms with a password, and fields that look like a login, are left to
     /// the password suggestions.
     ///
-    /// iOS sometimes keeps the first field's suggestion when the focus moves on
-    /// inside a page (seen in a bare web view too, iOS 27). Taking the keyboard
-    /// away and back makes it look again, but can close the keyboard for good.
+    /// With a hardware keyboard, iOS 27 keeps the first field's suggestion when
+    /// the focus moves on inside a page, in any web view, and a tap would put
+    /// the wrong text into the field. So the app is told of the move and makes
+    /// iOS look again (`refreshSuggestionsForHardwareKeyboard`). The page hears
+    /// nothing of that: a field that seems left would show its "required" message.
     static let script = #"""
     (function () {
       // Matched against words split at case, dashes and underscores.
@@ -138,13 +141,98 @@ enum FormFieldHints {
       function touched(event) {
         var target = event.composedPath()[0];
         if (!target || !target.closest) return;
+        watch(target.getRootNode());
         // A tap on a field's label focuses the field.
         var owner = target.closest('label');
         label(owner && owner.control ? owner.control : target);
       }
 
+      var CONTACT = /^(name|(given|additional|family)-name|email|tel(-[a-z-]+)?|street-address|address-(line|level)\d|postal-code|country(-name)?|organization|bday(-[a-z]+)?)$/;
+      function isContact(field) {
+        return field.type !== 'password' && CONTACT.test(kindOf(field));
+      }
+      function isField(node) {
+        return !!node && !!node.matches && (node.matches('input, textarea') || node.isContentEditable);
+      }
+      function isFocused(field) {
+        return field.getRootNode().activeElement === field;
+      }
+
+      var refreshed = null, over = 0;
+      function finish() {
+        clearTimeout(over);
+        refreshed = null;
+      }
+      ['blur', 'focus', 'focusin', 'focusout'].forEach(function (type) {
+        window.addEventListener(type, function (event) {
+          // The page's own focus has not moved: only the app's has.
+          if (refreshed && isFocused(refreshed)
+              && (event.composedPath()[0] === refreshed || event.target === window)) {
+            event.stopImmediatePropagation();
+            if (type === 'focusin') finish();
+          }
+        }, true);
+      });
+
+      var last = null, left = 0, waiting = null, soon = 0;
+      function wait(delay) {
+        clearTimeout(soon);
+        soon = setTimeout(function () {
+          var field = waiting;
+          waiting = null;
+          if (!isFocused(field)) return;
+          finish();
+          refreshed = field;
+          over = setTimeout(finish, 500);
+          window.webkit.messageHandlers.zenFormFieldMoved.postMessage(null);
+        }, delay);
+      }
+      function moved(event) {
+        var field = event.composedPath()[0];
+        if (!isField(field) || field === last && waiting) return;
+        // Between web components the event names only those, and a page that
+        // leaves one field before it enters the next names nothing.
+        var from = isField(event.relatedTarget) ? event.relatedTarget
+          : event.relatedTarget || Date.now() - left < 300 ? last : null;
+        last = field;
+        waiting = null;
+        clearTimeout(soon);
+        if (!isField(from) || field === from || field.type === 'password' || from.type === 'password') return;
+        if (!isContact(field) && !isContact(from)) return;
+        // Once iOS has taken over the new field, and only for the last of
+        // several quick moves.
+        waiting = field;
+        wait(200);
+      }
+      function leaving(event) {
+        if (isField(event.composedPath()[0])) left = Date.now();
+      }
+      // Someone who types already is not interrupted, only in the next pause.
+      window.addEventListener('beforeinput', function () { if (waiting) wait(400); }, true);
+
+      // Moves within a web component are not heard outside of it.
+      var watched = new WeakSet();
+      function watch(root) {
+        if (!(root instanceof ShadowRoot) || watched.has(root)) return;
+        watched.add(root);
+        root.addEventListener('focusout', leaving, true);
+        root.addEventListener('focusin', touched, true);
+        root.addEventListener('focusin', moved, true);
+      }
+
       window.addEventListener('pointerdown', touched, true);
+      window.addEventListener('focusout', leaving, true);
       window.addEventListener('focusin', touched, true);
+      window.addEventListener('focusin', moved, true);
     })();
     """#
+
+    /// Weak to the web view, which owns this handler through its configuration.
+    final class Handler: NSObject, WKScriptMessageHandler {
+        weak var webView: MiniBrowserWebView?
+
+        func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+            webView?.refreshSuggestionsForHardwareKeyboard()
+        }
+    }
 }

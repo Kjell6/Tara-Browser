@@ -1,3 +1,4 @@
+import GameController
 import WebKit
 import UIKit
 
@@ -466,6 +467,9 @@ final class MiniBrowserWebView: WKWebView {
 
     @available(iOS 26.0, *)
     @objc private func keyboardWillChangeFrame(_ note: Notification) {
+        guard !isRefreshingSuggestions else { return }
+        // Asked early: the system looks for keyboards from the first question on.
+        _ = Self.hasHardwareKeyboard
         let isOurs = scrollView.subviews.contains(where: \.isFirstResponder)
         keyboardFrame = isOurs ? note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect : nil
         updateKeyboardOverlap()
@@ -578,6 +582,52 @@ final class MiniBrowserWebView: WKWebView {
         // The find bar can appear and go without a callback; every layout pass
         // checks whether the refresh control belongs in the scroll view now.
         syncRefreshControl()
+    }
+
+    /// With a hardware keyboard, iOS goes on offering what belongs in the field
+    /// the page has just left. Giving the input away and taking it back makes it
+    /// look again; reloading the input views does not. A field of our own holds
+    /// it in between, so that the bar above the keyboard stays.
+    ///
+    /// Never with the keyboard on screen: iOS gets the new field right there by
+    /// itself, and WebKit would not open that keyboard again.
+    func refreshSuggestionsForHardwareKeyboard() {
+        // VoiceOver would announce the field a second time.
+        guard Self.hasHardwareKeyboard, !showsKeyboardOnScreen, !UIAccessibility.isVoiceOverRunning,
+              let content = scrollView.subviews.first(where: { $0.isFirstResponder }),
+              // Half a Japanese word would be lost.
+              (content as? UITextInput)?.markedTextRange == nil else { return }
+        let holder = UITextField(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
+        holder.alpha = 0.01
+        holder.isAccessibilityElement = false
+        holder.autocorrectionType = .no
+        holder.inputAccessoryView = content.inputAccessoryView
+        isRefreshingSuggestions = true
+        defer { isRefreshingSuggestions = false }
+        addSubview(holder)
+        UIView.performWithoutAnimation {
+            if holder.becomeFirstResponder() { content.becomeFirstResponder() }
+        }
+        holder.removeFromSuperview()
+    }
+
+    private var isRefreshingSuggestions = false
+
+    private static var hasHardwareKeyboard: Bool {
+        #if targetEnvironment(simulator)
+        // The simulator types with one, but does not list it.
+        true
+        #else
+        GCKeyboard.coalesced != nil
+        #endif
+    }
+
+    /// With a hardware keyboard, only the bar above the keyboard is left of it.
+    /// Not knowing (its frame is only followed from iOS 26 on) counts as yes.
+    private var showsKeyboardOnScreen: Bool {
+        guard let keyboardFrame else { return true }
+        let bar = scrollView.subviews.first { $0.isFirstResponder }?.inputAccessoryView?.frame.height ?? 0
+        return keyboardFrame.height > bar + 120
     }
 
     /// WKContentView (not WKWebView) owns the keyboard accessory. It is given
