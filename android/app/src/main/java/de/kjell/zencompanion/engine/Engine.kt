@@ -453,6 +453,10 @@ object Engine {
         ask(context, "Tara:ChosenExtension", GeckoBundle().apply { putString("path", path) })
     }
 
+    /** Whether [source] can be read as JavaScript. Nothing of it runs. */
+    suspend fun isJavaScript(context: Context, source: String): Boolean =
+        ask(context, "Tara:CheckUserScript", GeckoBundle().apply { putString("code", source) }) == "true"
+
     /** What [jars] hold on the phone goes; what they hold in private mode, in memory, stays. */
     suspend fun clearOutsidePrivateMode(context: Context, jars: Set<String>) {
         val message = GeckoBundle().apply {

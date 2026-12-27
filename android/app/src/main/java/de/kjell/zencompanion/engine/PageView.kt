@@ -105,6 +105,7 @@ open class PageView(
 
     private val bridges = HashMap<String, (method: String, args: JSONArray, isTop: Boolean, origin: String) -> Unit>()
     private val startScripts = LinkedHashMap<String, StartScript>()
+    private var userScripts: List<RunningUserScript> = emptyList()
     private val beforeOpen = ArrayDeque<Waiting>()
     private var opened = false
     private var backwards = false
@@ -444,6 +445,13 @@ open class PageView(
         if (opened) sendScripts()
     }
 
+    /** The reader's own scripts, from the next document on. A private page never gets any. */
+    internal fun setUserScripts(scripts: List<RunningUserScript>) {
+        if (dataContext != null || userScripts == scripts) return
+        userScripts = scripts
+        if (opened) sendScripts()
+    }
+
     fun setBridge(name: String, handler: (method: String, args: JSONArray, isTop: Boolean, origin: String) -> Unit) {
         bridges[name] = handler
     }
@@ -455,6 +463,20 @@ open class PageView(
                 putStringArray("bridges", script.bridges)
                 putBoolean("top", script.topOnly)
                 putBoolean("cosmetics", "ZenCosmetic" in script.bridges)
+            }
+        } + userScripts.map { script ->
+            GeckoBundle().apply {
+                putString("key", Engine.keyOf(script.source))
+                putBoolean("top", true)
+                putBundle(
+                    "user",
+                    GeckoBundle().apply {
+                        putString("id", script.id)
+                        putString("at", script.runAt.wire)
+                        putStringArray("matches", script.matches)
+                        putStringArray("exclusions", script.exclusions)
+                    },
+                )
             }
         }
         page.pageDispatcher.dispatch(
