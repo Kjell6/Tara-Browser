@@ -10,6 +10,7 @@ import WebKit
 /// never comes near the app: iOS shows it above the keyboard, and only a tap
 /// puts it into the field.
 enum FormFieldHints {
+    static let handlerName = "zenFormFieldMoved"
     static let world = WKContentWorld.world(name: "zenFormFieldHints")
 
     static func addScript(to controller: WKUserContentController) {
@@ -30,6 +31,12 @@ enum FormFieldHints {
     /// exception is a street that would be filled with the whole address.
     /// Forms with a password, and fields that look like a login, are left to
     /// the password suggestions.
+    ///
+    /// iOS keeps the first field's suggestion when the focus moves on inside a
+    /// page (seen in a bare web view, iOS 27), and a tap would put the wrong
+    /// text into the field. The app is told, takes the keyboard back for the
+    /// new field (`refreshKeyboardSuggestions`), and the page hears nothing of
+    /// it: a field that seems left would show its "required" message.
     static let script = #"""
     (function () {
       // Matched against words split at case, dashes and underscores.
@@ -121,6 +128,51 @@ enum FormFieldHints {
 
       window.addEventListener('pointerdown', touched, true);
       window.addEventListener('focusin', touched, true);
+
+      var KINDS = RULES.map(function (rule) { return rule[0]; }).concat(['street-address']);
+      function isContact(field) {
+        var kind = (field.getAttribute('autocomplete') || '').trim().toLowerCase().split(/\s+/).pop();
+        return field.type !== 'password' && KINDS.indexOf(kind) >= 0;
+      }
+
+      var refreshed = null, over = 0;
+      function finish() {
+        clearTimeout(over);
+        refreshed = null;
+      }
+      ['blur', 'focus', 'focusin', 'focusout'].forEach(function (type) {
+        window.addEventListener(type, function (event) {
+          // The page's own focus has not moved: only the app's has.
+          if (refreshed && document.activeElement === refreshed
+              && (event.target === refreshed || event.target === window)) {
+            event.stopImmediatePropagation();
+            if (type === 'focusin') finish();
+          }
+        }, true);
+      });
+      window.addEventListener('focusin', function (event) {
+        var field = event.target, last = event.relatedTarget;
+        if (!field.matches || !field.matches('input') || !last || !last.matches || !last.matches('input')) return;
+        if (field.type === 'password' || last.type === 'password') return;
+        if (!isContact(field) && !isContact(last)) return;
+        finish();
+        // Once the keyboard has taken over the new field.
+        setTimeout(function () {
+          if (document.activeElement !== field) return;
+          refreshed = field;
+          over = setTimeout(finish, 500);
+          window.webkit.messageHandlers.zenFormFieldMoved.postMessage(null);
+        }, 200);
+      }, true);
     })();
     """#
+
+    /// Weak to the web view, which owns this handler through its configuration.
+    final class Handler: NSObject, WKScriptMessageHandler {
+        weak var webView: MiniBrowserWebView?
+
+        func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+            webView?.refreshKeyboardSuggestions()
+        }
+    }
 }
