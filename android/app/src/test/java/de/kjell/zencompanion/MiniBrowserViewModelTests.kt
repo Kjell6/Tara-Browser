@@ -764,21 +764,18 @@ class MiniBrowserViewModelTests {
     }
 
     @Test
-    fun aSavedPinReportsItsAddress() = runTest(mainDispatcherRule.testDispatcher) {
+    fun aSavedPinIsReportedToTheOpenPages() = runTest(mainDispatcherRule.testDispatcher) {
         val repository = FakeMiniBrowserRepository()
         val vm = newViewModel(repository)
-        val started = mutableListOf<String>()
-        val pinned = mutableListOf<String>()
-        vm.onPinStarted = { started += it }
-        vm.onPinned = { pinned += it }
+        var started = 0
+        vm.onPinStarted = { started++ }
 
         vm.triggerPinBanner()
         vm.commitPendingPinSave()
         advanceTimeBy(5_000)
         runCurrent()
 
-        assertEquals(1, started.size)
-        assertEquals(started, pinned)
+        assertEquals(1, started)
     }
 
     @Test

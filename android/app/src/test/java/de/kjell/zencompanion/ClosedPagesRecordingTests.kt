@@ -6,7 +6,6 @@ import de.kjell.zencompanion.data.KeptPageLifetime
 import de.kjell.zencompanion.data.OpenPagesStore
 import java.io.File
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -14,8 +13,8 @@ import org.junit.rules.TemporaryFolder
 
 /**
  * What reaches the archive when a page goes, and what does not: a page the
- * reader closed is remembered, a private one, a new tab nothing was ever
- * loaded in and a page that moved into a space are not.
+ * reader closed is remembered, a private one and a new tab nothing was
+ * ever loaded in are not.
  *
  * iOS port: `ClosedPagesRecordingTests.swift`.
  */
@@ -23,7 +22,7 @@ class ClosedPagesRecordingTests {
     @get:Rule val folder = TemporaryFolder()
 
     private var clock = 1_000_000L
-    private val exit = OpenPagesStore.PageExit(failed = false, pinnedHere = false, browsedAway = false)
+    private val exit = OpenPagesStore.PageExit(failed = false, browsedAway = false)
 
     private val a = "https://a.example/"
     private val b = "https://b.example/"
@@ -41,8 +40,6 @@ class ClosedPagesRecordingTests {
             recordClosedPage = ClosedPages::record,
         )
     }
-
-    private fun sameDocument(left: String, right: String) = left == right
 
     // MARK: - What the reader closed
 
@@ -107,19 +104,6 @@ class ClosedPagesRecordingTests {
 
         assertTrue(pages.pages.value.isEmpty())
         assertTrue(ClosedPages.entries.value.isEmpty())
-    }
-
-    @Test
-    fun aPagePinnedIntoASpaceHasNotClosed() {
-        val pages = store()
-        val kept = pages.open(a, "A")
-        pages.promote(kept.id) { exit }
-        pages.open(b, "B")
-
-        pages.pinned(kept.id, a, ::sameDocument)
-
-        assertNull("It left the list", pages.page(kept.id))
-        assertTrue("It moved into the space, it did not close", ClosedPages.entries.value.isEmpty())
     }
 
     // MARK: - What the browser closed by itself

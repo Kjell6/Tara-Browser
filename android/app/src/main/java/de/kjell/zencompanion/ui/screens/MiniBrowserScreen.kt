@@ -1439,6 +1439,8 @@ fun MiniBrowserScreen(
                         onOpen = ::closeOverview,
                         onOpenTab = { tab -> closeOverview(pages.store.representative(tab)) },
                         onPin = { page, destination ->
+                            // The tab stays open beside its pin.
+                            pages.store.pinStarted(page.id)
                             scope.launch {
                                 try {
                                     // Leaving the browser must not cut the write off.
@@ -1452,9 +1454,6 @@ fun MiniBrowserScreen(
                                         )
                                     }
                                     Haptics.perform(context, Haptics.Kind.CONFIRM)
-                                    // Of a split only the saved half goes; the other stays as a tab.
-                                    // A tab that is kept open stays beside its pin.
-                                    if (pages.store.tabContaining(page.id)?.staysOpen != true) pages.close(page.id)
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (e: Exception) {

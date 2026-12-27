@@ -239,17 +239,26 @@ final class OpenPagesTests: XCTestCase {
         XCTAssertEqual(pages.pages.map(\.id), [used.id], "An idle page runs out even if the browser is in use")
     }
 
-    func testAPageThatWasPinnedStaysOnceTheUserBrowsesOn() {
-        let pages = store()
+    func testAPinnedPageStaysOpen() {
+        let directory = tempDirectory()
+        let pages = store(directory: directory)
         let page = pages.open(url: a)
-        pages.endBrowserSession()
-        pages.activate(page.id)
+        pages.pageDidFinishLoading(page.model)
 
-        pages.pageWasPinned(page.model, url: a)
-        XCTAssertFalse(page.isKept, "Pinned, it belongs to the space")
-
-        page.model.updateCurrentURL(b)
+        pages.pageWillBePinned(page.model)
         pages.endBrowserSession()
+
+        XCTAssertEqual(pages.pages.map(\.id), [page.id])
+        XCTAssertEqual(store(directory: directory).pages.map(\.id), [page.id])
+    }
+
+    func testASpacesTabStaysOnceItIsPinnedFromHere() {
+        let pages = store()
+        let page = pages.open(url: a, openedFromSpace: true)
+
+        pages.pageWillBePinned(page.model)
+        pages.endBrowserSession()
+
         XCTAssertEqual(pages.pages.map(\.id), [page.id])
     }
 
@@ -260,12 +269,11 @@ final class OpenPagesTests: XCTestCase {
             isKept: Bool = false,
             url: URL? = URL(string: "https://a.example/"),
             failed: Bool = false,
-            pinned: Bool = false,
             fromSpace: Bool = false,
             browsedAway: Bool = false
         ) -> LeaveAction {
             KeptPagesPolicy.onLeave(
-                isKept: isKept, url: url, failed: failed, pinnedHere: pinned,
+                isKept: isKept, url: url, failed: failed,
                 openedFromSpace: fromSpace, browsedAway: browsedAway
             )
         }
@@ -274,7 +282,6 @@ final class OpenPagesTests: XCTestCase {
         XCTAssertEqual(action(url: URL(string: "about:blank")), .discard)
         XCTAssertEqual(action(url: nil), .discard)
         XCTAssertEqual(action(failed: true), .discard)
-        XCTAssertEqual(action(pinned: true), .discard)
         XCTAssertEqual(action(fromSpace: true), .discard)
         XCTAssertEqual(action(fromSpace: true, browsedAway: true), .keep)
     }
@@ -518,29 +525,6 @@ final class OpenPagesTests: XCTestCase {
         XCTAssertNil(model.webView)
         XCTAssertEqual(model.pageURL, a)
         XCTAssertEqual(model.pageTitle, "A")
-    }
-
-    func testPinningAKeptPageTakesItOutOfTheList() {
-        let directory = tempDirectory()
-        let pages = store(directory: directory)
-        let page = pages.open(url: a)
-        pages.pageDidFinishLoading(page.model)
-
-        pages.pageWasPinned(page.model, url: a)
-
-        XCTAssertFalse(page.isKept)
-        XCTAssertTrue(store(directory: directory).pages.isEmpty)
-    }
-
-    func testAPinOfAnEarlierAddressLeavesAMovedPageKept() {
-        let pages = store()
-        let page = pages.open(url: a)
-        pages.pageDidFinishLoading(page.model)
-        page.model.updateCurrentURL(b)
-
-        pages.pageWasPinned(page.model, url: a)
-
-        XCTAssertTrue(page.isKept)
     }
 
     // MARK: - A new page left without an address
@@ -801,18 +785,6 @@ final class OpenPagesTests: XCTestCase {
         // Read directly so the store's queue cannot mask a pending removal.
         let data = try Data(contentsOf: directory.appendingPathComponent("pages.json"))
         XCTAssertEqual(try JSONDecoder().decode([String].self, from: data), [])
-    }
-
-    func testPinningATabKeptOpenLeavesItOpen() throws {
-        let pages = store()
-        let page = pages.open(url: a)
-        pages.setStaysOpen(true, tab: try XCTUnwrap(pages.tabs.first))
-
-        pages.pageWasPinned(page.model, url: a)
-        pages.endBrowserSession()
-
-        XCTAssertTrue(page.isKept)
-        XCTAssertEqual(pages.pages.map(\.id), [page.id])
     }
 
     func testASplitIsKeptOpenAsOneTab() throws {
