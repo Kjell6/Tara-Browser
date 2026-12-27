@@ -2116,7 +2116,7 @@ private fun BrowserPageScreen(
 
     // The bar's faint colour cast, read off the screen from the page's last
     // visible rows (see `BarGlow`). Every draw of the window pokes the
-    // sampler; it reads at most every 80 ms and only while the bar shows.
+    // sampler; it reads at most every 250 ms and only while the bar shows.
     val barGlow = remember { BarGlow() }
     val glowSampler = remember { BarGlowSampler(barGlow) }
     LaunchedEffect(barGlow) { barGlow.run { withFrameNanos { it } } }
