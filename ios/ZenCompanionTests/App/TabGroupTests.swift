@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 
 @testable import ZenCompanion
@@ -349,6 +350,7 @@ final class TabGroupTests: XCTestCase {
         let closed = closedStore()
         let preferences = FakePreferences()
         preferences.setString(KeptPageLifetime.day.rawValue, PreferenceKeys.keptPageLifetime, scope: .standard)
+        preferences.setBool(true, PreferenceKeys.archiveTabGroups, scope: .standard)
         var time = Date(timeIntervalSince1970: 1_000_000)
         let pages = store(closed: closed, preferences: preferences) { time }
         let first = pages.open(url: a)
@@ -369,17 +371,124 @@ final class TabGroupTests: XCTestCase {
         XCTAssertEqual(ClosedEntry.rows(of: closed.entries).count, 1)
     }
 
-    func testOnlyATestBuildCanShowTheOtherLooks() {
-        let stack = TabGroupLook.stack.rawValue
+    func testAGroupIsNeverArchivedUnlessTurnedOn() throws {
+        let closed = closedStore()
+        let preferences = FakePreferences()
+        preferences.setString(KeptPageLifetime.day.rawValue, PreferenceKeys.keptPageLifetime, scope: .standard)
+        var time = Date(timeIntervalSince1970: 1_000_000)
+        let pages = store(closed: closed, preferences: preferences) { time }
+        let grouped = pages.open(url: a)
+        let single = pages.open(url: b)
+        let group = pages.makeGroup(with: try tab(grouped, in: pages))
+        pages.open(url: c)
+        XCTAssertFalse(pages.offersKeepOpen(for: try tab(grouped, in: pages)))
+        XCTAssertTrue(pages.offersKeepOpen(for: try tab(single, in: pages)))
+
+        time += 400 * 24 * 60 * 60
+        pages.closeExpired()
+        XCTAssertEqual(pages.cards(in: group.id).count, 1)
+        XCTAssertEqual(closed.entries.map(\.url), [b.absoluteString], "Only the tab outside the group went")
+
+        // Closed by hand, it still goes to the archive.
+        pages.closeTab(group.id)
+        XCTAssertEqual(closed.entries.count, 2)
+
+        preferences.setBool(true, PreferenceKeys.archiveTabGroups, scope: .standard)
+        XCTAssertNotEqual(
+            KeptPageLifetime.day.archiveFooter(withGroups: true), KeptPageLifetime.day.archiveFooter(withGroups: false)
+        )
+        XCTAssertEqual(
+            KeptPageLifetime.never.archiveFooter(withGroups: true),
+            KeptPageLifetime.never.archiveFooter(withGroups: false)
+        )
+    }
+
+    func testAnArchiveHasNoTestLabel() {
         XCTAssertNil(OpenPagesOverview.testLabel(from: ""), "What an archive carries")
         XCTAssertNil(OpenPagesOverview.testLabel(from: nil))
-        XCTAssertEqual(TabGroupLook.shown(testLabel: nil, chosen: stack), .hand, "Chosen in a test build before")
-        XCTAssertEqual(TabGroupLook.shown(testLabel: nil, chosen: nil), .hand)
-        XCTAssertEqual(TabGroupLook.shown(testLabel: "Tab Groups", chosen: nil), .stack)
-        XCTAssertEqual(TabGroupLook.shown(testLabel: "Tab Groups", chosen: "unfold"), .unfold)
-        XCTAssertEqual(TabGroupLook.stack.next.next.next, .stack)
-        XCTAssertEqual(TabGroupLook.unfold.spread(at: 0), 1)
-        XCTAssertEqual(TabGroupLook.unfold.spread(at: -2), 0.25)
+        XCTAssertEqual(OpenPagesOverview.testLabel(from: "Tab Groups"), "Tab Groups")
+    }
+
+    /// A group takes exactly one tab's place: its cards reach all four edges
+    /// of it and none of them goes past one.
+    func testAHandFillsTheTabsPlaceAndStaysInside() {
+        let places: [(CGSize, CGFloat)] = [
+            (CGSize(width: 276, height: 557), 34), (CGSize(width: 164, height: 206), 16),
+            (CGSize(width: 330, height: 200), 16), (CGSize(width: 700, height: 930), 14),
+        ]
+        for (size, corner) in places {
+            for count in 1...5 {
+                let hand = TabGroupHand(size: size, corner: corner, count: count)
+                let last = min(TabGroupHand.shown, count) - 1
+                var all = CGRect.null
+                for behind in 0...last { all = all.union(bounds(of: behind, in: hand)) }
+                XCTAssertEqual(all.minX, 0, accuracy: 0.5, "\(size) \(count)")
+                XCTAssertEqual(all.maxX, size.width, accuracy: 0.5, "\(size) \(count)")
+                XCTAssertEqual(all.minY, 0, accuracy: 0.5, "\(size) \(count)")
+                XCTAssertEqual(all.maxY, size.height, accuracy: 0.5, "\(size) \(count)")
+                XCTAssertEqual(bounds(of: 0, in: hand).height, size.height, accuracy: 0.01)
+            }
+            XCTAssertEqual(TabGroupHand(size: size, corner: corner, count: 1).width, size.width, accuracy: 0.01)
+        }
+    }
+
+    /// Where a card of the hand ends once it is scaled, turned and raised.
+    private func bounds(of behind: Int, in hand: TabGroupHand) -> CGRect {
+        let card = CGRect(x: hand.size.width - hand.width, y: 0, width: hand.width, height: hand.size.height)
+        let foot = CGPoint(x: hand.size.width * hand.anchor.x, y: hand.size.height)
+        let scale = hand.scale(behind: behind)
+        let move = CGAffineTransform(translationX: foot.x, y: foot.y - hand.lift(behind: behind))
+            .rotated(by: CGFloat(hand.angle(behind: behind).radians))
+            .scaledBy(x: scale, y: scale)
+            .translatedBy(x: -foot.x, y: -foot.y)
+        // A rounded card is its corners' circles and what lies between them.
+        let radius = hand.corner * scale
+        let inner = card.insetBy(dx: hand.corner, dy: hand.corner)
+        return [
+            CGPoint(x: inner.minX, y: inner.minY), CGPoint(x: inner.maxX, y: inner.minY),
+            CGPoint(x: inner.minX, y: inner.maxY), CGPoint(x: inner.maxX, y: inner.maxY),
+        ].reduce(CGRect.null) { all, corner in
+            let point = corner.applying(move)
+            return all.union(CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2))
+        }
+    }
+
+    func testAGroupKeepsItsColorThroughARestartAndTheArchive() throws {
+        let directory = tempDirectory()
+        let closed = closedStore()
+        let pages = store(directory: directory, closed: closed)
+        let first = pages.open(url: a)
+        let second = pages.open(url: b)
+        let group = pages.makeGroup(with: try tab(first, in: pages))
+        pages.add(try tab(second, in: pages), toGroup: group.id)
+        XCTAssertNil(pages.tabGroup(group.id)?.color)
+        pages.setGroupColor(group.id, to: .purple)
+
+        XCTAssertEqual(store(directory: directory).tabGroup(group.id)?.color, .purple)
+        pages.closeTab(group.id)
+        XCTAssertEqual(closed.entries.first?.group?.color, "purple")
+
+        let plain = store(directory: directory)
+        let third = plain.open(url: c)
+        let other = plain.makeGroup(with: try tab(third, in: plain))
+        plain.setGroupColor(other.id, to: .red)
+        plain.setGroupColor(other.id, to: nil)
+        XCTAssertNil(store(directory: directory).tabGroup(other.id)?.color)
+    }
+
+    func testEveryGroupColorsNameIsReadable() {
+        func luminance(_ color: Color, _ style: UIUserInterfaceStyle) -> Double {
+            var (red, green, blue, alpha): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
+            UIColor(color).resolvedColor(with: UITraitCollection(userInterfaceStyle: style))
+                .getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+            let linear = [red, green, blue].map { $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
+            return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+        }
+        // The switcher's fog at its darkest in light mode and its brightest in dark mode.
+        for color in TabGroupColor.allCases {
+            XCTAssertGreaterThan((0.553 + 0.05) / (luminance(color.ink(.light), .light) + 0.05), 4.5, color.rawValue)
+            XCTAssertGreaterThan((luminance(color.ink(.dark), .dark) + 0.05) / (0.083 + 0.05), 4.5, color.rawValue)
+        }
     }
 
     func testTheArchivesLimitNeverCutsAGroup() {

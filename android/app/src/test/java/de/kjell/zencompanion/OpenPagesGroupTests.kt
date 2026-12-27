@@ -17,7 +17,6 @@ import de.kjell.zencompanion.data.closedEntries
 import de.kjell.zencompanion.data.prunedClosedPages
 import de.kjell.zencompanion.data.withClosedPage
 import de.kjell.zencompanion.ui.screens.TabGroupHand
-import de.kjell.zencompanion.ui.screens.TabGroupLook
 import de.kjell.zencompanion.ui.screens.cardMatchesId
 import de.kjell.zencompanion.ui.screens.shownPages
 import de.kjell.zencompanion.ui.screens.tabCardTitle
@@ -46,7 +45,7 @@ class OpenPagesGroupTests {
             dir,
             now = { clock },
             recordClosedPage = { url, _, _, _ -> closed += null to listOf(url) },
-            recordClosedGroup = { name, pages, _, _ ->
+            recordClosedGroup = { name, pages, _, _, _ ->
                 closed += name to pages.map { it.url }
                 closedAddresses = pages
             },
@@ -363,10 +362,12 @@ class OpenPagesGroupTests {
         pages.add(c)
 
         clock += 10 * hour
-        pages.closeExpired(KeptPageLifetime.DAY)
+        pages.closeExpired(KeptPageLifetime.DAY, archiveGroups = true)
         assertEquals("One of its tabs is still in use", 2, pages.cards(group.id).size)
         clock += 20 * hour
         pages.closeExpired(KeptPageLifetime.DAY)
+        assertEquals(2, pages.cards(group.id).size)
+        pages.closeExpired(KeptPageLifetime.DAY, archiveGroups = true)
         assertNull(pages.group(group.id))
         assertEquals(listOf<Pair<String?, List<String?>>>("New Group" to listOf(a, b)), closed)
     }
@@ -437,11 +438,25 @@ class OpenPagesGroupTests {
     }
 
     @Test
-    fun testOnlyATestBuildCanShowTheOtherLooks() {
-        assertEquals("A release has no label", TabGroupLook.Hand, TabGroupLook.shown("", TabGroupLook.Stack))
-        assertEquals(TabGroupLook.Stack, TabGroupLook.shown("Tab Groups", TabGroupLook.Stack))
-        assertEquals(TabGroupLook.Stack, TabGroupLook.Stack.next.next.next)
-        assertEquals(1f, TabGroupHand.spread(0f, TabGroupLook.Unfold))
-        assertEquals(0.25f, TabGroupHand.spread(-2f, TabGroupLook.Unfold))
+    fun groupColorSurvivesRestartAndCanBeRemoved() {
+        val pages = store()
+        val group = pages.makeGroup(pages.tab(pages.add(a)))
+        assertNull(group.color)
+        pages.setGroupColor(group.id, "blue")
+        val reopened = store()
+        assertEquals("blue", reopened.group(group.id)?.color)
+        reopened.setGroupColor(group.id, null)
+        assertNull(store().group(group.id)?.color)
+    }
+
+    @Test
+    fun fullHeightHandFitsOneCard() {
+        for ((w, h) in listOf(320f to 620f, 160f to 200f)) {
+            assertEquals(w, TabGroupHand.width(1, w, h, 12f), 0.01f)
+            val width = TabGroupHand.width(3, w, h, 12f)
+            assertTrue(width in w * 0.8f..w)
+            assertTrue(width < TabGroupHand.width(2, w, h, 12f))
+            assertEquals(width, TabGroupHand.width(50, w, h, 12f), 0.01f)
+        }
     }
 }

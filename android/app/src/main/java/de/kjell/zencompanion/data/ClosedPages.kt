@@ -34,6 +34,7 @@ data class ClosedTabGroup(
     /** One per close, so the same name twice is two groups. */
     val id: String,
     val name: String,
+    val color: String? = null,
 )
 
 /**
@@ -195,8 +196,9 @@ object ClosedPages {
         pages: List<ClosedAddress>,
         reason: ClosedPageReason,
         at: Long = System.currentTimeMillis(),
+        color: String? = null,
     ) {
-        val group = ClosedTabGroup(UUID.randomUUID().toString(), name)
+        val group = ClosedTabGroup(UUID.randomUUID().toString(), name, color)
         val closed = pages.mapNotNull { page ->
             val address = historyAddress(page.url) ?: return@mapNotNull null
             ClosedPage(UUID.randomUUID().toString(), address, page.title?.ifEmpty { null }, at, reason, group, page.split)
@@ -306,6 +308,7 @@ object ClosedPages {
                     // A null value leaves the key out.
                     .put("groupID", page.group?.id)
                     .put("groupName", page.group?.name)
+                    .put("groupColor", page.group?.color)
                     .put("splitID", page.split?.id)
                     .put("splitRatio", page.split?.ratio?.toDouble()),
             )
@@ -332,7 +335,7 @@ object ClosedPages {
                         closedAt = item.optLong("closedAt"),
                         reason = ClosedPageReason.fromWire(item.optString("reason")),
                         group = item.optString("groupID").ifEmpty { null }
-                            ?.let { ClosedTabGroup(it, item.optString("groupName")) },
+                            ?.let { ClosedTabGroup(it, item.optString("groupName"), item.optString("groupColor").ifBlank { null }) },
                         split = item.optString("splitID").ifEmpty { null }
                             ?.let { ClosedSplit(it, item.optDouble("splitRatio", 0.5).toFloat()) },
                     ),

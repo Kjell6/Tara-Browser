@@ -37,6 +37,8 @@ enum PreferenceKeys {
     static let launchDestination = "launch_destination"
     static let httpsOnly = "https_only"
     static let keptPageLifetime = "kept_page_lifetime"
+    /// Whether unused tab groups are archived too. Off unless turned on.
+    static let archiveTabGroups = "archive_tab_groups"
     static let forceDark = "force_dark"
     static let forceDarkSchedule = "force_dark_schedule"
     static let essentialsColumns = "essentials_columns"

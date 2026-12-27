@@ -331,15 +331,16 @@ internal fun MorphingPageCard(
                     outline = ::outline,
                     foot = { outline().height / max(boxHeight, 1f) },
                     offset = { offset },
-                    spread = {
-                        val rest = TabGroupHand.spread(offset)
-                        rest + (1f - rest) * progress()
+                    ring = { behind ->
+                        val deck = TabGroupHand.deckRing(behind)
+                        deck + (TabGroupHand.GridRing - deck) * progress()
                     },
                 )
             }
             Box(
                 Modifier
                     .fillMaxSize()
+                    .handWidth(tab, deckCorner / density.density) { outline().height / max(boxHeight, 1f) }
                     .graphicsLayer {
                         shape = outline()
                         clip = true
@@ -363,6 +364,11 @@ internal fun MorphingPageCard(
                                 style = Stroke(width),
                             )
                         }
+                        tab.group?.palette?.let {
+                            val width = TabGroupHand.GridRing.dp.toPx() * progress()
+                            if (width > 0f) rim(it.ring(zen.isDark), width)
+                        }
+
                         if (zen.isDark) rim(Color.White.copy(alpha = 0.14f * deck), 0.75.dp.toPx())
                         val unscale = size.width / max(rect().width, 1f)
                         rim(
@@ -413,7 +419,6 @@ internal fun MorphingPageCard(
                         tab = tab,
                         isFrontCard = isFrontCard,
                         cardWidth = with(density) { cardSize.width.toDp() },
-                        rise = with(density) { cardSize.height.toDp() } * TabGroupHand.rise(tab),
                         offset = { offset },
                         reveal = { 1f },
                     )

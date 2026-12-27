@@ -1497,13 +1497,8 @@ fun MiniBrowserScreen(
             }
             // Inside a group its name and the way back stand there.
             if (BuildConfig.TEST_LABEL.isNotEmpty() && deckSettled && overviewGroupId == null) {
-                // For now a tap changes how a group's cards lie, to compare them.
                 TestLabelPill(
-                    label = "${BuildConfig.TEST_LABEL} · ${TabGroupLook.current.label}",
-                    onClick = {
-                        Haptics.perform(context, Haptics.Kind.SELECTION)
-                        TabGroupLook.current = TabGroupLook.current.next
-                    },
+                    label = BuildConfig.TEST_LABEL,
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .statusBarsPadding()
@@ -1699,7 +1694,7 @@ fun MiniBrowserScreen(
             },
             onOpenClosedGroup = { entry ->
                 val addresses = entry.pages.asReversed().map { it.address }
-                val reopened = pages.openGroup(entry.group?.name.orEmpty(), addresses)
+                val reopened = pages.openGroup(entry.group?.name.orEmpty(), addresses, entry.group?.color)
                 if (reopened != null) ClosedPages.remove(entry)
                 historyVisible = false
                 if (showOverview && reopened != null) closeOverview(reopened)

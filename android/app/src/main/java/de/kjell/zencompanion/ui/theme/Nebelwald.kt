@@ -111,9 +111,25 @@ private const val LightRadius = 0.95f
 fun NebelwaldBackground(
     modifier: Modifier = Modifier,
     dark: Boolean = LocalZenColors.current.isDark,
+    groupFog: Color? = null,
     drifts: () -> Boolean = { true },
 ) {
     val grainBrush = rememberGrainBrush(dark)
+    if (groupFog != null) {
+        Canvas(modifier.fillMaxSize()) {
+            val base = if (dark) Color.Black else Color.White
+            drawRect(Brush.radialGradient(
+                colors = listOf(
+                    lerp(base, groupFog, if (dark) 0.30f else 0.09f),
+                    lerp(base, groupFog, if (dark) 0.13f else 0.23f),
+                ),
+                center = Offset(size.width * LightCentreX, size.height * LightCentreY),
+                radius = size.maxDimension * LightRadius,
+            ))
+            drawGrain(dark, grainBrush)
+        }
+        return
+    }
     val drift = rememberNebelwaldDrift(drifts)
     Box(modifier.fillMaxSize().clipToBounds()) {
         Box(Modifier.fillMaxSize().background(Nebelwald.base(dark)))

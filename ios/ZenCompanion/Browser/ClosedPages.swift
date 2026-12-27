@@ -13,6 +13,9 @@ struct ClosedTabGroup: Codable, Equatable {
     /// One per close, so the same name twice is two groups.
     let id: UUID
     var name: String
+    /// A `TabGroupColor`, as written: a name this build does not know must not
+    /// cost the whole list.
+    var color: String?
 }
 
 /// The split a page of a closed group was half of. Its two halves are next to
@@ -161,9 +164,10 @@ final class ClosedPagesStore {
     /// Remembers a group that closed as a whole, its pages in the order they
     /// had. With fewer than two web pages there is no group to bring back.
     func record(
-        group name: String, pages: [ClosedAddress], reason: ClosedPageReason, at date: Date = Date()
+        group name: String, color: TabGroupColor? = nil, pages: [ClosedAddress], reason: ClosedPageReason,
+        at date: Date = Date()
     ) {
-        let group = ClosedTabGroup(id: UUID(), name: name)
+        let group = ClosedTabGroup(id: UUID(), name: name, color: color?.rawValue)
         let closed = pages.compactMap { page in
             BrowserHistoryStore.address(of: page.url).map { address in
                 ClosedPage(

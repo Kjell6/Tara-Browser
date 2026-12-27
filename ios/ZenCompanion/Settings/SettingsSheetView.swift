@@ -1063,7 +1063,9 @@ private struct TabsSettingsPage: View {
             }
 
             SettingsSection(title: "settings.archive", scheme: scheme) {
-                KeptPageLifetimeCard(lifetime: $model.keptPageLifetime, scheme: scheme)
+                KeptPageLifetimeCard(
+                    lifetime: $model.keptPageLifetime, archivesGroups: $model.archiveTabGroups, scheme: scheme
+                )
             }
 
             SettingsSection(title: "settings.links", scheme: scheme) {
@@ -1105,13 +1107,29 @@ private struct TabsSettingsPage: View {
     }
 }
 
-/// "Archive inactive tabs" with its menu, in its card: Settings → Tabs and the
+/// "Archive inactive tabs" with its menu and, unless that is never, the switch
+/// for tab groups, in their card: Settings → Tabs and the
 /// top of the archive show this one view, so both look and read the same.
 struct KeptPageLifetimeCard: View {
     @Binding var lifetime: KeptPageLifetime
+    @Binding var archivesGroups: Bool
     let scheme: ColorScheme
 
     var body: some View {
+        VStack(spacing: 0) {
+            lifetimeRow
+            if lifetime != .never {
+                SettingsHairline(scheme: scheme)
+                SettingsToggleRow(
+                    title: "settings.archive_tab_groups", systemImage: "rectangle.stack", scheme: scheme,
+                    isOn: $archivesGroups
+                )
+            }
+        }
+        .groupedCard(scheme)
+    }
+
+    private var lifetimeRow: some View {
         // The whole row opens the menu, as on Android, not only its value.
         Menu {
             ForEach(KeptPageLifetime.allCases) { option in
@@ -1132,7 +1150,6 @@ struct KeptPageLifetimeCard: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .groupedCard(scheme)
     }
 }
 

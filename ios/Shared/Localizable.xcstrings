@@ -93,7 +93,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tabs you close, and tabs you leave unused, show up here."
+            "value": "Tabs and groups you close appear here."
           }
         }
       }
@@ -104,6 +104,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "No archived tabs yet"
+          }
+        }
+      }
+    },
+    "archive.footer.groups": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A tab group is archived as a whole."
+          }
+        }
+      }
+    },
+    "archive.footer.groups_stay": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tab groups stay open until you close them."
           }
         }
       }
@@ -2624,6 +2644,86 @@
           "stringUnit": {
             "state": "translated",
             "value": "Close group"
+          }
+        }
+      }
+    },
+    "group.color": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Color"
+          }
+        }
+      }
+    },
+    "group.color.blue": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blue"
+          }
+        }
+      }
+    },
+    "group.color.green": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Green"
+          }
+        }
+      }
+    },
+    "group.color.none": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No color"
+          }
+        }
+      }
+    },
+    "group.color.orange": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Orange"
+          }
+        }
+      }
+    },
+    "group.color.pink": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pink"
+          }
+        }
+      }
+    },
+    "group.color.purple": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Purple"
+          }
+        }
+      }
+    },
+    "group.color.red": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Red"
           }
         }
       }
@@ -5928,6 +6028,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Archive inactive tabs"
+          }
+        }
+      }
+    },
+    "settings.archive_tab_groups": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Archive tab groups"
           }
         }
       }

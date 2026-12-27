@@ -94,6 +94,7 @@ struct ClosedPagesView: View {
 
     @Environment(\.colorScheme) private var scheme
     @State private var lifetime: KeptPageLifetime?
+    @State private var archivesGroups: Bool?
     /// The groups whose tabs are listed.
     @State private var openGroups: Set<UUID> = []
 
@@ -117,6 +118,16 @@ struct ClosedPagesView: View {
             set: { newValue in
                 lifetime = newValue
                 preferences.setString(newValue.rawValue, PreferenceKeys.keptPageLifetime, scope: .standard)
+            }
+        )
+    }
+
+    private var archivesGroupsBinding: Binding<Bool> {
+        Binding(
+            get: { archivesGroups ?? preferences.bool(PreferenceKeys.archiveTabGroups, scope: .standard) },
+            set: { newValue in
+                archivesGroups = newValue
+                preferences.setBool(newValue, PreferenceKeys.archiveTabGroups, scope: .standard)
             }
         )
     }
@@ -160,8 +171,10 @@ struct ClosedPagesView: View {
     private var lifetimeSection: some View {
         Section {
             VStack(alignment: .leading, spacing: 8) {
-                KeptPageLifetimeCard(lifetime: lifetimeBinding, scheme: scheme)
-                Text(verbatim: lifetimeBinding.wrappedValue.archiveFooter)
+                KeptPageLifetimeCard(
+                    lifetime: lifetimeBinding, archivesGroups: archivesGroupsBinding, scheme: scheme
+                )
+                Text(verbatim: lifetimeBinding.wrappedValue.archiveFooter(withGroups: archivesGroupsBinding.wrappedValue))
                     .zenFont(12, design: .rounded)
                     .foregroundStyle(Palette.ink(scheme).opacity(0.45))
                     .fixedSize(horizontal: false, vertical: true)

@@ -210,6 +210,10 @@ internal fun ClosedTabsContent(
         entries.groupBy { dayOf(it.closedAt, calendar) }.map { (day, pages) -> day to closedEntries(pages) }
     }
     /** The groups whose tabs are listed. */
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var includeGroups by remember {
+        mutableStateOf(de.kjell.zencompanion.data.BrowserSettings.getArchiveTabGroups(context))
+    }
     var openGroups by remember { mutableStateOf(emptySet<String>()) }
     val deleteLabel = stringResource(R.string.history_delete)
 
@@ -222,10 +226,11 @@ internal fun ClosedTabsContent(
         item(key = LIFETIME_KEY) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ZenListGroup {
-                    SettingsKeptLifetimeRow(lifetime = lifetime, onSetKeptPageLifetime = onSetLifetime)
+                    SettingsKeptLifetimeRow(lifetime, onSetLifetime) { includeGroups = it }
                 }
                 Text(
-                    text = lifetime.archiveFooter(),
+                    text = lifetime.archiveFooter() + if (lifetime == KeptPageLifetime.NEVER) "" else " " +
+                        stringResource(if (includeGroups) R.string.archive_groups else R.string.archive_groups_stay),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp),

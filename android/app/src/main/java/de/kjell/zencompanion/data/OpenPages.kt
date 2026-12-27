@@ -146,7 +146,7 @@ data class RaisedBarPlace(val side: SplitPane, val ratio: Float) {
  * Tabs that share one card in the tab switcher. The pages say which group they
  * are in; a group goes with its last page. Local to this phone.
  */
-data class OpenTabGroup(val id: String, val name: String) {
+data class OpenTabGroup(val id: String, val name: String, val color: String? = null) {
     companion object {
         /** Every new group's name. */
         const val NEW_NAME = "New Group"
@@ -271,7 +271,7 @@ class OpenPagesStore(
     private val recordClosedPage: (url: String?, title: String?, reason: ClosedPageReason, at: Long) -> Unit =
         ClosedPages::record,
     /** The same for a group that closes as a whole. */
-    private val recordClosedGroup: (name: String, pages: List<ClosedAddress>, reason: ClosedPageReason, at: Long) -> Unit =
+    private val recordClosedGroup: (name: String, pages: List<ClosedAddress>, reason: ClosedPageReason, at: Long, color: String?) -> Unit =
         ClosedPages::recordGroup,
     /**
      * Where the list is written. In place by default; the app hands it to a
@@ -629,9 +629,9 @@ class OpenPagesStore(
      * Brings a closed group back with all its pages, given in their order.
      * They join without coming on screen. Returns the last one's id.
      */
-    fun addGroup(name: String, addresses: List<ClosedAddress>): String? {
+    fun addGroup(name: String, addresses: List<ClosedAddress>, color: String? = null): String? {
         if (addresses.isEmpty()) return null
-        val group = OpenTabGroup(id = UUID.randomUUID().toString(), name = name)
+        val group = OpenTabGroup(id = UUID.randomUUID().toString(), name = name, color = color)
         val at = now()
         val added = addresses.mapIndexed { index, address ->
             OpenPage(
@@ -675,6 +675,11 @@ class OpenPagesStore(
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return
         _groups.value = _groups.value.map { if (it.id == groupId) it.copy(name = trimmed) else it }
+        change { it }
+    }
+
+    fun setGroupColor(groupId: String, color: String?) {
+        _groups.value = _groups.value.map { if (it.id == groupId) it.copy(color = color) else it }
         change { it }
     }
 
@@ -1123,10 +1128,11 @@ class OpenPagesStore(
      * screen is in use, so it is never one of them, nor is a tab kept open; a
      * split goes as one tab. A group goes as a whole, once all its tabs may.
      */
-    fun closeExpired(lifetime: KeptPageLifetime) {
+    fun closeExpired(lifetime: KeptPageLifetime, archiveGroups: Boolean = false) {
         val span = lifetime.millis ?: return
         val deadline = now() - span
         for (tab in cards()) {
+            if (tab.group != null && !archiveGroups) continue
             if (tab.contains(_activeId.value) || tab.pages.any { it.staysOpen }) continue
             if (!tab.pages.all { it.isKept && it.lastUsedAt <= deadline }) continue
             if (tab.isSplit || tab.group != null) {
@@ -1164,6 +1170,7 @@ class OpenPagesStore(
                 },
                 reason,
                 now(),
+                group.color,
             )
         }
     }
@@ -1298,6 +1305,7 @@ class OpenPagesStore(
                 groups.firstOrNull { it.id == page.groupId }?.let {
                     item.put("groupID", it.id)
                     item.put("groupName", it.name)
+                    item.put("groupColor", it.color)
                 }
                 // The split both pages belong to, and which side this one is.
                 // Absent for a normal page or one whose split is gone.
@@ -1330,7 +1338,8 @@ class OpenPagesStore(
                 val groupId = item.optString("groupID").ifEmpty { null }
                 if (groupId != null) {
                     groups.getOrPut(groupId) {
-                        OpenTabGroup(groupId, item.optString("groupName").ifEmpty { OpenTabGroup.NEW_NAME })
+                        OpenTabGroup(groupId, item.optString("groupName").ifEmpty { OpenTabGroup.NEW_NAME },
+                            item.optString("groupColor").ifBlank { null })
                     }
                 }
                 val page = OpenPage(

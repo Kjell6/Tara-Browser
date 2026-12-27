@@ -749,6 +749,8 @@ internal fun OpenPagesOverview(
     }
 
     val groupActions = TabGroupActions(
+        fog = level?.palette?.fog,
+        onColor = pages.store::setGroupColor,
         groups = ordered.asReversed().filter { it.group != null },
         // The card stays where it is and is a group's from now on.
         onNew = { tab ->
@@ -803,6 +805,7 @@ internal fun OpenPagesOverview(
         onRemove = {},
         onAddTabs = groupActions.onAddTabs,
         onRename = groupActions.onRename,
+        onColor = groupActions.onColor,
         // The deck stays on the tab that was in front.
         onUngroup = { card ->
             val front = ordered.getOrNull(kotlin.math.round(focus.value).toInt())?.id
@@ -947,6 +950,7 @@ internal fun OpenPagesOverview(
             val flying = flight.takeIf { expandingCardId == null }
             if (tracking || morph != null || flying != null) {
                 NebelwaldBackground(
+                    groupFog = groupActions.fog,
                     modifier = Modifier.fillMaxSize().graphicsLayer { alpha = reveal() },
                     dark = zen.isDark,
                 )
@@ -1343,6 +1347,7 @@ private fun OpenPagesDeck(
             onRemove = { tab -> leaveDeck(tab) { groupActions.onRemove(tab) } },
             onAddTabs = groupActions.onAddTabs,
             onRename = groupActions.onRename,
+            onColor = groupActions.onColor,
             onUngroup = groupActions.onUngroup,
         )
 
@@ -1358,6 +1363,7 @@ private fun OpenPagesDeck(
         // card, let the page's own show through as the deck goes.
         Box(Modifier.fillMaxSize()) {
             NebelwaldBackground(
+                groupFog = groupActions.fog,
                 modifier = Modifier
                     .fillMaxSize()
                     // Read in the draw phase: the deck's reveal never recomposes
@@ -1373,6 +1379,7 @@ private fun OpenPagesDeck(
                 val top = kotlin.math.round(deck.pageFrame.top)
                 val bottom = kotlin.math.round(deck.pageFrame.bottom)
                 NebelwaldBackground(
+                    groupFog = groupActions.fog,
                     modifier = Modifier
                         .fillMaxSize()
                         .drawWithContent {
@@ -1888,6 +1895,7 @@ private fun OpenPagesGrid(
             },
     ) {
         if (shown) NebelwaldBackground(
+            groupFog = groupActions.fog,
             modifier = Modifier
                 .fillMaxSize()
                 // While a card grows into its page the fog stays whole behind
@@ -2264,6 +2272,7 @@ private fun GridPageCard(
                         corner = corner.value,
                         outline = { shape },
                         contentScale = ContentScale.Crop,
+                        ring = { TabGroupHand.GridRing },
                     )
                 }
             }
@@ -2273,6 +2282,7 @@ private fun GridPageCard(
                     // The page's top, cut to the cell; a sideways split keeps
                     // its own shape so neither half is cropped.
                     .aspectRatio(tabGridAspect(tab, splitLayout))
+                    .handWidth(tab, corner.value)
                     // The browser flies the page into this picture and grows
                     // it back out of it, so it has to know where it is.
                     .onGloballyPositioned { coordinates ->
@@ -2297,6 +2307,9 @@ private fun GridPageCard(
                     },
             ) {
                 GridCardPicture(face, pages, splitLayout)
+                tab.group?.palette?.let {
+                    Box(Modifier.fillMaxSize().border(TabGroupHand.GridRing.dp, it.ring(zen.isDark), shape))
+                }
                 if (isCurrent) {
                     Box(Modifier.fillMaxSize().border(2.dp, zen.ink.copy(alpha = 0.7f), shape))
                 }
@@ -2453,7 +2466,7 @@ internal fun GridCardLabel(tab: OpenTab) {
             Icon(
                 painter = painterResource(R.drawable.ic_tab_group),
                 contentDescription = null,
-                tint = zen.ink,
+                tint = tab.group.palette?.ink(zen.isDark) ?: zen.ink,
                 modifier = Modifier.size(14.dp),
             )
         } else if (page.isPrivate) {
@@ -2472,7 +2485,7 @@ internal fun GridCardLabel(tab: OpenTab) {
         Text(
             text = cardTitle(tab),
             style = MaterialTheme.typography.labelMedium,
-            color = zen.ink,
+            color = tab.group?.palette?.ink(zen.isDark) ?: zen.ink,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -2515,6 +2528,7 @@ private fun OpenPageCard(
     onSendToDevice: (() -> Unit)?,
     groupActions: TabGroupActions,
     modifier: Modifier = Modifier,
+    flightPicture: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val zen = LocalZenColors.current
@@ -2563,12 +2577,13 @@ private fun OpenPageCard(
                 corner = cornerPx / density.density,
                 outline = { shape },
                 offset = offset,
-                spread = { TabGroupHand.spread(offset()) },
             )
         }
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .then(flightPicture)
+                .handWidth(tab, cornerPx / density.density)
                 .graphicsLayer { alpha = if (hidesPicture) 0f else 1f }
                 .shadow(
                     elevation = if (isExpanding) 0.dp else 7.dp,
@@ -2627,7 +2642,12 @@ private fun OpenPageCard(
             } else if (page.isPrivate) {
                 PrivatePageCover()
             } else {
-                OpenPageShot(page = page, session = session, surface = surface)
+                OpenPageShot(page = page, session = session, surface = surface,
+                    contentScale = if (tab.group == null && flightPicture == Modifier) ContentScale.FillWidth else ContentScale.Crop)
+            }
+            val ring = TabGroupHand.deckRing(0)
+            if (ring > 0) tab.group?.palette?.let {
+                Box(Modifier.fillMaxSize().border(ring.dp, it.ring(zen.isDark), shape))
             }
             // Cards the deck is not resting on sit a little in the dark, the
             // ones behind more than the one lying on top. On a dark background
@@ -2650,7 +2670,6 @@ private fun OpenPageCard(
             tab = tab,
             isFrontCard = isFrontCard,
             cardWidth = width,
-            rise = height * TabGroupHand.rise(tab),
             offset = offset,
             // A split's card grows up over its own name, so the name is gone
             // before it would lie on the page.
@@ -2707,6 +2726,7 @@ internal fun FlyingCard(
     offset: () -> Float,
     reveal: () -> Float,
     modifier: Modifier,
+    flightPicture: Modifier = Modifier,
 ) {
     OpenPageCard(
         tab = tab,
@@ -2736,6 +2756,7 @@ internal fun FlyingCard(
         onBookmark = {},
         onSendToDevice = null,
         groupActions = TabGroupActions.None,
+        flightPicture = flightPicture,
         modifier = modifier,
     )
 }
@@ -2762,8 +2783,6 @@ internal fun DeckCardHeader(
     cardWidth: Dp,
     offset: () -> Float,
     reveal: () -> Float,
-    /** How far a group's cards show over the top of its front one. */
-    rise: Dp = 0.dp,
 ) {
     val zen = LocalZenColors.current
     val page = tab.primary
@@ -2773,7 +2792,7 @@ internal fun DeckCardHeader(
     Row(
         modifier = Modifier
             .wrapContentSize(unbounded = true, align = Alignment.TopStart)
-            .offset(x = headerInset, y = -(iconSide + iconGap) - rise)
+            .offset(x = headerInset, y = -(iconSide + iconGap))
             .graphicsLayer {
                 alpha = reveal() * (1f - (max(0f, -offset() - 1.5f) * 2f).coerceAtMost(1f))
                 // Not through a buffer of the row's size: it would cut off the
@@ -2787,7 +2806,7 @@ internal fun DeckCardHeader(
             Icon(
                 painter = painterResource(R.drawable.ic_tab_group),
                 contentDescription = null,
-                tint = zen.ink,
+                tint = tab.group.palette?.ink(zen.isDark) ?: zen.ink,
                 modifier = Modifier.size(iconSide),
             )
         } else if (page.isPrivate) {
@@ -2809,7 +2828,7 @@ internal fun DeckCardHeader(
         Text(
             text = cardTitle(tab),
             style = MaterialTheme.typography.titleSmall,
-            color = zen.ink,
+            color = tab.group?.palette?.ink(zen.isDark) ?: zen.ink,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
@@ -3173,7 +3192,7 @@ internal fun GroupMenuRows(
     val context = LocalContext.current
     // What fills or names the group sits side by side on top, as in a tab's
     // menu; the rest is a list below.
-    ZenMenuGroup(index = 0, count = 3) {
+    ZenMenuGroup(index = 0, count = 4) {
         ZenMenuTiles(
             listOf(
                 ZenTile(Icons.Outlined.Add, stringResource(R.string.group_add_tabs_title), onClick = {
@@ -3188,7 +3207,14 @@ internal fun GroupMenuRows(
         )
     }
     ZenMenuGroupGap()
-    ZenMenuGroup(index = 1, count = 3) {
+    ZenMenuGroup(index = 1, count = 4) {
+        GroupColorPicker(tab.group?.palette) {
+            groupActions.onColor(tab.id, it?.name?.lowercase())
+            onDismiss()
+        }
+    }
+    ZenMenuGroupGap()
+    ZenMenuGroup(index = 2, count = 4) {
         ZenMenuItem(
             text = { Text(stringResource(R.string.group_ungroup)) },
             onClick = {
@@ -3202,7 +3228,7 @@ internal fun GroupMenuRows(
         )
     }
     ZenMenuGroupGap()
-    CloseCardRow(R.string.group_close, onClose, groupIndex = 2, groupCount = 3)
+    CloseCardRow(R.string.group_close, onClose, groupIndex = 3, groupCount = 4)
 }
 
 /** Where "Add to group" leads: a new group, then those there are, by name. */

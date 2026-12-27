@@ -534,6 +534,14 @@ object BrowserSettings {
     }
 
     /** How long an unused page stays; a month when never chosen. */
+    fun getArchiveTabGroups(context: Context): Boolean =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getBoolean("archiveTabGroups", false)
+
+    fun setArchiveTabGroups(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putBoolean("archiveTabGroups", enabled).apply()
+    }
+
     fun getKeptPageLifetime(context: Context): KeptPageLifetime =
         KeptPageLifetime.fromStorage(
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
