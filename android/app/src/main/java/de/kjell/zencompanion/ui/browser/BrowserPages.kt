@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import de.kjell.zencompanion.data.BrowserHistory
 import de.kjell.zencompanion.data.ClosedPages
+import de.kjell.zencompanion.data.ClosedAddress
 import de.kjell.zencompanion.data.BrowserSettings
 import de.kjell.zencompanion.engine.ExtensionStore
 import de.kjell.zencompanion.engine.ExtensionTabs
@@ -513,6 +514,8 @@ class BrowserPages(
         profile: String? = null,
         /** False: the page joins beside its opener and the browser slides to it. */
         activates: Boolean = true,
+        /** The tab group to open in. */
+        groupId: String? = null,
     ): PageSession {
         if (activates) leaveActiveTabScreen()
         // A page opened from a private one is private too, with data of its
@@ -528,6 +531,7 @@ class BrowserPages(
             openerId,
             privateProfile,
             activates,
+            groupId = groupId,
         )
         // A page opened from an open private one, or a preview kept as a page:
         // what was on screen stays open.
@@ -548,6 +552,13 @@ class BrowserPages(
         bringLive(session)
         syncActive()
         return session
+    }
+
+    /** Brings a group back from the archive, the tab used last on screen. The others load once looked at. */
+    fun openGroup(name: String, addresses: List<ClosedAddress>): OpenPage? {
+        val last = store.addGroup(name, addresses) ?: return null
+        activate(last)
+        return store.page(last)
     }
 
     /**
@@ -1151,8 +1162,9 @@ class BrowserPages(
     }
 
     /**
-     * Closes a whole card in the tab switcher. For a split both pages close
-     * together, and the next tab's halves (if it is a split) wake as one.
+     * Closes a whole card in the tab switcher. A split's pages and a group's
+     * tabs close together, and the next tab's halves (if it is a split) wake
+     * as one.
      */
     fun closeTab(tabId: String): Boolean {
         val stillOpen = store.closeTab(tabId)
@@ -1578,6 +1590,11 @@ class BrowserPages(
                 }
             }
         }
+    }
+
+    /** For a page that may never have been looked at: that one gets no session for it. */
+    fun dropShot(pageId: String) {
+        sessions[pageId]?.let(::dropShot)
     }
 
     /**
