@@ -378,9 +378,10 @@ internal fun MorphingPageCard(
                         }
                         if (zen.isDark) rim(Color.White.copy(alpha = 0.14f * deck), 0.75.dp.toPx())
                         val unscale = size.width / max(rect().width, 1f)
+                        val marked = isCurrent && tab.group?.palette == null
                         rim(
-                            zen.ink.copy(alpha = (if (isCurrent) 0.7f else 0.08f) * grid),
-                            (if (isCurrent) 2.dp else 0.5.dp).toPx() * unscale,
+                            zen.ink.copy(alpha = (if (marked) 0.7f else 0.08f) * grid),
+                            (if (marked) 2.dp else 0.5.dp).toPx() * unscale,
                         )
                     },
             ) {
