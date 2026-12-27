@@ -342,10 +342,10 @@ internal fun pageCardTitle(page: OpenPage, privateTitle: String, newPageTitle: S
 
 /**
  * A card's name: both halves of a split joined, private halves kept anonymous.
- * A group's is its own, with how many tabs are in it.
+ * A group's is its own.
  */
 internal fun tabCardTitle(tab: OpenTab, privateTitle: String, newPageTitle: String): String {
-    tab.group?.let { return "${it.name} · ${tab.members.size}" }
+    tab.group?.let { return it.name }
     if (tab.pages.all { it.isPrivate }) return privateTitle
     if (tab.isSplit) {
         return tab.pages.joinToString(" · ") { page ->
@@ -640,7 +640,7 @@ internal fun OpenPagesOverview(
     /** The group the reader just came out of: the grid comes back on its card. */
     var leftGroupId by remember { mutableStateOf<String?>(null) }
     var renamedGroup by remember { mutableStateOf<OpenTabGroup?>(null) }
-    /** The group "Add tabs…" picks tabs for. */
+    /** The group "Add tabs" picks tabs for. */
     var fillingGroupId by rememberSaveable { mutableStateOf<String?>(null) }
 
     // Ahead of the setting by the moment it takes to come back around.
@@ -776,7 +776,7 @@ internal fun OpenPagesOverview(
         },
     )
     /**
-     * The tabs picked in "Add tabs…". Inside the group the deck comes to rest
+     * The tabs picked in "Add tabs". Inside the group the deck comes to rest
      * on the newest of them, outside on the group's card.
      */
     fun addTabs(tabs: List<OpenTab>, group: OpenTabGroup) {
@@ -1304,6 +1304,16 @@ private fun OpenPagesDeck(
             val list = current
             val index = list.indexOfFirst { it.id == tab.id }
             if (index < 0) return
+            val from = tab.groupId
+            val originalFocus = focus.value
+            fun move() {
+                change()
+                // The group can have gone while the card faded: the tab stays.
+                val page = pages.store.page(tab.face.id) ?: return
+                if (page.groupId == from && closed.remove(tab.id)) {
+                    focus.snap(originalFocus)
+                }
+            }
             throwingId = tab.id
             liftedId = tab.id
             leavingId = tab.id
@@ -1319,10 +1329,10 @@ private fun OpenPagesDeck(
                     gap.snap(0f)
                     focus.snap(target)
                     changed = true
-                    change()
+                    move()
                 } finally {
                     throwingId = null
-                    if (!changed) change()
+                    if (!changed) move()
                 }
             }
         }
@@ -2144,7 +2154,7 @@ private fun GridPageCard(
     }
     val surface = MaterialTheme.colorScheme.surface
     val face = tab.face
-    val title = cardTitle(tab)
+    val title = spokenTitle(tab)
     val closeLabel = stringResource(if (tab.group != null) R.string.group_close else R.string.kept_close_page)
     val keptOpenLabel = stringResource(R.string.kept_kept_open)
     // The same words the deck's card says for the page on screen.
@@ -2346,6 +2356,11 @@ private fun GridPageCard(
 internal fun cardTitle(tab: OpenTab): String =
     tabCardTitle(tab, stringResource(R.string.kept_private_tab), stringResource(R.string.kept_new_page))
 
+/** The name TalkBack reads: it cannot see how many cards a group holds. */
+@Composable
+private fun spokenTitle(tab: OpenTab): String =
+    if (tab.group == null) cardTitle(tab) else "${cardTitle(tab)} · ${tab.members.size}"
+
 /** Between a kept tab's icon and the edge of the shape around it. */
 private fun keptOpenInset(iconSide: Dp): Dp = if (iconSide > 16.dp) 3.dp else 2.dp
 
@@ -2436,7 +2451,7 @@ internal fun GridCardLabel(tab: OpenTab) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (tab.group != null) {
             Icon(
-                painter = painterResource(R.drawable.ic_tab_stack),
+                painter = painterResource(R.drawable.ic_tab_group),
                 contentDescription = null,
                 tint = zen.ink,
                 modifier = Modifier.size(14.dp),
@@ -2507,7 +2522,7 @@ private fun OpenPageCard(
     val face = tab.face
     val page = face.primary
     val split = face.split
-    val title = cardTitle(tab)
+    val title = spokenTitle(tab)
     val currentLabel = stringResource(R.string.kept_current_page)
     val closeLabel = stringResource(if (tab.group != null) R.string.group_close else R.string.kept_close_page)
     val keptOpenLabel = stringResource(R.string.kept_kept_open)
@@ -2770,7 +2785,7 @@ internal fun DeckCardHeader(
     ) {
         if (tab.group != null) {
             Icon(
-                painter = painterResource(R.drawable.ic_tab_stack),
+                painter = painterResource(R.drawable.ic_tab_group),
                 contentDescription = null,
                 tint = zen.ink,
                 modifier = Modifier.size(iconSide),
@@ -3156,27 +3171,24 @@ internal fun GroupMenuRows(
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
-    ZenMenuGroup(index = 0, count = 2) {
-        ZenMenuItem(
-            text = { Text(stringResource(R.string.group_add_tabs)) },
-            onClick = {
-                onDismiss()
-                groupActions.onAddTabs(tab)
-            },
-            index = 0,
-            count = 3,
-            leadingIcon = { Icon(Icons.Outlined.Add, contentDescription = null) },
+    // What fills or names the group sits side by side on top, as in a tab's
+    // menu; the rest is a list below.
+    ZenMenuGroup(index = 0, count = 3) {
+        ZenMenuTiles(
+            listOf(
+                ZenTile(Icons.Outlined.Add, stringResource(R.string.group_add_tabs_title), onClick = {
+                    onDismiss()
+                    groupActions.onAddTabs(tab)
+                }),
+                ZenTile(Icons.Outlined.Edit, stringResource(R.string.group_rename_short), onClick = {
+                    onDismiss()
+                    groupActions.onRename(tab)
+                }),
+            ),
         )
-        ZenMenuItem(
-            text = { Text(stringResource(R.string.group_rename)) },
-            onClick = {
-                onDismiss()
-                groupActions.onRename(tab)
-            },
-            index = 1,
-            count = 3,
-            leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
-        )
+    }
+    ZenMenuGroupGap()
+    ZenMenuGroup(index = 1, count = 3) {
         ZenMenuItem(
             text = { Text(stringResource(R.string.group_ungroup)) },
             onClick = {
@@ -3184,13 +3196,13 @@ internal fun GroupMenuRows(
                 Haptics.perform(context, Haptics.Kind.SELECTION)
                 groupActions.onUngroup(tab)
             },
-            index = 2,
-            count = 3,
+            index = 0,
+            count = 1,
             leadingIcon = { Icon(Icons.Outlined.LayersClear, contentDescription = null) },
         )
     }
     ZenMenuGroupGap()
-    CloseCardRow(R.string.group_close, onClose, groupIndex = 1, groupCount = 2)
+    CloseCardRow(R.string.group_close, onClose, groupIndex = 2, groupCount = 3)
 }
 
 /** Where "Add to group" leads: a new group, then those there are, by name. */

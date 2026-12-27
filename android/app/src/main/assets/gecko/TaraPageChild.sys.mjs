@@ -11,6 +11,8 @@ const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   FormLikeFactory: "resource://gre/modules/FormLikeFactory.sys.mjs",
   Suggestions: "resource://android/assets/gecko/TaraSuggestions.sys.mjs",
+  UserScripts: "resource://android/assets/gecko/TaraUserScripts.sys.mjs",
+  userScriptCode: "resource://android/assets/gecko/TaraUserScripts.sys.mjs",
 });
 
 /** The kinds of field a phone's contact data can go into. */
@@ -20,19 +22,20 @@ const FILLABLE = ["text", "email", "tel", "number"];
 const compiled = new Map();
 const CACHE = 24;
 
-function compile(code) {
-  const known = compiled.get(code);
+function compile(code, cache = true) {
+  const known = cache && compiled.get(code);
   if (known) {
     return known;
   }
   const entry = { script: null, promise: null };
   entry.promise = ChromeUtils.compileScript(
-    "data:text/javascript;charset=utf-8," + encodeURIComponent(code),
+    "data:text/javascript;charset=utf-8," + encodeURIComponent(code.toWellFormed()),
     { hasReturnValue: true, filename: "tara" }
   ).then(script => {
     entry.script = script;
     return script;
   });
+  if (!cache) return entry;
   compiled.set(code, entry);
   if (compiled.size > CACHE) {
     compiled.delete(compiled.keys().next().value);
@@ -118,12 +121,23 @@ export class TaraPageChild extends JSWindowActorChild {
     const isTop = this.browsingContext === this.browsingContext.top;
     const waits = [];
     const run = [];
-    for (const { key, bridges, top, cosmetics } of page.scripts) {
+    for (const { key, bridges, top, cosmetics, user } of page.scripts) {
       if (top && !isTop) {
         continue;
       }
       const code = Services.cpmm.sharedData.get(`tara:code:${key}`);
       if (!code) {
+        continue;
+      }
+      if (user) {
+        this.userScripts ??= new lazy.UserScripts(contentWindow);
+        if (this.userScripts.isWanted(user)) {
+          const entry = compile(lazy.userScriptCode(code), false);
+          if (user.at === "start" && !entry.script) {
+            waits.push(entry.promise);
+          }
+          run.push({ entry, user });
+        }
         continue;
       }
       const entry = compile(this.wrapped(code, bridges || []));
@@ -139,9 +153,13 @@ export class TaraPageChild extends JSWindowActorChild {
       return;
     }
     const start = () => {
-      for (const { entry, bridges } of run) {
+      for (const { entry, bridges, user } of run) {
         try {
-          this.call(entry.script, bridges);
+          if (user) {
+            this.userScripts.schedule(user, entry);
+          } else {
+            this.call(entry.script, bridges);
+          }
         } catch (e) {}
       }
     };
@@ -158,6 +176,10 @@ export class TaraPageChild extends JSWindowActorChild {
     try {
       document.blockParsing(ready, { blockScriptCreated: false });
     } catch (e) {}
+  }
+
+  didDestroy() {
+    this.userScripts?.end();
   }
 
   wrapped(code, bridges) {

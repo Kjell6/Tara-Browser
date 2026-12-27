@@ -2598,16 +2598,6 @@
         }
       }
     },
-    "group.add_tabs": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Add tabs…"
-          }
-        }
-      }
-    },
     "group.add_tabs_title": {
       "localizations": {
         "en": {
@@ -2674,6 +2664,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Rename group"
+          }
+        }
+      }
+    },
+    "group.rename_short": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rename"
           }
         }
       }

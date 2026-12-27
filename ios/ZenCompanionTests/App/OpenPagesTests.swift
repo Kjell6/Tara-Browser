@@ -44,6 +44,33 @@ final class OpenPagesTests: XCTestCase {
         return file
     }
 
+    func testOnlyTheVisibleTabCanOfferAnApp() throws {
+        let pages = store()
+        let first = pages.open(url: a)
+        let second = pages.open(url: b)
+        XCTAssertFalse(pages.canOfferApp(from: first.model))
+        XCTAssertTrue(pages.canOfferApp(from: second.model))
+        pages.startPeek(url: c, title: nil)
+        XCTAssertFalse(pages.canOfferApp(from: try XCTUnwrap(pages.peek)))
+        XCTAssertFalse(pages.canOfferApp(from: second.model))
+        pages.endPeek()
+        XCTAssertTrue(pages.canOfferApp(from: second.model))
+    }
+
+    func testDismissingAppOfferOnlyClosesAnEmptyChildWindow() {
+        let pages = store()
+        let opener = pages.open(url: a)
+        let child = pages.open(url: nil)
+        child.openerID = opener.id
+        child.model.webView = WKWebView()
+        child.model.confirmExternalOpen(URL(string: "maps://?q=Berlin")!, appName: "Maps")
+        child.model.dismissActionNotice()
+        XCTAssertEqual(pages.active?.id, opener.id)
+        opener.model.webView = WKWebView()
+        pages.closeEmptyAppWindow(opener.model)
+        XCTAssertEqual(pages.active?.id, opener.id)
+    }
+
     // MARK: - Like any browser
 
     func testKeptPageLosesItsWayBackWhenItsOpenerGoesWithTheBrowser() {

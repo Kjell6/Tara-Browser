@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.FileOpen
 import androidx.compose.material.icons.outlined.Refresh
@@ -55,7 +56,7 @@ import de.kjell.zencompanion.ui.theme.zenListItemColors
 
 /** Every extension, and the ways to more of them. */
 @Composable
-internal fun SettingsExtensionsBody(onOpen: (Extension) -> Unit) {
+internal fun SettingsExtensionsBody(onOpen: (Extension) -> Unit, onOpenUserScripts: () -> Unit) {
     val installed by Extensions.installed.collectAsState()
     val stopped by Extensions.stopped.collectAsState()
     val updates by Extensions.updates.collectAsState()
@@ -91,8 +92,17 @@ internal fun SettingsExtensionsBody(onOpen: (Extension) -> Unit) {
         )
     }
 
+    ZenListGroup {
+        ZenListItem(
+            headline = stringResource(R.string.userscripts_title),
+            onClick = onOpenUserScripts,
+            leadingContent = { Icon(Icons.Outlined.Code, contentDescription = null) },
+            trailingContent = { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null) },
+        )
+    }
+
     if (installed != null) {
-        Section(
+        SettingsSection(
             stringResource(R.string.extensions_installed_section),
             action = {
                 // One from a file never changes by itself: there is nothing to look up.
@@ -277,19 +287,19 @@ internal fun SettingsExtensionBody(id: String, onGone: () -> Unit) {
     )
     val hasChoices = extension.optionalSites.isNotEmpty() || extension.optionalPermissions.isNotEmpty() ||
         extension.optionalData.isNotEmpty()
-    Section(stringResource(R.string.extension_access_section)) {
+    SettingsSection(stringResource(R.string.extension_access_section)) {
         if (fixed.isEmpty()) ZenListItem(headline = stringResource(R.string.extension_access_nothing))
         fixed.forEach { ZenListItem(headline = it) }
     }
-    if (fixed.isNotEmpty()) Footer(stringResource(R.string.extension_access_fixed))
+    if (fixed.isNotEmpty()) SettingsNote(stringResource(R.string.extension_access_fixed))
 
     if (hasChoices) {
         OptionalAccess(extension, free)
-        Footer(stringResource(R.string.extension_access_reload))
+        SettingsNote(stringResource(R.string.extension_access_reload))
     }
 
     if (extension.requiredData.any { it != "none" }) {
-        Section(stringResource(R.string.extension_data_section)) {
+        SettingsSection(stringResource(R.string.extension_data_section)) {
             extension.requiredData.filter { it != "none" }.forEach { ZenListItem(headline = dataText(it)) }
         }
     }
@@ -341,7 +351,7 @@ private fun UpdateRow(extension: Extension, update: ExtensionUpdate?, free: Bool
 /** What the reader can give and take back while the extension stays on. */
 @Composable
 private fun OptionalAccess(extension: Extension, free: Boolean) {
-    Section(stringResource(R.string.extension_optional_section)) {
+    SettingsSection(stringResource(R.string.extension_optional_section)) {
         val (everywhere, named) = extension.optionalSites.partition { SiteAccess.of(listOf(it)).everySite }
         if (everywhere.isNotEmpty()) {
             ZenSwitchListItem(
@@ -394,7 +404,7 @@ private fun OutsideRow(title: Int, icon: ImageVector, onClick: () -> Unit) {
 }
 
 @Composable
-private fun Section(title: String, action: @Composable () -> Unit = {}, rows: @Composable () -> Unit) {
+internal fun SettingsSection(title: String, action: @Composable () -> Unit = {}, rows: @Composable () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { SettingsSectionLabel(title) }
@@ -405,7 +415,7 @@ private fun Section(title: String, action: @Composable () -> Unit = {}, rows: @C
 }
 
 @Composable
-private fun Footer(text: String) {
+internal fun SettingsNote(text: String) {
     Text(
         text = text,
         style = MaterialTheme.typography.bodySmall,

@@ -70,8 +70,13 @@ private final class LinkPressRecognizer: UIGestureRecognizer {
     override func canPrevent(_ other: UIGestureRecognizer) -> Bool { false }
     override func canBePrevented(by other: UIGestureRecognizer) -> Bool { false }
 
+    // A hit test may pass through the page while an overlay takes the
+    // touch. Only a touch delivered to this recognizer can offer an app.
+    private(set) var lastPageTouchAt: CFTimeInterval = 0
+
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
         guard let touch = touches.first else { return }
+        lastPageTouchAt = CACurrentMediaTime()
         if numberOfTouches > 1 || touches.count > 1 {
             press?.end()
         } else if touch.type == .indirectPointer {
@@ -130,6 +135,7 @@ final class MiniBrowserWebView: WKWebView {
     /// link's preview grows out of this point, so it reads as that link.
     private(set) var lastTouchPoint: CGPoint?
     private let linkPress = LinkPressRecognizer()
+    var lastPageTouchAt: CFTimeInterval { linkPress.lastPageTouchAt }
 
     /// The pressed link, lifted off the page or grown into its preview.
     private var linkLift: LinkLiftView?

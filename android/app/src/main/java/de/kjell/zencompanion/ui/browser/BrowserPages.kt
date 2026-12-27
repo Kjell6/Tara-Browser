@@ -53,6 +53,7 @@ import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -170,6 +171,8 @@ class PageSession(
     var shotDropWanted = false
     /** True when [shot] is the picture on disk, so letting go of it loses nothing. */
     var shotStored = false
+    /** The pictures still to be taken after a load. */
+    var laterShots: Job? = null
     /** Bumped each time the page view first draws a new page. */
     var paintCount by mutableIntStateOf(0)
     /** Bumped to reload after a blocking change. */
@@ -1461,6 +1464,26 @@ class BrowserPages(
     }
 
     /**
+     * Pictures a page that has just loaded, and again while it stays on
+     * screen: loaded comes before its text and photos are drawn, and a page
+     * left by a link from another app is not pictured on the way out.
+     */
+    fun captureLoaded(session: PageSession) {
+        session.laterShots?.cancel()
+        val shots = CoroutineScope(Dispatchers.Main.immediate).launch {
+            for (wait in LATER_SHOTS_MS) {
+                delay(wait)
+                if (!store.isOnScreen(session.id)) return@launch
+                capture(session)
+            }
+        }
+        session.laterShots = shots
+        session.pageView?.onceDrawn {
+            if (shots.isActive && store.isOnScreen(session.id)) capture(session)
+        }
+    }
+
+    /**
      * Draws the page into [session.shot], and says whether a picture was kept.
      *
      * A page asked for its picture right after the screen turned has not
@@ -1719,6 +1742,8 @@ class BrowserPages(
         private const val TURN_LAYOUT_MS = 500L
 
         /** For a page to lay out at its new size after a split came apart. */
+        /** The waits between the pictures of a page that has loaded. */
+        private val LATER_SHOTS_MS = listOf(500L, 1_000L, 1_500L)
         private const val SEPARATED_SHOT_MS = 400L
         private const val SEPARATED_SHOT_TRIES = 4
 

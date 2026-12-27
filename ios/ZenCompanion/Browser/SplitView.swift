@@ -689,7 +689,7 @@ struct SplitCardContent: View, Animatable {
         }
         .task {
             guard loadsPictures else { return }
-            for page in tab.pages { await store.loadShot(of: page) }
+            for page in tab.pages where !Task.isCancelled { await store.loadShot(of: page) }
         }
     }
 

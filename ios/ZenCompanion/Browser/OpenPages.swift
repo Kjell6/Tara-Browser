@@ -5,9 +5,11 @@ import WebKit
 /// What a page reports to the open pages it belongs to.
 @MainActor
 protocol MiniBrowserPageHost: AnyObject {
+    func canOfferApp(from model: MiniBrowserModel) -> Bool
+    func closeEmptyAppWindow(_ model: MiniBrowserModel)
     /// `target=_blank` or `window.open`. Returns the web view of the new page,
     /// built on WebKit's [configuration].
-    func openPopup(from model: MiniBrowserModel, url: URL?, configuration: WKWebViewConfiguration) -> WKWebView?
+    func openPopup(from model: MiniBrowserModel, url: URL?, configuration: WKWebViewConfiguration, userInitiated: Bool) -> WKWebView?
     func openInNewPage(_ url: URL, from model: MiniBrowserModel)
     /// A long press on a link: peek it over the browser, or inside the peek
     /// when the link is in the peek itself. `point` is where the finger is,
@@ -20,6 +22,7 @@ protocol MiniBrowserPageHost: AnyObject {
     func pageDidChange(_ model: MiniBrowserModel)
     func pagePrivacyDidChange()
     func extensionLoadProtectionEnded()
+    func pageDidStartLoading(_ model: MiniBrowserModel)
     func pageDidFinishLoading(_ model: MiniBrowserModel)
     func pageWasPinned(_ model: MiniBrowserModel, url: URL)
     /// Returns true when the page was out of sight and simply went to sleep.
@@ -60,6 +63,8 @@ final class OpenPage: Identifiable {
     /// comes out late does not take a newer one's place.
     @ObservationIgnored var shotsStarted = 0
     @ObservationIgnored var shotTaken = 0
+    /// The pictures still to be taken after a load.
+    @ObservationIgnored var laterShots: Task<Void, Never>?
     /// True when `shot` is the picture on disk, so letting go of it loses nothing.
     @ObservationIgnored var dropAfterWrite = false
     @ObservationIgnored var shotStored = false
@@ -630,7 +635,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
         return cards.reversed()
     }
 
-    /// The cards "Add tabs…" offers: a tab in another group has to leave that
+    /// The cards "Add tabs" offers: a tab in another group has to leave that
     /// one first, as in its own menu.
     var ungroupedTabs: [OpenTab] { cards().filter { $0.group == nil } }
 
@@ -910,7 +915,8 @@ final class OpenPagesStore: MiniBrowserPageHost {
     /// Brings a closed group back with all its pages, given in their order, and
     /// puts the last one on screen. The others load once they are looked at.
     @discardableResult
-    func openGroup(name: String, pages addresses: [(url: URL, title: String?)]) -> OpenPage? {
+    func openGroup(name: String, pages addresses: [ClosedAddress]) -> OpenPage? {
+        let addresses = addresses.filter { $0.url != nil }
         guard !addresses.isEmpty else { return nil }
         let group = OpenTabGroup(id: UUID().uuidString, name: name)
         groups.append(group)
@@ -923,6 +929,13 @@ final class OpenPagesStore: MiniBrowserPageHost {
             let page = OpenPage(model: model, lastUsedAt: start.addingTimeInterval(0.001 * Double(index)))
             page.groupID = group.id
             page.keptAt = now()
+            // Both halves are back: they are one tab again.
+            if let half = address.split, index > 0, addresses[index - 1].split?.id == half.id, let first = last {
+                splits.append(OpenSplit(
+                    id: UUID().uuidString, firstID: first.id, secondID: page.id,
+                    ratio: CGFloat(min(max(half.ratio, 0.2), 0.8))
+                ))
+            }
             last = insert(page, after: nil, activates: false)
         }
         if let last { activate(last.id) }
@@ -1469,8 +1482,12 @@ final class OpenPagesStore: MiniBrowserPageHost {
             }
             closedPages.record(
                 group: group.name,
-                pages: members.map {
-                    (url: $0.url, title: PageTitle.usable($0.model.pageTitle, url: $0.url))
+                pages: members.map { page in
+                    ClosedAddress(
+                        url: page.url,
+                        title: PageTitle.usable(page.model.pageTitle, url: page.url),
+                        split: split(containing: page.id).map { ClosedSplit(id: $0.id, ratio: Double($0.ratio)) }
+                    )
                 },
                 reason: reason,
                 at: now()
@@ -1644,7 +1661,21 @@ final class OpenPagesStore: MiniBrowserPageHost {
 
     // MARK: - Page reports
 
-    func openPopup(from model: MiniBrowserModel, url: URL?, configuration: WKWebViewConfiguration) -> WKWebView? {
+    func canOfferApp(from model: MiniBrowserModel) -> Bool {
+        peek == nil && activeTab?.pages.contains { $0.model === model } == true
+    }
+
+    /// Keep a real document, a saved tab or a tab without an opener.
+    func closeEmptyAppWindow(_ model: MiniBrowserModel) {
+        guard let page = pages.first(where: { $0.model === model }),
+              let opener = page.openerID, self.page(opener) != nil,
+              !page.isKept, !page.staysOpen,
+              let view = model.webView, !view.canGoBack, !view.isLoading,
+              view.url == nil else { return }
+        discardWithoutRecord(page.id)
+    }
+
+    func openPopup(from model: MiniBrowserModel, url: URL?, configuration: WKWebViewConfiguration, userInitiated: Bool) -> WKWebView? {
         // A preview has no window to give: a popup loads inside it.
         if peek === model {
             if let url { model.load(url: url) }
@@ -1653,6 +1684,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
         let opener = pages.first { $0.model === model }
         let popup = makeModel(url ?? URL(string: "about:blank"))
         popup.inheritPrivacy(from: model, sharingData: true)
+        if userInitiated { popup.appLoadAt = CACurrentMediaTime() }
         let webView = MiniBrowserWebDriver.attach(to: popup, configuration: configuration)
         let page = OpenPage(model: popup, openerID: opener?.id, lastUsedAt: now())
         _ = insert(page, after: opener)
@@ -1724,6 +1756,15 @@ final class OpenPagesStore: MiniBrowserPageHost {
         persist()
     }
 
+    /// The pictures still to come were for the page before.
+    func pageDidStartLoading(_ model: MiniBrowserModel) {
+        guard let page = pages.first(where: { $0.model === model }) else { return }
+        page.laterShots?.cancel()
+        // A snapshot already in WebKit or being scaled may finish after cancellation.
+        // Only captures started for the new document may replace the card now.
+        page.shotTaken = page.shotsStarted
+    }
+
     /// A page that stays is saved as soon as it has loaded, not only when the
     /// browser closes: the app can end at any moment without saying so.
     func pageDidFinishLoading(_ model: MiniBrowserModel) {
@@ -1731,7 +1772,22 @@ final class OpenPagesStore: MiniBrowserPageHost {
         saveIfItStays(page)
         saveHistory(of: page)
         guard isOnScreen(page) else { return }
-        Task { await capture(page) }
+        captureLoaded(page)
+    }
+
+    /// Pictures a page that has just loaded, and again while it stays on
+    /// screen: a fast page can be done before the browser is up or its text
+    /// and photos are drawn, and a page left by a link from another app is
+    /// not pictured on the way out.
+    private func captureLoaded(_ page: OpenPage) {
+        page.laterShots?.cancel()
+        page.laterShots = Task { [weak self, weak page] in
+            for wait in [0, 500, 1000, 1500] {
+                if wait > 0 { try? await Task.sleep(for: .milliseconds(wait)) }
+                guard !Task.isCancelled, let self, let page, isOnScreen(page) else { return }
+                await capture(page)
+            }
+        }
     }
 
     func pageWasPinned(_ model: MiniBrowserModel, url: URL) {

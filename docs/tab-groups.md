@@ -17,12 +17,13 @@ Both platforms behave the same; `TabGroups.swift` is the reference,
   existing group, by its name alone. Nothing else comes up. Inside a group the
   entry is "Remove from group".
 - **A group's menu.** On its card by long press, inside it by a tap on its name:
-  Add tabs…, Rename, Ungroup and Close group, which closes all its tabs.
-- **Add tabs.** A sheet with the switcher's own grid. A tap picks a card: a ring
+  Add tabs and Rename side by side on top, as in a tab's menu, then Ungroup and
+  Close group, which closes all its tabs.
+- **Add tabs.** A sheet with the switcher's own grid and green backdrop. A tap picks a card: a ring
   around it and a filled check. "Add 2" puts them all in at once. It offers the
   tabs in no group; one in another group has to leave that first, as in its own
   menu. The deck then rests on the newest added tab, or outside on the group.
-- **Card.** The front tab's picture with up to two more behind it, held like a
+- **Card.** The group's name alone, the count only for VoiceOver and TalkBack. The front tab's picture with up to two more behind it, held like a
   hand of cards: turned 3° each about the middle of the bottom edge, each 2.5%
   smaller. Beside the deck's focus the hand closes by half.
 - **Inside.** A tap opens the group as a deck (or grid) of its own, with a back
@@ -37,10 +38,11 @@ Both platforms behave the same; `TabGroups.swift` is the reference,
   Where the page has no card on that level (taken out of the group, the group
   gone) or the switcher was not up yet, the page's own group decides.
 - **Archive.** A group that closes as a whole is one row there and comes back
-  whole; its arrow lists the tabs, to open one alone. A tab closed out of a
+  whole, its splits as splits; its arrow lists the tabs, to open one alone. A tab closed out of a
   group is archived on its own. Unused tabs in a group are archived only
   together, once all of them have run out. The limit of 100 never cuts a group.
-- **Test switch.** In a build with a test label a tap on the label changes the
-  hand into a straight stack, to compare (`TabGroupLook`). Every other build,
-  so every store build, has the hand and no switch. To be removed once the look
-  is decided.
+- **Test switch.** A build with a test label starts with a straight stack. A
+  tap on the label goes on to the hand, then to one that is all but closed
+  beside the deck's focus and unfolds in front (`TabGroupLook`). Every other
+  build, so every store build, has the hand and no switch. To be removed once
+  the look is decided.
