@@ -751,9 +751,9 @@ data class SplitCardLayout(
     var top: Float,
     var leading: Float,
     var trailing: Float,
+    /** The screen decides; a card narrowed to a group's hand keeps it. */
+    val sideBySide: Boolean = screen.width > screen.height,
 ) {
-    val sideBySide: Boolean get() = screen.width > screen.height
-
     /** The part of the screen a card is a picture of. */
     val page: Rect
         get() = splitRect(
@@ -762,6 +762,17 @@ data class SplitCardLayout(
             width = max(1f, screen.width - leading - trailing),
             height = max(1f, screen.height - top),
         )
+
+    /**
+     * The same layout for a card narrower than the page, as in a group's hand:
+     * both halves give up width, so the split still fills the card's height
+     * and none of it is cut off.
+     */
+    fun narrowedTo(cardSize: Size): SplitCardLayout {
+        val strips = leading + trailing
+        val width = max(1f, page.height * cardSize.width / max(cardSize.height, 1f))
+        return if (width < page.width) copy(screen = Size(width + strips, screen.height)) else this
+    }
 
     data class Frames(
         var visible: Rect,
@@ -961,6 +972,14 @@ fun SplitCardLayout.cardGeometry(
     corner: Float,
     screenRadius: Float,
     expansion: Float = 0f,
+): SplitCardGeometry = narrowedTo(cardSize).fittedCardGeometry(cardSize, ratio, corner, screenRadius, expansion)
+
+private fun SplitCardLayout.fittedCardGeometry(
+    cardSize: Size,
+    ratio: Float,
+    corner: Float,
+    screenRadius: Float,
+    expansion: Float,
 ): SplitCardGeometry {
     val pageRect = page
     val scale = if (pageRect.width > 0f) cardSize.width / pageRect.width else 0f

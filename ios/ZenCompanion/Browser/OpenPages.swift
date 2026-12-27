@@ -137,6 +137,7 @@ struct OpenSplit: Identifiable, Equatable {
 struct OpenTabGroup: Identifiable, Equatable {
     let id: String
     var name: String
+    var color: TabGroupColor?
 }
 
 /// One card in the tab switcher and one stop in the swipe order: a normal
@@ -245,7 +246,14 @@ enum KeptPageLifetime: String, CaseIterable, Identifiable {
     }
 
     /// The archive's note under its lifetime row: what lands there, and when.
-    var archiveFooter: String {
+    func archiveFooter(withGroups archivesGroupedTabs: Bool) -> String {
+        guard self != .never else { return tabsFooter }
+        let groups = archivesGroupedTabs
+            ? String(localized: "archive.footer.groups") : String(localized: "archive.footer.groups_stay")
+        return "\(tabsFooter) \(groups)"
+    }
+
+    private var tabsFooter: String {
         switch self {
         case .twelveHours: return String(localized: "archive.footer.twelve_hours")
         case .day: return String(localized: "archive.footer.twenty_four_hours")
@@ -915,11 +923,25 @@ final class OpenPagesStore: MiniBrowserPageHost {
     /// Brings a closed group back with all its pages, given in their order, and
     /// puts the last one on screen. The others load once they are looked at.
     @discardableResult
-    func openGroup(name: String, pages addresses: [ClosedAddress]) -> OpenPage? {
+    func openGroup(name: String, color: TabGroupColor? = nil, pages addresses: [ClosedAddress]) -> OpenPage? {
         let addresses = addresses.filter { $0.url != nil }
         guard !addresses.isEmpty else { return nil }
-        let group = OpenTabGroup(id: UUID().uuidString, name: name)
+        let group = OpenTabGroup(id: UUID().uuidString, name: name, color: color)
         groups.append(group)
+        return restore(addresses, groupID: group.id)
+    }
+
+    /// An expired tab never creates a group or joins an unrelated open group.
+    func restoreTab(_ tab: ClosedPage) -> OpenPage? {
+        guard let url = URL(string: tab.url) else { return nil }
+        var addresses = [ClosedAddress(url: url, title: tab.title, split: tab.split)]
+        if let second = tab.secondURL.flatMap(URL.init(string:)), let split = tab.split {
+            addresses.append(ClosedAddress(url: second, title: tab.secondTitle, split: split))
+        }
+        return restore(addresses, groupID: tab.originGroupID.flatMap(tabGroup)?.id)
+    }
+
+    private func restore(_ addresses: [ClosedAddress], groupID: String?) -> OpenPage? {
         let start = now().addingTimeInterval(-0.001 * Double(addresses.count))
         var last: OpenPage?
         for (index, address) in addresses.enumerated() {
@@ -927,7 +949,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
             if let title = address.title { model.restore(title: title) }
             // Apart in time, so they keep their order in the deck.
             let page = OpenPage(model: model, lastUsedAt: start.addingTimeInterval(0.001 * Double(index)))
-            page.groupID = group.id
+            page.groupID = groupID
             page.keptAt = now()
             // Both halves are back: they are one tab again.
             if let half = address.split, index > 0, addresses[index - 1].split?.id == half.id, let first = last {
@@ -959,6 +981,13 @@ final class OpenPagesStore: MiniBrowserPageHost {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, let index = groups.firstIndex(where: { $0.id == groupID }) else { return }
         groups[index].name = name
+        persist()
+    }
+
+    /// Nil takes the group's colour away.
+    func setGroupColor(_ groupID: String, to color: TabGroupColor?) {
+        guard let index = groups.firstIndex(where: { $0.id == groupID }) else { return }
+        groups[index].color = color
         persist()
     }
 
@@ -1469,10 +1498,23 @@ final class OpenPagesStore: MiniBrowserPageHost {
         guard let reason else { return }
         let goneIDs = Set(gone.map(\.id))
         let staying = Set(pages.filter { !goneIDs.contains($0.id) }.compactMap(\.groupID))
+        var recordedTabs = Set<String>()
+        func address(_ page: OpenPage) -> ClosedAddress {
+            ClosedAddress(
+                url: page.url, title: PageTitle.usable(page.model.pageTitle, url: page.url),
+                split: split(containing: page.id).map { ClosedSplit(id: $0.id, ratio: Double($0.ratio)) }
+            )
+        }
         var recorded = Set<String>()
         for page in gone {
-            guard let group = page.groupID.flatMap(tabGroup), !staying.contains(group.id) else {
+            guard let group = page.groupID.flatMap(tabGroup) else {
                 recordClosed(page, reason: reason)
+                continue
+            }
+            if reason == .automatic || staying.contains(group.id) {
+                guard let tab = tab(containing: page.id), recordedTabs.insert(tab.id).inserted else { continue }
+                let members = tab.pages.filter { goneIDs.contains($0.id) && !$0.model.isPrivate }
+                closedPages.recordTab(from: group.id, pages: members.map(address), reason: reason, at: now())
                 continue
             }
             guard recorded.insert(group.id).inserted else { continue }
@@ -1482,13 +1524,8 @@ final class OpenPagesStore: MiniBrowserPageHost {
             }
             closedPages.record(
                 group: group.name,
-                pages: members.map { page in
-                    ClosedAddress(
-                        url: page.url,
-                        title: PageTitle.usable(page.model.pageTitle, url: page.url),
-                        split: split(containing: page.id).map { ClosedSplit(id: $0.id, ratio: Double($0.ratio)) }
-                    )
-                },
+                color: group.color,
+                pages: members.map(address),
                 reason: reason,
                 at: now()
             )
@@ -1576,13 +1613,14 @@ final class OpenPagesStore: MiniBrowserPageHost {
 
     /// Tabs past the chosen lifetime close by themselves. The tab on screen
     /// is in use, so it is never one of them, nor is a tab kept open; a split
-    /// goes as one tab. A group goes as a whole, once all its tabs may.
+    /// goes as one tab. When enabled, grouped tabs expire independently.
     func closeExpired() {
         guard let interval = KeptPageLifetime.stored(in: preferences).interval else { return }
         let deadline = now().addingTimeInterval(-interval)
-        for tab in cards() where !tab.contains(activeID) && !tab.pages.contains(where: \.staysOpen) {
+        for tab in tabs where !tab.contains(activeID) && !tab.pages.contains(where: \.staysOpen) {
+            guard tab.groupID == nil || archivesGroupedTabs else { continue }
             guard tab.pages.allSatisfy({ $0.isKept && $0.lastUsedAt <= deadline }) else { continue }
-            if tab.isSplit || tab.group != nil {
+            if tab.isSplit {
                 removePages(tab.pages, closedAs: .automatic)
             } else {
                 closeByItself(tab.primary.id)
@@ -1590,13 +1628,17 @@ final class OpenPagesStore: MiniBrowserPageHost {
         }
     }
 
+    private var archivesGroupedTabs: Bool { preferences.bool(PreferenceKeys.archiveTabsInGroups, scope: .standard) }
+
     // MARK: - Keeping
 
-    /// Whether "Keep tab open" has something to say: with tabs that never expire
+    /// Whether "Keep tab open" has something to say: on a tab that never expires
     /// it is only there to be turned off again.
     func offersKeepOpen(for tab: OpenTab) -> Bool {
-        tab.primary.url != nil
-            && (tab.staysOpen || KeptPageLifetime.stored(in: preferences).interval != nil)
+        guard tab.primary.url != nil else { return false }
+        let expires = KeptPageLifetime.stored(in: preferences).interval != nil
+            && (tab.primary.groupID == nil || archivesGroupedTabs)
+        return tab.staysOpen || expires
     }
 
     func setStaysOpen(_ staysOpen: Bool, tab: OpenTab) {
@@ -2062,6 +2104,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
             guard let keptAt = page.keptAt, let url = page.url else { return nil }
             let split = split(containing: page.id)
             let part = split.map { $0.firstID == page.id ? 0 : 1 }
+            let group = page.groupID.flatMap(tabGroup)
             return SavedPage(
                 id: page.id, url: url, title: page.model.pageTitle, keptAt: keptAt,
                 lastUsedAt: page.lastUsedAt, createdAt: page.createdAt, zoom: page.model.pageZoom,
@@ -2069,7 +2112,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
                 privateDataID: page.model.privateDataID, isPrivate: nil,
                 splitID: split?.id, splitPart: part, splitRatio: split.map { Double($0.ratio) },
                 staysOpen: page.staysOpen ? true : nil,
-                groupID: page.groupID, groupName: page.groupID.flatMap(tabGroup)?.name
+                groupID: page.groupID, groupName: group?.name, groupColor: group?.color?.rawValue
             )
         }
         // A page reports its address, title and more within moments: of the
@@ -2123,12 +2166,15 @@ final class OpenPagesStore: MiniBrowserPageHost {
         /// The tab group and its name. Absent for a tab on its own.
         let groupID: String?
         let groupName: String?
+        /// Absent for a group without a colour.
+        let groupColor: String?
 
         init(
             id: String, url: URL?, title: String, keptAt: Date, lastUsedAt: Date, createdAt: Date?,
             zoom: Double?, desktop: Bool?, privateDataID: UUID?, isPrivate: Bool?,
             splitID: String? = nil, splitPart: Int? = nil, splitRatio: Double? = nil,
-            staysOpen: Bool? = nil, groupID: String? = nil, groupName: String? = nil
+            staysOpen: Bool? = nil, groupID: String? = nil, groupName: String? = nil,
+            groupColor: String? = nil
         ) {
             self.id = id
             self.url = url
@@ -2146,6 +2192,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
             self.staysOpen = staysOpen
             self.groupID = groupID
             self.groupName = groupName
+            self.groupColor = groupColor
         }
     }
 
@@ -2153,7 +2200,10 @@ final class OpenPagesStore: MiniBrowserPageHost {
         var seen = Set<String>()
         return saved.compactMap { item in
             guard let id = item.groupID, seen.insert(id).inserted else { return nil }
-            return OpenTabGroup(id: id, name: item.groupName ?? String(localized: "group.new"))
+            return OpenTabGroup(
+                id: id, name: item.groupName ?? String(localized: "group.new"),
+                color: item.groupColor.flatMap(TabGroupColor.init)
+            )
         }
     }
 
