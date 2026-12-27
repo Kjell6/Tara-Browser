@@ -7,11 +7,17 @@
  * that reaches its Java object. Everything about one page goes through that.
  */
 import { EventDispatcher } from "resource://gre/modules/Messaging.sys.mjs";
+import { gAutofillManager } from "resource://gre/modules/GeckoViewAutofill.sys.mjs";
+import { GeckoViewAutoFillParent } from "resource:///actors/GeckoViewAutoFillParent.sys.mjs";
 import { GeckoViewPermissionProcessParent } from "resource:///actors/GeckoViewPermissionProcessParent.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
+  AddonManager: "resource://gre/modules/AddonManager.sys.mjs",
+  AddonManagerPrivate: "resource://gre/modules/AddonManager.sys.mjs",
   TranslationsParent: "resource://gre/actors/TranslationsParent.sys.mjs",
+  XPIExports: "resource://gre/modules/addons/XPIExports.sys.mjs",
+  setTimeout: "resource://gre/modules/Timer.sys.mjs",
 });
 
 const ACTOR = "TaraPage";
@@ -79,13 +85,35 @@ function post(window, { url, type, body }) {
   });
 }
 
+/** Where a page's data lives: its jar, and in memory only for one in private mode. */
+const attributesOf = ({ contextId, inPrivate }) => ({
+  ...(contextId ? { geckoViewSessionContextId: contextId } : {}),
+  ...(inPrivate ? { privateBrowsingId: 1 } : {}),
+});
+
+/** Jars lose what they keep on the phone, not what private mode holds in memory. */
+async function clearOutsidePrivateMode({ contextIds }) {
+  for (const contextId of contextIds || []) {
+    const jar = { geckoViewSessionContextId: contextId, privateBrowsingId: 0 };
+    const failed = await new Promise(resolve =>
+      Services.clearData.deleteDataFromOriginAttributesPattern(jar, {
+        onDataDeleted: resolve,
+      })
+    );
+    if (failed) {
+      throw new Error(`Not all of a jar went: ${failed}`);
+    }
+    // As the engine does for a whole jar, around its bug 1537882.
+    Services.qms.clearStoragesForOriginAttributesPattern(JSON.stringify(jar));
+  }
+}
+
 /** The `Cookie` header the engine would send to an address, from one jar. */
-function cookiesFor({ url, contextId }) {
+function cookiesFor({ url, contextId, inPrivate }) {
   const uri = Services.io.newURI(url);
   const now = Date.now();
-  const attributes = contextId ? { geckoViewSessionContextId: contextId } : {};
   return Services.cookies
-    .getCookiesFromHost(uri.host, attributes, /* the longest path first */ true)
+    .getCookiesFromHost(uri.host, attributesOf({ contextId, inPrivate }), /* the longest path first */ true)
     .filter(cookie => {
       const domain = cookie.host.startsWith(".")
         ? uri.host === cookie.host.slice(1) || uri.host.endsWith(cookie.host)
@@ -195,7 +223,7 @@ function onStop(subject) {
 }
 
 /** Lets one site through with the very certificate the reader accepted. */
-function trustCertificate({ url, contextId, certificate }) {
+function trustCertificate({ url, contextId, inPrivate, certificate }) {
   const uri = Services.io.newURI(url);
   const cert = Cc["@mozilla.org/security/x509certdb;1"]
     .getService(Ci.nsIX509CertDB)
@@ -203,7 +231,7 @@ function trustCertificate({ url, contextId, certificate }) {
   overrides().rememberValidityOverride(
     uri.asciiHost,
     uri.port,
-    contextId ? { geckoViewSessionContextId: contextId } : {},
+    attributesOf({ contextId, inPrivate }),
     cert,
     /* until the app ends */ true
   );
@@ -451,6 +479,16 @@ function watchWindows(window) {
   };
 }
 
+/**
+ * What an extension loads for its own pages, or from its script in a website.
+ * That is between the reader and the extension: the app's blocker and its
+ * link cleaning are for what websites do.
+ */
+function isExtensions(loadInfo) {
+  const principal = loadInfo?.loadingPrincipal;
+  return !!(principal?.addonPolicy || principal?.contentScriptAddonPolicy);
+}
+
 /** Every request a page makes, asked of the app before it leaves. */
 function onRequest(subject) {
   if (!(subject instanceof Ci.nsIHttpChannel)) {
@@ -473,7 +511,7 @@ function onRequest(subject) {
   }
   const window = channel.browserElement?.documentGlobal;
   const page = pages.get(window);
-  if (!window || !page?.filters) {
+  if (!window || !page?.filters || isExtensions(subject.loadInfo)) {
     return;
   }
   // An address the app itself loads was decided before: it leaves at once,
@@ -494,7 +532,9 @@ function onRequest(subject) {
       return;
     }
   }
-  channel.suspend("Tara");
+  // On the request itself, not on the wrapper: extensions share that one, and
+  // whoever resumes it first would let the request go before the other's answer.
+  subject.suspend();
   dispatcherOf(window)
     .sendRequestForResult("Tara:Request", {
       // The lists speak of a web socket's address as they do of any other.
@@ -507,22 +547,21 @@ function onRequest(subject) {
         // Before it goes on, or the request would still leave.
         try {
           if (answer === "block") {
-            channel.cancel(
-              Cr.NS_ERROR_ABORT,
-              Ci.nsILoadInfo.BLOCKING_REASON_EXTENSION_WEBREQUEST
-            );
+            subject.loadInfo.requestBlockingReason =
+              Ci.nsILoadInfo.BLOCKING_REASON_EXTENSION_WEBREQUEST;
+            subject.cancel(Cr.NS_ERROR_ABORT);
           } else if (answer?.startsWith("stand-in ")) {
-            channel.channel.transparentRedirectTo(
+            subject.transparentRedirectTo(
               Services.io.newURI(answer.slice("stand-in ".length))
             );
           } else if (answer) {
-            channel.redirectTo(Services.io.newURI(answer));
+            subject.redirectTo(Services.io.newURI(answer));
           }
         } finally {
-          channel.resume();
+          subject.resume();
         }
       },
-      () => channel.resume()
+      () => subject.resume()
     )
     .catch(e => console.error("Tara: request", e));
 }
@@ -560,6 +599,8 @@ function setNotifications({ host, choice }) {
 
 /** The engine's own exception for a site: what is inside its pages keeps the cookies it has elsewhere. */
 const SHARES_COOKIES = "trackingprotection";
+/** The same for a page in private mode. */
+const SHARES_COOKIES_PRIVATELY = "trackingprotection-pb";
 
 /** The hosts with that exception, `www.` left off. */
 let sharingHosts = [];
@@ -576,7 +617,8 @@ function shareCookies(originAttributes) {
         originAttributes
       );
       const { ALLOW_ACTION, EXPIRE_SESSION } = Services.perms;
-      Services.perms.addFromPrincipal(principal, SHARES_COOKIES, ALLOW_ACTION, EXPIRE_SESSION);
+      const type = originAttributes.privateBrowsingId ? SHARES_COOKIES_PRIVATELY : SHARES_COOKIES;
+      Services.perms.addFromPrincipal(principal, type, ALLOW_ACTION, EXPIRE_SESSION);
     } catch (e) {
       console.error("Tara:", host, e);
     }
@@ -586,12 +628,16 @@ function shareCookies(originAttributes) {
 /** The jar a page was opened with. It is on the page's element before anything loads. */
 function jarOf(window) {
   const id = browserOf(window)?.getAttribute("geckoViewSessionContextId");
-  return id ? { geckoViewSessionContextId: id } : {};
+  return attributesOf({
+    contextId: id,
+    inPrivate: window.browsingContext.usePrivateBrowsing,
+  });
 }
 
 function setSharedCookies({ hosts }) {
   sharingHosts = hosts || [];
   Services.perms.removeByType(SHARES_COOKIES);
+  Services.perms.removeByType(SHARES_COOKIES_PRIVATELY);
   shareCookies({});
   for (const window of Services.wm.getEnumerator("navigator:geckoview")) {
     shareCookies(jarOf(window));
@@ -782,7 +828,182 @@ async function translationMissing(pair) {
     .reduce((sum, r) => sum + r.attachment.size, 0);
 }
 
+/** The engine's own delayed save, when it is due or under way. Gives up after two seconds. */
+async function saved(task) {
+  for (let i = 0; i < 100 && (task?.isArmed || task?.isRunning); i++) {
+    await new Promise(resolve => lazy.setTimeout(resolve, 20));
+  }
+}
+
+/** One after the other: two at once would write the same file. */
+let keeping = Promise.resolve();
+function keepExtensions() {
+  const done = keeping.then(writeExtensions);
+  keeping = done.catch(() => {});
+  return done;
+}
+
+/**
+ * Writes the engine's start-up list of extensions down at once. The engine takes
+ * 1.5 seconds: an app that ends before then comes back with an extension that
+ * counts as on but does not run, or the other way round.
+ */
+async function writeExtensions() {
+  const { XPIDatabase, XPIInternal } = lazy.XPIExports;
+  const { XPIStates } = XPIInternal;
+  // Missing there after such an end: the engine would drop them at the next start,
+  // also those that nobody turned on again.
+  for (const entry of await XPIDatabase.getVisibleAddons(new Set(["extension"]))) {
+    // Removed while the list was being read.
+    const isLeft = XPIDatabase.addonDB.has(entry._key) && !entry.pendingUninstall;
+    if (isLeft && !entry.location.has(entry.id)) {
+      XPIStates.addAddon(entry);
+    }
+  }
+  XPIStates.save();
+  const file = XPIStates._jsonFile;
+  file._saver.disarm();
+  // One that is being written right now may be too old.
+  await saved(file._saver);
+  await file._save();
+  // The list of all extensions follows 20 ms after a change, by itself.
+  await saved(XPIDatabase._saveTask);
+}
+
+/** Whether an extension really runs, whatever the engine's list says. */
+async function runs(id) {
+  const policy = WebExtensionPolicy.getByID(id);
+  return !!(policy?.readyPromise ? await policy.readyPromise : policy);
+}
+
+/** Turns an extension on or off, also when the engine believes that it already is. */
+async function turnExtension({ id, on }) {
+  const addon = await lazy.AddonManager.getAddonByID(id);
+  if (on) {
+    if (addon.isActive && !(await runs(id))) {
+      await addon.disable();
+    }
+    await addon.enable();
+  } else {
+    await addon.disable();
+    if (await runs(id)) {
+      const { XPIDatabase, XPIInternal } = lazy.XPIExports;
+      const entry = await XPIDatabase.getVisibleAddonForID(id);
+      await XPIInternal.BootstrapScope.get(entry).disable();
+      XPIDatabase.updateXPIStates(entry);
+    }
+  }
+  await keepExtensions();
+}
+
+/** The file the reader chose, for as long as the engine installs it, and the extension in it. */
+let chosenFile = null;
+let chosenId = null;
+
+/** Installed from a file the reader chose. The engine keeps where one came from. */
+function isOwn(addon) {
+  return (
+    addon.type === "extension" &&
+    addon.location?.name === "app-profile" &&
+    !!addon.sourceURI?.startsWith("file:")
+  );
+}
+
+/**
+ * The engine goes on asking for Mozilla's signature. Only what the reader
+ * chose as a file does without one: while it is installed, and from then on.
+ * Whatever comes from the store or as an update still needs it.
+ */
+function allowOwnExtensions() {
+  const { AddonInternal, XPIDatabase } = lazy.XPIExports;
+  const { get } = Object.getOwnPropertyDescriptor(AddonInternal.prototype, "isCorrectlySigned");
+  Object.defineProperty(AddonInternal.prototype, "isCorrectlySigned", {
+    configurable: true,
+    get() {
+      return get.call(this) || isOwn(this);
+    },
+  });
+  // The engine asks this about every file it has just read, right before it
+  // looks at the signature.
+  const { isUsableAddon } = XPIDatabase;
+  XPIDatabase.isUsableAddon = function (addon) {
+    if (chosenFile && !addon.inDatabase && addon._sourceBundle?.path === chosenFile) {
+      chosenId = addon.id;
+      if (addon.signedState <= lazy.AddonManager.SIGNEDSTATE_MISSING) {
+        addon.signedState = lazy.AddonManager.SIGNEDSTATE_NOT_REQUIRED;
+        // Mozilla's word in the file counts only with Mozilla's signature.
+        addon.recommendationState = null;
+      }
+    }
+    return isUsableAddon.call(this, addon);
+  };
+  // An extension may put its own update off, until the next start. Not one the
+  // reader has just asked for.
+  lazy.AddonManager.addInstallListener({
+    onInstallPostponed(install) {
+      if (install.addon?.id === chosenId && install.sourceURI?.schemeIs("file")) {
+        lazy.setTimeout(() => {
+          // The extension may have let it go on itself.
+          if (install.state === lazy.AddonManager.STATE_POSTPONED) {
+            install.continuePostponedInstall();
+          }
+        }, 0);
+      }
+    },
+  });
+  restoreOwnExtensions().catch(e => console.error("Tara:", e));
+}
+
+/** A new version of the engine looks at all extensions before this file is there, and turns these off. */
+async function restoreOwnExtensions() {
+  await lazy.AddonManager.readyPromise;
+  const { XPIDatabase } = lazy.XPIExports;
+  for (const addon of await XPIDatabase.getAddonList(a => a.appDisabled && isOwn(a))) {
+    await XPIDatabase.updateAddonDisabledState(addon);
+  }
+}
+
+const onExtensionChanged = addon => {
+  if (addon.type === "extension" && !addon.isBuiltin) {
+    keepExtensions().catch(e => console.error("Tara:", addon.id, e));
+  }
+};
+
+/**
+ * The engine keeps one autofill session for all tabs: as soon as another tab
+ * names a form, the one on screen gets no suggestions any more. Every window,
+ * so every tab, gets a manager of its own here.
+ */
+function autofillForEveryTab() {
+  const managers = new WeakMap();
+  const page = GeckoViewAutoFillParent.prototype;
+  page.add = function (node) {
+    const { window, eventDispatcher } = this;
+    if (!eventDispatcher) {
+      return null;
+    }
+    if (!managers.has(window)) {
+      managers.set(window, new gAutofillManager.constructor());
+    }
+    this.tabAutofill = managers.get(window);
+    return this.tabAutofill.ensure(this.sessionId, eventDispatcher)?.add(node);
+  };
+  Object.defineProperty(page, "autofill", {
+    get() {
+      return this.tabAutofill?.get(this.sessionId);
+    },
+  });
+  page.clear = function () {
+    this.tabAutofill?.delete(this.sessionId);
+  };
+}
+
 const COMMANDS = {
+  "Tara:TurnExtension": turnExtension,
+  "Tara:ChosenExtension"({ path }) {
+    chosenFile = path || null;
+    chosenId = null;
+  },
   "Tara:TranslationMissing": async pair => String(await translationMissing(pair)),
   /** Loading a pair's models once leaves their files on the phone. */
   async "Tara:TranslationDownload"({ source, target }) {
@@ -800,6 +1021,7 @@ const COMMANDS = {
   "Tara:Notifications": setNotifications,
   "Tara:SharedCookies": setSharedCookies,
   "Tara:ClearSince": clearSince,
+  "Tara:ClearOutsidePrivateMode": clearOutsidePrivateMode,
   "Tara:RememberSites": rememberSites,
   "Tara:ForgetSites": () => afterSiteWork(() => Services.prefs.clearUserPref(OLD_SITES_PREF)),
   "Tara:Cookies": cookiesFor,
@@ -823,6 +1045,7 @@ export const TaraEngine = {
             DOMDocElementInserted: {},
             click: { createActor: false, mozSystemGroup: true },
             input: { createActor: false, mozSystemGroup: true },
+            focusin: { createActor: false, mozSystemGroup: true },
             focusout: { createActor: false, mozSystemGroup: true },
             pagehide: { createActor: false, mozSystemGroup: true },
           },
@@ -831,6 +1054,7 @@ export const TaraEngine = {
         messageManagerGroups: ["browsers"],
         safeForUntrustedWebProcess: true,
       });
+      autofillForEveryTab();
       EventDispatcher.instance.registerListener(this, Object.keys(COMMANDS));
       Services.obs.addObserver(onPermission, "perm-changed");
       // The engine would ask the system for the camera before anyone asked the
@@ -838,6 +1062,34 @@ export const TaraEngine = {
       // both in its own order once the site's question comes.
       GeckoViewPermissionProcessParent.prototype.askDevicePermission =
         async () => {};
+      // "Remove" on the store's page would take an extension and all it saved
+      // without a word. The app asks first, and removes it itself.
+      lazy.AddonManager.webAPI.addonUninstall = async (_target, id) => {
+        const gone =
+          (await EventDispatcher.instance.sendRequestForResult(
+            "Tara:RemoveExtension",
+            { id }
+          )) === true;
+        const addon = gone ? null : await lazy.AddonManager.getAddonByID(id);
+        // The store does not look at the answer: without this its button waits on.
+        if (addon) {
+          lazy.AddonManagerPrivate.callAddonListeners("onOperationCancelled", addon);
+        }
+        return gone;
+      };
+      // It changes the engine's own parts. If they are different one day, only
+      // unsigned files stop working, not the browser.
+      try {
+        allowOwnExtensions();
+      } catch (e) {
+        console.error("Tara: own extensions", e);
+      }
+      lazy.AddonManager.addAddonListener({
+        onInstalled: onExtensionChanged,
+        onEnabled: onExtensionChanged,
+        onDisabled: onExtensionChanged,
+        onUninstalled: onExtensionChanged,
+      });
       Services.obs.addObserver(adopt, "geckoview-window-created");
       for (const window of Services.wm.getEnumerator("navigator:geckoview")) {
         // One that is still being set up says so itself in a moment, above.

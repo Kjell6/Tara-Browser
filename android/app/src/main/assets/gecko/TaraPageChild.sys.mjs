@@ -9,8 +9,12 @@
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
+  FormLikeFactory: "resource://gre/modules/FormLikeFactory.sys.mjs",
   Suggestions: "resource://android/assets/gecko/TaraSuggestions.sys.mjs",
 });
+
+/** The kinds of field a phone's contact data can go into. */
+const FILLABLE = ["text", "email", "tel", "number"];
 
 /** Script text -> its compiled form, or the promise of it. */
 const compiled = new Map();
@@ -57,6 +61,10 @@ export class TaraPageChild extends JSWindowActorChild {
       this.documentStarted();
       return;
     }
+    if (event.type === "focusin") {
+      this.offerForm(event.composedTarget);
+      return;
+    }
     // Most pages have no such field, so nothing is made for them.
     if (!this.suggestions) {
       if (!event.composedTarget?.list) {
@@ -65,6 +73,32 @@ export class TaraPageChild extends JSWindowActorChild {
       this.suggestions = new lazy.Suggestions(this.contentWindow);
     }
     this.suggestions.handleEvent(event);
+  }
+
+  /**
+   * Hands the form of a focused field to Android's autofill. The engine does
+   * that by itself only for forms with a password, so an address form would
+   * get no suggestions from the phone.
+   */
+  async offerForm(input) {
+    const fillable = field =>
+      this.contentWindow?.HTMLInputElement.isInstance(field) && FILLABLE.includes(field.type);
+    if (!fillable(input) || input.form?.querySelector("input[type=password]")) {
+      return;
+    }
+    try {
+      const autofill = this.manager.getActor("GeckoViewAutoFill");
+      if (autofill._autofillInfos?.has(input)) {
+        return;
+      }
+      const form = input.form
+        ? lazy.FormLikeFactory.createFromForm(input.form)
+        : lazy.FormLikeFactory.createFromField(input);
+      // The engine trips over a form that starts with a list or a group.
+      const fields = Array.from(form.elements).filter(fillable);
+      Object.defineProperty(form, "elements", { value: fields });
+      await autofill.addElement(form);
+    } catch (e) {}
   }
 
   documentStarted() {

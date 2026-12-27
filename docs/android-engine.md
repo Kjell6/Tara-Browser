@@ -34,6 +34,12 @@ These parts exist because GeckoView does something else than one would expect:
   copied to the cache and deleted at the next start.
 - `TaraSuggestions.sys.mjs`: a field's `<datalist>` would only go to Android's
   autofill, so the app shows the list itself.
+- `TaraPageChild.offerForm`: the engine tells Android's autofill only about forms
+  with a password, so the app names every other form itself, by the engine's own
+  `GeckoViewAutoFill` actor. After an engine upgrade, check an address form.
+- `autofillForEveryTab`: the engine has one autofill session for all tabs, and the
+  last tab that named a form silences the others. After an engine upgrade, check a
+  sign-in with a second tab open, and in a split.
 - `MiniBrowserPageView.takes`: a page's start is reported before the app is asked
   about it; the protection against unwanted redirects must not count it as under way.
 - `Tara:Settled`: the engine's messages reach the app only on its main thread, which
@@ -80,4 +86,7 @@ raising it, check on a device, in a release build,
     also one the site has set again since,
 12. a sign-in with Google or Apple on another site; if one fails, it must work
     with "Block ads and trackers" off for that site,
-13. `adb logcat -s GeckoConsole` shows no error from `Tara*.sys.mjs`.
+13. an extension from the store: added, its popup, off and on, not in a private tab, removed;
+    one from a file, and one added just before the app is ended: "On" only if it runs
+    (see [android-extensions.md](android-extensions.md)),
+14. `adb logcat -s GeckoConsole` shows no error from `Tara*.sys.mjs`.
