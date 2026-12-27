@@ -4,6 +4,7 @@ import androidx.compose.ui.unit.dp
 import de.kjell.zencompanion.ui.screens.ChromeSwipe
 import de.kjell.zencompanion.ui.screens.collapsedBarHeight
 import de.kjell.zencompanion.ui.screens.minimizedBarHeight
+import de.kjell.zencompanion.ui.screens.pillBottomGap
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -26,8 +27,23 @@ class MinimalChromeTests {
 
     @Test
     fun theScrolledAwayBarKeepsAStripForItsPill() {
-        // TopGap 6 + pill 28 + BetweenRows 5, sitting 2 lower than the dock would.
-        assertEquals(37.dp, minimizedBarHeight())
+        // TopGap 6 + pill 28 + the gap under it.
+        assertEquals(50.dp, minimizedBarHeight(pillGap = 16.dp))
+    }
+
+    @Test
+    fun thePillReachesALittleIntoTheGestureStrip() {
+        assertEquals(16.dp, pillBottomGap(navigation = 24.dp, tappable = 0.dp, systemGestures = 24.dp))
+        // A deeper strip, or one without a visible handle, still counts.
+        assertEquals(24.dp, pillBottomGap(navigation = 24.dp, tappable = 0.dp, systemGestures = 32.dp))
+        assertEquals(16.dp, pillBottomGap(navigation = 0.dp, tappable = 0.dp, systemGestures = 24.dp))
+    }
+
+    @Test
+    fun thePillStaysClearOfNavigationButtons() {
+        assertEquals(53.dp, pillBottomGap(navigation = 48.dp, tappable = 48.dp, systemGestures = 48.dp))
+        // Buttons at the side of a phone held sideways leave the bottom free.
+        assertEquals(8.dp, pillBottomGap(navigation = 0.dp, tappable = 0.dp, systemGestures = 0.dp))
     }
 
     private fun classify(dx: Float, dy: Float, allowsUp: Boolean = true) =

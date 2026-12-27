@@ -961,7 +961,7 @@ internal fun MiniBrowserBar(
             // uses it up as it rises, so the bar holds its place until the keys
             // reach it and goes up in one move, never down first. Once it rides
             // them, only a small gap keeps the row off the keys.
-            val pillLift = pillGestureLift(navigationInset)
+            val pillGap = pillBottomGap()
             Box(
                 Modifier.layout { measurable, constraints ->
                     val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
@@ -969,9 +969,9 @@ internal fun MiniBrowserBar(
                     // bottom gap), and `collapsedBarHeight` reserves exactly this:
                     // any more and the controls would ride up over the page.
                     val full = (PageDockSide + RowGap + barBottomGap(navigationInset)).roundToPx()
-                    // Under the pill only the bottom gap stays, as low as the
-                    // system's own swipes let it.
-                    val folded = (miniBottomGap(navigationInset) + pillLift).roundToPx()
+                    // The row above already ends in its own gap, which counts
+                    // towards the pill's.
+                    val folded = (pillGap - BetweenRows).roundToPx()
                     val resting = (full + (folded - full) * mini()).roundToInt()
                     val lifted = if (ridesKeyboard) keyboard.getBottom(this) else 0
                     val height = if (lifted > 0) maxOf(resting - lifted, 8.dp.roundToPx()) else resting
@@ -1381,24 +1381,30 @@ private fun Modifier.pane(shape: Shape, pageColor: Color, onGlass: Boolean = fal
 internal fun pageBottomBand(navigationInset: Dp, minimal: Boolean = false): Dp =
     collapsedBarHeight(minimal) + barBottomGap(navigationInset)
 
-/** The page's room under the pill, without the bottom gap: the pill with
- *  its air above and below, [MiniDrop] lower than the dock would sit. */
-internal fun minimizedBarHeight(): Dp = TopGap + MiniPillHeight + BetweenRows - MiniDrop
-
-/** Under the pill: the bottom gap, [MiniDrop] lower. */
-private fun miniBottomGap(navigationInset: Dp): Dp =
-    (barBottomGap(navigationInset) - MiniDrop).coerceAtLeast(0.dp)
+/** The page's room under the folded chrome: the pill, the air above it and
+ *  [pillGap] below it. */
+internal fun minimizedBarHeight(pillGap: Dp): Dp = TopGap + MiniPillHeight + pillGap
 
 /**
- * How much higher the pill has to sit to be clear of the strip where the
- * system takes every swipe for itself (home, recents, the next app). An app
- * cannot opt out of it, and the pill's own swipes would end up there.
+ * Air between the pill and the screen edge, as little as the system allows.
+ * Over tappable buttons (three-button navigation, a taskbar) it stands just
+ * clear of them. Elsewhere it reaches [PillGestureOverlap] into the strip where
+ * the system takes every swipe for itself: that clears the handle, and most of
+ * the pill stays above the strip for its own swipes.
  */
+internal fun pillBottomGap(navigation: Dp, tappable: Dp, systemGestures: Dp): Dp =
+    if (tappable > 0.dp) {
+        maxOf(navigation, tappable) + PillButtonGap
+    } else {
+        (maxOf(navigation, systemGestures) - PillGestureOverlap).coerceAtLeast(PillMinBottomGap)
+    }
+
 @Composable
-internal fun pillGestureLift(navigationInset: Dp): Dp {
-    val system = WindowInsets.mandatorySystemGestures.asPaddingValues().calculateBottomPadding()
-    return (system - miniBottomGap(navigationInset) - BetweenRows).coerceAtLeast(0.dp)
-}
+internal fun pillBottomGap(): Dp = pillBottomGap(
+    navigation = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+    tappable = WindowInsets.tappableElement.asPaddingValues().calculateBottomPadding(),
+    systemGestures = WindowInsets.mandatorySystemGestures.asPaddingValues().calculateBottomPadding(),
+)
 
 /**
  * Height of the browser's chrome at rest, without the air below the dock: the
@@ -2061,8 +2067,12 @@ private val MiniPillHeight = 28.dp
 private val MiniPillPadding = 12.dp
 /** The loading fill's tint over the bar, as light as iOS's. */
 private const val LoadingFillAlpha = 0.1f
-/** How much lower the pill sits than the dock it replaces. */
-private val MiniDrop = 2.dp
+/** How far the pill reaches into the system's gesture strip. */
+private val PillGestureOverlap = 8.dp
+/** Between the pill and the system's own buttons. */
+private val PillButtonGap = 5.dp
+/** Under the pill where the system keeps nothing at the bottom edge. */
+private val PillMinBottomGap = 8.dp
 private const val MiniTextScale = 13f / 16f
 
 /**
