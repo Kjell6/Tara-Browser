@@ -555,8 +555,17 @@ struct SplitCardLayout: Equatable {
     var top: CGFloat
     var leading: CGFloat
     var trailing: CGFloat
+    /// The screen decides; a card narrowed to a group's hand keeps it.
+    let sideBySide: Bool
 
-    var sideBySide: Bool { screen.width > screen.height }
+    init(screen: CGSize, top: CGFloat, leading: CGFloat, trailing: CGFloat, sideBySide: Bool? = nil) {
+        self.screen = screen
+        self.top = top
+        self.leading = leading
+        self.trailing = trailing
+        self.sideBySide = sideBySide ?? (screen.width > screen.height)
+    }
+
     /// The part of the screen a card is a picture of.
     var page: CGRect {
         CGRect(
@@ -571,12 +580,11 @@ struct SplitCardLayout: Equatable {
     /// height and none of it is cut off.
     func narrowed(to cardSize: CGSize) -> SplitCardLayout {
         let strips = leading + trailing
-        // Never so narrow that the halves would change places.
-        let least = sideBySide ? screen.height + 1 - strips : 1
-        let width = max(least, page.height * cardSize.width / max(cardSize.height, 1))
+        let width = max(1, page.height * cardSize.width / max(cardSize.height, 1))
         guard width < page.width else { return self }
         return SplitCardLayout(
-            screen: CGSize(width: width + strips, height: screen.height), top: top, leading: leading, trailing: trailing
+            screen: CGSize(width: width + strips, height: screen.height),
+            top: top, leading: leading, trailing: trailing, sideBySide: sideBySide
         )
     }
 

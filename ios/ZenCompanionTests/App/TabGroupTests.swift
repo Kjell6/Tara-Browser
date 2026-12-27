@@ -501,6 +501,9 @@ final class TabGroupTests: XCTestCase {
              CGSize(width: 170, height: 388)),
             (SplitCardLayout(screen: CGSize(width: 800, height: 400), top: 10, leading: 20, trailing: 10),
              CGSize(width: 330, height: 195)),
+            // A nearly square window: narrower than high, still side by side.
+            (SplitCardLayout(screen: CGSize(width: 1025, height: 1024), top: 24, leading: 0, trailing: 0),
+             CGSize(width: 453, height: 500)),
         ] {
             let narrowed = layout.narrowed(to: card)
             XCTAssertEqual(narrowed.sideBySide, layout.sideBySide)
@@ -554,7 +557,7 @@ final class TabGroupTests: XCTestCase {
         let other = plain.makeGroup(with: try tab(third, in: plain))
         plain.setGroupColor(other.id, to: .red)
         plain.setGroupColor(other.id, to: nil)
-        XCTAssertNil(store(directory: directory).tabGroup(other.id)?.color)
+        XCTAssertNil(try XCTUnwrap(store(directory: directory).tabGroup(other.id)).color)
     }
 
     func testEveryGroupColorsNameIsReadable() {

@@ -751,9 +751,9 @@ data class SplitCardLayout(
     var top: Float,
     var leading: Float,
     var trailing: Float,
+    /** The screen decides; a card narrowed to a group's hand keeps it. */
+    val sideBySide: Boolean = screen.width > screen.height,
 ) {
-    val sideBySide: Boolean get() = screen.width > screen.height
-
     /** The part of the screen a card is a picture of. */
     val page: Rect
         get() = splitRect(
@@ -770,9 +770,7 @@ data class SplitCardLayout(
      */
     fun narrowedTo(cardSize: Size): SplitCardLayout {
         val strips = leading + trailing
-        // Never so narrow that the halves would change places.
-        val least = if (sideBySide) screen.height + 1f - strips else 1f
-        val width = max(least, page.height * cardSize.width / max(cardSize.height, 1f))
+        val width = max(1f, page.height * cardSize.width / max(cardSize.height, 1f))
         return if (width < page.width) copy(screen = Size(width + strips, screen.height)) else this
     }
 
