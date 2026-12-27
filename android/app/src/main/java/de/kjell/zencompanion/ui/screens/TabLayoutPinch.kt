@@ -31,7 +31,10 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.ScaleFactor
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.lerp
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
@@ -313,9 +316,20 @@ internal fun MorphingPageCard(
                     scaleY = scale
                     translationX = r.left
                     translationY = r.top
-                    alpha = shown()
-                },
+                }
+                .fadeWithRing(::shown),
         ) {
+            // A group's narrower picture fills its card's height in the deck
+            // and its cell's width in the grid, and goes from one to the other.
+            val handScale = remember(progress) {
+                object : ContentScale {
+                    override fun computeScaleFactor(srcSize: Size, dstSize: Size): ScaleFactor = lerp(
+                        ContentScale.Crop.computeScaleFactor(srcSize, dstSize),
+                        ContentScale.FillWidth.computeScaleFactor(srcSize, dstSize),
+                        progress().coerceIn(0f, 1f),
+                    )
+                }
+            }
             fun outline(): MorphOutline {
                 val r = rect()
                 val scale = r.width / max(cardSize.width, 1f)
@@ -331,6 +345,7 @@ internal fun MorphingPageCard(
                     outline = ::outline,
                     foot = { outline().height / max(boxHeight, 1f) },
                     offset = { offset },
+                    contentScale = handScale,
                 )
             }
             Box(
@@ -394,7 +409,10 @@ internal fun MorphingPageCard(
                         PrivatePageCover()
                     }
                 } else {
-                    OpenPageShot(page = page, session = session, surface = surface)
+                    OpenPageShot(
+                        page = page, session = session, surface = surface,
+                        contentScale = if (tab.group == null) ContentScale.FillWidth else handScale,
+                    )
                 }
             }
             // The names change places: the deck's above the card goes in the

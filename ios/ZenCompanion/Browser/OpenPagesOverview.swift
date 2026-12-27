@@ -2434,7 +2434,7 @@ private struct OpenPageCard: View {
             }
         }
             .modifier(HandCrop(
-                isPrivate: !face.isSplit && face.primary.model.isPrivate, size: size, width: pictureWidth
+                fits: face.fitsHand, size: size, width: pictureWidth
             ))
             .animation(.easeOut(duration: 0.2), value: hidesPicture)
             .overlay {

@@ -285,11 +285,10 @@ struct MorphingPageCard: View, Animatable {
         let deckShare = Double(min(1, max(0, 1 - t)))
         let gridShare = Double(min(1, max(0, t)))
         let place = CGSize(width: max(1, rect.width), height: max(1, rect.height))
-        let isPrivate = !face.isSplit && face.primary.model.isPrivate
         let width = tab.group == nil
             ? place.width : TabGroupHand(size: place, corner: corner, count: tab.members.count).width
         return TabPicture(tab: face, store: store, splitLayout: splitLayout, corner: corner)
-        .frame(width: isPrivate ? width : place.width, height: max(1, pictureHeight))
+        .frame(width: face.fitsHand ? width : place.width, height: max(1, pictureHeight))
         .frame(height: place.height, alignment: .top)
         .frame(width: width, alignment: .leading)
         .overlay {

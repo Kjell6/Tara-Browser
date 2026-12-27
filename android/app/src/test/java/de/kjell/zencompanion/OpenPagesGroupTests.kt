@@ -526,7 +526,9 @@ class OpenPagesGroupTests {
         val reopened = store()
         assertEquals("blue", reopened.group(group.id)?.color)
         reopened.setGroupColor(group.id, null)
-        assertNull(store().group(group.id)?.color)
+        val cleared = store().group(group.id)
+        assertNotNull(cleared)
+        assertNull(cleared?.color)
     }
 
     @Test
@@ -536,6 +538,9 @@ class OpenPagesGroupTests {
             val width = TabGroupHand.width(3, w, h, 12f)
             assertTrue(width in w * 0.8f..w)
             assertTrue(width * 1.06f <= w + 0.01f)
+            for (behind in 0 until TabGroupHand.Shown) {
+                assertTrue(TabGroupHand.scale(behind, width, h, 12f) in 0.8f..1f)
+            }
             if (w > h) {
                 val scale = TabGroupHand.scale(2, width, h, 12f)
                 assertTrue(TabGroupHand.shift(2, width, h, 12f, scale) < 0f)

@@ -2264,8 +2264,8 @@ private fun GridPageCard(
                 translationX = swipe.value
                 scaleX = heldScale.value
                 scaleY = heldScale.value
-                this.alpha = alpha() * (1f - min(0.7f, abs(swipe.value) / screenWidth))
-            },
+            }
+            .fadeWithRing { alpha() * (1f - min(0.7f, abs(swipe.value) / screenWidth)) },
     ) {
         // The menu sits outside the clipped picture, as it does on a deck card.
         Box(Modifier.fillMaxWidth()) {

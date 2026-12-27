@@ -916,6 +916,22 @@ class SplitViewTests {
         assertEquals(geo.second.radii, SplitPaneRadii(18f, 16f, 16f, 18f))
     }
 
+    /** In a group's hand a card is narrower than the page. */
+    @Test
+    fun aNarrowerCardIsFilledByBothHalves() {
+        for ((layout, card) in listOf(
+            SplitCardLayout(Size(400f, 800f), 24f, 0f, 0f) to Size(170f, 388f),
+            SplitCardLayout(Size(800f, 400f), 10f, 20f, 10f) to Size(330f, 195f),
+        )) {
+            val geo = layout.cardGeometry(cardSize = card, ratio = 0.5f, corner = 16f, screenRadius = 40f)
+            assertEquals(0.5f, geo.scale, 0.001f)
+            assertRect(rect(0f, 0f, card.width, card.height), geo.whole)
+            assertEquals(card.width, geo.second.frame.right, 0.01f)
+            assertEquals(card.height, geo.second.frame.bottom, 0.01f)
+            assertTrue(geo.first.frame.width > card.width * 0.4f)
+        }
+    }
+
     @Test
     fun cardGeometryLandscapeScalesTheGapAndPadsTheSideStrips() {
         val layout = SplitCardLayout(Size(800f, 400f), 10f, 20f, 10f)
