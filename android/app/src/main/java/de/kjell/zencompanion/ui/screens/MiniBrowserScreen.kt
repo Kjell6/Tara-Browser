@@ -1498,12 +1498,12 @@ fun MiniBrowserScreen(
             }
             // Inside a group its name and the way back stand there.
             if (BuildConfig.TEST_LABEL.isNotEmpty() && deckSettled && overviewGroupId == null) {
-                // For now a tap changes how a group's cards lie, to compare the two.
+                // For now a tap changes how a group's cards lie, to compare them.
                 TestLabelPill(
-                    label = "${BuildConfig.TEST_LABEL} · ${if (TabGroupLook.isStack) "Stack" else "Hand"}",
+                    label = "${BuildConfig.TEST_LABEL} · ${TabGroupLook.current.label}",
                     onClick = {
                         Haptics.perform(context, Haptics.Kind.SELECTION)
-                        TabGroupLook.isStack = !TabGroupLook.isStack
+                        TabGroupLook.current = TabGroupLook.current.next
                     },
                     modifier = Modifier
                         .align(Alignment.TopStart)

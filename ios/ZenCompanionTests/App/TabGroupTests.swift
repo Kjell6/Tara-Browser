@@ -332,13 +332,17 @@ final class TabGroupTests: XCTestCase {
         XCTAssertEqual(ClosedEntry.rows(of: closed.entries).count, 1)
     }
 
-    func testOnlyATestBuildCanShowTheStack() {
+    func testOnlyATestBuildCanShowTheOtherLooks() {
         let stack = TabGroupLook.stack.rawValue
         XCTAssertNil(OpenPagesOverview.testLabel(from: ""), "What an archive carries")
         XCTAssertNil(OpenPagesOverview.testLabel(from: nil))
         XCTAssertEqual(TabGroupLook.shown(testLabel: nil, chosen: stack), .hand, "Chosen in a test build before")
-        XCTAssertEqual(TabGroupLook.shown(testLabel: "Tab Groups", chosen: stack), .stack)
-        XCTAssertEqual(TabGroupLook.shown(testLabel: "Tab Groups", chosen: nil), .hand)
+        XCTAssertEqual(TabGroupLook.shown(testLabel: nil, chosen: nil), .hand)
+        XCTAssertEqual(TabGroupLook.shown(testLabel: "Tab Groups", chosen: nil), .stack)
+        XCTAssertEqual(TabGroupLook.shown(testLabel: "Tab Groups", chosen: "unfold"), .unfold)
+        XCTAssertEqual(TabGroupLook.stack.next.next.next, .stack)
+        XCTAssertEqual(TabGroupLook.unfold.spread(at: 0), 1)
+        XCTAssertEqual(TabGroupLook.unfold.spread(at: -2), 0.25)
     }
 
     func testTheArchivesLimitNeverCutsAGroup() {

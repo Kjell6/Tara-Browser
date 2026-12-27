@@ -104,17 +104,36 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * How the cards behind a group's front one lie: as a hand, or straight behind
- * it with only their top edges showing. A test build can switch between them,
- * to compare; every other build has the hand. Port of iOS `TabGroupLook`.
+ * How the cards behind a group's front one lie: as a hand, as one that
+ * is all but closed beside the deck's focus and unfolds as its card comes to
+ * the front, or straight behind it with only their top edges showing. A test
+ * build starts with the stack and switches between them, to compare; every
+ * other build has the hand. Port of iOS `TabGroupLook`.
  */
-internal object TabGroupLook {
-    private val chosen = mutableStateOf(false)
-    var isStack: Boolean
-        get() = showsStack(BuildConfig.TEST_LABEL, chosen.value)
-        set(value) { chosen.value = value }
+internal enum class TabGroupLook(val label: String) {
+    Hand("Hand"),
+    Unfold("Unfold"),
+    Stack("Stack"),
+    ;
 
-    fun showsStack(testLabel: String, chosen: Boolean): Boolean = testLabel.isNotEmpty() && chosen
+    /** The one a tap on the test label leads to. */
+    val next: TabGroupLook
+        get() = when (this) {
+            Stack -> Hand
+            Hand -> Unfold
+            Unfold -> Stack
+        }
+
+    companion object {
+        private val chosen = mutableStateOf(Stack)
+        var current: TabGroupLook
+            get() = shown(BuildConfig.TEST_LABEL, chosen.value)
+            set(value) { chosen.value = value }
+
+        val isStack: Boolean get() = current == Stack
+
+        fun shown(testLabel: String, chosen: TabGroupLook): TabGroupLook = if (testLabel.isEmpty()) Hand else chosen
+    }
 }
 
 /**
@@ -136,7 +155,8 @@ internal object TabGroupHand {
     const val Depth = 0.5f
 
     /** Beside the focus a hand closes a little, so it keeps to its own place. */
-    fun spread(offset: Float): Float = 1f - 0.5f * min(1f, abs(offset))
+    fun spread(offset: Float, look: TabGroupLook = TabGroupLook.current): Float =
+        1f - (if (look == TabGroupLook.Unfold) 0.75f else 0.5f) * min(1f, abs(offset))
     fun angle(behind: Int, spread: Float): Float = if (TabGroupLook.isStack) 0f else Turn * behind * spread
     fun scale(behind: Int): Float = 1f - (if (TabGroupLook.isStack) StackShrink else Shrink) * behind
 

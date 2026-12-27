@@ -313,7 +313,7 @@ struct OpenPagesOverview: View {
     @GestureState private var pullingDrawer = false
     @State private var pinError: String?
     /// How a group's cards lie, which only a test build can change.
-    @AppStorage(TabGroupLook.key) private var groupLook = TabGroupLook.hand.rawValue
+    @AppStorage(TabGroupLook.key) private var groupLook = ""
     /// The group being renamed, and what is typed for it.
     @State private var renamedGroup: OpenTabGroup?
     @State private var newGroupName = ""
@@ -1609,10 +1609,10 @@ struct OpenPagesOverview: View {
     }
 
     /// Across from the gear and centred on it. For now a tap changes how a
-    /// group's cards lie, to compare the two on the phone.
+    /// group's cards lie, to compare the looks on the phone.
     private func testLabelPill(_ label: String) -> some View {
-        let isStack = groupLook == TabGroupLook.stack.rawValue
-        return Text(verbatim: "\(label) · \(isStack ? "Stack" : "Hand")")
+        let look = TabGroupLook.shown(testLabel: label, chosen: groupLook)
+        return Text(verbatim: "\(label) · \(look.rawValue.capitalized)")
             .font(.system(size: 15, weight: .semibold))
             .foregroundStyle(Palette.ink(scheme))
             .lineLimit(1)
@@ -1624,7 +1624,7 @@ struct OpenPagesOverview: View {
             .onTapGesture {
                 AppServices.haptics.selectionChanged()
                 withAnimation(.spring(duration: 0.35)) {
-                    groupLook = (isStack ? TabGroupLook.hand : .stack).rawValue
+                    groupLook = look.next.rawValue
                 }
             }
             .accessibilityAddTraits(.isButton)

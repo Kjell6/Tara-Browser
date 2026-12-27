@@ -40,7 +40,8 @@ Both platforms behave the same; `TabGroups.swift` is the reference,
   whole; its arrow lists the tabs, to open one alone. A tab closed out of a
   group is archived on its own. Unused tabs in a group are archived only
   together, once all of them have run out. The limit of 100 never cuts a group.
-- **Test switch.** In a build with a test label a tap on the label changes the
-  hand into a straight stack, to compare (`TabGroupLook`). Every other build,
-  so every store build, has the hand and no switch. To be removed once the look
-  is decided.
+- **Test switch.** A build with a test label starts with a straight stack. A
+  tap on the label goes on to the hand, then to one that is all but closed
+  beside the deck's focus and unfolds in front (`TabGroupLook`). Every other
+  build, so every store build, has the hand and no switch. To be removed once
+  the look is decided.

@@ -30,31 +30,46 @@ enum TabGroupLook: String {
     /// Held like a hand of cards: they turn about the middle of the bottom
     /// edge, so the foot of the card stays calm and the hand opens at the top.
     case hand
+    /// The hand, all but closed beside the deck's focus: it unfolds as its
+    /// card comes to the front.
+    case unfold
     /// Straight behind it, only their top edges showing.
     case stack
 
-    static let key = "tabGroupLookTest"
+    static let key = "tabGroupLookComparison"
 
-    /// Test builds can switch to the stack, to compare. Every other build has
-    /// the hand, whatever was chosen before.
+    /// Test builds start with the stack and switch between all of them, to
+    /// compare. Every other build has the hand, whatever was chosen before.
     static var current: TabGroupLook {
         shown(testLabel: OpenPagesOverview.testLabel, chosen: UserDefaults.standard.string(forKey: key))
     }
 
     static func shown(testLabel: String?, chosen: String?) -> TabGroupLook {
         guard testLabel != nil else { return .hand }
-        return chosen.flatMap(TabGroupLook.init) ?? .hand
+        return chosen.flatMap(TabGroupLook.init) ?? .stack
+    }
+
+    /// The one a tap on the test label leads to.
+    var next: TabGroupLook {
+        switch self {
+        case .stack: .hand
+        case .hand: .unfold
+        case .unfold: .stack
+        }
     }
 
     func angle(behind: CGFloat, spread: CGFloat) -> Angle {
-        self == .hand ? .degrees(-3 * Double(behind * spread)) : .zero
+        self == .stack ? .zero : .degrees(-3 * Double(behind * spread))
     }
 
-    func scale(behind: CGFloat) -> CGFloat { 1 - (self == .hand ? 0.025 : 0.05) * behind }
+    /// Beside the focus a hand closes a little, so it keeps to its own place.
+    func spread(at offset: CGFloat) -> CGFloat { 1 - (self == .unfold ? 0.75 : 0.5) * min(1, abs(offset)) }
+
+    func scale(behind: CGFloat) -> CGFloat { 1 - (self == .stack ? 0.05 : 0.025) * behind }
 
     /// What a card is scaled and turned about. For the stack a point above it,
     /// so the smaller card comes out over the edge of the one before it.
-    var anchor: UnitPoint { self == .hand ? .bottom : UnitPoint(x: 0.5, y: -Self.rise / 0.05) }
+    var anchor: UnitPoint { self == .stack ? UnitPoint(x: 0.5, y: -Self.rise / 0.05) : .bottom }
 
     /// How far each card of the stack shows over the next, as a share of its height.
     private static let rise: CGFloat = 0.014
@@ -92,8 +107,7 @@ struct TabGroupFan: View, Animatable {
         set { (offset, spread) = (newValue.first, newValue.second) }
     }
 
-    /// Beside the focus a hand closes a little, so it keeps to its own place.
-    static func spread(at offset: CGFloat) -> CGFloat { 1 - 0.5 * min(1, abs(offset)) }
+    static func spread(at offset: CGFloat) -> CGFloat { TabGroupLook.current.spread(at: offset) }
 
     var body: some View {
         let _ = chosenLook

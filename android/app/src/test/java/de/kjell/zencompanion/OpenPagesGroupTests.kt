@@ -394,9 +394,11 @@ class OpenPagesGroupTests {
     }
 
     @Test
-    fun testOnlyATestBuildCanShowTheStack() {
-        assertFalse("A release has no label", TabGroupLook.showsStack("", chosen = true))
-        assertTrue(TabGroupLook.showsStack("Tab Groups", chosen = true))
-        assertFalse(TabGroupLook.showsStack("Tab Groups", chosen = false))
+    fun testOnlyATestBuildCanShowTheOtherLooks() {
+        assertEquals("A release has no label", TabGroupLook.Hand, TabGroupLook.shown("", TabGroupLook.Stack))
+        assertEquals(TabGroupLook.Stack, TabGroupLook.shown("Tab Groups", TabGroupLook.Stack))
+        assertEquals(TabGroupLook.Stack, TabGroupLook.Stack.next.next.next)
+        assertEquals(1f, TabGroupHand.spread(0f, TabGroupLook.Unfold))
+        assertEquals(0.25f, TabGroupHand.spread(-2f, TabGroupLook.Unfold))
     }
 }
