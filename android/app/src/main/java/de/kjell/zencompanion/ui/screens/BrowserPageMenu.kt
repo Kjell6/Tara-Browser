@@ -396,10 +396,8 @@ private fun MainPage(
         // The page's tools.
         ZenListGroup {
             MenuRow(
-                icon = if (state.copyConfirmed) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
-                title = stringResource(
-                    if (state.copyConfirmed) R.string.browser_copied else R.string.browser_copy_link,
-                ),
+                icon = Icons.Outlined.ContentCopy,
+                title = stringResource(R.string.browser_copy_link),
                 onClick = onCopyLink,
             )
             ZenSwitchListItem(

@@ -255,16 +255,17 @@ enum BookmarksSaving {
                     // without the page: read the collection once before
                     // calling it gone. A failed read throws rather than
                     // reporting the bookmark as missing.
-                    tree = try await BookmarksSyncService.fetchTree()
+                    tree = try await DesktopSync.current.fetchBookmarks()
                     node = bookmarkNode(in: tree, url: trimmed)
                 }
                 guard let node else { throw BookmarksSyncError.notFound }
                 let parent = tree.location(of: node.id)?.parent
                 // The URL the record was matched by: a record another client
                 // repointed meanwhile is refused instead of moved.
-                try await BookmarksSyncService.move(
+                try await DesktopSync.current.moveBookmark(
                     id: node.id,
                     parentid: to.zenParentID,
+                    placement: .end,
                     from: parent,
                     expectedBmkUri: node.url ?? trimmed
                 )
@@ -311,7 +312,7 @@ enum BookmarksSaving {
             // than the cached tree: resolve it from the server, never from the
             // cache, or a stale cache would report it missing (or move the
             // wrong folder) and the origin would still be deleted.
-            let tree = try await BookmarksSyncService.fetchTree()
+            let tree = try await DesktopSync.current.fetchBookmarks()
             guard let node = bookmarkNode(in: tree, url: url) else {
                 throw BookmarksSyncError.notFound
             }
@@ -319,9 +320,10 @@ enum BookmarksSaving {
             // The planner rechecks the matched URL on its own read: a record
             // another client repointed meanwhile throws `changed`, so the
             // caller keeps the origin.
-            try await BookmarksSyncService.move(
+            try await DesktopSync.current.moveBookmark(
                 id: node.id,
                 parentid: destination.zenParentID,
+                placement: .end,
                 from: parent,
                 expectedBmkUri: node.url ?? url
             )
@@ -333,7 +335,7 @@ enum BookmarksSaving {
     /// The cached Zen tree, or a fresh read when nothing is cached.
     private static func zenTree() async throws -> [BookmarkNode] {
         if let cached = BookmarksSyncService.cachedTree() { return cached }
-        return try await BookmarksSyncService.fetchTree()
+        return try await DesktopSync.current.fetchBookmarks()
     }
 
     /// True inside the Share Extension. There the post-write tree refresh is
@@ -470,7 +472,7 @@ enum BookmarksSaving {
             try LocalBookmarksStore.shared.addBookmark(url: url, title: title, parentId: destination.folderId)
             return .saved
         case .zen:
-            return try await BookmarksSyncService.add(url: url, title: title, parentid: destination.folderId)
+            return try await DesktopSync.current.addBookmark(url: url, title: title, parentid: destination.folderId)
         }
     }
 
@@ -490,7 +492,7 @@ enum BookmarksSaving {
             if let cached = BookmarksSyncService.cachedTree() {
                 tree = cached
             } else {
-                tree = try await BookmarksSyncService.fetchTree()
+                tree = try await DesktopSync.current.fetchBookmarks()
             }
             if let node = bookmarkNode(in: tree, url: trimmed) {
                 // The record's own address goes into the guard: a saved
@@ -503,7 +505,7 @@ enum BookmarksSaving {
             // A failed read throws instead of reading as "not there": the
             // caller shows the error rather than claiming no bookmark.
             guard isPendingZenSave(trimmed) || tree.isEmpty else { return false }
-            let fresh = try await BookmarksSyncService.fetchTree()
+            let fresh = try await DesktopSync.current.fetchBookmarks()
             guard let node = bookmarkNode(in: fresh, url: trimmed) else { return false }
             return try await deleteZenBookmark(id: node.id, url: node.url ?? trimmed)
         }
@@ -515,7 +517,7 @@ enum BookmarksSaving {
     /// removed.
     private static func deleteZenBookmark(id: String, url: String) async throws -> Bool {
         do {
-            try await BookmarksSyncService.delete(id: id, expectedBmkUri: url)
+            try await DesktopSync.current.deleteBookmark(id: id, expectedBmkUri: url)
             return true
         } catch BookmarksSyncError.changed, BookmarksSyncError.restored {
             return false
@@ -539,7 +541,7 @@ enum BookmarksSaving {
             if let refreshTreeOverride {
                 _ = try await refreshTreeOverride()
             } else {
-                _ = try await BookmarksSyncService.fetchTree()
+                _ = try await DesktopSync.current.fetchBookmarks()
             }
             if AccountStore.isCurrent(generation) { forgetPendingZenWrites() }
         } catch {

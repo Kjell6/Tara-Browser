@@ -7,6 +7,8 @@
  * that reaches its Java object. Everything about one page goes through that.
  */
 import { EventDispatcher } from "resource://gre/modules/Messaging.sys.mjs";
+import { gAutofillManager } from "resource://gre/modules/GeckoViewAutofill.sys.mjs";
+import { GeckoViewAutoFillParent } from "resource:///actors/GeckoViewAutoFillParent.sys.mjs";
 import { GeckoViewPermissionProcessParent } from "resource:///actors/GeckoViewPermissionProcessParent.sys.mjs";
 
 const lazy = {};
@@ -967,6 +969,35 @@ const onExtensionChanged = addon => {
   }
 };
 
+/**
+ * The engine keeps one autofill session for all tabs: as soon as another tab
+ * names a form, the one on screen gets no suggestions any more. Every window,
+ * so every tab, gets a manager of its own here.
+ */
+function autofillForEveryTab() {
+  const managers = new WeakMap();
+  const page = GeckoViewAutoFillParent.prototype;
+  page.add = function (node) {
+    const { window, eventDispatcher } = this;
+    if (!eventDispatcher) {
+      return null;
+    }
+    if (!managers.has(window)) {
+      managers.set(window, new gAutofillManager.constructor());
+    }
+    this.tabAutofill = managers.get(window);
+    return this.tabAutofill.ensure(this.sessionId, eventDispatcher)?.add(node);
+  };
+  Object.defineProperty(page, "autofill", {
+    get() {
+      return this.tabAutofill?.get(this.sessionId);
+    },
+  });
+  page.clear = function () {
+    this.tabAutofill?.delete(this.sessionId);
+  };
+}
+
 const COMMANDS = {
   "Tara:TurnExtension": turnExtension,
   "Tara:ChosenExtension"({ path }) {
@@ -1014,6 +1045,7 @@ export const TaraEngine = {
             DOMDocElementInserted: {},
             click: { createActor: false, mozSystemGroup: true },
             input: { createActor: false, mozSystemGroup: true },
+            focusin: { createActor: false, mozSystemGroup: true },
             focusout: { createActor: false, mozSystemGroup: true },
             pagehide: { createActor: false, mozSystemGroup: true },
           },
@@ -1022,6 +1054,7 @@ export const TaraEngine = {
         messageManagerGroups: ["browsers"],
         safeForUntrustedWebProcess: true,
       });
+      autofillForEveryTab();
       EventDispatcher.instance.registerListener(this, Object.keys(COMMANDS));
       Services.obs.addObserver(onPermission, "perm-changed");
       // The engine would ask the system for the camera before anyone asked the

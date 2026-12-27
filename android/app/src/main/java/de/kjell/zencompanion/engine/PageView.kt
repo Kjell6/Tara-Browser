@@ -12,6 +12,7 @@ import android.util.Base64
 import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewStructure
 import android.view.ViewTreeObserver
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
@@ -769,6 +770,14 @@ open class PageView(
     fun updateActive() {
         if (!opened || !page.isOpen) return
         page.setRunning(!resting && (windowVisibility == VISIBLE || keepsRunning()))
+    }
+
+    /**
+     * Android asks every page in the window for its fields, those of the tabs
+     * behind as well. Only the page being typed in names them.
+     */
+    override fun onProvideAutofillVirtualStructure(structure: ViewStructure, flags: Int) {
+        if (hasFocus()) super.onProvideAutofillVirtualStructure(structure, flags)
     }
 
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? =

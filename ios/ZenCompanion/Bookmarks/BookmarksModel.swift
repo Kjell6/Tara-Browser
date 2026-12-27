@@ -15,15 +15,17 @@ protocol ZenBookmarksProviding {
 /// The real Zen bookmarks: the cached tree first, then the sync service.
 struct LiveZenBookmarks: ZenBookmarksProviding {
     func cachedTree() -> [BookmarkNode]? { BookmarksSyncService.cachedTree() }
-    func fetchTree() async throws -> [BookmarkNode] { try await BookmarksSyncService.fetchTree() }
+    func fetchTree() async throws -> [BookmarkNode] { try await DesktopSync.current.fetchBookmarks() }
     func rename(id: String, title: String) async throws {
-        try await BookmarksSyncService.rename(id: id, title: title)
+        try await DesktopSync.current.renameBookmark(id: id, title: title)
     }
     func delete(id: String) async throws {
-        try await BookmarksSyncService.delete(id: id)
+        try await DesktopSync.current.deleteBookmark(id: id)
     }
     func move(id: String, parentid: String, placement: BookmarkMovePlacement, from: String?) async throws {
-        try await BookmarksSyncService.move(id: id, parentid: parentid, placement: placement, from: from)
+        try await DesktopSync.current.moveBookmark(
+            id: id, parentid: parentid, placement: placement, from: from, expectedBmkUri: nil
+        )
     }
 }
 

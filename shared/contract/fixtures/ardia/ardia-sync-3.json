@@ -1,0 +1,314 @@
+{
+ "contract": 1,
+ "id": "ardia-sync-3",
+ "purpose": "Merging log and snapshot files, and the spaces, bookmarks and history they add up to. The expectation comes from Ardia's own reader.",
+ "now": 1780000000000,
+ "device": "me",
+ "files": {
+  "app": [
+   {
+    "id": "f0",
+    "payload": "{\"v\":1,\"kind\":\"log\",\"device\":\"devA\",\"seq\":1,\"at\":1779968058765,\"ops\":[{\"k\":\"dev:devA\",\"h\":\"0mpk8wrr9.0000.devA\",\"v\":{\"n\":\"Dev devA\",\"k\":\"phone\",\"f\":[\"send\"],\"s\":\"20261201\"}}]}"
+   },
+   {
+    "id": "f1",
+    "payload": "{\"v\":1,\"kind\":\"log\",\"device\":\"devB\",\"seq\":1,\"at\":1779992095411,\"ops\":[{\"k\":\"dev:devB\",\"h\":\"0mplqiok5.0000.devB\",\"v\":{\"n\":\"Dev devB\",\"k\":\"phone\",\"f\":[],\"s\":\"20261201\"}}]}"
+   },
+   {
+    "id": "f2",
+    "payload": "{\"v\":1,\"kind\":\"log\",\"device\":\"devC\",\"seq\":1,\"at\":1779990702057,\"ops\":[{\"k\":\"dev:devC\",\"h\":\"0mpmmi1qn.0000.devC\",\"v\":{\"n\":\"Dev devC\",\"k\":\"phone\",\"f\":[\"send\"],\"s\":\"20261201\"}}]}"
+   },
+   {
+    "id": "f3",
+    "payload": "{\"v\":1,\"kind\":\"log\",\"device\":\"devA\",\"seq\":2,\"at\":1779936386168,\"ops\":[{\"k\":\"prof:P1\",\"h\":\"0mpk8wrr9.0001.devA\",\"v\":{\"n\":\"Home\",\"c\":\"blue\",\"i\":\"🏠\",\"d\":true}},{\"k\":\"prof:P2\",\"h\":\"0mpny7via.0000.devA\",\"v\":{\"n\":\"Work\",\"c\":\"red\",\"i\":\"symbol:briefcase.fill\"}},{\"k\":\"prof:P3\",\"h\":\"0mpny7via.0001.devA\",\"v\":{\"n\":\"Zed\",\"c\":\"red\",\"i\":null}}]}"
+   },
+   {
+    "id": "f4",
+    "payload": "{\"v\":1,\"kind\":\"log\",\"device\":\"devB\",\"seq\":2,\"at\":1779942360557,\"ops\":[{\"k\":\"share:P2\",\"h\":\"0mplqiok5.0001.devB\",\"v\":null},{\"k\":\"share:P1\",\"h\":\"0mplqiok5.0002.devB\",\"v\":null},{\"k\":\"ptab:P1\",\"h\":\"0mplsj5jh.0000.devB\",\"v\":{\"on\":true}},{\"k\":\"pth:P2\",\"h\":\"0mplsj5jh.0001.devB\",\"v\":{\"t\":{\"mode\":\"auto\",\"intensity\":0.4,\"grain\":0.1,\"stops\":[{\"color\":{\"r\":0.1,\"g\":0.5,\"b\":0.9,\"a\":1},\"x\":0,\"y\":0}]}}}]}"
+   }
+  ],
+  "p:P1": [
+   {
+    "id": "f5",
+    "payload": "{\"v\":1,\"kind\":\"log\",\"device\":\"devB\",\"seq\":1,\"at\":1779949454594,\"ops\":[{\"k\":\"pinrow:t10\",\"h\":\"0mplthqni.0000.devB\",\"v\":0},{\"k\":\"pin:t:t11\",\"h\":\"0mplthqni.0001.devB\",\"v\":{\"g\":\"g1\",\"u\":\"https://x.example/t11\",\"t\":null,\"i\":null,\"ti\":\"Title t11\",\"pos\":\"6\"}},{\"k\":\"pord:g:g0\",\"h\":\"0mplthqni.0002.devB\",\"v\":{\"a\":\"t12\"}},{\"k\":\"pin:t:t12\",\"h\":\"0mplthqni.0003.devB\",\"v\":{\"g\":\"g2\",\"u\":\"https://x.example/t12\",\"t\":\"Name t12\",\"i\":\"⭐️\",\"ti\":\"Title t12\",\"pos\":\"9\"}}]}"
+   },
+   {
+    "id": "f6",
+    "payload": "{\"v\":1,\"kind\":\"log\",\"device\":\"devB\",\"seq\":2,\"at\":1779915333367,\"ops\":[{\"k\":\"pin:g:g4\",\"h\":\"0mplthqni.0004.devB\",\"v\":{\"n\":\"Group g4\",\"i\":null,\"c\":\"blue\",\"pos\":\"X7z\"}},{\"k\":\"h:https://h.example/b4\",\"h\":\"0mplthqni.0005.devB\",\"v\":{\"t\":\"H\",\"n\":2,\"vt\":[1779274920464,1779703141213]}},{\"k\":\"bm:F1\",\"h\":\"0mplthqni.0006.devB\",\"v\":{\"k\":\"f\",\"p\":\"F3\",\"t\":\"Folder F1\",\"a\":1,\"pos\":\"c\"}}]}"
+   },
+   {
+    "id": "f15",
+    "payload": "{\"v\":1,\"kind\":\"log\",\"device\":\"devB\",\"seq\":3,\"at\":1779950133125,\"ops\":[{\"k\":\"pinn:t:t3\",\"h\":\"0mpngbipq.0004.devB\",\"v\":{\"g\":\"g0\"}},{\"k\":\"pinrow:t6\",\"h\":\"0mpngbipq.0005.devB\",\"v\":0}]}"
+   },
+   {
+    "id": "f16",
+    "payload": "{\"v\":1,\"kind\":\"log\",\"device\":\"devA\",\"seq\":1,\"at\":1779913551066,\"ops\":[{\"k\":\"pin:t:t8\",\"h\":\"0mpny7via.000c.devA\",\"v\":{\"g\":\"g2\",\"u\":\"https://x.example/t8\",\"t\":null,\"i\":\"⭐️\",\"ti\":\"Title t8\",\"pos\":\"5zX\"}},{\"k\":\"pord:g:g1\",\"h\":\"0mpny7via.000d.devA\",\"v\":{\"a\":\"t3\"}}]}"
+   },
+   {
+    "id": "f17",
+    "payload": "{\"v\":1,\"kind\":\"log\",\"device\":\"devB\",\"seq\":4,\"at\":1779931755674,\"ops\":[{\"k\":\"pord:g:g0\",\"h\":\"0mpngbipq.0006.devB\",\"v\":{\"a\":\"t1\"}},{\"k\":\"pin:g:g1\",\"h\":\"0mpngbipq.0007.devB\",\"v\":null},{\"k\":\"bm:b4\",\"h\":\"0mpngbipq.0008.devB\",\"v\":{\"k\":\"u\",\"p\":\"F3\",\"t\":\"Mark b4\",\"u\":\"https://b.example/b4\",\"a\":1,\"pos\":\"X\"}},{\"k\":\"pinrow:t7\",\"h\":\"0mpngbipq.0009.devB\",\"v\":0}]}"
+   },
+   {
+    "id": "f19",
+    "payload": "{\"v\":1,\"kind\":\"log\",\"device\":\"devC\",\"seq\":1,\"at\":1779970791471,\"ops\":[{\"k\":\"pin:t:t3\",\"h\":\"0mpnmn0up.0002.devC\",\"v\":{\"g\":\"g2\",\"u\":\"https://x.example/t3\",\"t\":\"Name t3\",\"i\":\"⭐️\",\"ti\":\"Title t3\",\"pos\":\"8cy\"}},{\"k\":\"pin:g:g2\",\"h\":\"0mpnmn0up.0003.devC\",\"v\":{\"n\":\"Group g2\",\"i\":null,\"c\":\"blue\",\"pos\":\"aCb\"}},{\"k\":\"bm:b2\",\"h\":\"0mpnmn0up.0004.devC\",\"v\":{\"k\":\"u\",\"p\":\"other\",\"t\":\"Mark b2\",\"u\":\"https://b.example/b2\",\"a\":1,\"pos\":\"zy\"}},{\"k\":\"bm:F2\",\"h\":\"0mpnmn0up.0005.devC\",\"v\":{\"k\":\"f\",\"p\":\"F2\",\"t\":\"Folder F2\",\"a\":1,\"pos\":\"4Z\"}}]}"
+   },
+   {
+    "id": "f23",
+    "payload": "{\"v\":1,\"kind\":\"log\",\"device\":\"devC\",\"seq\":2,\"at\":1779900348336,\"ops\":[{\"k\":\"pin:t:t2\",\"h\":\"0mpnryloi.0004.devC\",\"v\":{\"g\":null,\"u\":\"https://x.example/t2\",\"t\":\"Name t2\",\"i\":\"⭐️\",\"ti\":\"Title t2\",\"pos\":\"ab\"}},{\"k\":\"pinrow:t1\",\"h\":\"0mpnryloi.0005.devC\",\"v\":1},{\"k\":\"pin:t:t6\",\"h\":\"0mpnryloi.0006.devC\",\"v\":{\"g\":\"g1\",\"u\":\"https://x.example/t6\",\"t\":null,\"i\":null,\"ti\":\"Title t6\",\"pos\":\"5\"}},{\"k\":\"bm:b2\",\"h\":\"0mpo1m36e.0000.devC\",\"v\":null}]}"
+   },
+   {
+    "id": "f24",
+    "payload": "{\"v\":1,\"kind\":\"log\",\"device\":\"devB\",\"seq\":5,\"at\":1779921632335,\"ops\":[{\"k\":\"pord:g:g0\",\"h\":\"0mpnyozpi.0000.devB\",\"v\":{\"a\":null}},{\"k\":\"bm:b5\",\"h\":\"0mpnyozpi.0001.devB\",\"v\":null},{\"k\":\"pinn:g:g3\",\"h\":\"0mpnyozpi.0002.devB\",\"v\":{\"n\":\"Nest g3\",\"i\":null,\"c\":\"blue\",\"p\":\"g0\"}}]}"
+   },
+   {
+    "id": "f25",
+    "payload": "{\"v\":1,\"kind\":\"log\",\"device\":\"devB\",\"seq\":6,\"at\":1779923705754,\"ops\":[{\"k\":\"pord:g:g3\",\"h\":\"0mpnyozpi.0003.devB\",\"v\":{\"a\":null}},{\"k\":\"pinrow:t12\",\"h\":\"0mpnyozpi.0004.devB\",\"v\":0}]}"
+   },
+   {
+    "id": "f29",
+    "payload": "{\"v\":1,\"kind\":\"log\",\"device\":\"devA\",\"seq\":2,\"at\":1779938967333,\"ops\":[{\"k\":\"pinn:g:g3\",\"h\":\"0mpny7via.000j.devA\",\"v\":{\"n\":\"Nest g3\",\"i\":null,\"c\":\"blue\",\"p\":\"g4\"}},{\"k\":\"bm:F2\",\"h\":\"0mpny7via.000k.devA\",\"v\":{\"k\":\"f\",\"p\":\"F2\",\"t\":\"Folder F2\",\"a\":1,\"pos\":\"BB\"}},{\"k\":\"pinrow:t3\",\"h\":\"0mpny7via.000l.devA\",\"v\":1}]}"
+   },
+   {
+    "id": "f33",
+    "payload": "{\"v\":1,\"kind\":\"log\",\"device\":\"devB\",\"seq\":7,\"at\":1779967703820,\"ops\":[{\"k\":\"pinrow:t12\",\"h\":\"0mpnyozpi.000a.devB\",\"v\":1},{\"k\":\"pinrow:t6\",\"h\":\"0mpo3viwo.0000.devB\",\"v\":0},{\"k\":\"pord:g:g3\",\"h\":\"0mpo3viwo.0001.devB\",\"v\":null}]}"
+   },
+   {
+    "id": "f34",
+    "payload": "{\"v\":1,\"kind\":\"log\",\"device\":\"devC\",\"seq\":3,\"at\":1779960159970,\"ops\":[{\"k\":\"bm:b2\",\"h\":\"0mpo1m36e.000e.devC\",\"v\":{\"k\":\"u\",\"p\":\"F1\",\"t\":\"Mark b2\",\"u\":\"https://b.example/b2\",\"a\":1,\"pos\":\"542\"}},{\"k\":\"h:https://h.example/b3\",\"h\":\"0mpo1m36e.000f.devC\",\"v\":{\"t\":\"H\",\"n\":2,\"vt\":[1779343599081,1779094994307]}},{\"k\":\"pinrow:t12\",\"h\":\"0mpo1m36e.000g.devC\",\"v\":1}]}"
+   },
+   {
+    "id": "f35",
+    "payload": "{\"v\":1,\"kind\":\"log\",\"device\":\"devC\",\"seq\":4,\"at\":1779963904167,\"ops\":[{\"k\":\"pinn:t:t10\",\"h\":\"0mpo1m36e.000h.devC\",\"v\":{\"g\":\"g4\"}},{\"k\":\"pinrow:t1\",\"h\":\"0mpo1m36e.000i.devC\",\"v\":0},{\"k\":\"bm:b1\",\"h\":\"0mpo1m36e.000j.devC\",\"v\":{\"k\":\"u\",\"p\":\"F2\",\"t\":\"Mark b1\",\"u\":\"https://b.example/b1\",\"a\":1,\"pos\":\"3\"}},{\"k\":\"pinrow:t8\",\"h\":\"0mpo1m36e.000k.devC\",\"v\":1},{\"k\":\"h:https://h.example/b1\",\"h\":\"0mpo1m36e.000l.devC\",\"v\":{\"t\":\"H\",\"n\":2,\"vt\":[1779788041205,1779538407505]}}]}"
+   },
+   {
+    "id": "f36",
+    "payload": "{\"v\":1,\"kind\":\"log\",\"device\":\"devC\",\"seq\":5,\"at\":1779942718122,\"ops\":[{\"k\":\"bm:b4\",\"h\":\"0mpo1m36e.000m.devC\",\"v\":{\"k\":\"u\",\"p\":\"bar\",\"t\":\"Mark b4\",\"u\":\"https://b.example/b4\",\"a\":1,\"pos\":\"Z9\"}},{\"k\":\"h:https://h.example/b2\",\"h\":\"0mpo1m36e.000n.devC\",\"v\":{\"t\":\"H\",\"n\":2,\"vt\":[1779985138894,1779008551572]}}]}"
+   },
+   {
+    "id": "f38",
+    "payload": "{\"v\":1,\"kind\":\"log\",\"device\":\"devB\",\"seq\":8,\"at\":1779988210854,\"ops\":[{\"k\":\"bm:b4\",\"h\":\"0mpo3viwo.0002.devB\",\"v\":{\"k\":\"u\",\"p\":\"F1\",\"t\":\"Mark b4\",\"u\":\"https://b.example/b4\",\"a\":1,\"pos\":\"y\"}},{\"k\":\"pin:t:t7\",\"h\":\"0mpo3viwo.0003.devB\",\"v\":{\"g\":\"g0\",\"u\":\"https://x.example/t7\",\"t\":null,\"i\":null,\"ti\":\"Title t7\",\"pos\":\"bA\"}},{\"k\":\"pin:t:t6\",\"h\":\"0mpo3viwo.0004.devB\",\"v\":{\"g\":null,\"u\":\"https://x.example/t6\",\"t\":null,\"i\":null,\"ti\":\"Title t6\",\"pos\":\"aa\"}},{\"k\":\"pord:g:g0\",\"h\":\"0mpo3viwo.0005.devB\",\"v\":null},{\"k\":\"h:https://h.example/b3\",\"h\":\"0mpo3viwo.0006.devB\",\"v\":{\"t\":\"H\",\"n\":2,\"vt\":[1779962024928,1779168206424]}}]}"
+   },
+   {
+    "id": "f40",
+    "payload": "{\"v\":1,\"kind\":\"log\",\"device\":\"devA\",\"seq\":3,\"at\":1779919390810,\"ops\":[{\"k\":\"pinn:g:g1\",\"h\":\"0mpny7via.000o.devA\",\"v\":{\"n\":\"Nest g1\",\"i\":null,\"c\":\"blue\",\"p\":\"g4\"}},{\"k\":\"bm:F3\",\"h\":\"0mpny7via.000p.devA\",\"v\":{\"k\":\"f\",\"p\":\"other\",\"t\":\"Folder F3\",\"a\":1,\"pos\":\"x\"}},{\"k\":\"h:https://h.example/b1\",\"h\":\"0mpny7via.000q.devA\",\"v\":{\"t\":\"H\",\"n\":2,\"vt\":[1779236167878,1779655760408]}},{\"k\":\"bm:b5\",\"h\":\"0mpny7via.000r.devA\",\"v\":{\"k\":\"u\",\"p\":\"F2\",\"t\":\"Mark b5\",\"u\":\"https://b.example/b5\",\"a\":1,\"pos\":\"23\"}}]}"
+   },
+   {
+    "id": "snapp:P1",
+    "payload": "{\"v\":1,\"kind\":\"snapshot\",\"device\":\"devC\",\"at\":1779999999000,\"vv\":{\"devB\":6,\"devA\":1,\"devC\":2},\"seen\":{\"devB\":1779950133125,\"devA\":1779913551066,\"devC\":1779970791471},\"records\":{\"pinrow:t10\":{\"h\":\"0mplthqni.0000.devB\",\"v\":0,\"o\":[\"devB\",1]},\"pin:t:t11\":{\"h\":\"0mplthqni.0001.devB\",\"v\":{\"g\":\"g1\",\"u\":\"https://x.example/t11\",\"t\":null,\"i\":null,\"ti\":\"Title t11\",\"pos\":\"6\"},\"o\":[\"devB\",1]},\"pord:g:g0\":{\"h\":\"0mpnyozpi.0000.devB\",\"v\":{\"a\":null},\"o\":[\"devB\",5]},\"pin:t:t12\":{\"h\":\"0mplthqni.0003.devB\",\"v\":{\"g\":\"g2\",\"u\":\"https://x.example/t12\",\"t\":\"Name t12\",\"i\":\"⭐️\",\"ti\":\"Title t12\",\"pos\":\"9\"},\"o\":[\"devB\",1]},\"pin:g:g4\":{\"h\":\"0mplthqni.0004.devB\",\"v\":{\"n\":\"Group g4\",\"i\":null,\"c\":\"blue\",\"pos\":\"X7z\"},\"o\":[\"devB\",2]},\"h:https://h.example/b4\":{\"h\":\"0mplthqni.0005.devB\",\"v\":{\"t\":\"H\",\"n\":2,\"vt\":[1779274920464,1779703141213]},\"o\":[\"devB\",2]},\"bm:F1\":{\"h\":\"0mplthqni.0006.devB\",\"v\":{\"k\":\"f\",\"p\":\"F3\",\"t\":\"Folder F1\",\"a\":1,\"pos\":\"c\"},\"o\":[\"devB\",2]},\"pinn:t:t3\":{\"h\":\"0mpngbipq.0004.devB\",\"v\":{\"g\":\"g0\"},\"o\":[\"devB\",3]},\"pinrow:t6\":{\"h\":\"0mpngbipq.0005.devB\",\"v\":0,\"o\":[\"devB\",3]},\"pin:t:t8\":{\"h\":\"0mpny7via.000c.devA\",\"v\":{\"g\":\"g2\",\"u\":\"https://x.example/t8\",\"t\":null,\"i\":\"⭐️\",\"ti\":\"Title t8\",\"pos\":\"5zX\"},\"o\":[\"devA\",1]},\"pord:g:g1\":{\"h\":\"0mpny7via.000d.devA\",\"v\":{\"a\":\"t3\"},\"o\":[\"devA\",1]},\"pin:g:g1\":{\"h\":\"0mpngbipq.0007.devB\",\"v\":null,\"o\":[\"devB\",4]},\"bm:b4\":{\"h\":\"0mpngbipq.0008.devB\",\"v\":{\"k\":\"u\",\"p\":\"F3\",\"t\":\"Mark b4\",\"u\":\"https://b.example/b4\",\"a\":1,\"pos\":\"X\"},\"o\":[\"devB\",4]},\"pinrow:t7\":{\"h\":\"0mpngbipq.0009.devB\",\"v\":0,\"o\":[\"devB\",4]},\"pin:t:t3\":{\"h\":\"0mpnmn0up.0002.devC\",\"v\":{\"g\":\"g2\",\"u\":\"https://x.example/t3\",\"t\":\"Name t3\",\"i\":\"⭐️\",\"ti\":\"Title t3\",\"pos\":\"8cy\"},\"o\":[\"devC\",1]},\"pin:g:g2\":{\"h\":\"0mpnmn0up.0003.devC\",\"v\":{\"n\":\"Group g2\",\"i\":null,\"c\":\"blue\",\"pos\":\"aCb\"},\"o\":[\"devC\",1]},\"bm:b2\":{\"h\":\"0mpo1m36e.0000.devC\",\"v\":null,\"o\":[\"devC\",2]},\"bm:F2\":{\"h\":\"0mpnmn0up.0005.devC\",\"v\":{\"k\":\"f\",\"p\":\"F2\",\"t\":\"Folder F2\",\"a\":1,\"pos\":\"4Z\"},\"o\":[\"devC\",1]},\"pin:t:t2\":{\"h\":\"0mpnryloi.0004.devC\",\"v\":{\"g\":null,\"u\":\"https://x.example/t2\",\"t\":\"Name t2\",\"i\":\"⭐️\",\"ti\":\"Title t2\",\"pos\":\"ab\"},\"o\":[\"devC\",2]},\"pinrow:t1\":{\"h\":\"0mpnryloi.0005.devC\",\"v\":1,\"o\":[\"devC\",2]},\"pin:t:t6\":{\"h\":\"0mpnryloi.0006.devC\",\"v\":{\"g\":\"g1\",\"u\":\"https://x.example/t6\",\"t\":null,\"i\":null,\"ti\":\"Title t6\",\"pos\":\"5\"},\"o\":[\"devC\",2]},\"bm:b5\":{\"h\":\"0mpnyozpi.0001.devB\",\"v\":null,\"o\":[\"devB\",5]},\"pinn:g:g3\":{\"h\":\"0mpnyozpi.0002.devB\",\"v\":{\"n\":\"Nest g3\",\"i\":null,\"c\":\"blue\",\"p\":\"g0\"},\"o\":[\"devB\",5]},\"pord:g:g3\":{\"h\":\"0mpnyozpi.0003.devB\",\"v\":{\"a\":null},\"o\":[\"devB\",6]},\"pinrow:t12\":{\"h\":\"0mpnyozpi.0004.devB\",\"v\":0,\"o\":[\"devB\",6]}}}"
+   }
+  ],
+  "p:P2": [
+   {
+    "id": "f7",
+    "payload": "{\"v\":1,\"kind\":\"log\",\"device\":\"devB\",\"seq\":1,\"at\":1779949571595,\"ops\":[{\"k\":\"bm:F2\",\"h\":\"0mplthqni.0007.devB\",\"v\":{\"k\":\"f\",\"p\":\"F1\",\"t\":\"Folder F2\",\"a\":1,\"pos\":\"c\"}},{\"k\":\"pinn:t:t6\",\"h\":\"0mplthqni.0008.devB\",\"v\":{\"g\":\"g0\"}}]}"
+   },
+   {
+    "id": "f8",
+    "payload": "{\"v\":1,\"kind\":\"log\",\"device\":\"devB\",\"seq\":2,\"at\":1779980014298,\"ops\":[{\"k\":\"h:https://h.example/b1\",\"h\":\"0mplthqni.0009.devB\",\"v\":{\"t\":\"H\",\"n\":2,\"vt\":[1779099747270,1779473597288]}},{\"k\":\"pinn:t:t4\",\"h\":\"0mpngbipq.0000.devB\",\"v\":{\"g\":\"g4\"}}]}"
+   },
+   {
+    "id": "f9",
+    "payload": "{\"v\":1,\"kind\":\"log\",\"device\":\"devA\",\"seq\":1,\"at\":1779903878773,\"ops\":[{\"k\":\"pin:g:g0\",\"h\":\"0mpny7via.0002.devA\",\"v\":{\"n\":\"Group g0\",\"i\":null,\"c\":\"blue\",\"pos\":\"39\"}},{\"k\":\"bm:b4\",\"h\":\"0mpny7via.0003.devA\",\"v\":{\"k\":\"u\",\"p\":\"F1\",\"t\":\"Mark b4\",\"u\":\"https://b.example/b4\",\"a\":1,\"pos\":\"35\"}},{\"k\":\"pord:g:g2\",\"h\":\"0mpny7via.0004.devA\",\"v\":{\"a\":null}},{\"k\":\"pin:g:g1\",\"h\":\"0mpny7via.0005.devA\",\"v\":{\"n\":\"Group g1\",\"i\":null,\"c\":\"blue\",\"pos\":\"8Z\"}}]}"
+   },
+   {
+    "id": "f10",
+    "payload": "{\"v\":1,\"kind\":\"log\",\"device\":\"devC\",\"seq\":1,\"at\":1779911430014,\"ops\":[{\"k\":\"bm:F3\",\"h\":\"0mpmmi1qn.0001.devC\",\"v\":{\"k\":\"f\",\"p\":\"bar\",\"t\":\"Folder F3\",\"a\":1,\"pos\":\"z\"}},{\"k\":\"pin:g:g2\",\"h\":\"0mpnm8jrh.0000.devC\",\"v\":{\"n\":\"Group g2\",\"i\":null,\"c\":\"blue\",\"pos\":\"B4\"}},{\"k\":\"pin:t:t5\",\"h\":\"0mpnm8jrh.0001.devC\",\"v\":{\"g\":\"g4\",\"u\":\"https://x.example/t5\",\"t\":null,\"i\":\"⭐️\",\"ti\":\"Title t5\",\"pos\":\"C\"}}]}"
+   },
+   {
+    "id": "f11",
+    "payload": "{\"v\":1,\"kind\":\"log\",\"device\":\"devA\",\"seq\":2,\"at\":1779917364845,\"ops\":[{\"k\":\"bm:b3\",\"h\":\"0mpny7via.0006.devA\",\"v\":{\"k\":\"u\",\"p\":\"other\",\"t\":\"Mark b3\",\"u\":\"https://b.example/b3\",\"a\":1,\"pos\":\"36\"}},{\"k\":\"pord:g:g4\",\"h\":\"0mpny7via.0007.devA\",\"v\":{\"a\":null}},{\"k\":\"h:https://h.example/b1\",\"h\":\"0mpny7via.0008.devA\",\"v\":{\"t\":\"H\",\"n\":2,\"vt\":[1779111746281,1779080866933]}}]}"
+   },
+   {
+    "id": "f14",
+    "payload": "{\"v\":1,\"kind\":\"log\",\"device\":\"devC\",\"seq\":2,\"at\":1779927992425,\"ops\":[{\"k\":\"pinrow:t12\",\"h\":\"0mpnm8jrh.0002.devC\",\"v\":0},{\"k\":\"pinrow:t12\",\"h\":\"0mpnm8jrh.0003.devC\",\"v\":0},{\"k\":\"h:https://h.example/b3\",\"h\":\"0mpnm8jrh.0004.devC\",\"v\":{\"t\":\"H\",\"n\":2,\"vt\":[1779108660698,1779705826760]}},{\"k\":\"pin:t:t10\",\"h\":\"0mpnmn0up.0000.devC\",\"v\":{\"g\":null,\"u\":\"https://x.example/t10\",\"t\":null,\"i\":null,\"ti\":\"Title t10\",\"pos\":\"c9\"}},{\"k\":\"h:https://h.example/b2\",\"h\":\"0mpnmn0up.0001.devC\",\"v\":{\"t\":\"H\",\"n\":2,\"vt\":[1779291011691,1779594841361]}}]}"
+   },
+   {
+    "id": "f26",
+    "payload": "{\"v\":1,\"kind\":\"log\",\"device\":\"devB\",\"seq\":3,\"at\":1779964381218,\"ops\":[{\"k\":\"pin:t:t6\",\"h\":\"0mpnyozpi.0005.devB\",\"v\":{\"g\":\"g2\",\"u\":\"https://x.example/t6\",\"t\":null,\"i\":null,\"ti\":\"Title t6\",\"pos\":\"9\"}},{\"k\":\"pin:t:t1\",\"h\":\"0mpnyozpi.0006.devB\",\"v\":{\"g\":null,\"u\":\"https://x.example/t1\",\"t\":null,\"i\":\"⭐️\",\"ti\":\"Title t1\",\"pos\":\"34\"}},{\"k\":\"bm:b3\",\"h\":\"0mpnyozpi.0007.devB\",\"v\":{\"k\":\"u\",\"p\":\"F3\",\"t\":\"Mark b3\",\"u\":\"https://b.example/b3\",\"a\":1,\"pos\":\"69c\"}},{\"k\":\"pinn:t:t10\",\"h\":\"0mpnyozpi.0008.devB\",\"v\":{\"g\":\"g2\"}},{\"k\":\"h:https://h.example/b4\",\"h\":\"0mpnyozpi.0009.devB\",\"v\":{\"t\":\"H\",\"n\":2,\"vt\":[1779676992417,1779226737976]}}]}"
+   },
+   {
+    "id": "f27",
+    "payload": "{\"v\":1,\"kind\":\"log\",\"device\":\"devA\",\"seq\":3,\"at\":1779951300714,\"ops\":[{\"k\":\"pinrow:t1\",\"h\":\"0mpny7via.000h.devA\",\"v\":1},{\"k\":\"bm:F3\",\"h\":\"0mpny7via.000i.devA\",\"v\":{\"k\":\"f\",\"p\":\"bar\",\"t\":\"Folder F3\",\"a\":1,\"pos\":\"X\"}}]}"
+   },
+   {
+    "id": "f28",
+    "payload": "{\"v\":1,\"kind\":\"log\",\"device\":\"devC\",\"seq\":3,\"at\":1779944277606,\"ops\":[{\"k\":\"pinrow:t0\",\"h\":\"0mpo1m36e.0001.devC\",\"v\":null},{\"k\":\"bm:F2\",\"h\":\"0mpo1m36e.0002.devC\",\"v\":{\"k\":\"f\",\"p\":\"F3\",\"t\":\"Folder F2\",\"a\":1,\"pos\":\"5\"}},{\"k\":\"bm:b4\",\"h\":\"0mpo1m36e.0003.devC\",\"v\":{\"k\":\"u\",\"p\":\"bar\",\"t\":\"Mark b4\",\"u\":\"https://b.example/b4\",\"a\":1,\"pos\":\"Y8\"}}]}"
+   },
+   {
+    "id": "f30",
+    "payload": "{\"v\":1,\"kind\":\"log\",\"device\":\"devA\",\"seq\":4,\"at\":1779939645264,\"ops\":[{\"k\":\"pinn:t:t9\",\"h\":\"0mpny7via.000m.devA\",\"v\":{\"g\":\"g4\"}},{\"k\":\"pin:g:g2\",\"h\":\"0mpny7via.000n.devA\",\"v\":{\"n\":\"Group g2\",\"i\":null,\"c\":\"blue\",\"pos\":\"C\"}}]}"
+   },
+   {
+    "id": "f31",
+    "payload": "{\"v\":1,\"kind\":\"log\",\"device\":\"devC\",\"seq\":4,\"at\":1779973654831,\"ops\":[{\"k\":\"bm:b4\",\"h\":\"0mpo1m36e.0004.devC\",\"v\":{\"k\":\"u\",\"p\":\"F2\",\"t\":\"Mark b4\",\"u\":\"https://b.example/b4\",\"a\":1,\"pos\":\"398\"}},{\"k\":\"bm:b1\",\"h\":\"0mpo1m36e.0005.devC\",\"v\":{\"k\":\"u\",\"p\":\"F1\",\"t\":\"Mark b1\",\"u\":\"https://b.example/b1\",\"a\":1,\"pos\":\"8\"}},{\"k\":\"pord:g:g4\",\"h\":\"0mpo1m36e.0006.devC\",\"v\":{\"a\":\"t7\"}},{\"k\":\"h:https://h.example/b5\",\"h\":\"0mpo1m36e.0007.devC\",\"v\":{\"t\":\"H\",\"n\":2,\"vt\":[1779313328505,1779477630377]}},{\"k\":\"pord:g:g3\",\"h\":\"0mpo1m36e.0008.devC\",\"v\":{\"a\":null}}]}"
+   },
+   {
+    "id": "f32",
+    "payload": "{\"v\":1,\"kind\":\"log\",\"device\":\"devC\",\"seq\":5,\"at\":1779927136347,\"ops\":[{\"k\":\"pinn:t:t4\",\"h\":\"0mpo1m36e.0009.devC\",\"v\":{\"g\":\"g4\"}},{\"k\":\"bm:F2\",\"h\":\"0mpo1m36e.000a.devC\",\"v\":{\"k\":\"f\",\"p\":\"F1\",\"t\":\"Folder F2\",\"a\":1,\"pos\":\"B\"}},{\"k\":\"h:https://h.example/b5\",\"h\":\"0mpo1m36e.000b.devC\",\"v\":{\"t\":\"H\",\"n\":2,\"vt\":[1779157204390,1779473773718]}},{\"k\":\"bm:F3\",\"h\":\"0mpo1m36e.000c.devC\",\"v\":{\"k\":\"f\",\"p\":\"F1\",\"t\":\"Folder F3\",\"a\":1,\"pos\":\"55\"}},{\"k\":\"bm:F2\",\"h\":\"0mpo1m36e.000d.devC\",\"v\":{\"k\":\"f\",\"p\":\"other\",\"t\":\"Folder F2\",\"a\":1,\"pos\":\"Y8\"}}]}"
+   },
+   {
+    "id": "f42",
+    "payload": "{\"v\":1,\"kind\":\"log\",\"device\":\"devC\",\"seq\":6,\"at\":1779936845637,\"ops\":[{\"k\":\"bm:b3\",\"h\":\"0mpo1m36e.000s.devC\",\"v\":{\"k\":\"u\",\"p\":\"F3\",\"t\":\"Mark b3\",\"u\":\"https://b.example/b3\",\"a\":1,\"pos\":\"BY\"}},{\"k\":\"pord:g:g4\",\"h\":\"0mpo1m36e.000t.devC\",\"v\":{\"a\":null}},{\"k\":\"pin:t:t0\",\"h\":\"0mpo1m36e.000u.devC\",\"v\":null}]}"
+   }
+  ],
+  "p:P3": [
+   {
+    "id": "f12",
+    "payload": "{\"v\":1,\"kind\":\"log\",\"device\":\"devA\",\"seq\":1,\"at\":1779910008976,\"ops\":[{\"k\":\"pin:g:g0\",\"h\":\"0mpny7via.0009.devA\",\"v\":{\"n\":\"Group g0\",\"i\":null,\"c\":\"blue\",\"pos\":\"zY\"}},{\"k\":\"pin:t:t11\",\"h\":\"0mpny7via.000a.devA\",\"v\":{\"g\":\"g2\",\"u\":\"https://x.example/t11\",\"t\":null,\"i\":\"⭐️\",\"ti\":\"Title t11\",\"pos\":\"YY\"}},{\"k\":\"h:https://h.example/b3\",\"h\":\"0mpny7via.000b.devA\",\"v\":{\"t\":\"H\",\"n\":2,\"vt\":[1779543643713,1779141070128]}}]}"
+   },
+   {
+    "id": "f13",
+    "payload": "{\"v\":1,\"kind\":\"log\",\"device\":\"devB\",\"seq\":1,\"at\":1779955623398,\"ops\":[{\"k\":\"pinn:t:t11\",\"h\":\"0mpngbipq.0001.devB\",\"v\":{\"g\":\"g0\"}},{\"k\":\"h:https://h.example/b3\",\"h\":\"0mpngbipq.0002.devB\",\"v\":{\"t\":\"H\",\"n\":2,\"vt\":[1779145934701,1779290360570]}},{\"k\":\"h:https://h.example/b4\",\"h\":\"0mpngbipq.0003.devB\",\"v\":{\"t\":\"H\",\"n\":2,\"vt\":[1779721439004,1779190251470]}}]}"
+   },
+   {
+    "id": "f18",
+    "payload": "{\"v\":1,\"kind\":\"log\",\"device\":\"devB\",\"seq\":2,\"at\":1779910607455,\"ops\":[{\"k\":\"pord:g:g4\",\"h\":\"0mpngbipq.000a.devB\",\"v\":{\"a\":\"t1\"}},{\"k\":\"bm:F2\",\"h\":\"0mpngbipq.000b.devB\",\"v\":{\"k\":\"f\",\"p\":\"F1\",\"t\":\"Folder F2\",\"a\":1,\"pos\":\"Z2\"}}]}"
+   },
+   {
+    "id": "f20",
+    "payload": "{\"v\":1,\"kind\":\"log\",\"device\":\"devC\",\"seq\":1,\"at\":1779931992698,\"ops\":[{\"k\":\"pin:t:t9\",\"h\":\"0mpnmn0up.0006.devC\",\"v\":{\"g\":null,\"u\":\"https://x.example/t9\",\"t\":null,\"i\":null,\"ti\":\"Title t9\",\"pos\":\"147\"}},{\"k\":\"pin:t:t13\",\"h\":\"0mpnmn0up.0007.devC\",\"v\":{\"g\":\"g1\",\"u\":\"https://x.example/t13\",\"t\":null,\"i\":null,\"ti\":\"Title t13\",\"pos\":\"9\"}},{\"k\":\"pinrow:t0\",\"h\":\"0mpnmn0up.0008.devC\",\"v\":1},{\"k\":\"bm:F1\",\"h\":\"0mpnmn0up.0009.devC\",\"v\":{\"k\":\"f\",\"p\":\"F3\",\"t\":\"Folder F1\",\"a\":1,\"pos\":\"27\"}}]}"
+   },
+   {
+    "id": "f21",
+    "payload": "{\"v\":1,\"kind\":\"log\",\"device\":\"devA\",\"seq\":2,\"at\":1779921801496,\"ops\":[{\"k\":\"pin:t:t0\",\"h\":\"0mpny7via.000e.devA\",\"v\":{\"g\":\"g1\",\"u\":\"https://x.example/t0\",\"t\":null,\"i\":null,\"ti\":\"Title t0\",\"pos\":\"5\"}},{\"k\":\"h:https://h.example/b2\",\"h\":\"0mpny7via.000f.devA\",\"v\":{\"t\":\"H\",\"n\":2,\"vt\":[1779534012080,1779454259157]}},{\"k\":\"pinn:t:t7\",\"h\":\"0mpny7via.000g.devA\",\"v\":{\"g\":\"g4\"}}]}"
+   },
+   {
+    "id": "f22",
+    "payload": "{\"v\":1,\"kind\":\"log\",\"device\":\"devC\",\"seq\":2,\"at\":1779956009013,\"ops\":[{\"k\":\"pinrow:t9\",\"h\":\"0mpnryloi.0000.devC\",\"v\":1},{\"k\":\"pord:g:g2\",\"h\":\"0mpnryloi.0001.devC\",\"v\":{\"a\":\"t0\"}},{\"k\":\"pinn:g:g0\",\"h\":\"0mpnryloi.0002.devC\",\"v\":{\"n\":\"Nest g0\",\"i\":null,\"c\":\"blue\",\"p\":\"g1\"}},{\"k\":\"bm:b2\",\"h\":\"0mpnryloi.0003.devC\",\"v\":{\"k\":\"u\",\"p\":\"bar\",\"t\":\"Mark b2\",\"u\":\"https://b.example/b2\",\"a\":1,\"pos\":\"Y\"}}]}"
+   },
+   {
+    "id": "f37",
+    "payload": "{\"v\":1,\"kind\":\"log\",\"device\":\"devC\",\"seq\":3,\"at\":1779910586894,\"ops\":[{\"k\":\"pin:t:t7\",\"h\":\"0mpo1m36e.000o.devC\",\"v\":null},{\"k\":\"bm:b1\",\"h\":\"0mpo1m36e.000p.devC\",\"v\":{\"k\":\"u\",\"p\":\"bar\",\"t\":\"Mark b1\",\"u\":\"https://b.example/b1\",\"a\":1,\"pos\":\"aA\"}},{\"k\":\"pinn:g:g2\",\"h\":\"0mpo1m36e.000q.devC\",\"v\":{\"n\":\"Nest g2\",\"i\":null,\"c\":\"blue\",\"p\":\"g4\"}},{\"k\":\"bm:b1\",\"h\":\"0mpo1m36e.000r.devC\",\"v\":{\"k\":\"u\",\"p\":\"F1\",\"t\":\"Mark b1\",\"u\":\"https://b.example/b1\",\"a\":1,\"pos\":\"a4\"}}]}"
+   },
+   {
+    "id": "f39",
+    "payload": "{\"v\":1,\"kind\":\"log\",\"device\":\"devB\",\"seq\":3,\"at\":1779970165599,\"ops\":[{\"k\":\"bm:b2\",\"h\":\"0mpo8xxe1.0000.devB\",\"v\":{\"k\":\"u\",\"p\":\"F3\",\"t\":\"Mark b2\",\"u\":\"https://b.example/b2\",\"a\":1,\"pos\":\"Az\"}},{\"k\":\"pinrow:t13\",\"h\":\"0mpo8xxe1.0001.devB\",\"v\":0},{\"k\":\"bm:F2\",\"h\":\"0mpo8xxe1.0002.devB\",\"v\":{\"k\":\"f\",\"p\":\"F3\",\"t\":\"Folder F2\",\"a\":1,\"pos\":\"B\"}}]}"
+   },
+   {
+    "id": "f41",
+    "payload": "{\"v\":1,\"kind\":\"log\",\"device\":\"devA\",\"seq\":3,\"at\":1779910552663,\"ops\":[{\"k\":\"pinrow:t5\",\"h\":\"0mpny7via.000s.devA\",\"v\":1},{\"k\":\"h:https://h.example/b5\",\"h\":\"0mpny7via.000t.devA\",\"v\":{\"t\":\"H\",\"n\":2,\"vt\":[1779822603703,1779352030248]}}]}"
+   },
+   {
+    "id": "f43",
+    "payload": "{\"v\":1,\"kind\":\"log\",\"device\":\"devA\",\"seq\":4,\"at\":1779980488766,\"ops\":[{\"k\":\"pin:g:g3\",\"h\":\"0mpny7via.000u.devA\",\"v\":{\"n\":\"Group g3\",\"i\":null,\"c\":\"blue\",\"pos\":\"4\"}},{\"k\":\"pinrow:t10\",\"h\":\"0mpny7via.000v.devA\",\"v\":0},{\"k\":\"pin:g:g1\",\"h\":\"0mpny7via.000w.devA\",\"v\":{\"n\":\"Group g1\",\"i\":null,\"c\":\"blue\",\"pos\":\"9A\"}}]}"
+   },
+   {
+    "id": "f44",
+    "payload": "{\"v\":1,\"kind\":\"log\",\"device\":\"devB\",\"seq\":4,\"at\":1779922704515,\"ops\":[{\"k\":\"bm:b2\",\"h\":\"0mpo8xxe1.0003.devB\",\"v\":{\"k\":\"u\",\"p\":\"F1\",\"t\":\"Mark b2\",\"u\":\"https://b.example/b2\",\"a\":1,\"pos\":\"9y\"}},{\"k\":\"pin:t:t11\",\"h\":\"0mpo8xxe1.0004.devB\",\"v\":{\"g\":null,\"u\":\"https://x.example/t11\",\"t\":null,\"i\":\"⭐️\",\"ti\":\"Title t11\",\"pos\":\"BY\"}},{\"k\":\"pord:g:g3\",\"h\":\"0mpo8xxe1.0005.devB\",\"v\":{\"a\":\"t5\"}}]}"
+   },
+   {
+    "id": "snapp:P3",
+    "payload": "{\"v\":1,\"kind\":\"snapshot\",\"device\":\"devC\",\"at\":1779999999000,\"vv\":{\"devA\":2,\"devB\":2,\"devC\":2},\"seen\":{\"devA\":1779921801496,\"devB\":1779955623398,\"devC\":1779956009013},\"records\":{\"pin:g:g0\":{\"h\":\"0mpny7via.0009.devA\",\"v\":{\"n\":\"Group g0\",\"i\":null,\"c\":\"blue\",\"pos\":\"zY\"},\"o\":[\"devA\",1]},\"pin:t:t11\":{\"h\":\"0mpny7via.000a.devA\",\"v\":{\"g\":\"g2\",\"u\":\"https://x.example/t11\",\"t\":null,\"i\":\"⭐️\",\"ti\":\"Title t11\",\"pos\":\"YY\"},\"o\":[\"devA\",1]},\"h:https://h.example/b3\":{\"h\":\"0mpny7via.000b.devA\",\"v\":{\"t\":\"H\",\"n\":2,\"vt\":[1779543643713,1779141070128]},\"o\":[\"devA\",1]},\"pinn:t:t11\":{\"h\":\"0mpngbipq.0001.devB\",\"v\":{\"g\":\"g0\"},\"o\":[\"devB\",1]},\"h:https://h.example/b4\":{\"h\":\"0mpngbipq.0003.devB\",\"v\":{\"t\":\"H\",\"n\":2,\"vt\":[1779721439004,1779190251470]},\"o\":[\"devB\",1]},\"pord:g:g4\":{\"h\":\"0mpngbipq.000a.devB\",\"v\":{\"a\":\"t1\"},\"o\":[\"devB\",2]},\"bm:F2\":{\"h\":\"0mpngbipq.000b.devB\",\"v\":{\"k\":\"f\",\"p\":\"F1\",\"t\":\"Folder F2\",\"a\":1,\"pos\":\"Z2\"},\"o\":[\"devB\",2]},\"pin:t:t9\":{\"h\":\"0mpnmn0up.0006.devC\",\"v\":{\"g\":null,\"u\":\"https://x.example/t9\",\"t\":null,\"i\":null,\"ti\":\"Title t9\",\"pos\":\"147\"},\"o\":[\"devC\",1]},\"pin:t:t13\":{\"h\":\"0mpnmn0up.0007.devC\",\"v\":{\"g\":\"g1\",\"u\":\"https://x.example/t13\",\"t\":null,\"i\":null,\"ti\":\"Title t13\",\"pos\":\"9\"},\"o\":[\"devC\",1]},\"pinrow:t0\":{\"h\":\"0mpnmn0up.0008.devC\",\"v\":1,\"o\":[\"devC\",1]},\"bm:F1\":{\"h\":\"0mpnmn0up.0009.devC\",\"v\":{\"k\":\"f\",\"p\":\"F3\",\"t\":\"Folder F1\",\"a\":1,\"pos\":\"27\"},\"o\":[\"devC\",1]},\"pin:t:t0\":{\"h\":\"0mpny7via.000e.devA\",\"v\":{\"g\":\"g1\",\"u\":\"https://x.example/t0\",\"t\":null,\"i\":null,\"ti\":\"Title t0\",\"pos\":\"5\"},\"o\":[\"devA\",2]},\"h:https://h.example/b2\":{\"h\":\"0mpny7via.000f.devA\",\"v\":{\"t\":\"H\",\"n\":2,\"vt\":[1779534012080,1779454259157]},\"o\":[\"devA\",2]},\"pinn:t:t7\":{\"h\":\"0mpny7via.000g.devA\",\"v\":{\"g\":\"g4\"},\"o\":[\"devA\",2]},\"pinrow:t9\":{\"h\":\"0mpnryloi.0000.devC\",\"v\":1,\"o\":[\"devC\",2]},\"pord:g:g2\":{\"h\":\"0mpnryloi.0001.devC\",\"v\":{\"a\":\"t0\"},\"o\":[\"devC\",2]},\"pinn:g:g0\":{\"h\":\"0mpnryloi.0002.devC\",\"v\":{\"n\":\"Nest g0\",\"i\":null,\"c\":\"blue\",\"p\":\"g1\"},\"o\":[\"devC\",2]},\"bm:b2\":{\"h\":\"0mpnryloi.0003.devC\",\"v\":{\"k\":\"u\",\"p\":\"bar\",\"t\":\"Mark b2\",\"u\":\"https://b.example/b2\",\"a\":1,\"pos\":\"Y\"},\"o\":[\"devC\",2]}}}"
+   }
+  ]
+ },
+ "expect": {
+  "order": [
+   "P1",
+   "P2",
+   "P3"
+  ],
+  "spaces": {
+   "P1": {
+    "name": "Home",
+    "dataOwner": "P1",
+    "tiles": [
+     "t6|Title t6|https://x.example/t6|-",
+     "t2|Name t2|https://x.example/t2|⭐️",
+     "t7|Title t7|https://x.example/t7|-"
+    ],
+    "rows": [
+     "g4[Group g4:g1[Nest g1:t11|Title t11|https://x.example/t11|-]]",
+     "g2[Group g2:t8|Title t8|https://x.example/t8|⭐️,t3|Name t3|https://x.example/t3|⭐️,t12|Name t12|https://x.example/t12|⭐️]"
+    ],
+    "bar": "",
+    "other": "F2=Folder F2{b1=Mark b1:https://b.example/b1},F3=Folder F3{F1=Folder F1{b2=Mark b2:https://b.example/b2,b4=Mark b4:https://b.example/b4}}",
+    "history": [
+     [
+      "https://h.example/b1",
+      1779788041205
+     ],
+     [
+      "https://h.example/b2",
+      1779985138894
+     ],
+     [
+      "https://h.example/b3",
+      1779962024928
+     ],
+     [
+      "https://h.example/b4",
+      1779703141213
+     ]
+    ]
+   },
+   "P2": {
+    "name": "Work",
+    "dataOwner": "P2",
+    "tiles": [
+     "t5|Title t5|https://x.example/t5|⭐️",
+     "t10|Title t10|https://x.example/t10|-"
+    ],
+    "rows": [
+     "g2[Group g2:t6|Title t6|https://x.example/t6|-]",
+     "t1|Title t1|https://x.example/t1|⭐️"
+    ],
+    "bar": "",
+    "other": "F3=Folder F3{b3=Mark b3:https://b.example/b3},b1=Mark b1:https://b.example/b1,F2=Folder F2{b4=Mark b4:https://b.example/b4}",
+    "history": [
+     [
+      "https://h.example/b1",
+      1779111746281
+     ],
+     [
+      "https://h.example/b2",
+      1779594841361
+     ],
+     [
+      "https://h.example/b3",
+      1779705826760
+     ],
+     [
+      "https://h.example/b4",
+      1779676992417
+     ],
+     [
+      "https://h.example/b5",
+      1779473773718
+     ]
+    ]
+   },
+   "P3": {
+    "name": "Zed",
+    "dataOwner": "P3",
+    "tiles": [
+     "t11|Title t11|https://x.example/t11|⭐️"
+    ],
+    "rows": [
+     "t9|Title t9|https://x.example/t9|-",
+     "g1[Group g1:t0|Title t0|https://x.example/t0|-,t13|Title t13|https://x.example/t13|-]"
+    ],
+    "bar": "",
+    "other": "F1=Folder F1{b2=Mark b2:https://b.example/b2,b1=Mark b1:https://b.example/b1},F2=Folder F2{}",
+    "history": [
+     [
+      "https://h.example/b2",
+      1779534012080
+     ],
+     [
+      "https://h.example/b3",
+      1779543643713
+     ],
+     [
+      "https://h.example/b4",
+      1779721439004
+     ],
+     [
+      "https://h.example/b5",
+      1779822603703
+     ]
+    ]
+   }
+  }
+ }
+}

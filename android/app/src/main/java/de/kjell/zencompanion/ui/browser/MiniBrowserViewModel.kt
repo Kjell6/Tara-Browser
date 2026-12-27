@@ -21,6 +21,7 @@ import de.kjell.zencompanion.sync.BookmarksReadOnlyException
 import de.kjell.zencompanion.sync.ZEN_BOOKMARKS_READ_ONLY_MESSAGE
 import de.kjell.zencompanion.sync.ZenSpaces
 import de.kjell.zencompanion.ui.BrowserRepository
+import de.kjell.zencompanion.ui.DesktopSyncText
 import de.kjell.zencompanion.ui.components.BookmarkDraft
 import de.kjell.zencompanion.ui.components.PinDestination
 import de.kjell.zencompanion.ui.screens.BrowserPageError
@@ -233,8 +234,6 @@ class MiniBrowserViewModel(
         val requestsDesktopSite: Boolean = false,
         /** 1.0 = 100%. Always inside [MiniBrowserZoom] limits. */
         val pageZoom: Float = MiniBrowserZoom.default,
-        /** Transient "Copied" confirmation on the copy row. */
-        val copyConfirmed: Boolean = false,
         /** In-page find bar. */
         val findVisible: Boolean = false,
         val findQuery: String = "",
@@ -291,7 +290,6 @@ class MiniBrowserViewModel(
     private var pinBannerJob: Job? = null
     private var noticeJob: Job? = null
     private var actionNoticeJob: Job? = null
-    private var copyJob: Job? = null
     private var suggestionJob: Job? = null
     private var hasPendingPinSave = false
     /** Set after a pick or submit so the following text write does not suggest. */
@@ -975,7 +973,7 @@ class MiniBrowserViewModel(
                     folderId = if (kind == SaveKind.NORMAL) null else target.folderId,
                     kind = kind,
                 )
-                if (outcome.fellBackToPinned) showNotice(Notice(R.string.save_fallback_normal_off))
+                if (outcome.fellBackToPinned) showNotice(Notice(DesktopSyncText.savedPinnedInstead(repository.browser())))
                 onPinned(urlToPin)
             } catch (e: CancellationException) {
                 throw e
@@ -1152,16 +1150,6 @@ class MiniBrowserViewModel(
         if (_state.value.pageZoom == zoom) return
         _state.update { it.copy(pageZoom = zoom) }
         onPageZoomChange(zoom)
-    }
-
-    /** Transient confirmation on the copy row; the screen does the clipboard. */
-    fun confirmCopied() {
-        copyJob?.cancel()
-        _state.update { it.copy(copyConfirmed = true) }
-        copyJob = viewModelScope.launch {
-            delay(1_600L)
-            _state.update { it.copy(copyConfirmed = false) }
-        }
     }
 
     // MARK: - Find on page

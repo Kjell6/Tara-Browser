@@ -198,7 +198,7 @@ struct SendToDeviceSheet: View {
                         Image(systemName: "laptopcomputer.and.iphone")
                     }
                 } description: {
-                    Text("send_tab.empty_detail")
+                    Text(DesktopSyncText.noSendTargets)
                 }
             case .error:
                 ContentUnavailableView {
@@ -322,7 +322,7 @@ struct SendToDeviceContent: View {
             case .empty:
                 SendToDeviceStatus(
                     title: "send_tab.empty",
-                    detail: String(localized: "send_tab.empty_detail"),
+                    detail: DesktopSyncText.noSendTargets,
                     scheme: scheme
                 )
             case .error:

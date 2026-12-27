@@ -17,6 +17,10 @@ settings:
   configs:
     Debug:
       ENABLE_TESTABILITY: YES
+packages:
+  ZIPFoundation:
+    url: https://github.com/weichsel/ZIPFoundation.git
+    exactVersion: 0.9.21
 targets:
   ZenCompanion:
     type: application
@@ -131,6 +135,7 @@ targets:
           - "-weak_framework"
           - "BrowserKit"
     dependencies:
+      - package: ZIPFoundation
       - target: ShareExtension
         embed: true
       - target: TaraWidgets
@@ -249,6 +254,9 @@ targets:
         buildPhase: resources
       - path: ../shared/contract/fixtures/bookmarks
         name: ContractFixturesBookmarks
+        buildPhase: resources
+      - path: ../shared/contract/fixtures/ardia
+        name: ContractFixturesArdia
         buildPhase: resources
       - path: ../shared/contract/http
         name: ContractHTTP

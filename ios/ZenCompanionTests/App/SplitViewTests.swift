@@ -486,12 +486,13 @@ final class SplitViewTests: XCTestCase {
         lock.frontPageChanged(to: nil, tabIDs: [one, two])
         XCTAssertFalse(lock.isLocked(page: one))
 
-        // Apart, only the one in front stays open.
+        // Apart, both stay open: one of them is still in front.
         lock.frontPageChanged(to: two, tabIDs: [two])
-        XCTAssertTrue(lock.isLocked(page: one))
+        XCTAssertFalse(lock.isLocked(page: one))
         XCTAssertFalse(lock.isLocked(page: two))
 
         lock.frontPageChanged(to: other, tabIDs: [other])
+        XCTAssertTrue(lock.isLocked(page: one))
         XCTAssertTrue(lock.isLocked(page: two))
     }
 
