@@ -106,6 +106,7 @@ final class BrowserNavigationPolicyTests: XCTestCase {
             ("facebook://profile/1", "Facebook"),
             ("maps://?q=Berlin", "Maps"),
             ("comgooglemaps://?q=Berlin", "Maps"),
+            ("itms-appss://apps.apple.com/app/id1", "App Store"),
         ]
         for (raw, app) in known {
             XCTAssertEqual(
@@ -125,6 +126,24 @@ final class BrowserNavigationPolicyTests: XCTestCase {
         )
         XCTAssertNil(BrowserNavigationPolicy.appName(forScheme: "someapp"))
         XCTAssertNil(BrowserNavigationPolicy.appName(forScheme: nil))
+    }
+
+    /// A button's script or a redirect asks, also for a message app: only a
+    /// tapped link is certain.
+    func testAppLinksThatFollowFromTheReaderAreAskedAbout() {
+        for (raw, app) in [("itms-appss://apps.apple.com/app/id1", "App Store"), ("mailto:test@example.com", nil)] {
+            let url = URL(string: raw)!
+            XCTAssertEqual(
+                BrowserNavigationPolicy.externalSchemeAction(url, tapped: false, fromReader: true, mainFrame: true),
+                .ask(appName: app),
+                raw
+            )
+            XCTAssertEqual(
+                BrowserNavigationPolicy.externalSchemeAction(url, tapped: false, fromReader: true, mainFrame: false),
+                .block,
+                raw
+            )
+        }
     }
 
     /// Without a tap, or from a subframe, nothing is asked and nothing opens.

@@ -719,12 +719,14 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
             decisionHandler(.allow, preferences)
             return
         }
-        // Only a tap in the main frame may leave the app; a page that opens
-        // another app on its own is ignored. A message app goes at once, any
-        // other app is asked about first (see `externalSchemeAction`).
+        // Only the reader may leave the app; a page that opens another app on
+        // its own is ignored. A tapped message link goes at once, any other
+        // app is asked about first (see `externalSchemeAction`).
+        let lastTouchAt = MainActor.assumeIsolated { (webView as? MiniBrowserWebView)?.lastTouchAt ?? 0 }
         switch BrowserNavigationPolicy.externalSchemeAction(
             url,
             tapped: navigationAction.navigationType == .linkActivated,
+            fromReader: navigationInFlight || CACurrentMediaTime() - lastTouchAt < PopupBlocking.touchWindow,
             mainFrame: navigationAction.targetFrame?.isMainFrame ?? true
         ) {
         case .openNow:
