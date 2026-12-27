@@ -25,110 +25,198 @@ struct TabPicture: View {
     }
 }
 
-/// How the cards behind a group's front one lie.
-enum TabGroupLook: String {
-    /// Held like a hand of cards: they turn about the middle of the bottom
-    /// edge, so the foot of the card stays calm and the hand opens at the top.
-    case hand
-    /// The hand, all but closed beside the deck's focus: it unfolds as its
-    /// card comes to the front.
-    case unfold
-    /// Straight behind it, only their top edges showing.
-    case stack
+/// A colour the reader gives a tab group. Without one a group looks as the
+/// rest of the switcher does.
+enum TabGroupColor: String, CaseIterable, Identifiable {
+    case red, orange, green, blue, purple, pink
 
-    static let key = "tabGroupLookComparison"
+    var id: String { rawValue }
 
-    /// Test builds start with the stack and switch between all of them, to
-    /// compare. Every other build has the hand, whatever was chosen before.
-    static var current: TabGroupLook {
-        shown(testLabel: OpenPagesOverview.testLabel, chosen: UserDefaults.standard.string(forKey: key))
-    }
-
-    static func shown(testLabel: String?, chosen: String?) -> TabGroupLook {
-        guard testLabel != nil else { return .hand }
-        return chosen.flatMap(TabGroupLook.init) ?? .stack
-    }
-
-    /// The one a tap on the test label leads to.
-    var next: TabGroupLook {
+    var title: String {
         switch self {
-        case .stack: .hand
-        case .hand: .unfold
-        case .unfold: .stack
+        case .red: String(localized: "group.color.red")
+        case .orange: String(localized: "group.color.orange")
+        case .green: String(localized: "group.color.green")
+        case .blue: String(localized: "group.color.blue")
+        case .purple: String(localized: "group.color.purple")
+        case .pink: String(localized: "group.color.pink")
         }
     }
 
-    func angle(behind: CGFloat, spread: CGFloat) -> Angle {
-        self == .stack ? .zero : .degrees(-3 * Double(behind * spread))
+    /// The ring around the group's cards.
+    func ring(_ scheme: ColorScheme) -> Color { Color(fogHex: scheme == .dark ? swatch.dark : swatch.light) }
+
+    /// The group's icon and name: readable anywhere on the switcher's fog, at
+    /// 4.5 to 1 or better.
+    func ink(_ scheme: ColorScheme) -> Color { Color(fogHex: scheme == .dark ? inks.dark : inks.light) }
+
+    /// The dot in the menu.
+    var dot: UIImage {
+        let color = UIColor { UIColor(self.ring($0.userInterfaceStyle == .dark ? .dark : .light)) }
+        return UIImage(systemName: "circle.fill")!.withTintColor(color, renderingMode: .alwaysOriginal)
     }
 
-    /// Beside the focus a hand closes a little, so it keeps to its own place.
-    func spread(at offset: CGFloat) -> CGFloat { 1 - (self == .unfold ? 0.75 : 0.5) * min(1, abs(offset)) }
+    private var swatch: (light: UInt32, dark: UInt32) {
+        switch self {
+        case .red: (0xD8504A, 0xB8433E)
+        case .orange: (0xE08A3C, 0xB96B26)
+        case .green: (0x4F9D68, 0x3D7F53)
+        case .blue: (0x4688CF, 0x386FAB)
+        case .purple: (0x9168C6, 0x7551A5)
+        case .pink: (0xD05F92, 0xA94A74)
+        }
+    }
 
-    func scale(behind: CGFloat) -> CGFloat { 1 - (self == .stack ? 0.05 : 0.025) * behind }
+    private var inks: (light: UInt32, dark: UInt32) {
+        switch self {
+        case .red: (0x9E000D, 0xFDB6AD)
+        case .orange: (0x7D3400, 0xFDB883)
+        case .green: (0x005C27, 0x72DC8C)
+        case .blue: (0x004D98, 0x94CCFD)
+        case .purple: (0x6800B7, 0xD8B9FE)
+        case .pink: (0x9B005A, 0xFDB1CE)
+        }
+    }
 
-    /// What a card is scaled and turned about. For the stack a point above it,
-    /// so the smaller card comes out over the edge of the one before it.
-    var anchor: UnitPoint { self == .stack ? UnitPoint(x: 0.5, y: -Self.rise / 0.05) : .bottom }
-
-    /// How far each card of the stack shows over the next, as a share of its height.
-    private static let rise: CGFloat = 0.014
-
-    /// The same for the whole stack: its name moves up by it.
-    func rise(of tab: OpenTab) -> CGFloat {
-        guard self == .stack else { return 0 }
-        return Self.rise * CGFloat(max(0, min(TabGroupFan.shown, tab.members.count) - 1))
+    /// The open group's own fog: this one colour, never stronger than the
+    /// app's green, which has the same lightness and saturation.
+    var tint: FogTint {
+        let fog: UInt32 = switch self {
+        case .red: 0xB07D77
+        case .orange: 0xAA8364
+        case .green: 0x6E9879
+        case .blue: 0x6F8FB3
+        case .purple: 0x9383AD
+        case .pink: 0xAC7C8F
+        }
+        return FogTint(
+            fog: Color(fogHex: fog), near: Color(fogHex: fog, white: 0.45), warm: Color(fogHex: fog, white: 0.7),
+            baseLight: Color(fogHex: fog, white: 0.95), baseDark: Color(fogHex: fog, white: -0.87),
+            lightShare: FogTint.nebelwald.lightShare, darkShare: FogTint.nebelwald.darkShare
+        )
     }
 }
 
-/// The cards behind a group's front one. A group of one tab has none.
-struct TabGroupFan: View, Animatable {
+/// How a group's cards are held: like a hand of cards, in exactly the place of
+/// one tab. The front card has its full height at the right edge, those behind
+/// lean out to the left of it, and all are just so much narrower that the last
+/// one ends at the tab's left edge.
+struct TabGroupHand {
     /// How many cards a group shows, the front one included.
     static let shown = 3
     /// Two layers of a hand are as far apart in the dark as this share of a
     /// step from one card of the deck to the next.
     static let depth: CGFloat = 0.5
 
+    /// Radians from one card to the next.
+    private static let turn: CGFloat = 2.25 * .pi / 180
+    /// What each card further back loses of its size.
+    private static let shrink: CGFloat = 0.025
+
+    /// The tab's own place.
+    let size: CGSize
+    let corner: CGFloat
+    /// The width all its cards have.
+    let width: CGFloat
+
+    init(size: CGSize, corner: CGFloat, count: Int) {
+        self.size = size
+        self.corner = corner
+        let last = max(0, min(Self.shown, count) - 1)
+        let angle = Self.turn * CGFloat(last)
+        let scale = Self.scale(behind: last, size: size, corner: corner)
+        // The last card's top left corner touches the tab's left edge.
+        let lean = scale * ((size.height - corner) * sin(angle) + corner * (1 - cos(angle)))
+        let fitted = (size.width - lean) / (0.5 + 0.5 * scale * cos(angle))
+        width = max(size.width * 0.5, min(fitted, size.width / (1 + 0.03 * CGFloat(last))))
+    }
+
+    /// Smaller with every card, and never taller than the tab once it leans.
+    private static func scale(behind: Int, size: CGSize, corner: CGFloat) -> CGFloat {
+        let angle = turn * CGFloat(behind)
+        let height = max(0, size.width - 2 * corner) * sin(angle)
+            + max(0, size.height - 2 * corner) * cos(angle) + 2 * corner
+        return min(1 - shrink * CGFloat(behind), size.height / max(height, 1))
+    }
+
+    func scale(behind: Int) -> CGFloat { Self.scale(behind: behind, size: size, corner: corner) }
+    func angle(behind: Int) -> Angle { .radians(-Double(Self.turn) * Double(behind)) }
+
+    /// How far a card is raised, so its low corner stands on the tab's foot.
+    func lift(behind: Int) -> CGFloat {
+        let angle = Self.turn * CGFloat(behind)
+        return scale(behind: behind) * ((width / 2 - corner) * sin(angle) + corner * (1 - cos(angle)))
+    }
+
+    /// On wide cards the reduction in height needed for rotation can hide
+    /// the entire rear card. Slide it out to show at least 3% per layer.
+    func shift(behind: Int) -> CGFloat {
+        let angle = Self.turn * CGFloat(behind)
+        let lean = (size.height - corner) * sin(angle) + corner * (1 - cos(angle))
+        let visible = scale(behind: behind) * (lean + width / 2 * cos(angle)) - width / 2
+        return min(0, visible - width * 0.03 * CGFloat(behind))
+    }
+
+    /// The middle of the cards' foot, which they turn about.
+    var anchor: UnitPoint { UnitPoint(x: 1 - width / 2 / max(size.width, 1), y: 1) }
+}
+
+/// A card's picture cut to the width it has in a hand, from the page's left
+/// edge. A private page's eyes stay in the middle of what shows.
+struct HandCrop: ViewModifier {
+    let isPrivate: Bool
+    let size: CGSize
+    let width: CGFloat
+
+    func body(content: Content) -> some View {
+        content
+            .frame(width: isPrivate ? width : size.width, height: size.height)
+            .frame(width: width, alignment: .leading)
+    }
+}
+
+/// The cards behind a group's front one. A group of one tab has none.
+struct TabGroupFan: View {
     let tab: OpenTab
     let store: OpenPagesStore
     let splitLayout: SplitCardLayout
+    /// The tab's own place, which the whole hand fills.
+    let size: CGSize
     let corner: CGFloat
     /// The front card's place in the deck, from its focus.
     var offset: CGFloat = 0
-    /// How far the hand is open: 1 in the deck's focus.
-    var spread: CGFloat = 1
 
     @Environment(\.colorScheme) private var scheme
-    /// Only so a test build's switch draws the cards anew.
-    @AppStorage(TabGroupLook.key) private var chosenLook = ""
-
-    var animatableData: AnimatablePair<CGFloat, CGFloat> {
-        get { AnimatablePair(offset, spread) }
-        set { (offset, spread) = (newValue.first, newValue.second) }
-    }
-
-    static func spread(at offset: CGFloat) -> CGFloat { TabGroupLook.current.spread(at: offset) }
 
     var body: some View {
-        let _ = chosenLook
-        let look = TabGroupLook.current
-        let cards = tab.members.dropLast().suffix(Self.shown - 1)
+        let cards = tab.members.dropLast().suffix(TabGroupHand.shown - 1)
         let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
+        let hand = TabGroupHand(size: size, corner: corner, count: tab.members.count)
         ZStack {
             ForEach(Array(cards.enumerated()), id: \.element.id) { index, member in
-                let behind = CGFloat(cards.count - index)
+                let behind = cards.count - index
                 TabPicture(tab: member, store: store, splitLayout: splitLayout, corner: corner, loadsPictures: false)
-                    .overlay {
-                        Color.black.modifier(DeckCardDim(offset: offset - behind * Self.depth, isDark: scheme == .dark))
-                    }
+                    .modifier(HandCrop(
+                        isPrivate: !member.isSplit && member.primary.model.isPrivate, size: size, width: hand.width
+                    ))
                     .clipShape(shape)
+                    .overlay { TabGroupRing(color: tab.group?.color, shape: shape) }
+                    .overlay {
+                        Color.black
+                            .modifier(DeckCardDim(
+                                offset: offset - CGFloat(behind) * TabGroupHand.depth, isDark: scheme == .dark
+                            ))
+                            .clipShape(shape)
+                    }
                     .overlay {
                         if scheme == .dark { shape.strokeBorder(Color.white.opacity(0.14), lineWidth: 0.75) }
                     }
                     .compositingGroup()
                     .shadow(color: .black.opacity(0.26), radius: 14, x: -3, y: 0)
-                    .scaleEffect(look.scale(behind: behind), anchor: look.anchor)
-                    .rotationEffect(look.angle(behind: behind, spread: spread), anchor: .bottom)
+                    .frame(width: size.width, height: size.height, alignment: .trailing)
+                    .scaleEffect(hand.scale(behind: behind), anchor: hand.anchor)
+                    .rotationEffect(hand.angle(behind: behind), anchor: hand.anchor)
+                    .offset(x: hand.shift(behind: behind), y: -hand.lift(behind: behind))
             }
         }
         .allowsHitTesting(false)
@@ -136,11 +224,63 @@ struct TabGroupFan: View, Animatable {
     }
 }
 
+/// A coloured group's ring on one of its cards.
+struct TabGroupRing: View {
+    let color: TabGroupColor?
+    private let width: CGFloat = 3
+    let shape: RoundedRectangle
+
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        if let color {
+            shape.inset(by: -width / 2)
+                .stroke(color.ring(scheme), lineWidth: width)
+                .allowsHitTesting(false)
+        }
+    }
+}
+
+/// A grid cell's group: the whole hand in the place of one card.
+struct GridGroupPicture: View {
+    let tab: OpenTab
+    let store: OpenPagesStore
+    let splitLayout: SplitCardLayout
+    /// The page itself stands in for the front card.
+    let hidesFront: Bool
+
+    var body: some View {
+        GeometryReader { geometry in
+            let size = geometry.size
+            let corner = OpenPagesOverview.gridCorner
+            let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
+            let hand = TabGroupHand(size: size, corner: corner, count: tab.members.count)
+            let face = tab.face
+            TabPicture(tab: face, store: store, splitLayout: splitLayout, corner: corner)
+                .modifier(HandCrop(
+                    isPrivate: !face.isSplit && face.primary.model.isPrivate, size: size,
+                    width: hidesFront ? size.width : hand.width
+                ))
+                .animation(.easeOut(duration: 0.2), value: hidesFront)
+                .clipShape(shape)
+                .overlay { TabGroupRing(color: tab.group?.color, shape: shape) }
+                .overlay { shape.strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5) }
+                .opacity(hidesFront ? 0 : 1)
+                .frame(width: size.width, height: size.height, alignment: .trailing)
+                .background {
+                    TabGroupFan(
+                        tab: tab, store: store, splitLayout: splitLayout, size: size, corner: corner
+                    )
+                }
+        }
+    }
+}
+
 extension OpenTab {
     /// The pages whose pictures this card shows. A big group shows only its
     /// front ones.
     var shownPages: [OpenPage] {
-        group == nil ? pages : members.suffix(TabGroupFan.shown).flatMap(\.pages)
+        group == nil ? pages : members.suffix(TabGroupHand.shown).flatMap(\.pages)
     }
 }
 
@@ -159,9 +299,7 @@ struct TabGroupFlight {
 
     /// How many cards lie on this one in the group's hand. Those further back
     /// than it shows lie under its last one.
-    func behind(_ index: Int) -> CGFloat {
-        CGFloat(min(TabGroupFan.shown - 1, inner.count - 1 - index))
-    }
+    func behind(_ index: Int) -> Int { min(TabGroupHand.shown - 1, inner.count - 1 - index) }
 
     static let opening = Animation.spring(duration: 0.42, bounce: 0.08)
     static let closing = Animation.spring(duration: 0.36, bounce: 0)
@@ -169,14 +307,11 @@ struct TabGroupFlight {
 
 /// One of a group's tabs between its hand and its place in the group's deck.
 struct TabGroupFlightPlacement: ViewModifier, Animatable {
-    /// The group's card in the deck outside.
-    let hand: CGRect
-    let behind: CGFloat
-    /// How far the hand is open there.
-    let spread: CGFloat
+    /// The group's card in the deck outside, and how its cards lie in it.
+    let place: CGRect
+    let hand: TabGroupHand
+    let behind: Int
     let rest: CGRect
-    /// A card's own size, before the deck scales it.
-    let cardSize: CGSize
     /// 0 in the hand, 1 in the group's deck.
     var progress: CGFloat
 
@@ -188,22 +323,23 @@ struct TabGroupFlightPlacement: ViewModifier, Animatable {
     func body(content: Content) -> some View {
         let p = progress
         func between(_ from: CGFloat, _ to: CGFloat) -> CGFloat { from + (to - from) * p }
-        let look = TabGroupLook.current
-        let turn = look.angle(behind: behind, spread: spread)
         return content
-            .scaleEffect(between(look.scale(behind: behind), 1), anchor: look.anchor)
-            .rotationEffect(turn * Double(1 - p), anchor: .bottom)
-            .scaleEffect(between(hand.width, rest.width) / max(cardSize.width, 1))
-            .position(x: between(hand.midX, rest.midX), y: between(hand.midY, rest.midY))
+            .scaleEffect(between(hand.scale(behind: behind), 1), anchor: hand.anchor)
+            .rotationEffect(hand.angle(behind: behind) * Double(1 - p), anchor: hand.anchor)
+            .offset(x: between(hand.shift(behind: behind), 0), y: between(-hand.lift(behind: behind), 0))
+            .scaleEffect(between(place.width, rest.width) / max(hand.size.width, 1))
+            .position(x: between(place.midX, rest.midX), y: between(place.midY, rest.midY))
     }
 }
 
 /// The way back out of a group, and its name, which opens the group's menu.
 struct TabGroupBar: View {
     let name: String
+    let color: TabGroupColor?
     var onBack: () -> Void
     var onAddTabs: () -> Void
     var onRename: () -> Void
+    var onColor: (TabGroupColor?) -> Void
     var onUngroup: () -> Void
     var onClose: () -> Void
 
@@ -219,6 +355,23 @@ struct TabGroupBar: View {
                 Button(action: onRename) { Label("group.rename_short", systemImage: "pencil") }
             }
             .controlGroupStyle(.menu)
+            Menu {
+                Picker("group.color", selection: Binding(get: { color }, set: onColor)) {
+                    Label("group.color.none", systemImage: "circle.slash").tag(TabGroupColor?.none)
+                    ForEach(TabGroupColor.allCases) { color in
+                        Label {
+                            Text(verbatim: color.title)
+                        } icon: {
+                            Image(uiImage: color.dot)
+                        }
+                        .tag(Optional(color))
+                    }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+            } label: {
+                Label("group.color", systemImage: "paintpalette")
+            }
             Button(action: onUngroup) { Label("group.ungroup", systemImage: "rectangle.stack.badge.minus") }
             Section {
                 Button(role: .destructive, action: onClose) { Label("group.close", systemImage: "xmark") }

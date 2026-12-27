@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import de.kjell.zencompanion.data.BrowserHistory
+import de.kjell.zencompanion.data.ClosedPage
 import de.kjell.zencompanion.data.ClosedPages
 import de.kjell.zencompanion.data.ClosedAddress
 import de.kjell.zencompanion.data.BrowserSettings
@@ -552,9 +553,15 @@ class BrowserPages(
         return session
     }
 
+    fun restoreTab(tab: ClosedPage): OpenPage? {
+        val id = store.restoreTab(tab)
+        activate(id)
+        return store.page(id)
+    }
+
     /** Brings a group back from the archive, the tab used last on screen. The others load once looked at. */
-    fun openGroup(name: String, addresses: List<ClosedAddress>): OpenPage? {
-        val last = store.addGroup(name, addresses) ?: return null
+    fun openGroup(name: String, addresses: List<ClosedAddress>, color: String? = null): OpenPage? {
+        val last = store.addGroup(name, addresses, color) ?: return null
         activate(last)
         return store.page(last)
     }
@@ -1191,7 +1198,8 @@ class BrowserPages(
      * is only there to be turned off again.
      */
     fun offersKeepOpen(tab: OpenTab): Boolean =
-        tab.primary.url.isNotEmpty() && (tab.staysOpen || lifetime() != KeptPageLifetime.NEVER)
+        tab.primary.url.isNotEmpty() && (tab.staysOpen || (lifetime() != KeptPageLifetime.NEVER &&
+            (tab.primary.groupId == null || BrowserSettings.getArchiveTabsInGroups(context))))
 
     fun closeAll() {
         if (store.tabs().any { it.staysOpen }) {
@@ -1383,7 +1391,7 @@ class BrowserPages(
     }
 
     fun closeExpired() {
-        store.closeExpired(BrowserSettings.getKeptPageLifetime(context))
+        store.closeExpired(lifetime(), BrowserSettings.getArchiveTabsInGroups(context))
     }
 
     fun lifetime(): KeptPageLifetime = BrowserSettings.getKeptPageLifetime(context)

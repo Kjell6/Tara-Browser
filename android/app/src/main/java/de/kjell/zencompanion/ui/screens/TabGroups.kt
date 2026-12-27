@@ -61,6 +61,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -75,6 +76,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
@@ -85,7 +87,8 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
-import de.kjell.zencompanion.BuildConfig
+import kotlin.math.cos
+import kotlin.math.sin
 import de.kjell.zencompanion.R
 import de.kjell.zencompanion.data.OpenPage
 import de.kjell.zencompanion.data.OpenTab
@@ -103,74 +106,57 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/**
- * How the cards behind a group's front one lie: as a hand, as one that
- * is all but closed beside the deck's focus and unfolds as its card comes to
- * the front, or straight behind it with only their top edges showing. A test
- * build starts with the stack and switches between them, to compare; every
- * other build has the hand. Port of iOS `TabGroupLook`.
- */
-internal enum class TabGroupLook(val label: String) {
-    Hand("Hand"),
-    Unfold("Unfold"),
-    Stack("Stack"),
+internal enum class GroupColor(
+    val title: Int, val light: Color, val dark: Color, val lightInk: Color, val darkInk: Color, val fog: Color,
+) {
+    Red(R.string.group_red, Color(0xFFD8504A), Color(0xFFB8433E), Color(0xFF9E000D), Color(0xFFFDB6AD), Color(0xFFB07D77)),
+    Orange(R.string.group_orange, Color(0xFFE08A3C), Color(0xFFB96B26), Color(0xFF7D3400), Color(0xFFFDB883), Color(0xFFAA8364)),
+    Green(R.string.group_green, Color(0xFF4F9D68), Color(0xFF3D7F53), Color(0xFF005C27), Color(0xFF72DC8C), Color(0xFF6E9879)),
+    Blue(R.string.group_blue, Color(0xFF4688CF), Color(0xFF386FAB), Color(0xFF004D98), Color(0xFF94CCFD), Color(0xFF6F8FB3)),
+    Purple(R.string.group_purple, Color(0xFF9168C6), Color(0xFF7551A5), Color(0xFF6800B7), Color(0xFFD8B9FE), Color(0xFF9383AD)),
+    Pink(R.string.group_pink, Color(0xFFD05F92), Color(0xFFA94A74), Color(0xFF9B005A), Color(0xFFFDB1CE), Color(0xFFAC7C8F)),
     ;
 
-    /** The one a tap on the test label leads to. */
-    val next: TabGroupLook
-        get() = when (this) {
-            Stack -> Hand
-            Hand -> Unfold
-            Unfold -> Stack
-        }
-
-    companion object {
-        private val chosen = mutableStateOf(Stack)
-        var current: TabGroupLook
-            get() = shown(BuildConfig.TEST_LABEL, chosen.value)
-            set(value) { chosen.value = value }
-
-        val isStack: Boolean get() = current == Stack
-
-        fun shown(testLabel: String, chosen: TabGroupLook): TabGroupLook = if (testLabel.isEmpty()) Hand else chosen
-    }
+    fun ring(isDark: Boolean) = if (isDark) dark else light
+    fun ink(isDark: Boolean) = if (isDark) darkInk else lightInk
 }
 
-/**
- * How a group's cards are held, like a hand of cards: they turn about the
- * middle of the bottom edge, so the foot of the card stays calm and the hand
- * opens at the top. Port of iOS `TabGroupFan`.
- */
+internal val OpenTabGroup.palette: GroupColor?
+    get() = GroupColor.entries.firstOrNull { it.name.lowercase() == color }
+
+/** Same bottom pivot and rounded bounds as on iOS. Only the exposed width changes. */
 internal object TabGroupHand {
-    /** How many cards a group shows, the front one included. */
     const val Shown = 3
-    /** Degrees from one card to the next. */
-    private const val Turn = -3f
-    /** What each card further back loses of its size. */
-    private const val Shrink = 0.025f
-    private const val StackShrink = 0.05f
-    /** How far each card of the stack shows over the next, as a share of its height. */
-    private const val StackRise = 0.014f
-    /** Two layers of a hand are as far apart in the dark as this share of a step in the deck. */
     const val Depth = 0.5f
+    fun angle(behind: Int) = -2.25f * behind
+    private fun radians(behind: Int) = -angle(behind) * (Math.PI / 180).toFloat()
 
-    /** Beside the focus a hand closes a little, so it keeps to its own place. */
-    fun spread(offset: Float, look: TabGroupLook = TabGroupLook.current): Float =
-        1f - (if (look == TabGroupLook.Unfold) 0.75f else 0.5f) * min(1f, abs(offset))
-    fun angle(behind: Int, spread: Float): Float = if (TabGroupLook.isStack) 0f else Turn * behind * spread
-    fun scale(behind: Int): Float = 1f - (if (TabGroupLook.isStack) StackShrink else Shrink) * behind
+    fun scale(behind: Int, w: Float, h: Float, corner: Float): Float {
+        val a = radians(behind)
+        val height = max(0f, w - 2 * corner) * sin(a) + max(0f, h - 2 * corner) * cos(a) + 2 * corner
+        return min(1f - 0.025f * behind, h / max(1f, height))
+    }
 
-    /**
-     * What a card is scaled and turned about, [foot] being where the card
-     * ends as a share of its box. For the stack a point above it, so the
-     * smaller card comes out over the edge of the one before it.
-     */
-    fun origin(foot: Float = 1f): TransformOrigin =
-        TransformOrigin(0.5f, if (TabGroupLook.isStack) -foot * StackRise / StackShrink else foot)
+    fun width(count: Int, w: Float, h: Float, corner: Float): Float {
+        val last = (count - 1).coerceIn(0, Shown - 1)
+        val a = radians(last)
+        val scale = scale(last, w, h, corner)
+        val lean = scale * ((h - corner) * sin(a) + corner * (1 - cos(a)))
+        return ((w - lean) / (0.5f + 0.5f * scale * cos(a))).coerceIn(w * 0.5f, w / (1 + 0.03f * last))
+    }
 
-    /** How far a group's cards show over the top of its front one, as a share of its height. */
-    fun rise(tab: OpenTab): Float =
-        if (TabGroupLook.isStack) StackRise * (min(Shown, tab.members.size) - 1).coerceAtLeast(0) else 0f
+    // A wide, short card loses more height when rotated. Keep its edge visible.
+    fun shift(behind: Int, width: Float, height: Float, corner: Float, scale: Float): Float {
+        val a = radians(behind)
+        val lean = (height - corner) * sin(a) + corner * (1 - cos(a))
+        val visible = scale * (lean + width / 2 * cos(a)) - width / 2
+        return min(0f, visible - width * 0.03f * behind)
+    }
+
+    fun lift(behind: Int, width: Float, corner: Float): Float {
+        val a = radians(behind)
+        return (width / 2 - corner) * sin(a) + corner * (1 - cos(a))
+    }
 
     /** How many cards lie on this one. Those further back than a hand shows lie under its last one. */
     fun behind(index: Int, count: Int): Int = min(Shown - 1, count - 1 - index)
@@ -179,6 +165,36 @@ internal object TabGroupHand {
 /** The pages whose pictures a card shows. A big group shows only its front ones. */
 internal val OpenTab.shownPages: List<OpenPage>
     get() = if (group == null) pages else members.takeLast(TabGroupHand.Shown).flatMap { it.pages }
+
+internal fun Modifier.handWidth(tab: OpenTab, corner: Float, foot: () -> Float = { 1f }): Modifier =
+    if (tab.group == null) this else layout { measurable, constraints ->
+        val w = constraints.maxWidth
+        val h = constraints.maxHeight
+        val width = TabGroupHand.width(tab.members.size, w.toFloat(), h * foot(), corner.dp.toPx()).roundToInt()
+        val card = measurable.measure(Constraints.fixed(width, h))
+        layout(w, h) { card.place(w - width, 0) }
+    }
+
+/** Draw outside the clipped preview. The pinch outline can be shorter than its box. */
+internal fun Modifier.groupRing(
+    color: Color?,
+    outline: () -> Shape,
+    opacity: () -> Float = { 1f },
+): Modifier = if (color == null) this else drawWithContent {
+    drawContent()
+    val edge = outline().createOutline(size, layoutDirection, this) as? Outline.Rounded ?: return@drawWithContent
+    val rect = edge.roundRect
+    val width = 3.dp.toPx()
+    val half = width / 2
+    drawRoundRect(
+        color = color,
+        topLeft = Offset(rect.left - half, rect.top - half),
+        size = Size(rect.width + width, rect.height + width),
+        cornerRadius = CornerRadius(rect.topLeftCornerRadius.x + half),
+        alpha = opacity().coerceIn(0f, 1f),
+        style = Stroke(width),
+    )
+}
 
 /** The cards behind a group's front one. A group of one tab has none. */
 @Composable
@@ -193,8 +209,7 @@ internal fun TabGroupFan(
     foot: () -> Float = { 1f },
     /** The front card's place in the deck, from its focus. Read in the draw phase, like the rest. */
     offset: () -> Float = { 0f },
-    spread: () -> Float = { 1f },
-    contentScale: ContentScale = ContentScale.FillWidth,
+    contentScale: ContentScale = ContentScale.Crop,
 ) {
     val cards = tab.members.dropLast(1).takeLast(TabGroupHand.Shown - 1)
     val dark = LocalZenColors.current.isDark
@@ -205,17 +220,24 @@ internal fun TabGroupFan(
             Box(
                 Modifier
                     .fillMaxSize()
+                    .handWidth(tab, corner, foot)
                     .graphicsLayer {
-                        transformOrigin = TabGroupHand.origin(foot())
-                        rotationZ = TabGroupHand.angle(behind, spread())
-                        scaleX = TabGroupHand.scale(behind)
-                        scaleY = TabGroupHand.scale(behind)
+                        val radius = corner.dp.toPx()
+                        transformOrigin = TransformOrigin(0.5f, foot())
+                        rotationZ = TabGroupHand.angle(behind)
+                        val scale = TabGroupHand.scale(behind, size.width, size.height * foot(), radius)
+                        scaleX = scale
+                        scaleY = scale
+                        translationX = TabGroupHand.shift(behind, size.width, size.height * foot(), radius, scale)
+                        translationY = -scale * TabGroupHand.lift(behind, size.width, radius)
                         shape = outline()
-                        clip = true
+                        clip = false
                         shadowElevation = 7.dp.toPx()
                         ambientShadowColor = Color.Black.copy(alpha = 0.3f)
                         spotShadowColor = Color.Black.copy(alpha = 0.3f)
                     }
+                    .groupRing(tab.group?.palette?.ring(dark), outline)
+                    .graphicsLayer { shape = outline(); clip = true }
                     .background(surface)
                     .drawWithContent {
                         drawContent()
@@ -294,6 +316,9 @@ internal class TabGroupActions(
     /** The desktop browser a group can be saved to; null offers no such row. */
     val savesTo: String? = null,
     val onSave: (OpenTab) -> Unit = {},
+    val onColor: (String, String?) -> Unit = { _, _ -> },
+    /** The open group's fog, clear outside of one. Read in the draw phase. */
+    val fog: () -> Color = { Color.Transparent },
 ) {
     companion object {
         val None = TabGroupActions(emptyList(), {}, { _, _ -> }, {}, {}, {}, {})
@@ -320,6 +345,9 @@ internal fun TabGroupFlightCards(
     val height = with(density) { size.height.toDp() }
     val hand = outerDeck.frame(flight.place, flight.outerFocus)
     val handOffset = flight.place - flight.outerFocus
+    val corner = rememberDeckCardCornerPx()
+    val handWidth = TabGroupHand.width(flight.inner.size, size.width, size.height, corner)
+    val color = flight.outer.firstOrNull { it.id == flight.groupId }?.group?.palette?.ring(LocalZenColors.current.isDark)
     Box(modifier.fillMaxSize().clearAndSetSemantics { }) {
         flight.outer.forEachIndexed { index, tab ->
             if (tab.id == flight.groupId || !showsInDeck(index - flight.outerFocus)) return@forEachIndexed
@@ -374,14 +402,25 @@ internal fun TabGroupFlightCards(
                             scaleY = scale
                             translationX = r.center.x - size.width / 2f
                             translationY = r.center.y - size.height / 2f
+                        },
+                    flightPicture = Modifier
+                        .layout { measurable, constraints ->
+                            val widthPx = between(handWidth, size.width).roundToInt().coerceIn(1, constraints.maxWidth)
+                            val card = measurable.measure(Constraints.fixed(widthPx, constraints.maxHeight))
+                            layout(constraints.maxWidth, constraints.maxHeight) {
+                                card.place(constraints.maxWidth - widthPx, 0)
+                            }
                         }
                         .graphicsLayer {
-                            transformOrigin = TabGroupHand.origin()
-                            rotationZ = TabGroupHand.angle(behind, TabGroupHand.spread(handOffset)) * (1f - progress())
-                            val scale = between(TabGroupHand.scale(behind), 1f)
+                            transformOrigin = TransformOrigin(0.5f, 1f)
+                            rotationZ = TabGroupHand.angle(behind) * (1f - progress())
+                            val scale = between(TabGroupHand.scale(behind, handWidth, size.height, corner), 1f)
                             scaleX = scale
                             scaleY = scale
-                        },
+                            translationX = TabGroupHand.shift(behind, handWidth, size.height, corner, scale) * (1f - progress())
+                            translationY = -scale * TabGroupHand.lift(behind, handWidth, corner) * (1f - progress())
+                        }
+                        .groupRing(color, { RoundedCornerShape(corner) }) { 1f - progress() },
                 )
             }
         }
@@ -404,7 +443,6 @@ internal fun TabGroupFlightCards(
                     tab = card,
                     isFrontCard = flight.outer.last().id == card.id,
                     cardWidth = width,
-                    rise = height * TabGroupHand.rise(card),
                     offset = { handOffset },
                     reveal = { (1f - 2f * progress()).coerceIn(0f, 1f) },
                 )
@@ -706,4 +744,37 @@ internal fun RenameGroupDialog(group: OpenTabGroup, onRename: (String) -> Unit, 
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) } },
     )
+}
+
+@Composable
+internal fun GroupColorPicker(selected: GroupColor?, onSelect: (GroupColor?) -> Unit) {
+    val zen = LocalZenColors.current
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp)) {
+        (listOf(null) + GroupColor.entries).forEach { option ->
+            val title = stringResource(option?.title ?: R.string.group_no_color)
+            val chosen = option == selected
+            Box(
+                Modifier.weight(1f).height(44.dp)
+                    .clickable(role = Role.RadioButton) { onSelect(option) }
+                    .semantics {
+                        contentDescription = title
+                        this.selected = chosen
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                androidx.compose.foundation.Canvas(Modifier.size(28.dp)) {
+                    val radius = size.minDimension / 2
+                    if (chosen) drawCircle(zen.ink, radius - 1.dp.toPx(), style = Stroke(2.dp.toPx()))
+                    val dot = radius - 5.dp.toPx()
+                    if (option == null) {
+                        drawCircle(zen.ink, dot, style = Stroke(1.dp.toPx()))
+                        val delta = Offset(dot, -dot) * 0.7f
+                        drawLine(zen.ink, center - delta, center + delta, strokeWidth = 1.dp.toPx())
+                    } else {
+                        drawCircle(option.ring(zen.isDark), dot)
+                    }
+                }
+            }
+        }
+    }
 }

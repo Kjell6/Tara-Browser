@@ -37,6 +37,8 @@ enum PreferenceKeys {
     static let launchDestination = "launch_destination"
     static let httpsOnly = "https_only"
     static let keptPageLifetime = "kept_page_lifetime"
+    /// Whether individual inactive tabs in groups expire. Off unless turned on.
+    static let archiveTabsInGroups = "archive_tabs_in_groups"
     static let forceDark = "force_dark"
     static let forceDarkSchedule = "force_dark_schedule"
     static let essentialsColumns = "essentials_columns"

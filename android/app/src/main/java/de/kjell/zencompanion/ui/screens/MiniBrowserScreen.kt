@@ -1521,13 +1521,8 @@ fun MiniBrowserScreen(
             }
             // Inside a group its name and the way back stand there.
             if (BuildConfig.TEST_LABEL.isNotEmpty() && deckSettled && overviewGroupId == null) {
-                // For now a tap changes how a group's cards lie, to compare them.
                 TestLabelPill(
-                    label = "${BuildConfig.TEST_LABEL} · ${TabGroupLook.current.label}",
-                    onClick = {
-                        Haptics.perform(context, Haptics.Kind.SELECTION)
-                        TabGroupLook.current = TabGroupLook.current.next
-                    },
+                    label = BuildConfig.TEST_LABEL,
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .statusBarsPadding()
@@ -1724,18 +1719,19 @@ fun MiniBrowserScreen(
                 openPageAddress(url)
             },
             onOpenClosed = { closed ->
-                // A closed page comes back as a page of its own, never a
-                // private one, and leaves the list.
-                ClosedPages.remove(closed.id)
-                // Opened from inside a group it belongs there, as from its plus.
-                val group = if (showOverview) overviewGroupId else pages.active?.id?.let(pages.store::page)?.groupId
-                val reopened = pages.store.page(pages.open(closed.url, title = closed.title, groupId = group).id)
+                val reopened = if (closed.originGroupId != null) {
+                    pages.restoreTab(closed)
+                } else {
+                    val group = if (showOverview) overviewGroupId else pages.active?.id?.let(pages.store::page)?.groupId
+                    pages.store.page(pages.open(closed.url, title = closed.title, groupId = group).id)
+                }
+                if (reopened != null) ClosedPages.remove(closed.id)
                 historyVisible = false
                 if (showOverview && reopened != null) closeOverview(reopened)
             },
             onOpenClosedGroup = { entry ->
                 val addresses = entry.pages.asReversed().map { it.address }
-                val reopened = pages.openGroup(entry.group?.name.orEmpty(), addresses)
+                val reopened = pages.openGroup(entry.group?.name.orEmpty(), addresses, entry.group?.color)
                 if (reopened != null) ClosedPages.remove(entry)
                 historyVisible = false
                 if (showOverview && reopened != null) closeOverview(reopened)
