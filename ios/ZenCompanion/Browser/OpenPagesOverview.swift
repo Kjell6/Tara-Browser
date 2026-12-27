@@ -1989,6 +1989,8 @@ struct OpenPagesOverview: View {
 
     /// The card goes into the group's, and the deck closes its gap.
     private func add(_ tab: OpenTab, to card: OpenTab) {
+        // The group can have gone while the menu was open: the tab stays.
+        guard pages.tabGroup(card.id) != nil else { return }
         AppServices.haptics.selectionChanged()
         leaveDeck(tab) { pages.add(tab, toGroup: card.id) }
     }

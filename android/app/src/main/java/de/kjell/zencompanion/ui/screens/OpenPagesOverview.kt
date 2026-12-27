@@ -1308,7 +1308,8 @@ private fun OpenPagesDeck(
             fun move() {
                 change()
                 // The group can have gone while the card faded: the tab stays.
-                if (pages.store.page(tab.face.id)?.groupId == from && closed.remove(tab.id)) {
+                val page = pages.store.page(tab.face.id) ?: return
+                if (page.groupId == from && closed.remove(tab.id)) {
                     focus.snap(index.toFloat())
                 }
             }

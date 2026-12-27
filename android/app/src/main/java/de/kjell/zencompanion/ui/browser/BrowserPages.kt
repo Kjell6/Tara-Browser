@@ -1469,16 +1469,17 @@ class BrowserPages(
      * left by a link from another app is not pictured on the way out.
      */
     fun captureLoaded(session: PageSession) {
-        session.pageView?.onceDrawn {
-            if (store.isOnScreen(session.id)) capture(session)
-        }
         session.laterShots?.cancel()
-        session.laterShots = CoroutineScope(Dispatchers.Main.immediate).launch {
+        val shots = CoroutineScope(Dispatchers.Main.immediate).launch {
             for (wait in LATER_SHOTS_MS) {
                 delay(wait)
                 if (!store.isOnScreen(session.id)) return@launch
                 capture(session)
             }
+        }
+        session.laterShots = shots
+        session.pageView?.onceDrawn {
+            if (shots.isActive && store.isOnScreen(session.id)) capture(session)
         }
     }
 
