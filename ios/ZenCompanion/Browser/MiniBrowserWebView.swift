@@ -580,29 +580,6 @@ final class MiniBrowserWebView: WKWebView {
         syncRefreshControl()
     }
 
-    /// The page moved on to another field, but iOS still offers what belongs in
-    /// the last one. Giving the keyboard away and taking it back at once is what
-    /// makes it look again; reloading the input views does not. A field of our
-    /// own holds it in between: with nobody holding it, it would slide away.
-    func refreshKeyboardSuggestions() {
-        // VoiceOver would announce the field a second time.
-        guard !UIAccessibility.isVoiceOverRunning,
-              let content = scrollView.subviews.first(where: { $0.isFirstResponder }),
-              // Half a Japanese word would be lost.
-              (content as? UITextInput)?.markedTextRange == nil else { return }
-        let holder = UITextField(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
-        holder.alpha = 0.01
-        holder.isAccessibilityElement = false
-        holder.keyboardType = (content as? UITextInputTraits)?.keyboardType ?? .default
-        holder.autocorrectionType = .no
-        holder.inputAccessoryView = content.inputAccessoryView
-        addSubview(holder)
-        UIView.performWithoutAnimation {
-            if holder.becomeFirstResponder() { content.becomeFirstResponder() }
-        }
-        holder.removeFromSuperview()
-    }
-
     /// WKContentView (not WKWebView) owns the keyboard accessory. It is given
     /// our own bar, with arrows to move between the page's fields and a
     /// checkmark to finish, so a page field can always be closed.

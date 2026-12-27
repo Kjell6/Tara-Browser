@@ -10,7 +10,6 @@ import WebKit
 /// never comes near the app: iOS shows it above the keyboard, and only a tap
 /// puts it into the field.
 enum FormFieldHints {
-    static let handlerName = "zenFormFieldMoved"
     static let world = WKContentWorld.world(name: "zenFormFieldHints")
 
     static func addScript(to controller: WKUserContentController) {
@@ -32,11 +31,9 @@ enum FormFieldHints {
     /// Forms with a password, and fields that look like a login, are left to
     /// the password suggestions.
     ///
-    /// iOS keeps the first field's suggestion when the focus moves on inside a
-    /// page (seen in a bare web view, iOS 27), and a tap would put the wrong
-    /// text into the field. The app is told, takes the keyboard back for the
-    /// new field (`refreshKeyboardSuggestions`), and the page hears nothing of
-    /// it: a field that seems left would show its "required" message.
+    /// iOS sometimes keeps the first field's suggestion when the focus moves on
+    /// inside a page (seen in a bare web view too, iOS 27). Taking the keyboard
+    /// away and back makes it look again, but can close the keyboard for good.
     static let script = #"""
     (function () {
       // Matched against words split at case, dashes and underscores.
@@ -89,16 +86,22 @@ enum FormFieldHints {
                 field.getAttribute('aria-label'), field.placeholder].map(words).join(' ');
       }
 
+      // Inside a web component, the form and a password beside the field are out
+      // of sight, so there is no telling a login from a contact form.
+      function inComponent(field) {
+        return field.getRootNode() !== document;
+      }
+
       // The fields of the same form, or all that are in no form.
       function together(field) {
         if (field.form) return Array.prototype.slice.call(field.form.elements, 0, 200);
-        return Array.prototype.filter.call(field.getRootNode().querySelectorAll('input'), function (other) {
+        return Array.prototype.filter.call(document.querySelectorAll('input'), function (other) {
           return !other.form;
         }).slice(0, 200);
       }
 
       function label(target) {
-        if (!target || !target.matches || !target.matches('input')) return;
+        if (!target || !target.matches || !target.matches('input') || inComponent(target)) return;
         var form = target.form, fields = together(target);
         if (fields.some(function (field) { return field.type === 'password'; })) return;
         if (form && LOGIN.test(['action', 'name', 'id'].map(function (key) {
@@ -135,83 +138,13 @@ enum FormFieldHints {
       function touched(event) {
         var target = event.composedPath()[0];
         if (!target || !target.closest) return;
-        watch(target.getRootNode());
         // A tap on a field's label focuses the field.
         var owner = target.closest('label');
         label(owner && owner.control ? owner.control : target);
       }
 
-      var CONTACT = /^(name|(given|additional|family)-name|email|tel(-[a-z-]+)?|street-address|address-(line|level)\d|postal-code|country(-name)?|organization|bday(-[a-z]+)?)$/;
-      function isContact(field) {
-        return field.type !== 'password' && CONTACT.test(kindOf(field));
-      }
-      function isField(node) {
-        return !!node && !!node.matches && node.matches('input, textarea');
-      }
-      function isFocused(field) {
-        return field.getRootNode().activeElement === field;
-      }
-
-      var refreshed = null, over = 0, soon = 0;
-      function finish() {
-        clearTimeout(over);
-        refreshed = null;
-      }
-      ['blur', 'focus', 'focusin', 'focusout'].forEach(function (type) {
-        window.addEventListener(type, function (event) {
-          // The page's own focus has not moved: only the app's has.
-          if (refreshed && isFocused(refreshed)
-              && (event.composedPath()[0] === refreshed || event.target === window)) {
-            event.stopImmediatePropagation();
-            if (type === 'focusin') finish();
-          }
-        }, true);
-      });
-
-      var last = null;
-      function moved(event) {
-        var field = event.composedPath()[0];
-        // Outside a web component, only the component itself is named.
-        var from = isField(event.relatedTarget) ? event.relatedTarget : event.relatedTarget && last;
-        if (!isField(field) || field === from) return;
-        last = field;
-        clearTimeout(soon);
-        if (!isField(from) || field.type === 'password' || from.type === 'password') return;
-        if (!isContact(field) && !isContact(from)) return;
-        finish();
-        // Once the keyboard has taken over the new field, and only for the
-        // last of several quick moves.
-        soon = setTimeout(function () {
-          if (!isFocused(field)) return;
-          refreshed = field;
-          over = setTimeout(finish, 500);
-          window.webkit.messageHandlers.zenFormFieldMoved.postMessage(null);
-        }, 200);
-      }
-      // Never take the keyboard from someone who is typing already.
-      window.addEventListener('beforeinput', function () { clearTimeout(soon); }, true);
-
-      // Moves within a web component are not heard outside of it.
-      var watched = new WeakSet();
-      function watch(root) {
-        if (!(root instanceof ShadowRoot) || watched.has(root)) return;
-        watched.add(root);
-        root.addEventListener('focusin', touched, true);
-        root.addEventListener('focusin', moved, true);
-      }
-
       window.addEventListener('pointerdown', touched, true);
       window.addEventListener('focusin', touched, true);
-      window.addEventListener('focusin', moved, true);
     })();
     """#
-
-    /// Weak to the web view, which owns this handler through its configuration.
-    final class Handler: NSObject, WKScriptMessageHandler {
-        weak var webView: MiniBrowserWebView?
-
-        func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-            webView?.refreshKeyboardSuggestions()
-        }
-    }
 }
