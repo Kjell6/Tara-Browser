@@ -80,6 +80,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.mandatorySystemGestures
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -180,6 +181,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -1785,12 +1787,24 @@ private suspend fun AwaitPointerEventScope.followSwipe(
  * Keep it on the bar at all times and switch it with [active], read as the
  * finger comes down: a pull up ends the pill, and must not end the gesture.
  * It reads ahead of the pill's own tap, and a drag it takes is no tap.
+ *
+ * The pill reaches into the strip at the bottom where Android takes an upward
+ * swipe for Home or Recents. A pull started there is left untouched, so the
+ * system gets the whole gesture; only the part of the pill above the strip
+ * still pulls the page into the overview.
  */
 @Composable
 private fun Modifier.pillSwipes(swipe: PageSwipe, active: Boolean): Modifier {
     val current by rememberUpdatedState(swipe)
     val enabled by rememberUpdatedState(active)
     val coordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val systemBottom = with(LocalDensity.current) {
+        WindowInsets.mandatorySystemGestures.getBottom(this).toFloat()
+    }
+    val windowHeight = LocalWindowInfo.current.containerSize.height.toFloat()
+    val homeZoneTop by rememberUpdatedState(
+        if (systemBottom > 0f && windowHeight > 0f) windowHeight - systemBottom else Float.POSITIVE_INFINITY,
+    )
     return this
         .onGloballyPositioned { coordinates[0] = it }
         .pointerInput(Unit) {
@@ -1800,16 +1814,26 @@ private fun Modifier.pillSwipes(swipe: PageSwipe, active: Boolean): Modifier {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 if (!enabled) return@awaitEachGesture
                 val origin = inWindow(down.position)
+                val inHomeZone = origin.y >= homeZoneTop
                 while (true) {
                     val change = awaitPointerEvent(PointerEventPass.Initial).changes
                         .firstOrNull { it.id == down.id } ?: return@awaitEachGesture
                     val moved = inWindow(change.position) - origin
                     val far = moved.getDistance() >= viewConfiguration.touchSlop
-                    // Also when the way comes in one piece with the lift: no tap.
-                    if (far) change.consume()
+                    if (far) {
+                        // An upward pull from the system's bottom strip belongs
+                        // to Android (Home, Recents), never to the page overview.
+                        if (inHomeZone &&
+                            ChromeSwipe.classify(moved.x, moved.y, allowsUp = true) == ChromeSwipe.Drag.Up
+                        ) {
+                            return@awaitEachGesture
+                        }
+                        // Also when the way comes in one piece with the lift: no tap.
+                        change.consume()
+                    }
                     if (!change.pressed) return@awaitEachGesture
                     if (!far) continue
-                    val kind = ChromeSwipe.classify(moved.x, moved.y, allowsUp = true)
+                    val kind = ChromeSwipe.classify(moved.x, moved.y, allowsUp = !inHomeZone)
                     if (kind == ChromeSwipe.Drag.None) return@awaitEachGesture
                     followSwipe(
                         kind, down.id, change, moved,
