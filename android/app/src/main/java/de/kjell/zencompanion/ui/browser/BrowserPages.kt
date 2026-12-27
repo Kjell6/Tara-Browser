@@ -18,6 +18,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import de.kjell.zencompanion.data.BrowserHistory
 import de.kjell.zencompanion.data.ClosedPages
 import de.kjell.zencompanion.data.BrowserSettings
+import de.kjell.zencompanion.engine.ExtensionStore
+import de.kjell.zencompanion.engine.ExtensionTabs
+import de.kjell.zencompanion.engine.Extensions
 import de.kjell.zencompanion.engine.PageView
 import de.kjell.zencompanion.engine.WebViewHistory
 import de.kjell.zencompanion.engine.PendingWindow
@@ -389,6 +392,7 @@ class BrowserPages(
 
     init {
         PrivateTabLock.onLock = ::silenceLockedPrivatePages
+        Extensions.tabs = TabsForExtensions()
         // Read once, here, so a page made during the first composition (the
         // overview's cards) already carries the stored choices; the settings
         // effect only has to follow them from then on.
@@ -977,6 +981,67 @@ class BrowserPages(
 
     private fun syncActive() {
         active = store.activeId.value?.let(::session)
+        Extensions.frontChanged()
+    }
+
+    /** A tab of its own came to the front without a tap in the browser: whatever covers it goes. */
+    var onBrowserWanted: (() -> Unit)? = null
+
+    /** What extensions get to do with the tabs. Private ones stay out of all of it. */
+    private inner class TabsForExtensions : ExtensionTabs {
+        private fun sessionOf(page: PageView): PageSession? =
+            sessions.values.firstOrNull { it.pageView === page && !it.isPrivate }
+
+        override fun front(): PageView? = active?.takeUnless { frontTabIsPrivate() }?.pageView
+
+        override fun open(window: PendingWindow, active: Boolean) {
+            val toFront = active && !frontTabIsPrivate()
+            // The only tab there is is the one in front: pages load only with one there.
+            this@BrowserPages.open(null, popup = window, activates = toFront || store.activeId.value == null)
+            if (toFront) onBrowserWanted?.invoke()
+        }
+
+        override fun openPage(url: String, byReader: Boolean) {
+            val toFront = byReader || !frontTabIsPrivate()
+            this@BrowserPages.open(url, activates = toFront)
+            if (toFront) onBrowserWanted?.invoke()
+        }
+
+        override fun update(page: PageView, loads: Boolean, toFront: Boolean) {
+            val session = sessionOf(page) ?: return
+            // Its doing, not a redirect the page tried on its own.
+            if (loads) AppLoadClock.mark(page)
+            if (toFront && !frontTabIsPrivate()) {
+                activate(session.id)
+                onBrowserWanted?.invoke()
+            }
+        }
+
+        override fun close(page: PageView): Boolean {
+            this@BrowserPages.close((sessionOf(page) ?: return false).id)
+            return true
+        }
+
+        override fun closePagesOf(baseUrl: String) = store.pages.value
+            .filter { page -> (sessions[page.id]?.pageView?.url ?: page.url).startsWith(baseUrl) }
+            .forEach { discard(it.id) }
+
+        override fun showsPagesOf(baseUrl: String): Boolean =
+            sessions.values.any { it.pageView?.url?.startsWith(baseUrl) == true }
+
+        override fun usesStorePrivately(): Boolean = !ExtensionStore.isFrom(front()?.url) &&
+            (sessions.values + listOfNotNull(peek)).any { it.isPrivate && ExtensionStore.isFrom(it.pageView?.url) }
+
+        override fun canRenew(page: PageView): Boolean =
+            (sessions.values + listOfNotNull(peek)).any { it.isPrivate && it.pageView === page }
+
+        override fun hasPrivatePages(): Boolean = store.pages.value.any { it.isPrivate } || peek?.isPrivate == true
+
+        override fun privateJars() = profilesInUse()
+
+        override fun renewPrivatePages() = (sessions.values + listOfNotNull(peek))
+            .filter { it.isPrivate && it.pageView != null }
+            .forEach { it.pageViewGeneration++ }
     }
 
     /** The page leaves the screen: its sound stops and its pin goes through. */
