@@ -1929,7 +1929,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
     }
 
     /// The app may not come back, so what would stay on close is saved now.
-    private func didEnterBackground() {
+    func didEnterBackground() {
         for page in pages {
             // A pin still waiting for its banner goes through first (Android
             // does the same): it decides that a space's own tab stays.
