@@ -344,6 +344,8 @@ struct TabGroupBar: View {
     var onAddTabs: () -> Void
     var onRename: () -> Void
     var onColor: (TabGroupColor?) -> Void
+    /// Nil without a desktop to save to, or without a tab that can go there.
+    var onSave: (() -> Void)?
     var onUngroup: () -> Void
     var onClose: () -> Void
 
@@ -375,6 +377,9 @@ struct TabGroupBar: View {
                 .labelsHidden()
             } label: {
                 Label("group.color", systemImage: "paintpalette")
+            }
+            if let onSave {
+                Button(action: onSave) { Label("group.save_to \(DesktopSync.browser.name)", systemImage: "pin") }
             }
             Button(action: onUngroup) { Label("group.ungroup", systemImage: "rectangle.stack.badge.minus") }
             Section {

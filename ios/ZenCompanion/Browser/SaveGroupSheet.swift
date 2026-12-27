@@ -55,9 +55,11 @@ struct SaveGroupSheet: View {
 
     var body: some View {
         NavigationStack {
-            ViewThatFits(in: .vertical) {
-                content
-                ScrollView { content }
+            // One layout for every height: a second one, chosen as the keyboard
+            // comes up, would take the name field away from under it.
+            GeometryReader { proxy in
+                ScrollView { content.frame(minHeight: proxy.size.height) }
+                    .scrollBounceBehavior(.basedOnSize)
             }
             .background(Palette.background(scheme).ignoresSafeArea())
             .navigationTitle(Text("group.save_to_title \(browser.name)"))

@@ -586,6 +586,9 @@ struct OpenPagesOverview: View {
                     onAddTabs: { fillingGroup = group },
                     onRename: { beginRename(group) },
                     onColor: { setColor($0, of: group) },
+                    onSave: saveTarget(group, members: pages.cards(in: group.id)).map { target in
+                        { savingGroup = target }
+                    },
                     onUngroup: { ungroupFromInside(group) },
                     onClose: { closeFromInside(group) }
                 )
@@ -1673,11 +1676,11 @@ struct OpenPagesOverview: View {
             image: UIImage(systemName: "pencil")
         ) { _ in beginRename(group) }
         var rows: [UIMenuElement] = [colorMenu(for: group)]
-        if !spaces.isEmpty, let save = TabsToSave(group: group, members: tab.members) {
+        if let target = saveTarget(group, members: tab.members) {
             rows.append(UIAction(
                 title: String(localized: "group.save_to \(DesktopSync.browser.name)"),
                 image: UIImage(systemName: "pin")
-            ) { _ in savingGroup = .init(id: group.id, save: save, tabCount: tab.pages.count) })
+            ) { _ in savingGroup = target })
         }
         rows.append(UIAction(
             title: String(localized: "group.ungroup"),
@@ -1692,6 +1695,12 @@ struct OpenPagesOverview: View {
         topRow.preferredElementSize = .medium
         let list = [rows, [close]].map { UIMenu(options: .displayInline, children: $0) }
         return UIMenu(children: [topRow] + list)
+    }
+
+    /// Nil without a space to save to, or without a tab that can go there.
+    private func saveTarget(_ group: OpenTabGroup, members: [OpenTab]) -> SaveGroupSheet.Target? {
+        guard !spaces.isEmpty, let save = TabsToSave(group: group, members: members) else { return nil }
+        return .init(id: group.id, save: save, tabCount: members.reduce(0) { $0 + $1.pages.count })
     }
 
     private func colorMenu(for group: OpenTabGroup) -> UIMenu {
