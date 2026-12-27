@@ -1015,15 +1015,19 @@ const COMMANDS = {
   },
   /** A script's text, once for all pages; a page's list names it by its key. */
   "Tara:Code"({ key, code }) {
-    shared().set(`tara:code:${key}`, code);
+    if (code === undefined) {
+      shared().delete(`tara:code:${key}`);
+    } else {
+      shared().set(`tara:code:${key}`, code);
+    }
     shared().flush();
   },
   /** Whether a userscript can be read as JavaScript. Nothing of it runs. */
   "Tara:CheckUserScript": ({ code }) =>
-    ChromeUtils.compileScript(
-      "data:text/javascript;charset=utf-8," + encodeURIComponent(userScriptCode(code.toWellFormed())),
+    Promise.all([code, userScriptCode(code)].map(source => ChromeUtils.compileScript(
+      "data:text/javascript;charset=utf-8," + encodeURIComponent(source.toWellFormed()),
       { hasReturnValue: true, filename: "userscript" }
-    ).then(() => "true", () => "false"),
+    ))).then(() => "true", () => "false"),
   "Tara:AllowHttp": ({ host }) => void plainHosts.add(plainHost(host)),
   "Tara:Notifications": setNotifications,
   "Tara:SharedCookies": setSharedCookies,

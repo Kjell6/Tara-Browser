@@ -13,6 +13,10 @@ import java.util.UUID
 import java.util.WeakHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -51,7 +55,11 @@ data class UserScript(
      * Where the script runs. A header is authoritative: a restriction in it
      * that is not understood never falls back to a broader scope.
      */
-    fun scope(): Scope {
+    private val parsed by lazy { parseScope() }
+
+    fun scope(): Scope = parsed
+
+    private fun parseScope(): Scope {
         if (source.toByteArray().size > MAX_BYTES || '\u0000' in source) throw InvalidUserScript(R.string.userscript_error_file)
         val lines = source.split(LINE_END).map { line -> line.trim { it == '\uFEFF' || it.isWhitespace() } }
         if (lines.all(String::isEmpty)) throw InvalidUserScript(R.string.userscript_error_empty)
@@ -132,6 +140,8 @@ internal data class RunningUserScript(
     val matches: List<String>,
     val exclusions: List<String>,
     val runAt: UserScript.RunAt,
+    // Independent of the app's built-in scripts, even for identical source.
+    val key: String = "user-" + UUID.randomUUID(),
 )
 
 /** The scripts in one file. One that cannot be read is left as it is. */
@@ -199,18 +209,43 @@ object UserScripts {
     private val pages: MutableSet<PageView> = Collections.newSetFromMap(WeakHashMap())
     private val writing = Mutex()
 
-    /** Reads the saved scripts, once: the first page must not load without them. */
+    private val scope = MainScope()
+    private var loading: Job? = null
+
+    /** Start disk I/O alongside Gecko startup. Only normal browser pages wait for it. */
     fun load(context: Context) {
         if (file != null) return
-        val stored = UserScriptFile(File(context.applicationContext.noBackupFilesDir, FILE))
+        val app = context.applicationContext
+        val stored = UserScriptFile(File(app.noBackupFilesDir, FILE))
         file = stored
-        val saved = stored.read()
-        _unreadable.value = saved == null
-        show(saved.orEmpty())
+        loading = scope.launch {
+            val saved = withContext(Dispatchers.IO) { stored.read() }
+            val valid = saved != null && try {
+                saved.all { script -> validSyntax(app, script.source) }
+            } catch (_: Exception) {
+                false
+            }
+            _unreadable.value = !valid
+            if (valid) show(saved.orEmpty())
+        }
     }
+
+    internal fun whenLoaded(page: PageView, ready: () -> Unit) {
+        val job = loading
+        if (job == null || job.isCompleted || page !in pages) ready()
+        else scope.launch {
+            job.join()
+            ready()
+        }
+    }
+
+    private suspend fun validSyntax(context: Context, source: String): Boolean =
+        withTimeoutOrNull(15_000) { Engine.isJavaScript(context, source) }
+            ?: throw InvalidUserScript(R.string.userscript_error_save)
 
     /** From here on [page] gets the scripts that are on, except when it is private. */
     internal fun follow(page: PageView) {
+        if (page.dataContext != null) return
         load(page.context)
         page.setUserScripts(running)
         pages += page
@@ -220,7 +255,7 @@ object UserScripts {
     suspend fun check(context: Context, script: UserScript) {
         withContext(Dispatchers.Default) { script.scope() }
         val isJavaScript = try {
-            Engine.isJavaScript(context, script.source)
+            validSyntax(context, script.source)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -261,21 +296,33 @@ object UserScripts {
 
     private suspend fun change(context: Context, edit: (List<UserScript>) -> List<UserScript>) = writing.withLock {
         load(context)
+        loading?.join()
         if (_unreadable.value) throw InvalidUserScript(R.string.userscript_error_unreadable)
         val next = edit(_scripts.value)
         // Leaving the screen must not come between the file and what runs.
         withContext(NonCancellable) {
-            withContext(Dispatchers.IO) { checkNotNull(file).write(next) }
+            withContext(Dispatchers.IO) {
+                next.forEach { it.scope() }
+                checkNotNull(file).write(next)
+            }
             show(next)
         }
     }
 
     private fun show(next: List<UserScript>) {
         _scripts.value = next
+        val previous = running.associateBy { it.id }.toMutableMap()
         running = next.filter(UserScript::enabled).map { script ->
             val scope = script.scope()
-            RunningUserScript(script.id, script.source, scope.matches, scope.exclusions, scope.runAt)
+            val old = previous[script.id]
+            if (old != null && old.source == script.source) {
+                previous.remove(script.id)
+                old.copy(matches = scope.matches, exclusions = scope.exclusions, runAt = scope.runAt)
+            } else {
+                RunningUserScript(script.id, script.source, scope.matches, scope.exclusions, scope.runAt)
+            }
         }
         pages.filterNot(PageView::isDestroyed).forEach { it.setUserScripts(running) }
+        previous.values.forEach { Engine.forgetUserScript(it.key) }
     }
 }

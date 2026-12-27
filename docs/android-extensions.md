@@ -177,6 +177,10 @@ Extensions › Userscripts. Rules, limits and texts are those of iOS
   backups. A file that cannot be read is left alone, and nothing runs.
 - The check for syntax errors only compiles the script (`Tara:CheckUserScript`).
 
+Run the Gecko rule and lifecycle tests from the repository root with
+`node --test android/app/src/test/js/UserScripts.test.mjs`. The Android unit tests
+cover metadata, imports and storage in `UserScriptTests`.
+
 For scripts that need `GM_` functions, updates or `@require`, an extension such as
 Violentmonkey is the way.
 

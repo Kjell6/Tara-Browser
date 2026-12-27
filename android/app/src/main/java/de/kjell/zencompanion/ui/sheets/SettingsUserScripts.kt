@@ -22,6 +22,7 @@ import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -70,7 +71,12 @@ internal object UserScriptDraft {
     var isSaved by mutableStateOf(false)
         private set
 
+    var cursor = 0
+    var scroll = 0
+
     fun begin(script: UserScript, isSaved: Boolean) {
+        cursor = 0
+        scroll = 0
         this.script = script
         this.isSaved = isSaved
     }
@@ -205,14 +211,15 @@ internal fun SettingsUserScriptBody(onReview: () -> Unit, onGone: () -> Unit) {
         onClick = {
             problem.unless {
                 UserScripts.check(context, script)
-                onReview()
+                if (UserScriptDraft.script == script) onReview()
             }
         },
         enabled = !problem.busy,
         shapes = ButtonDefaults.shapes(),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Text(stringResource(R.string.userscript_review))
+        if (problem.busy) CircularProgressIndicator(Modifier.height(20.dp))
+        else Text(stringResource(R.string.userscript_review))
     }
 
     if (UserScriptDraft.isSaved) {
@@ -292,7 +299,8 @@ internal fun SettingsUserScriptReviewBody(onSaved: () -> Unit) {
         shapes = ButtonDefaults.shapes(),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Text(stringResource(R.string.userscript_save))
+        if (problem.busy) CircularProgressIndicator(Modifier.height(20.dp))
+        else Text(stringResource(R.string.userscript_save))
     }
 }
 
@@ -345,7 +353,20 @@ private fun SourceField(source: String, onChange: (String) -> Unit) {
     val color = MaterialTheme.colorScheme.onSurface.toArgb()
     val label = stringResource(R.string.userscript_source)
     AndroidView(
-        factory = { context -> ScriptEditText(context).apply { doAfterTextChanged { onChange(it.toString()) } } },
+        factory = { context ->
+            ScriptEditText(context).apply {
+                setText(source)
+                setSelection(UserScriptDraft.cursor.coerceIn(0, source.length))
+                val offset = UserScriptDraft.scroll
+                post { scrollTo(0, offset) }
+                doAfterTextChanged { onChange(it.toString()) }
+            }
+        },
+        onReset = null,
+        onRelease = { field ->
+            UserScriptDraft.cursor = field.selectionStart
+            UserScriptDraft.scroll = field.scrollY
+        },
         update = { field ->
             field.contentDescription = label
             field.setTextColor(color)

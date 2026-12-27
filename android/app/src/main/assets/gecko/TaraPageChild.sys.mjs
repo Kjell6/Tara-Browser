@@ -20,10 +20,10 @@ const FILLABLE = ["text", "email", "tel", "number"];
 
 /** Script text -> its compiled form, or the promise of it. */
 const compiled = new Map();
-const CACHE = 64;
+const CACHE = 24;
 
-function compile(code) {
-  const known = compiled.get(code);
+function compile(code, cache = true) {
+  const known = cache && compiled.get(code);
   if (known) {
     return known;
   }
@@ -35,6 +35,7 @@ function compile(code) {
     entry.script = script;
     return script;
   });
+  if (!cache) return entry;
   compiled.set(code, entry);
   if (compiled.size > CACHE) {
     compiled.delete(compiled.keys().next().value);
@@ -131,7 +132,7 @@ export class TaraPageChild extends JSWindowActorChild {
       if (user) {
         this.userScripts ??= new lazy.UserScripts(contentWindow);
         if (this.userScripts.isWanted(user)) {
-          const entry = compile(lazy.userScriptCode(code));
+          const entry = compile(lazy.userScriptCode(code), false);
           if (user.at === "start" && !entry.script) {
             waits.push(entry.promise);
           }

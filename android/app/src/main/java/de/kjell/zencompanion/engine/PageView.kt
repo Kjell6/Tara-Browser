@@ -205,11 +205,13 @@ open class PageView(
         // the app is still loading. Only the first address waits for that part.
         page.open(Engine.runtime(context))
         Engine.whenReady(context) {
-            if (isDestroyed || opened) return@whenReady
-            opened = true
-            sendScripts()
-            sendLook()
-            shown()
+            UserScripts.whenLoaded(this) {
+                if (isDestroyed || opened) return@whenLoaded
+                opened = true
+                sendScripts()
+                sendLook()
+                shown()
+            }
         }
     }
 
@@ -466,7 +468,8 @@ open class PageView(
             }
         } + userScripts.map { script ->
             GeckoBundle().apply {
-                putString("key", Engine.keyOf(script.source))
+                Engine.publishCode(script.key, script.source)
+                putString("key", script.key)
                 putBoolean("top", true)
                 putBundle(
                     "user",

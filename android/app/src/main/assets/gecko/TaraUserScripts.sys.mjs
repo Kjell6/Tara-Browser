@@ -5,7 +5,7 @@
  * The rules come checked from `UserScripts.kt`; here they only meet the address.
  */
 
-/** A userscript as one function: a `return` at its top ends it, and its names stay its own. */
+/** Keep the script’s declarations local to this invocation. */
 export const userScriptCode = source => `(function () {${source}\n}).call(globalThis)`;
 
 /** Whether an address is one a pattern such as `https://*.example.com/docs/*` means. */

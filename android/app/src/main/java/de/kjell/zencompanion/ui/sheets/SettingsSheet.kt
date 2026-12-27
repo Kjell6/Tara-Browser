@@ -368,13 +368,16 @@ fun SettingsSheet(
                     onBack = { page = page.parent },
                     onDone = onDone,
                 ) {
+                    LaunchedEffect(Unit) { scrollStates.getValue(SettingsPage.USERSCRIPT).scrollTo(0) }
                     SettingsUserScriptsBody(onEdit = { page = SettingsPage.USERSCRIPT })
                 }
                 return@ZenSheet
             }
             SettingsPage.USERSCRIPT, SettingsPage.USERSCRIPT_REVIEW -> {
                 val isNew = !UserScriptDraft.isSaved
-                LaunchedEffect(page) { scrollStates.getValue(page).scrollTo(0) }
+                if (page == SettingsPage.USERSCRIPT_REVIEW) {
+                    LaunchedEffect(Unit) { scrollStates.getValue(SettingsPage.USERSCRIPT_REVIEW).scrollTo(0) }
+                }
                 SettingsSubpage(
                     scrollState = scrollStates.getValue(page),
                     title = stringResource(
