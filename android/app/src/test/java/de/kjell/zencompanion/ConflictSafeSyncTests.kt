@@ -17,6 +17,7 @@ import de.kjell.zencompanion.sync.SyncSafety
 import de.kjell.zencompanion.sync.TabsToSave
 import de.kjell.zencompanion.sync.TokenServerCreds
 import de.kjell.zencompanion.sync.ZenSpaces
+import de.kjell.zencompanion.sync.ardia.ArdiaJson
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -106,7 +107,7 @@ class ConflictSafeSyncTests {
             val expected = List(records.length()) { records.getJSONObject(it) }
             assertEquals(label, expected.map { it.getString("id") }, written.map { it.getString("id") })
             written.zip(expected).forEach { (record, wanted) ->
-                assertTrue("$label: $record\nexpected $wanted", record.similar(wanted))
+                assertEquals("$label ${wanted.getString("id")}", ArdiaJson.read(wanted), ArdiaJson.read(record))
             }
         }
     }
