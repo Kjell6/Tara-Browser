@@ -467,7 +467,7 @@ class MiniBrowserViewModelTests {
 
         assertEquals(BrowserPageError.HOST_NOT_FOUND, vm.state.value.pageError)
         assertEquals("https://wikipeida.org/", vm.state.value.failedUrl)
-        // WebView's own error page title never becomes the page title.
+        // page view's own error page title never becomes the page title.
         vm.onCurrentTitleChange("Webpage not available")
         assertEquals("Start", vm.state.value.currentTitle)
     }
@@ -590,15 +590,15 @@ class MiniBrowserViewModelTests {
         vm.triggerPinBanner()
         vm.onSpaceMenuOpenChange(true)
 
-        assertEquals(MiniBrowserViewModel.BackAction.Handled, vm.onBackPressed(webViewCanGoBack = false))
+        assertEquals(MiniBrowserViewModel.BackAction.Handled, vm.onBackPressed(pageCanGoBack = false))
         assertFalse(vm.state.value.isSpaceMenuOpen)
 
-        assertEquals(MiniBrowserViewModel.BackAction.ClearAddressFocus, vm.onBackPressed(webViewCanGoBack = false))
+        assertEquals(MiniBrowserViewModel.BackAction.ClearAddressFocus, vm.onBackPressed(pageCanGoBack = false))
         assertFalse(vm.state.value.isAddressFocused)
 
-        assertEquals(MiniBrowserViewModel.BackAction.GoBack, vm.onBackPressed(webViewCanGoBack = true))
+        assertEquals(MiniBrowserViewModel.BackAction.GoBack, vm.onBackPressed(pageCanGoBack = true))
 
-        assertEquals(MiniBrowserViewModel.BackAction.Dismiss, vm.onBackPressed(webViewCanGoBack = false))
+        assertEquals(MiniBrowserViewModel.BackAction.Dismiss, vm.onBackPressed(pageCanGoBack = false))
         assertEquals(1, repository.added.size)
 
         // Drain the banner timer still scheduled from the trigger.

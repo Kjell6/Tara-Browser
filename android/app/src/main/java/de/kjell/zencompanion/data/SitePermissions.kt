@@ -19,6 +19,7 @@ enum class SitePermission(val storageValue: String, val systemPermissions: List<
         "location",
         listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
     ),
+    NOTIFICATIONS("notifications", listOf(Manifest.permission.POST_NOTIFICATIONS)),
 }
 
 /** A remembered answer for one site. No entry means the browser asks. */

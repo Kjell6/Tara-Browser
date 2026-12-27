@@ -5,6 +5,7 @@ import android.app.Application
 import android.content.Context
 import android.os.Bundle
 import android.util.Log
+import de.kjell.zencompanion.engine.Engine
 import de.kjell.zencompanion.util.moveOver
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -501,6 +502,7 @@ object ContentBlocking {
             _settings.value = settings
         }
         store?.save(settings)
+        Engine.blockingChanged(settings)
         if (regionalChanged) {
             val app = appContext
             val currentStore = store
@@ -521,7 +523,7 @@ object ContentBlocking {
         resourceType: BlockResourceType? = null,
         requestUrl: String? = null,
     ): BlockCategory? {
-        // Asked on a WebView network thread, never the main one.
+        // Asked on a background thread, never the main one.
         if (launchLoad.count > 0 && (settings.ads || settings.trackers)) {
             launchLoad.await(LAUNCH_LOAD_WAIT_SECONDS, TimeUnit.SECONDS)
         }

@@ -1,11 +1,9 @@
 package de.kjell.zencompanion.ui.browser
 
 import android.os.SystemClock
-import android.webkit.JavascriptInterface
-import android.webkit.WebView
+import de.kjell.zencompanion.engine.PageView
 import java.net.URI
 import java.util.WeakHashMap
-import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Popups and redirects a page makes on its own, without a tap: a page may
@@ -42,7 +40,7 @@ internal object PopupBlocking {
     }
 
     /**
-     * What `onCreateWindow` does with a window the page asked for: keep it,
+     * What becomes of a window the page asked for: keep it,
      * block it with the notice that opens it anyway, or drop it without one.
      *
      * A window the page reported through `window.open` follows the same rule
@@ -209,23 +207,31 @@ internal class PopupWindowReport(
 
 /**
  * The page's last `window.open`, as [POPUP_WINDOW_SCRIPT] reports it just
- * before the window is created. `onCreateWindow` runs while that call is still
- * on the stack, so a report from the last second is this window's.
+ * before the window is created, and the link the reader tapped before it. Both
+ * arrive ahead of the window itself, so what is from the last second is this
+ * window's. Main thread only.
  */
 internal class PopupWindowBridge {
-    private val report = AtomicReference<PopupWindowReport?>(null)
+    private var report: PopupWindowReport? = null
+    private var link: String? = null
+    private var tappedAt = 0L
 
-    /** Called on a WebView thread, before the window opens. */
-    @JavascriptInterface
-    fun opening(url: String?, features: String?) {
-        report.set(
-            PopupWindowReport(
-                url = url?.trim()?.takeIf { it.isNotEmpty() },
-                sized = PopupBlocking.sizedFeatures(features),
-                openedAt = SystemClock.uptimeMillis(),
-            ),
+    fun opening(url: String?, features: String?, now: Long = SystemClock.uptimeMillis()) {
+        report = PopupWindowReport(
+            url = url?.trim()?.takeIf { it.isNotEmpty() },
+            sized = PopupBlocking.sizedFeatures(features),
+            openedAt = now,
         )
     }
+
+    /** A tap in the page: the address of the link under it, or empty beside one. */
+    fun tapped(url: String?, now: Long = SystemClock.uptimeMillis()) {
+        link = url?.trim()?.takeIf { it.isNotEmpty() }
+        tappedAt = now
+    }
+
+    /** The link whose tap the page is answering right now, or null. */
+    fun tappedLink(now: Long): String? = link?.takeIf { now - tappedAt in 0..PopupBlocking.POPUP_OPEN_WINDOW }
 
     /**
      * The report for the window opening now, and clears it: the window's
@@ -233,20 +239,37 @@ internal class PopupWindowBridge {
      * report. Null when there is none, or when it is not fresh.
      */
     fun take(now: Long): PopupWindowReport? {
-        val fresh = report.getAndSet(null) ?: return null
+        val fresh = report ?: return null
+        report = null
         return fresh.takeIf { now - it.openedAt in 0..PopupBlocking.POPUP_OPEN_WINDOW }
     }
 }
 
 /**
  * Wraps `window.open` once per document, so a popup's address and features
- * reach the code that decides whether to keep it. Runs at document start;
- * without that support a popup keeps today's behaviour.
+ * reach the code that decides whether to keep it, and says which link a tap
+ * was on. Runs at document start.
  */
 internal val POPUP_WINDOW_SCRIPT = """
     (function () {
       if (window.__zenPopupGuarded) return;
       window.__zenPopupGuarded = true;
+      window.addEventListener('click', function (event) {
+        if (!event.isTrusted) return;
+        var link = '';
+        try {
+          var path = event.composedPath();
+          for (var i = 0; i < path.length; i++) {
+            if (path[i].matches && path[i].matches('a[href], area[href]')) {
+              var href = path[i].href;
+              // A link inside an SVG picture keeps its address one level deeper.
+              link = typeof href === 'string' ? href : new URL(href.baseVal, document.baseURI).href;
+              break;
+            }
+          }
+        } catch (e) {}
+        try { ZenPopup.tapped(link); } catch (e) {}
+      }, true);
       var open = window.open;
       if (typeof open !== 'function') return;
       window.open = function (url, name, features) {
@@ -269,14 +292,14 @@ internal val POPUP_WINDOW_SCRIPT = """
 /**
  * When the app itself last sent a page somewhere (the address bar, a synced
  * tab, an allowed redirect): a redirect right after it is never the page's own.
- * Keyed weakly, so a destroyed WebView takes its entry with it.
+ * Keyed weakly, so a page that ended takes its entry with it.
  */
 internal object AppLoadClock {
-    private val loads = WeakHashMap<WebView, Long>()
+    private val loads = WeakHashMap<PageView, Long>()
 
-    fun mark(view: WebView) {
+    fun mark(view: PageView) {
         loads[view] = SystemClock.uptimeMillis()
     }
 
-    fun at(view: WebView): Long = loads[view] ?: 0L
+    fun at(view: PageView): Long = loads[view] ?: 0L
 }

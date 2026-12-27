@@ -20,7 +20,7 @@ fun interface SearchSuggestionClient {
 
 /**
  * Direct request to the engine. No cookie jar is installed, so this does not
- * attach WebView cookies or the Mozilla session.
+ * attach the browser's cookies or the Mozilla session.
  */
 class LiveSearchSuggestionClient : SearchSuggestionClient {
     override suspend fun fetch(url: String): String = withContext(Dispatchers.IO) {

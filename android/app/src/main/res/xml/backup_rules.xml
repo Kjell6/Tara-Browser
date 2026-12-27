@@ -9,4 +9,5 @@
     <exclude domain="file" path="closed-pages.json" />
     <exclude domain="file" path="closed-pages.json.tmp" />
     <exclude domain="sharedpref" path="site_permissions.xml" />
+    <exclude domain="file" path="mozilla/" />
 </full-backup-content>
