@@ -275,7 +275,7 @@ final class OpenPagesTests: XCTestCase {
         let page = pages.open(url: a, openedFromSpace: true)
         page.model.hasPendingPinSave = true
 
-        NotificationCenter.default.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+        pages.didEnterBackground()
 
         XCTAssertEqual(store(directory: directory).pages.map(\.id), [page.id])
     }
