@@ -302,7 +302,7 @@ private fun WebAppScreen(app: WebApp, session: PageSession, onClose: () -> Unit)
                             requests.pageLeft(session.id)
                         }
                     },
-                    onOpenPopup = { window, _, _ -> session.openPopupInPlace(window) },
+                    onOpenPopup = { window, _, allowRedirect -> session.openPopupInPlace(window, allowAppRedirect = allowRedirect) },
                     onCloseWindow = onClose,
                     onBlockedPopup = { url -> viewModel.onPopupBlocked(url) { load(url) } },
                     onBlockedRedirect = { url -> viewModel.onRedirectBlocked(url) { load(url) } },

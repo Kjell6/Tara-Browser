@@ -216,6 +216,7 @@ internal class PopupWindowBridge {
     private var report: PopupWindowReport? = null
     private var link: String? = null
     private var tappedAt = 0L
+    private var mainFrameTap = true
 
     fun opening(url: String?, features: String?, now: Long = SystemClock.uptimeMillis(), mainFrame: Boolean = true) {
         report = PopupWindowReport(
@@ -226,19 +227,30 @@ internal class PopupWindowBridge {
         )
     }
 
-    /** A trusted click in the page: the address of the link under it, or empty beside one. */
+    /**
+     * A trusted click in the page: the address of the link under it, or empty
+     * beside one. A link in a frame still counts for a web popup's own
+     * decision; app offers use only the main frame (see [mainFrameTappedLink]).
+     */
     fun tapped(url: String?, now: Long = SystemClock.uptimeMillis(), mainFrame: Boolean = true) {
-        if (!mainFrame) return
         link = url?.trim()?.takeIf { it.isNotEmpty() }
         tappedAt = now
+        mainFrameTap = mainFrame
     }
 
     /** The link whose tap the page is answering right now, or null. */
     fun tappedLink(now: Long): String? = link?.takeIf { now - tappedAt in 0..PopupBlocking.POPUP_OPEN_WINDOW }
 
-    /** When the reader last made a trusted click in the main page, if recent. */
-    fun trustedTapAt(now: Long): Long? =
+    /** The link tapped in the main frame right now, or null. */
+    fun mainFrameTappedLink(now: Long): String? =
+        tappedLink(now)?.takeIf { mainFrameTap }
+
+    /** When the reader last made a trusted click in the page, if recent. */
+    fun recentTapAt(now: Long): Long? =
         tappedAt.takeIf { it > 0L && now - it in 0..PopupBlocking.POPUP_OPEN_WINDOW }
+
+    /** When the reader last made a trusted click in the main page, if recent. */
+    fun mainFrameTapAt(now: Long): Long? = recentTapAt(now)?.takeIf { mainFrameTap }
 
     /**
      * The report for the window opening now, and clears it: the window's
@@ -311,7 +323,9 @@ internal object AppLoadClock {
 
     /** A reader-opened page may offer its app once, without exempting it from redirect blocking. */
     fun markOffer(view: PageView) {
-        offers[view] = SystemClock.uptimeMillis()
+        // An in-place popup loads in this same view right after the tap's offer
+        // was consumed at the current millisecond; stay just ahead of it.
+        offers[view] = SystemClock.uptimeMillis() + 1L
     }
 
     /** The app's own load: never a redirect to block. */

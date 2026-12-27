@@ -28,13 +28,16 @@ class PopupBlockingTests {
     @Test
     fun onlyATrustedMainFrameClickStartsAnAppOfferWindow() {
         val bridge = PopupWindowBridge()
-        assertEquals(null, bridge.trustedTapAt(100))
+        assertEquals(null, bridge.mainFrameTapAt(100))
         bridge.tapped("mailto:test@example.com", now = 100)
-        assertEquals(100L, bridge.trustedTapAt(101))
-        assertEquals("mailto:test@example.com", bridge.tappedLink(101))
-        assertNull(bridge.trustedTapAt(1_200))
+        assertEquals(100L, bridge.mainFrameTapAt(101))
+        assertEquals("mailto:test@example.com", bridge.mainFrameTappedLink(101))
+        assertNull(bridge.mainFrameTapAt(1_200))
+        // A frame's own click stays useful for a web popup, never for an app offer.
         bridge.tapped("https://news.example/a", now = 2_000, mainFrame = false)
-        assertNull(bridge.trustedTapAt(2_001))
+        assertNull(bridge.mainFrameTapAt(2_001))
+        assertNull(bridge.mainFrameTappedLink(2_001))
+        assertEquals("https://news.example/a", bridge.tappedLink(2_001))
     }
 
     @Test
