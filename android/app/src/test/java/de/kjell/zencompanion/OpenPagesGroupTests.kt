@@ -15,6 +15,7 @@ import de.kjell.zencompanion.data.closedEntries
 import de.kjell.zencompanion.data.prunedClosedPages
 import de.kjell.zencompanion.data.withClosedPage
 import de.kjell.zencompanion.ui.screens.TabGroupHand
+import de.kjell.zencompanion.ui.screens.TabGroupLook
 import de.kjell.zencompanion.ui.screens.cardMatchesId
 import de.kjell.zencompanion.ui.screens.shownPages
 import de.kjell.zencompanion.ui.screens.tabCardTitle
@@ -366,5 +367,12 @@ class OpenPagesGroupTests {
     fun testCardsUnderTheHandLieUnderItsLastOne() {
         assertEquals(listOf(2, 2, 2, 1, 0), (0 until 5).map { TabGroupHand.behind(it, 5) })
         assertEquals(0, TabGroupHand.behind(0, 1))
+    }
+
+    @Test
+    fun testOnlyATestBuildCanShowTheStack() {
+        assertFalse("A release has no label", TabGroupLook.showsStack("", chosen = true))
+        assertTrue(TabGroupLook.showsStack("Tab Groups", chosen = true))
+        assertFalse(TabGroupLook.showsStack("Tab Groups", chosen = false))
     }
 }

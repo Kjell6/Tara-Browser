@@ -307,6 +307,15 @@ final class TabGroupTests: XCTestCase {
         XCTAssertEqual(ClosedEntry.rows(of: closed.entries).count, 1)
     }
 
+    func testOnlyATestBuildCanShowTheStack() {
+        let stack = TabGroupLook.stack.rawValue
+        XCTAssertNil(OpenPagesOverview.testLabel(from: ""), "What an archive carries")
+        XCTAssertNil(OpenPagesOverview.testLabel(from: nil))
+        XCTAssertEqual(TabGroupLook.shown(testLabel: nil, chosen: stack), .hand, "Chosen in a test build before")
+        XCTAssertEqual(TabGroupLook.shown(testLabel: "Tab Groups", chosen: stack), .stack)
+        XCTAssertEqual(TabGroupLook.shown(testLabel: "Tab Groups", chosen: nil), .hand)
+    }
+
     func testTheArchivesLimitNeverCutsAGroup() {
         let group = ClosedTabGroup(id: UUID(), name: "Japan")
         let now = Date()

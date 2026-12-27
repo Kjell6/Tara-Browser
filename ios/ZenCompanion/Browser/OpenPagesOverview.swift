@@ -925,7 +925,7 @@ struct OpenPagesOverview: View {
                         progress: morphProgress
                     )
                     .zIndex(Double(index))
-                    .task { for page in tab.shownPages { await pages.loadShot(of: page) } }
+                    .task { for page in tab.shownPages where !Task.isCancelled { await pages.loadShot(of: page) } }
                 }
             }
         }
@@ -1121,7 +1121,7 @@ struct OpenPagesOverview: View {
         // Every page counts, not only those shown: one that joins at the back
         // has a picture to let go of.
         .task(id: tab.pages.map(\.id)) {
-            for page in tab.shownPages { await pages.loadShot(of: page) }
+            for page in tab.shownPages where !Task.isCancelled { await pages.loadShot(of: page) }
             await pages.dropHiddenShots(of: tab)
         }
         .onAppear { gridFrames.cells.appeared(tab.id) }
@@ -1599,9 +1599,14 @@ struct OpenPagesOverview: View {
         #if DEBUG
         if StoreScreenshots.scene != nil { return nil }
         #endif
-        let label = Bundle.main.object(forInfoDictionaryKey: "TestLabel") as? String
-        return label?.isEmpty == false ? label : nil
+        return testLabel(from: Bundle.main.object(forInfoDictionaryKey: "TestLabel"))
     }()
+
+    /// Without a label an archive has an empty one.
+    static func testLabel(from value: Any?) -> String? {
+        guard let label = value as? String, !label.isEmpty else { return nil }
+        return label
+    }
 
     /// Across from the gear and centred on it. For now a tap changes how a
     /// group's cards lie, to compare the two on the phone.
@@ -2391,7 +2396,7 @@ private struct OpenPageCard: View {
             ))
             .task(id: NearCard(isNear: isNear, pageIDs: tab.pages.map(\.id))) {
                 if isNear {
-                    for page in tab.shownPages { await store.loadShot(of: page) }
+                    for page in tab.shownPages where !Task.isCancelled { await store.loadShot(of: page) }
                     await store.dropHiddenShots(of: tab)
                 } else {
                     // Cancelled when the card comes back before the deck has settled.

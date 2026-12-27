@@ -38,8 +38,12 @@ enum TabGroupLook: String {
     /// Test builds can switch to the stack, to compare. Every other build has
     /// the hand, whatever was chosen before.
     static var current: TabGroupLook {
-        guard OpenPagesOverview.testLabel != nil else { return .hand }
-        return UserDefaults.standard.string(forKey: key).flatMap(TabGroupLook.init) ?? .hand
+        shown(testLabel: OpenPagesOverview.testLabel, chosen: UserDefaults.standard.string(forKey: key))
+    }
+
+    static func shown(testLabel: String?, chosen: String?) -> TabGroupLook {
+        guard testLabel != nil else { return .hand }
+        return chosen.flatMap(TabGroupLook.init) ?? .hand
     }
 
     func angle(behind: CGFloat, spread: CGFloat) -> Angle {

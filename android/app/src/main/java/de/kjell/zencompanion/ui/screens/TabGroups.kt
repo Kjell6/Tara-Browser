@@ -101,8 +101,10 @@ import kotlin.math.min
 internal object TabGroupLook {
     private val chosen = mutableStateOf(false)
     var isStack: Boolean
-        get() = BuildConfig.TEST_LABEL.isNotEmpty() && chosen.value
+        get() = showsStack(BuildConfig.TEST_LABEL, chosen.value)
         set(value) { chosen.value = value }
+
+    fun showsStack(testLabel: String, chosen: Boolean): Boolean = testLabel.isNotEmpty() && chosen
 }
 
 /**
