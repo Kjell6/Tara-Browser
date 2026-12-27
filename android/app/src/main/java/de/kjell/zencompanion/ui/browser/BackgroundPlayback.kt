@@ -16,6 +16,7 @@ import de.kjell.zencompanion.BuildConfig
 import de.kjell.zencompanion.StoreScreenshots
 import de.kjell.zencompanion.data.ImageSearch
 import de.kjell.zencompanion.engine.PageView
+import de.kjell.zencompanion.engine.UserScripts
 import org.json.JSONArray
 
 /** The name the page's script knows the media bridge by. */
@@ -670,6 +671,7 @@ internal object PictureInPicture {
 internal class BrowserPageView(context: Context, dataContext: String?) : PageView(context, dataContext) {
     init {
         keepsRunning = { BackgroundPlayback.isPlaying(this) }
+        UserScripts.follow(this)
     }
 
     /**
