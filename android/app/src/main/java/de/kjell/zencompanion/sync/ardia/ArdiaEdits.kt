@@ -1,5 +1,6 @@
 package de.kjell.zencompanion.sync.ardia
 
+import de.kjell.zencompanion.sync.TabsToSave
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -48,21 +49,7 @@ class ArdiaEditor(val replica: ArdiaReplica, private val now: Double) {
     fun addTab(key: String, url: String, title: String, profile: String, folder: String?, normal: Boolean): Boolean {
         if (view.profiles.none { it.id == profile }) throw ArdiaEditException.NotFound()
         if (normal && view.syncsOpenTabs(profile)) {
-            val sidebar = ArdiaSidebar.open(scope(profile))
-            val order = sidebar.ordered(sidebar.tabs.keys)
-            val positions = ArdiaOrder.assignPositions(listOf<String?>(null) + order.map { it.position })
-            put(
-                mapOf(
-                    "u" to url, "t" to title, "pos" to positions[0], "g" to null,
-                    "a" to Math.floor(now / 60_000) * 60_000,
-                ),
-                "otab:t:$key", profile,
-            )
-            order.zip(positions.drop(1)).forEach { (entry, position) ->
-                if (entry.position != position) {
-                    put(sidebar.tabs[entry.key].setting("pos", position), "otab:t:${entry.key}", profile)
-                }
-            }
+            putOpenTabs(listOf(Triple(key, url, title)), group = null, profile)
             return true
         }
         place(
@@ -72,6 +59,79 @@ class ArdiaEditor(val replica: ArdiaReplica, private val now: Double) {
         return false
     }
 
+    /** Writes open tabs (key, address, title) before all others, in their order. */
+    private fun putOpenTabs(tabs: List<Triple<String, String, String>>, group: String?, profile: String) {
+        val new = tabs.map { it.first }.toSet()
+        val sidebar = ArdiaSidebar.open(scope(profile))
+        val order = sidebar.ordered(sidebar.tabs.keys.filter { it !in new })
+        val positions = ArdiaOrder.assignPositions(tabs.map { null } + order.map { it.position })
+        tabs.zip(positions).forEach { (tab, position) ->
+            val (key, url, title) = tab
+            put(
+                mapOf("u" to url, "t" to title, "pos" to position, "g" to group, "a" to Math.floor(now / 60_000) * 60_000),
+                "otab:t:$key", profile,
+            )
+        }
+        order.zip(positions.drop(tabs.size)).forEach { (entry, position) ->
+            if (entry.position != position) {
+                put(sidebar.tabs[entry.key].setting("pos", position), "otab:t:${entry.key}", profile)
+            }
+        }
+    }
+
+    /**
+     * Saves a tab group as a new folder after all others, or before all open
+     * tabs when it is a normal one; or tabs without a new folder. Ardia keeps
+     * splits on the computer they were made on, so a Split View becomes tabs
+     * side by side in the list. Returns whether the tabs are normal ones.
+     */
+    fun saveTabs(save: TabsToSave, profile: String, folder: String?, normal: Boolean): Boolean {
+        if (view.profiles.none { it.id == profile }) throw ArdiaEditException.NotFound()
+        val tabs = save.tabs.map { Triple(key(it.id, "tab-"), it.url, it.title) }
+        val group = save.folder?.let { key(it.id, "g-") }
+        val look = mapOf("n" to save.folder?.name.orEmpty(), "i" to null, "c" to null)
+        if (normal && view.syncsOpenTabs(profile)) {
+            if (group != null) put(look + ("p" to null), "otab:g:$group", profile)
+            putOpenTabs(tabs, group, profile)
+            return true
+        }
+        if (group != null) {
+            put(look + ("pos" to rootPosition(group, afterGroups = true, profile)), "pin:g:$group", profile)
+        }
+        for ((key, url, title) in tabs) addTab(key, url, title, profile, group ?: folder, normal = false)
+        return false
+    }
+
+    private fun key(id: String, prefix: String): String = prefix + id.replace("-", "")
+
+    /**
+     * A place at the end of the rows, or after every folder. Tiles and rows
+     * come before the folders in the shared row of positions; a neighbour is
+     * renumbered only where there is no room.
+     */
+    private fun rootPosition(key: String, afterGroups: Boolean, profile: String): String {
+        val sidebar = ArdiaSidebar.pinned(scope(profile))
+        val tabs = sidebar.ordered(sidebar.tabs.keys.filter { it !in sidebar.groupOf && it != key })
+        val groups = sidebar.rootGroups.filter { it != key }
+        val slot = if (afterGroups) tabs.size + groups.size else tabs.size
+        val existing = (tabs.map { it.position } + groups.map { sidebar.positionOfGroup(it) })
+            .toMutableList<String?>().also { it.add(slot, null) }
+        val positions = ArdiaOrder.assignPositions(existing).toMutableList()
+        val position = positions.removeAt(slot)
+        tabs.zip(positions).forEach { (entry, new) ->
+            if (entry.position != new) {
+                put(sidebar.tabs[entry.key].setting("pos", new), "pin:t:${entry.key}", profile)
+            }
+        }
+        groups.zip(positions.drop(tabs.size)).forEach { (group, new) ->
+            val record = scope(profile).value("pin:g:$group")
+            if (record != null && sidebar.positionOfGroup(group) != new) {
+                put(record.setting("pos", new), "pin:g:$group", profile)
+            }
+        }
+        return position
+    }
+
     /**
      * Writes a pinned tab as the last row of the space, or as the last tab of
      * a folder. A folder that is gone means the space.
@@ -79,24 +139,8 @@ class ArdiaEditor(val replica: ArdiaReplica, private val now: Double) {
     private fun place(value: ArdiaValue, key: String, folder: String?, profile: String) {
         val sidebar = ArdiaSidebar.pinned(scope(profile))
         if (folder == null || folder !in sidebar.groups) {
-            // Tiles and rows come before the groups in the shared row of positions.
-            val tabs = sidebar.ordered(sidebar.tabs.keys.filter { it !in sidebar.groupOf && it != key })
-            val groups = sidebar.rootGroups
-            val positions = ArdiaOrder.assignPositions(
-                tabs.map { it.position } + listOf<String?>(null) + groups.map { sidebar.positionOfGroup(it) },
-            )
-            tabs.zip(positions).forEach { (entry, position) ->
-                if (entry.position != position) {
-                    put(sidebar.tabs[entry.key].setting("pos", position), "pin:t:${entry.key}", profile)
-                }
-            }
-            groups.zip(positions.drop(tabs.size + 1)).forEach { (group, position) ->
-                val record = scope(profile).value("pin:g:$group")
-                if (record != null && sidebar.positionOfGroup(group) != position) {
-                    put(record.setting("pos", position), "pin:g:$group", profile)
-                }
-            }
-            put(value.setting("g", null).setting("pos", positions[tabs.size]), "pin:t:$key", profile)
+            val position = rootPosition(key, afterGroups = false, profile)
+            put(value.setting("g", null).setting("pos", position), "pin:t:$key", profile)
             put(1.0, "pinrow:$key", profile)
             remove(listOf("pinn:t:$key", "tilefold:$key", "pgh:$key"), profile)
             return

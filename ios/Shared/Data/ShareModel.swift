@@ -300,7 +300,10 @@ final class ShareModel {
     /// Set when the auto-close delay elapses after a successful save.
     var didFinish = false
 
-    var allowsNormalTabs: Bool { normalTabsCapability.allowsNormalTabs }
+    /// For the space this link goes to.
+    var allowsNormalTabs: Bool {
+        normalTabsCapability.allowsNormalTabs && selectedSpace?.takesNormalTabs != false
+    }
 
     var hideFolders: Bool { saveKind == .normal }
 
@@ -424,6 +427,17 @@ final class ShareModel {
         destination = hideFolders
             ? PinDestination(spaceId: chosen.spaceId)
             : chosen
+        followSpace()
+    }
+
+    /// Another space may take pinned tabs only, or normal ones again.
+    private func followSpace() {
+        if !allowsNormalTabs {
+            saveKind = .pinned
+        } else if !hasChosenSaveKind {
+            saveKind = preferredSaveKind
+            if hideFolders { destination = PinDestination(spaceId: destination.spaceId) }
+        }
     }
 
     /// Per-share override from the sheet's save-kind control. Deliberately
@@ -468,6 +482,7 @@ final class ShareModel {
             snapshot = cached
             updateSavedPlaces()
             destination = lastDestination(fallback: cached.spaces)
+            followSpace()
             phase = .pick
         }
 
@@ -497,6 +512,7 @@ final class ShareModel {
                       PinDestinationModel.folderName(folderId: folderId, in: currentSpace) == nil {
                 destination = PinDestination(spaceId: destination.spaceId)
             }
+            followSpace()
             // A refresh that lands mid-save must not re-enable the button,
             // and one that lands after a failed write must not hide the error.
             if phase != .saved && phase != .saving && phase != .bookmarkSaving && phase != .failed {

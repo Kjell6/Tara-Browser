@@ -319,6 +319,9 @@ struct OpenPagesOverview: View {
     @State private var newGroupName = ""
     /// The group "Add tabs" picks tabs for.
     @State private var fillingGroup: OpenTabGroup?
+    @State private var savingGroup: SaveGroupSheet.Target?
+    /// A Split View whose save failed: another try writes the same records.
+    @State private var failedSplitSave: TabsToSave?
     /// The group the reader just came out of, or its front tab where that was
     /// the group's end: the grid comes back on its card.
     @State private var leftGroupID: String?
@@ -634,6 +637,14 @@ struct OpenPagesOverview: View {
             AddTabsSheet(
                 group: group, store: pages, splitLayout: splitLayout, excludedCardID: excludedCardID
             ) { add($0, to: group) }
+        }
+        .sheet(item: $savingGroup) { target in
+            SaveGroupSheet(
+                target: target,
+                spaces: spaces,
+                preferredKind: saveKind,
+                allowsNormalTabs: pages.allowsNormalTabs
+            )
         }
         .sheet(item: $bookmarkTarget) { target in
             BrowserBookmarkSheet(draft: target.draft, model: target.model, scheme: scheme)
@@ -1662,10 +1673,17 @@ struct OpenPagesOverview: View {
             title: String(localized: "group.rename_short"),
             image: UIImage(systemName: "pencil")
         ) { _ in beginRename(group) }
-        let ungroup = UIAction(
+        var rows: [UIMenuElement] = []
+        if !spaces.isEmpty, let save = TabsToSave(group: group, members: tab.members) {
+            rows.append(UIAction(
+                title: String(localized: "group.save_to \(DesktopSync.browser.name)"),
+                image: UIImage(systemName: "pin")
+            ) { _ in savingGroup = .init(id: group.id, save: save, tabCount: tab.pages.count) })
+        }
+        rows.append(UIAction(
             title: String(localized: "group.ungroup"),
             image: UIImage(systemName: "rectangle.stack.badge.minus")
-        ) { _ in ungroup(tab) }
+        ) { _ in ungroup(tab) })
         let close = UIAction(
             title: String(localized: "group.close"),
             image: UIImage(systemName: "xmark"),
@@ -1673,7 +1691,7 @@ struct OpenPagesOverview: View {
         ) { _ in closeByHand(tab) }
         let topRow = UIMenu(options: .displayInline, children: [addTabs, rename])
         topRow.preferredElementSize = .medium
-        let list = [[ungroup], [close]].map { UIMenu(options: .displayInline, children: $0) }
+        let list = [rows, [close]].map { UIMenu(options: .displayInline, children: $0) }
         return UIMenu(children: [topRow] + list)
     }
 
@@ -1712,10 +1730,14 @@ struct OpenPagesOverview: View {
         var top: [UIMenuElement] = []
         var rows: [UIMenuElement] = []
 
-        // These act on one page, and a split is two: its menu goes without them.
+        // A split is pinned as one. The rest acts on one page, so its menu goes
+        // without them.
+        if !spaces.isEmpty, let save = TabsToSave(split: tab) {
+            top.append(pinMenu { pin(split: save, to: $0) })
+        }
         if !tab.isSplit, let url = page.url {
             if !spaces.isEmpty {
-                top.append(pinMenu(for: page, url: url))
+                top.append(pinMenu { pin(page, url: url, to: $0) })
             }
             if page.model.canBookmarkPage, !BookmarksSaving.effectiveSources().isEmpty, !isLocked {
                 top.append(UIAction(
@@ -1763,9 +1785,9 @@ struct OpenPagesOverview: View {
         return UIMenu(children: ([topRow] + list).filter { !$0.children.isEmpty })
     }
 
-    private func pinMenu(for page: OpenPage, url: URL) -> UIMenu {
+    private func pinMenu(_ pin: @escaping (PinDestination) -> Void) -> UIMenu {
         func row(_ title: String, _ destination: PinDestination) -> UIAction {
-            UIAction(title: title) { _ in pin(page, url: url, to: destination) }
+            UIAction(title: title) { _ in pin(destination) }
         }
         return UIMenu(
             // A save as a normal tab reads as one, as the browser's own Save does.
@@ -1775,7 +1797,7 @@ struct OpenPagesOverview: View {
             image: UIImage(systemName: "pin"),
             children: spaces.map { space in
                 let whole = row(space.name, PinDestination(spaceId: space.id))
-                let folders = saveKind == .pinned ? PinDestinationModel.folderEntries(in: space) : []
+                let folders = saveKind(in: space.id) == .pinned ? PinDestinationModel.folderEntries(in: space) : []
                 guard !folders.isEmpty else { return whole }
                 return UIMenu(title: space.name, children: [whole] + folders.map { folder in
                     row(
@@ -2091,9 +2113,32 @@ struct OpenPagesOverview: View {
         }
     }
 
+    /// The setting, unless this space takes pinned tabs only.
+    private func saveKind(in spaceId: String) -> SaveKind {
+        spaces.first { $0.id == spaceId }?.takesNormalTabs == false ? .pinned : saveKind
+    }
+
+    private func pin(split save: TabsToSave, to destination: PinDestination) {
+        // The same two pages again, after an error: with the ids of the first try.
+        let save = failedSplitSave.flatMap { $0.tabs.map(\.url) == save.tabs.map(\.url) ? $0 : nil } ?? save
+        let kind = saveKind(in: destination.spaceId)
+        Task { @MainActor in
+            do {
+                try await AppServices.pinWriter.saveTabs(
+                    save, to: destination.spaceId, folderId: kind == .normal ? nil : destination.folderId, kind: kind
+                )
+                failedSplitSave = nil
+                AppServices.haptics.pinSucceeded()
+            } catch {
+                failedSplitSave = save
+                pinError = error.zenUserMessage
+            }
+        }
+    }
+
     /// The tab stays open beside its pin.
     private func pin(_ page: OpenPage, url: URL, to destination: PinDestination) {
-        let kind = saveKind
+        let kind = saveKind(in: destination.spaceId)
         pages.pageWillBePinned(page.model)
         Task { @MainActor in
             do {

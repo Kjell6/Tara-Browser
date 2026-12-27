@@ -291,6 +291,9 @@ internal class TabGroupActions(
     val onAddTabs: (OpenTab) -> Unit,
     val onRename: (OpenTab) -> Unit,
     val onUngroup: (OpenTab) -> Unit,
+    /** The desktop browser a group can be saved to; null offers no such row. */
+    val savesTo: String? = null,
+    val onSave: (OpenTab) -> Unit = {},
 ) {
     companion object {
         val None = TabGroupActions(emptyList(), {}, { _, _ -> }, {}, {}, {}, {})

@@ -805,6 +805,7 @@ struct SpacesBrowserView: View {
     /// follows the account.
     private func prepareOpenPages() {
         openPages.allowsNormalTabs = model.snapshot.normalTabsCapability.allowsNormalTabs
+        openPages.pinnedOnlySpaces = Set(model.snapshot.spaces.filter { $0.takesNormalTabs == false }.map(\.id))
         openPages.canSave = isSignedIn
     }
 
@@ -1506,18 +1507,32 @@ struct FolderBlock: View {
                         .padding(.leading, isNested ? 0 : 20)
                         .transition(.opacity)
                 }
-                ForEach(folder.tabs) { tab in
-                    TabRow(
-                        tab: tab,
-                        scheme: scheme,
-                        deletable: true,
-                        currentFolderId: folder.id,
-                        moveSpace: moveSpace,
-                        onOpen: { onOpenTab(tab) },
-                        onDelete: { await onDeleteTab(tab.id) },
-                        onRename: { label in await onRenameTab(tab.id, label) },
-                        onMove: { folderId in await onMoveTab(tab.id, folderId) }
-                    )
+                ForEach(folder.rows) { row in
+                    Group {
+                        switch row {
+                        case .tab(let tab):
+                            TabRow(
+                                tab: tab,
+                                scheme: scheme,
+                                deletable: true,
+                                currentFolderId: folder.id,
+                                moveSpace: moveSpace,
+                                onOpen: { onOpenTab(tab) },
+                                onDelete: { await onDeleteTab(tab.id) },
+                                onRename: { label in await onRenameTab(tab.id, label) },
+                                onMove: { folderId in await onMoveTab(tab.id, folderId) }
+                            )
+                        case .split(let split):
+                            SplitRow(
+                                split: split,
+                                scheme: scheme,
+                                onOpenTab: onOpenTab,
+                                onDelete: { await onDeleteTab(split.id) }
+                            )
+                        case .folder:
+                            EmptyView()
+                        }
+                    }
                     .padding(.leading, 20)
                     .transition(.opacity)
                 }

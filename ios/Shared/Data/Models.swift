@@ -69,6 +69,15 @@ enum DesktopBrowser: String, Codable, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    /// Whether a tab group can be saved as a normal one. Zen's folders are
+    /// always pinned.
+    var savesNormalGroups: Bool {
+        switch self {
+        case .zen: false
+        case .ardia: true
+        }
+    }
+
     /// Whether a normal (unpinned) tab can get a name of its own.
     var renamesNormalTabs: Bool {
         switch self {

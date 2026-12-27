@@ -137,6 +137,22 @@ final class TabGroupTests: XCTestCase {
         XCTAssertEqual(card.spokenTitle, "\(group.name) · 1", "Only VoiceOver hears the count")
     }
 
+    func testAGroupIsSavedWithItsSplitButWithoutTabsThatHaveNoAddress() throws {
+        let pages = store()
+        let first = pages.open(url: a)
+        let left = pages.open(url: b)
+        let right = pages.open(url: c)
+        let group = pages.makeGroup(with: try tab(first, in: pages))
+        _ = try XCTUnwrap(pages.makeSplit(firstID: left.id, secondID: right.id))
+        pages.add(try tab(left, in: pages), toGroup: group.id)
+        _ = pages.open(url: URL(string: "about:blank")!, groupID: group.id)
+
+        let save = try XCTUnwrap(ZenCompanion.TabsToSave(group: group, members: pages.cards(in: group.id)))
+        XCTAssertEqual(save.folder?.name, group.name)
+        XCTAssertEqual(save.entries.map { $0.tabs.map(\.url) }, [[a], [b, c]])
+        XCTAssertEqual(save.entries.map(\.isSplit), [false, true])
+    }
+
     func testRenamingIgnoresBlanks() throws {
         let pages = store()
         let group = pages.makeGroup(with: try tab(pages.open(url: a), in: pages))

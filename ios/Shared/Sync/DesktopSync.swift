@@ -11,6 +11,9 @@ protocol DesktopSyncProvider: Sendable {
     /// Reads the spaces and caches them.
     func refresh() async throws -> ZenSnapshot
     func addTab(url: URL, title: String, to spaceId: String, folderId: String?, kind: SaveKind) async throws -> AddTabOutcome
+    /// Saves a tab group as a new folder, or a Split View into a space or
+    /// folder. Tabs keep their ids, so a second try changes nothing twice.
+    func saveTabs(_ save: TabsToSave, to spaceId: String, folderId: String?, kind: SaveKind) async throws -> AddTabOutcome
     func deleteTab(id: String) async throws
     func renameTab(id: String, label: String) async throws
     func moveTab(id: String, toFolder folderId: String?, in spaceId: String) async throws
@@ -76,6 +79,10 @@ struct ZenSyncProvider: DesktopSyncProvider {
 
     func addTab(url: URL, title: String, to spaceId: String, folderId: String?, kind: SaveKind) async throws -> AddTabOutcome {
         try await SpacesSyncService.addTab(url: url, title: title, to: spaceId, folderId: folderId, kind: kind)
+    }
+
+    func saveTabs(_ save: TabsToSave, to spaceId: String, folderId: String?, kind: SaveKind) async throws -> AddTabOutcome {
+        try await SpacesSyncService.saveTabs(save, to: spaceId, folderId: folderId, kind: kind)
     }
 
     func deleteTab(id: String) async throws { try await SpacesSyncService.deleteTab(id: id) }

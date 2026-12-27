@@ -1,6 +1,7 @@
 package de.kjell.zencompanion.data
 
 import android.content.Context
+import de.kjell.zencompanion.sync.TabsToSave
 import de.kjell.zencompanion.sync.ZenSpaces
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -136,6 +137,17 @@ object SnapshotCache {
         )
     }
 
+    fun saveCachedTabs(
+        save: TabsToSave,
+        spaceId: String,
+        folderId: String?,
+        kind: SaveKind,
+        fetchedAtMillis: Long,
+    ) {
+        val current = cachedSnapshotShared ?: return
+        cache(SpacesSyncCacheOps.saveTabs(current, save, spaceId, folderId, kind, fetchedAtMillis))
+    }
+
     fun removeCachedTab(tabId: String, fetchedAtMillis: Long) {
         val current = cachedSnapshotShared ?: return
         cache(SpacesSyncCacheOps.removeTab(current, tabId, fetchedAtMillis))
@@ -191,8 +203,8 @@ internal object SpacesSyncCacheOps {
         spaces = snapshot.spaces.map { space ->
             if (space.id == spaceId) {
                 if (kind == SaveKind.NORMAL) {
-                    // Normal tabs are never placed in a folder.
-                    space.copy(tabs = space.tabs + listOf(ZenSpaces.ZenItem.Tab(tab)))
+                    // Normal tabs are never placed in a folder. The newest comes first.
+                    space.copy(tabs = listOf(ZenSpaces.ZenItem.Tab(tab)) + space.tabs)
                 } else {
                     space.copy(
                         pinned = insertIntoPinned(space.pinned, tab, folderId),
@@ -204,6 +216,62 @@ internal object SpacesSyncCacheOps {
         },
         fetchedAtMillis = fetchedAtMillis,
     )
+
+    /**
+     * Local cache after tabs were saved together. Saving the same ids again
+     * replaces what is there. Port of the Swift `SpacesSyncEdits.saving`.
+     */
+    fun saveTabs(
+        snapshot: ZenSpaces.ZenSnapshot,
+        save: TabsToSave,
+        spaceId: String,
+        folderId: String?,
+        kind: SaveKind,
+        fetchedAtMillis: Long,
+    ): ZenSpaces.ZenSnapshot {
+        val ids = save.entries.map { it.childId }.toSet() + setOfNotNull(save.folder?.id)
+        val content = ZenSpaces.ZenFolder(
+            id = save.folder?.id.orEmpty(),
+            name = save.folder?.name.orEmpty(),
+            icon = null,
+            tabs = save.tabs.map { ZenSpaces.ZenTab(it.id, it.url, it.title, hasStaticIcon = false) },
+            splits = save.entries.filter { it.isSplit }
+                .map { entry -> ZenSpaces.ZenFolder.FolderSplit(entry.id, "vsep", entry.tabs.map { it.id }) }
+                .takeIf { it.isNotEmpty() },
+        )
+        val items = if (save.folder == null) content.rows else listOf(ZenSpaces.ZenItem.Folder(content))
+        return snapshot.copy(
+            spaces = snapshot.spaces.map { space ->
+                if (space.id != spaceId) return@map space
+                val pinned = space.pinned.filterNot { it.id in ids }
+                val tabs = space.tabs.filterNot { it.id in ids }
+                if (kind == SaveKind.NORMAL) return@map space.copy(pinned = pinned, tabs = items + tabs)
+                val filled = if (save.folder == null && !folderId.isNullOrEmpty()) {
+                    pinned.map { item ->
+                        if (item is ZenSpaces.ZenItem.Folder) {
+                            ZenSpaces.ZenItem.Folder(fill(item.folder, folderId, content))
+                        } else {
+                            item
+                        }
+                    }
+                } else {
+                    pinned
+                }
+                space.copy(pinned = if (filled == pinned) pinned + items else filled, tabs = tabs)
+            },
+            fetchedAtMillis = fetchedAtMillis,
+        )
+    }
+
+    private fun fill(folder: ZenSpaces.ZenFolder, id: String, content: ZenSpaces.ZenFolder): ZenSpaces.ZenFolder {
+        if (folder.id != id) return folder.copy(subfolders = folder.subfolders?.map { fill(it, id, content) })
+        val new = content.tabs.map { it.id }.toSet()
+        val splits = content.splits.orEmpty()
+        return folder.copy(
+            tabs = folder.tabs.filterNot { it.id in new } + content.tabs,
+            splits = folder.splits.orEmpty().filterNot { old -> splits.any { it.id == old.id } } + splits,
+        )
+    }
 
     private fun insertIntoPinned(
         pinned: List<ZenSpaces.ZenItem>,
@@ -479,6 +547,7 @@ internal object SpacesSyncCacheOps {
         folder.copy(
             tabs = folder.tabs.filterNot { it.id == tabId },
             subfolders = folder.subfolders?.map { removeTabFromFolder(it, tabId) },
+            splits = folder.splits?.filterNot { it.id == tabId },
         )
 
     fun expandSplit(
@@ -499,10 +568,17 @@ internal object SpacesSyncCacheOps {
         items: List<ZenSpaces.ZenItem>,
         splitId: String,
     ): List<ZenSpaces.ZenItem> = items.flatMap { item ->
-        if (item is ZenSpaces.ZenItem.Split && item.split.id == splitId) {
-            item.split.tabs.map { ZenSpaces.ZenItem.Tab(it) }
-        } else {
-            listOf(item)
+        when {
+            item is ZenSpaces.ZenItem.Split && item.split.id == splitId ->
+                item.split.tabs.map { ZenSpaces.ZenItem.Tab(it) }
+            item is ZenSpaces.ZenItem.Folder ->
+                listOf(ZenSpaces.ZenItem.Folder(expandSplitIn(item.folder, splitId)))
+            else -> listOf(item)
         }
     }
+
+    private fun expandSplitIn(folder: ZenSpaces.ZenFolder, splitId: String): ZenSpaces.ZenFolder = folder.copy(
+        splits = folder.splits?.filterNot { it.id == splitId },
+        subfolders = folder.subfolders?.map { expandSplitIn(it, splitId) },
+    )
 }

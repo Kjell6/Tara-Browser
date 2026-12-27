@@ -2013,6 +2013,17 @@ final class FakePinWriter: PinWriting {
         if let error { throw error }
         return result
     }
+
+    private(set) var savedTogether: [ZenCompanion.TabsToSave] = []
+
+    @discardableResult
+    func saveTabs(
+        _ save: ZenCompanion.TabsToSave, to spaceId: String, folderId: String?, kind: ZenCompanion.SaveKind
+    ) async throws -> ZenCompanion.AddTabOutcome {
+        savedTogether.append(save)
+        if let error { throw error }
+        return result
+    }
 }
 
 @MainActor

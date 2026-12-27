@@ -209,6 +209,7 @@ import de.kjell.zencompanion.sync.DesktopSync
 import de.kjell.zencompanion.sync.BookmarksReadOnlyException
 import de.kjell.zencompanion.sync.BookmarksSyncService
 import de.kjell.zencompanion.sync.BookmarkNode
+import de.kjell.zencompanion.sync.TabsToSave
 import de.kjell.zencompanion.sync.ZenSpaces
 import de.kjell.zencompanion.sync.SendTabProvider
 import de.kjell.zencompanion.ui.BrowserRepository
@@ -566,6 +567,10 @@ fun MiniBrowserScreen(
     var cardBookmarkSession by remember { mutableStateOf<PageSession?>(null) }
     /** A card's page being sent to another device, address and title. */
     var cardSendTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+    /** The group whose save sheet is open. */
+    var savingGroup by remember { mutableStateOf<OpenTab?>(null) }
+    /** A Split View whose save failed: another try writes the same records. */
+    var failedSplitSave by remember { mutableStateOf<TabsToSave?>(null) }
     var confirmCloseAll by remember { mutableStateOf(false) }
     var archiveMenuOpen by remember { mutableStateOf(false) }
     /** The card the page stands in for; it shows once the page lands. */
@@ -1251,6 +1256,9 @@ fun MiniBrowserScreen(
     } else {
         SaveKind.PINNED
     }
+    // The setting, unless a space takes pinned tabs only.
+    fun saveKindIn(spaceId: String): SaveKind =
+        if (allSpaces.firstOrNull { it.id == spaceId }?.takesNormalTabs == false) SaveKind.PINNED else saveKind
 
     Box(
         modifier
@@ -1437,25 +1445,42 @@ fun MiniBrowserScreen(
                         onSetGroupId = { overviewGroupId = it },
                         onOpen = ::closeOverview,
                         onOpenTab = { tab -> closeOverview(pages.store.representative(tab)) },
-                        onPin = { page, destination ->
+                        savesGroupsTo = browserRepository.browser().displayName
+                            .takeIf { signedIn && allSpaces.isNotEmpty() },
+                        onSaveGroup = { savingGroup = it },
+                        onPin = { tab, destination ->
                             // The tab stays open beside its pin.
-                            pages.store.pinStarted(page.id)
+                            tab.pages.forEach { pages.store.pinStarted(it.id) }
+                            val kind = saveKindIn(destination.spaceId)
+                            val folderId = destination.folderId.takeIf { kind == SaveKind.PINNED }
+                            val page = tab.primary
+                            // The same two pages again, after an error: with the ids of the first try.
+                            val split = splitToSave(tab)?.let { save ->
+                                failedSplitSave?.takeIf { it.tabs.map { t -> t.url } == save.tabs.map { t -> t.url } }
+                                    ?: save
+                            }
                             scope.launch {
                                 try {
                                     // Leaving the browser must not cut the write off.
                                     withContext(NonCancellable) {
-                                        browserRepository.addTab(
-                                            url = page.url,
-                                            title = PageTitle.headline(page.title, page.url),
-                                            spaceId = destination.spaceId,
-                                            folderId = if (saveKind == SaveKind.NORMAL) null else destination.folderId,
-                                            kind = saveKind,
-                                        )
+                                        if (split != null) {
+                                            browserRepository.saveTabs(split, destination.spaceId, folderId, kind)
+                                        } else {
+                                            browserRepository.addTab(
+                                                url = page.url,
+                                                title = PageTitle.headline(page.title, page.url),
+                                                spaceId = destination.spaceId,
+                                                folderId = folderId,
+                                                kind = kind,
+                                            )
+                                        }
                                     }
+                                    failedSplitSave = null
                                     Haptics.perform(context, Haptics.Kind.CONFIRM)
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (e: Exception) {
+                                    failedSplitSave = split
                                     pinErrorRes = FriendlyError.messageRes(e)
                                 }
                             }
@@ -1651,6 +1676,18 @@ fun MiniBrowserScreen(
             LaunchedEffect(card) {
                 card.viewModel.bookmarkDraft.dropWhile { it == null }.first { it == null }
                 cardBookmarkSession = null
+            }
+        }
+
+        savingGroup?.let { group ->
+            key(group.id) {
+                SaveGroupSheet(
+                    group = group,
+                    repository = browserRepository,
+                    spaces = allSpaces,
+                    preferredKind = saveKind,
+                    onDismiss = { savingGroup = null },
+                )
             }
         }
 
@@ -5724,7 +5761,7 @@ private fun PinBanner(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (viewModel.allowsNormalTabs) {
+                if (viewModel.offersNormalSave) {
                     // The same control as the share sheet: the round pin/tab
                     // menu opens the per-save choice.
                     SaveKindMenuButton(

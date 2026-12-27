@@ -176,10 +176,18 @@ protocol PinWriting {
         folderId: String?,
         kind: SaveKind
     ) async throws -> AddTabOutcome
+
+    @discardableResult
+    func saveTabs(_ save: TabsToSave, to spaceId: String, folderId: String?, kind: SaveKind) async throws -> AddTabOutcome
 }
 
 struct LivePinWriter: PinWriting {
     nonisolated init() {}
+
+    @discardableResult
+    func saveTabs(_ save: TabsToSave, to spaceId: String, folderId: String?, kind: SaveKind) async throws -> AddTabOutcome {
+        try await DesktopSync.current.saveTabs(save, to: spaceId, folderId: folderId, kind: kind)
+    }
 
     @discardableResult
     func addTab(

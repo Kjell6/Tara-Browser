@@ -202,7 +202,7 @@ membership — the wire flag is the source of truth. Normal tabs are gated by th
 | `workspaceUuid`  | no       | string; the owning space uuid.         |
 | `parentFolderId` | no       | string; nested folder parent.          |
 | `live`           | no       | object; live-folder metadata, §3.5.1.  |
-| `children`       | no       | string array.                          |
+| `children`       | no       | string array of tab, split and folder ids. |
 
 **Hostile case.** A folder-kind record without `folderId`
 (`wire-folder-missing-folderid`) is still folder-shaped for matching purposes
@@ -271,7 +271,7 @@ unchanged (§7.5.5).
 | `folderId`      | no       | string.                                                       |
 
 Derived: `isNormalSplit == (pinned == false)`. Split member tabs MUST NOT resurface as
-individual unplaced tabs; the group occupies the slot.
+individual unplaced tabs; the group occupies the slot, in a space or in a folder.
 
 ### 3.7 `layout` (`wire-layout-basic`)
 
@@ -1069,6 +1069,26 @@ vectors; they are not platform models.
 
 ---
 
+### 7.7 Saving tabs together (`wire-save-tabs`)
+
+A client MAY save several tabs at once: a tab group as a new folder, or one split
+into a space or an existing folder. §7.5 applies.
+
+1. **One write.** All records go out in one conditional POST (§7.2). When they are
+   more than one request takes, the first tab records MAY go ahead in requests of
+   their own; the folder, the splits and the parent are always in the last one.
+2. **Same ids on a retry.** The ids are made once per save, so a second try
+   completes the same folder and never makes another.
+3. **Folder.** A new folder is always pinned, and so is everything in it. It is
+   appended to the space's `children`; its tabs and splits are named only by the
+   folder's `children`. Every member tab and split carries its `folderId`.
+4. **Split.** The parent's `children` name the split, never its members. A normal
+   split (`pinned: false`) needs the normal-tabs capability (§7), has no `folderId`
+   and goes in front of the open tabs like a single normal tab.
+
+`input.pinnedIds` in the fixture are the space's children known to be pinned.
+`expect.records` are the written cleartexts in order.
+
 ## 8. Explicitly non-contractual
 
 The following are implementation details and MUST NOT be treated as part of this
@@ -1133,6 +1153,11 @@ fixtures, but fixtures do not pin them and future work SHOULD remove them:
 ---
 
 ## 11. Changelog
+
+- **2026-12-27 — Saving tabs together.** New §7.7 with `wire-save-tabs`: a tab group
+  becomes a pinned folder and a split stays a split, in one POST. §3.5 and §3.6 now
+  say that a folder's `children` may name splits, which was already so on the wire.
+  Contract-Version stays 1: the wire format is unchanged.
 
 - **2026-12-08 — A synthetic `unfiled` root is never a destination; "alone" is the
   target record.** §7.6 tree rule 3 now requires the display-only `unfiled` root to

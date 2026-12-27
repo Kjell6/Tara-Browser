@@ -21,6 +21,7 @@ import de.kjell.zencompanion.ui.screens.TabGroupLook
 import de.kjell.zencompanion.ui.screens.cardMatchesId
 import de.kjell.zencompanion.ui.screens.shownPages
 import de.kjell.zencompanion.ui.screens.tabCardTitle
+import de.kjell.zencompanion.ui.screens.groupToSave
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -79,6 +80,23 @@ class OpenPagesGroupTests {
         assertEquals(listOf(second.id), store.cards(other.id).ids())
         assertTrue(store.ungroupedTabs().isEmpty())
         assertTrue(store.page(third.id)!!.isKept)
+    }
+
+    @Test
+    fun `a group is saved with its split but without private tabs and those without an address`() {
+        val store = store()
+        val (first, left, right) = listOf(a, b, c).map { store.add(it) }
+        val group = store.makeGroup(store.tab(first))
+        store.makeSplit(left.id, right.id)
+        store.addToGroup(store.tab(left), group.id)
+        store.add(null, groupId = group.id)
+        store.addToGroup(store.tab(store.open(d, privateProfile = "private")), group.id)
+
+        val card = store.cards().first { it.id == group.id }
+        val save = groupToSave(card)!!
+        assertEquals(group.name, save.folder?.name)
+        assertEquals(listOf(listOf(a), listOf(b, c)), save.entries.map { entry -> entry.tabs.map { it.url } })
+        assertEquals(listOf(false, true), save.entries.map { it.isSplit })
     }
 
     @Test

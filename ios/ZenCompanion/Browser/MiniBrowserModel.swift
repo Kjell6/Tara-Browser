@@ -887,6 +887,8 @@ final class MiniBrowserModel {
     /// Whether this account can write normal tabs at all. Without it the save
     /// row offers pinned only, like the share sheet.
     var allowsNormalTabs: Bool
+    /// Spaces that take pinned tabs only, though the browser syncs normal ones.
+    var pinnedOnlySpaces: Set<String> = []
     /// Whether saving into a space is offered at all. Signed out there is no
     /// space to save to, so the pin control and every pin path stay off.
     var canSave = true {
@@ -2877,8 +2879,6 @@ final class MiniBrowserModel {
         }
         pinNoticeDismissTask?.cancel()
         pinNotice = nil
-        // The saved setting is the default for this save; the row can change it.
-        pinSaveKind = allowsNormalTabs ? saveKind : .pinned
         if pinnedDestination.spaceId.isEmpty
             || !spaces.contains(where: { $0.id == pinnedDestination.spaceId }) {
             pinnedDestination = PinDestination(
@@ -2887,6 +2887,8 @@ final class MiniBrowserModel {
                     ?? fallbackSpace.id
             )
         }
+        // The saved setting is the default for this save; the row can change it.
+        pinSaveKind = offersNormalSave ? saveKind : .pinned
         // A normal save ignores folders; never leave a stale folder selected.
         if pinSaveKind == .normal {
             pinnedDestination = PinDestination(spaceId: pinnedDestination.spaceId)
@@ -3002,11 +3004,14 @@ final class MiniBrowserModel {
         }
     }
 
+    /// Whether the space chosen for this save takes a normal tab.
+    var offersNormalSave: Bool { allowsNormalTabs && !pinnedOnlySpaces.contains(pinnedDestination.spaceId) }
+
     /// Per-save pinned/normal choice. Nothing is persisted: the next save
     /// starts from the setting again, as in the share sheet.
     func selectPinSaveKind(_ kind: SaveKind) {
         guard kind != pinSaveKind else { return }
-        guard kind == .pinned || allowsNormalTabs else { return }
+        guard kind == .pinned || offersNormalSave else { return }
         pinSaveKind = kind
         // A normal save always lands at the space root.
         if kind == .normal {
@@ -3020,6 +3025,7 @@ final class MiniBrowserModel {
         pinnedDestination = pinSaveKind == .normal
             ? PinDestination(spaceId: destination.spaceId)
             : destination
+        if !offersNormalSave { pinSaveKind = .pinned }
         hasPendingPinSave = true
 
         haptics.selectionChanged()

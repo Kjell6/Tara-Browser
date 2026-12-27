@@ -241,9 +241,10 @@ class ShareViewModel(
         /** Normal saves always target the space root, so folders are hidden. */
         val hideFolders: Boolean get() = saveKind == SaveKind.NORMAL
 
-        /** Whether the sheet may offer the per-share normal option. */
+        /** Whether the sheet may offer the per-share normal option, for the chosen space. */
         val allowsNormalTabs: Boolean
-            get() = normalTabsCapability == ZenSpaces.NormalTabsCapability.ENABLED
+            get() = normalTabsCapability == ZenSpaces.NormalTabsCapability.ENABLED &&
+                spaces.firstOrNull { it.id == destination?.spaceId }?.takesNormalTabs != false
 
         /** The bookmark form's Save is ready. */
         val canSaveBookmark: Boolean
@@ -343,7 +344,16 @@ class ShareViewModel(
     fun selectDestination(destination: PinDestination) {
         // Normal tabs always land at the space root; never keep a folder.
         val forced = if (_state.value.hideFolders) destination.copy(folderId = null) else destination
-        _state.update { it.copy(destination = forced) }
+        _state.update { followingSpace(it.copy(destination = forced)) }
+    }
+
+    /** Another space may take pinned tabs only, or normal ones again. */
+    private fun followingSpace(state: State): State = when {
+        !state.allowsNormalTabs -> state.copy(saveKind = SaveKind.PINNED)
+        hasChosenSaveKind || repository.saveKind() == state.saveKind -> state
+        repository.saveKind() == SaveKind.NORMAL ->
+            state.copy(saveKind = SaveKind.NORMAL, destination = state.destination?.copy(folderId = null))
+        else -> state.copy(saveKind = SaveKind.PINNED)
     }
 
     /**
@@ -562,11 +572,13 @@ class ShareViewModel(
         repository.cachedSnapshot?.let { cached ->
             if (cached.spaces.isNotEmpty()) {
                 _state.update {
-                    it.copy(
-                        spaces = cached.spaces,
-                        savedPlaces = savedPlaces(it, cached),
-                        destination = lastDestination(cached.spaces),
-                        phase = SharePhase.pick,
+                    followingSpace(
+                        it.copy(
+                            spaces = cached.spaces,
+                            savedPlaces = savedPlaces(it, cached),
+                            destination = lastDestination(cached.spaces),
+                            phase = SharePhase.pick,
+                        ),
                     )
                 }
             }
@@ -610,7 +622,7 @@ class ShareViewModel(
                 }
             }
             _state.update {
-                it.copy(
+                followingSpace(it.copy(
                     spaces = fresh.spaces,
                     savedPlaces = savedPlaces(it, fresh),
                     destination = destination,
@@ -627,7 +639,7 @@ class ShareViewModel(
                     } else {
                         SharePhase.pick
                     },
-                )
+                ))
             }
             // Spaces are here again: a failure held back for the Pin form is
             // no longer true.

@@ -23,6 +23,7 @@ import de.kjell.zencompanion.data.SnapshotCache
 import de.kjell.zencompanion.data.TabLayout
 import de.kjell.zencompanion.data.TabSortOrder
 import de.kjell.zencompanion.sync.SpacesSyncService
+import de.kjell.zencompanion.sync.TabsToSave
 import de.kjell.zencompanion.sync.ReceivedTab
 import de.kjell.zencompanion.sync.SendTabDevice
 import de.kjell.zencompanion.sync.SendTabProvider
@@ -1178,6 +1179,9 @@ private class FakeBrowserRepository(
         if (refreshFailures.isNotEmpty()) throw refreshFailures.removeAt(0)
         return snapshot ?: ZenSpaces.ZenSnapshot(emptyList())
     }
+
+    override suspend fun saveTabs(save: TabsToSave, spaceId: String, folderId: String?, kind: SaveKind) =
+        SpacesSyncService.AddTabOutcome(save.recordId, kind)
 
     override suspend fun addTab(
         url: String,

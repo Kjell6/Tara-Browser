@@ -64,6 +64,13 @@ enum class DesktopBrowser(
             ARDIA -> true
         }
 
+    /** Whether a tab group can be saved as a normal one. Zen's folders are always pinned. */
+    val savesNormalGroups: Boolean
+        get() = when (this) {
+            ZEN -> false
+            ARDIA -> true
+        }
+
     /** Whether a normal (unpinned) tab can get a name of its own. */
     val renamesNormalTabs: Boolean
         get() = when (this) {
@@ -101,6 +108,17 @@ interface DesktopSyncProvider {
     suspend fun addTab(
         url: String,
         title: String,
+        spaceId: String,
+        folderId: String?,
+        kind: SaveKind,
+    ): SpacesSyncService.AddTabOutcome
+
+    /**
+     * Saves a tab group as a new folder, or a Split View into a space or
+     * folder. Tabs keep their ids, so a second try changes nothing twice.
+     */
+    suspend fun saveTabs(
+        save: TabsToSave,
         spaceId: String,
         folderId: String?,
         kind: SaveKind,
@@ -165,6 +183,9 @@ class ZenSyncProvider(private val context: Context) : DesktopSyncProvider {
 
     override suspend fun addTab(url: String, title: String, spaceId: String, folderId: String?, kind: SaveKind) =
         SpacesSyncService.addTab(context, url, title, spaceId, folderId, kind)
+
+    override suspend fun saveTabs(save: TabsToSave, spaceId: String, folderId: String?, kind: SaveKind) =
+        SpacesSyncService.saveTabs(context, save, spaceId, folderId, kind)
 
     override suspend fun deleteTab(id: String) = SpacesSyncService.deleteTab(context, id)
     override suspend fun renameTab(id: String, label: String) = SpacesSyncService.renameTab(context, id, label)

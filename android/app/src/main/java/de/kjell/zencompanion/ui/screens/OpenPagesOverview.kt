@@ -555,7 +555,7 @@ internal fun OpenPagesOverview(
     /** The strip under the page, behind the bar: no part of a card. */
     bottomBandPx: Float,
     onOpen: (OpenPage) -> Unit,
-    onPin: (OpenPage, PinDestination) -> Unit,
+    onPin: (OpenTab, PinDestination) -> Unit,
     onShare: (OpenPage) -> Unit,
     /** Opens the bookmark sheet for a card's page. */
     onBookmark: (OpenPage) -> Unit,
@@ -580,6 +580,9 @@ internal fun OpenPagesOverview(
     /** The group whose tabs are shown; null at the top level. */
     groupId: String? = null,
     onSetGroupId: (String?) -> Unit = {},
+    /** The desktop browser a group can be saved to; null offers no such row. */
+    savesGroupsTo: String? = null,
+    onSaveGroup: (OpenTab) -> Unit = {},
     /** A card's menu came up or went: the screen behind it is dimmed meanwhile. */
     onMenuShown: (Boolean) -> Unit = {},
 ) {
@@ -766,6 +769,8 @@ internal fun OpenPagesOverview(
         },
         onAddTabs = { card -> fillingGroupId = card.id },
         onRename = { card -> renamedGroup = card.group },
+        savesTo = savesGroupsTo,
+        onSave = onSaveGroup,
         // The group's tabs take its card's place in the deck.
         onUngroup = { card ->
             val index = ordered.indexOfFirst { it.id == card.id }
@@ -803,6 +808,8 @@ internal fun OpenPagesOverview(
         onRemove = {},
         onAddTabs = groupActions.onAddTabs,
         onRename = groupActions.onRename,
+        savesTo = groupActions.savesTo,
+        onSave = groupActions.onSave,
         // The deck stays on the tab that was in front.
         onUngroup = { card ->
             val front = ordered.getOrNull(kotlin.math.round(focus.value).toInt())?.id
@@ -1148,7 +1155,7 @@ private fun OpenPagesDeck(
     bottomBandPx: Float,
     splitLayout: SplitCardLayout,
     onOpen: (OpenTab) -> Unit,
-    onPin: (OpenPage, PinDestination) -> Unit,
+    onPin: (OpenTab, PinDestination) -> Unit,
     onShare: (OpenPage) -> Unit,
     onBookmark: (OpenPage) -> Unit,
     onSendToDevice: (OpenPage) -> Unit,
@@ -1342,6 +1349,8 @@ private fun OpenPagesDeck(
             onRemove = { tab -> leaveDeck(tab) { groupActions.onRemove(tab) } },
             onAddTabs = groupActions.onAddTabs,
             onRename = groupActions.onRename,
+            savesTo = groupActions.savesTo,
+            onSave = groupActions.onSave,
             onUngroup = groupActions.onUngroup,
         )
 
@@ -1708,9 +1717,7 @@ private fun OpenPagesDeck(
                             Haptics.perform(context, Haptics.Kind.IMPACT)
                             throwAway(tab)
                         },
-                        onPin = { destination ->
-                            menuPage?.let { onPin(it, destination) }
-                        },
+                        onPin = { destination -> onPin(tab, destination) },
                         onShare = { menuPage?.let(onShare) },
                         onBookmark = { menuPage?.let(onBookmark) },
                         onSendToDevice = menuPage?.let { page -> sendToDevice(page, signedIn) { onSendToDevice(page) } },
@@ -1821,7 +1828,7 @@ private fun OpenPagesGrid(
     signedIn: Boolean,
     pinsIntoFolders: Boolean,
     onOpen: (OpenTab) -> Unit,
-    onPin: (OpenPage, PinDestination) -> Unit,
+    onPin: (OpenTab, PinDestination) -> Unit,
     onShare: (OpenPage) -> Unit,
     /** Opens the bookmark sheet for a card's page. */
     onBookmark: (OpenPage) -> Unit,
@@ -1970,9 +1977,7 @@ private fun OpenPagesGrid(
                             menuCardId = null
                             onOpen(tab)
                         },
-                        onPin = { destination ->
-                            menuPage?.let { onPin(it, destination) }
-                        },
+                        onPin = { destination -> onPin(tab, destination) },
                         onShare = { menuPage?.let(onShare) },
                         onBookmark = { menuPage?.let(onBookmark) },
                         onSendToDevice = menuPage?.let { page -> sendToDevice(page, signedIn) { onSendToDevice(page) } },
@@ -2984,7 +2989,7 @@ private fun PageCardMenu(
     groupActions: TabGroupActions,
     /** Where the finger was: the menu opens there. */
     touch: MenuTouch,
-    /** Null for a split: only the rows for the whole tab are left. */
+    /** Null for a split: Pin and the rows for the whole tab are left. */
     page: OpenPage?,
     spaces: List<ZenSpaces.ZenSpace>,
     canPin: Boolean,
@@ -3029,7 +3034,8 @@ private fun PageCardMenu(
             // One card per space: the space first, then its folders. The
             // indent sits in the label, so every row's highlight spans the card.
             spaces.forEachIndexed { spaceIndex, space ->
-                val folders = if (pinsIntoFolders) PinDestinationModel.folderEntries(space) else emptyList()
+                val pinsHere = pinsIntoFolders || space.takesNormalTabs == false
+                val folders = if (pinsHere) PinDestinationModel.folderEntries(space) else emptyList()
                 if (spaceIndex > 0) ZenMenuGroupGap()
                 ZenMenuGroup(index = spaceIndex, count = spaces.size) {
                     ZenMenuItem(
@@ -3069,7 +3075,7 @@ private fun PageCardMenu(
             return@ZenMenu
         }
         val hasUrl = !page?.url.isNullOrEmpty()
-        val showsPin = hasUrl && canPin
+        val showsPin = canPin && if (tab.isSplit) splitToSave(tab) != null else hasUrl
         // Each action only where it can act, and no group without one.
         val tiles = buildList {
             if (showsPin) {
@@ -3170,6 +3176,8 @@ internal fun GroupMenuRows(
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
+    val savesTo = groupActions.savesTo?.takeIf { groupToSave(tab) != null }
+    val rows = if (savesTo == null) 1 else 2
     // What fills or names the group sits side by side on top, as in a tab's
     // menu; the rest is a list below.
     ZenMenuGroup(index = 0, count = 3) {
@@ -3188,6 +3196,18 @@ internal fun GroupMenuRows(
     }
     ZenMenuGroupGap()
     ZenMenuGroup(index = 1, count = 3) {
+        if (savesTo != null) {
+            ZenMenuItem(
+                text = { Text(stringResource(R.string.group_save_to, savesTo)) },
+                onClick = {
+                    onDismiss()
+                    groupActions.onSave(tab)
+                },
+                index = 0,
+                count = rows,
+                leadingIcon = { Icon(Icons.Outlined.PushPin, contentDescription = null) },
+            )
+        }
         ZenMenuItem(
             text = { Text(stringResource(R.string.group_ungroup)) },
             onClick = {
@@ -3195,8 +3215,8 @@ internal fun GroupMenuRows(
                 Haptics.perform(context, Haptics.Kind.SELECTION)
                 groupActions.onUngroup(tab)
             },
-            index = 0,
-            count = 1,
+            index = rows - 1,
+            count = rows,
             leadingIcon = { Icon(Icons.Outlined.LayersClear, contentDescription = null) },
         )
     }
