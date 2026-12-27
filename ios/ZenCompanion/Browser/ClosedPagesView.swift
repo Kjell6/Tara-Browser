@@ -10,9 +10,13 @@ struct ClosedPageRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Favicon(urlString: page.url, size: 26)
+            if page.secondURL != nil {
+                Image(systemName: "rectangle.split.2x1").frame(width: 26, height: 26)
+            } else {
+                Favicon(urlString: page.url, size: 26)
+            }
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: page.title ?? page.host)
+                Text(verbatim: [page.title ?? page.host, page.secondTitle ?? page.secondURL].compactMap { $0 }.joined(separator: " + "))
                     .zenFont(16, weight: .medium, design: .rounded)
                     .foregroundStyle(Palette.ink(scheme))
                     .lineLimit(1)
@@ -94,6 +98,7 @@ struct ClosedPagesView: View {
 
     @Environment(\.colorScheme) private var scheme
     @State private var lifetime: KeptPageLifetime?
+    @State private var archivesGroupedTabs: Bool?
     /// The groups whose tabs are listed.
     @State private var openGroups: Set<UUID> = []
 
@@ -117,6 +122,16 @@ struct ClosedPagesView: View {
             set: { newValue in
                 lifetime = newValue
                 preferences.setString(newValue.rawValue, PreferenceKeys.keptPageLifetime, scope: .standard)
+            }
+        )
+    }
+
+    private var archivesGroupedTabsBinding: Binding<Bool> {
+        Binding(
+            get: { archivesGroupedTabs ?? preferences.bool(PreferenceKeys.archiveTabsInGroups, scope: .standard) },
+            set: { newValue in
+                archivesGroupedTabs = newValue
+                preferences.setBool(newValue, PreferenceKeys.archiveTabsInGroups, scope: .standard)
             }
         )
     }
@@ -160,8 +175,10 @@ struct ClosedPagesView: View {
     private var lifetimeSection: some View {
         Section {
             VStack(alignment: .leading, spacing: 8) {
-                KeptPageLifetimeCard(lifetime: lifetimeBinding, scheme: scheme)
-                Text(verbatim: lifetimeBinding.wrappedValue.archiveFooter)
+                KeptPageLifetimeCard(
+                    lifetime: lifetimeBinding, archivesGroupedTabs: archivesGroupedTabsBinding, scheme: scheme
+                )
+                Text(verbatim: lifetimeBinding.wrappedValue.archiveFooter(withGroups: archivesGroupedTabsBinding.wrappedValue))
                     .zenFont(12, design: .rounded)
                     .foregroundStyle(Palette.ink(scheme).opacity(0.45))
                     .fixedSize(horizontal: false, vertical: true)
