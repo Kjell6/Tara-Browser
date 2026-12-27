@@ -2488,10 +2488,7 @@ struct OpenPageHeader: View {
     @ViewBuilder
     private var icon: some View {
         if tab.group != nil {
-            Image(systemName: "rectangle.stack.fill")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(Color.primary)
-                .frame(width: iconSide, height: iconSide)
+            TabGroupIcon(side: iconSide)
         } else if page.model.isPrivate {
             Image("incognito")
                 .resizable()
@@ -2511,6 +2508,23 @@ struct OpenPageHeader: View {
                         .foregroundStyle(Color.secondary)
                 }
         }
+    }
+}
+
+/// A group's icon beside its name, drawn as tall as a tab's favicon.
+struct TabGroupIcon: View {
+    let side: CGFloat
+
+    /// The symbol's height as a share of its font size.
+    private static let inkHeight: CGFloat = 1.125
+
+    var body: some View {
+        Image(systemName: "rectangle.stack.fill")
+            .font(.system(size: side / Self.inkHeight, weight: .semibold))
+            .foregroundStyle(Color.primary)
+            .frame(width: side, height: side)
+            // The symbol sits a little high in its line.
+            .offset(y: side * 0.036)
     }
 }
 
@@ -2566,10 +2580,7 @@ struct GridPageLabel: View {
     var body: some View {
         HStack(spacing: 6) {
             if tab.group != nil {
-                Image(systemName: "rectangle.stack.fill")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color.primary)
-                    .frame(width: 14, height: 13)
+                TabGroupIcon(side: 13)
             } else if page.model.isPrivate {
                 KeptOpenGroup(staysOpen: tab.staysOpen, iconSide: 13) {
                     Image("incognito")

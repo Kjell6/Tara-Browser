@@ -2450,7 +2450,7 @@ internal fun GridCardLabel(tab: OpenTab) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (tab.group != null) {
             Icon(
-                painter = painterResource(R.drawable.ic_tab_stack),
+                painter = painterResource(R.drawable.ic_tab_group),
                 contentDescription = null,
                 tint = zen.ink,
                 modifier = Modifier.size(14.dp),
@@ -2784,7 +2784,7 @@ internal fun DeckCardHeader(
     ) {
         if (tab.group != null) {
             Icon(
-                painter = painterResource(R.drawable.ic_tab_stack),
+                painter = painterResource(R.drawable.ic_tab_group),
                 contentDescription = null,
                 tint = zen.ink,
                 modifier = Modifier.size(iconSide),
