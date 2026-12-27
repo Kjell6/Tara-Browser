@@ -470,7 +470,7 @@ internal fun TabGroupBar(
 }
 
 /**
- * "Add tabs…": the open tabs in no group as the tab switcher's own grid. A tap
+ * "Add tabs": the open tabs in no group as the tab switcher's own grid. A tap
  * picks a card instead of opening it. Port of iOS `AddTabsSheet`.
  */
 @OptIn(ExperimentalMaterial3Api::class)

@@ -317,7 +317,7 @@ struct OpenPagesOverview: View {
     /// The group being renamed, and what is typed for it.
     @State private var renamedGroup: OpenTabGroup?
     @State private var newGroupName = ""
-    /// The group "Add tabs…" picks tabs for.
+    /// The group "Add tabs" picks tabs for.
     @State private var fillingGroup: OpenTabGroup?
     /// The group the reader just came out of, or its front tab where that was
     /// the group's end: the grid comes back on its card.
@@ -1651,13 +1651,15 @@ struct OpenPagesOverview: View {
         tab.group.map { groupMenu(for: tab, group: $0) } ?? tabMenu(for: tab)
     }
 
+    /// What fills or names the group sits side by side on top, as in a tab's
+    /// menu; the rest is a list below.
     private func groupMenu(for tab: OpenTab, group: OpenTabGroup) -> UIMenu {
         let addTabs = UIAction(
-            title: String(localized: "group.add_tabs"),
+            title: String(localized: "group.add_tabs_title"),
             image: UIImage(systemName: "plus")
         ) { _ in fillingGroup = group }
         let rename = UIAction(
-            title: String(localized: "group.rename"),
+            title: String(localized: "group.rename_short"),
             image: UIImage(systemName: "pencil")
         ) { _ in beginRename(group) }
         let ungroup = UIAction(
@@ -1669,7 +1671,10 @@ struct OpenPagesOverview: View {
             image: UIImage(systemName: "xmark"),
             attributes: .destructive
         ) { _ in closeByHand(tab) }
-        return UIMenu(children: [[addTabs, rename, ungroup], [close]].map { UIMenu(options: .displayInline, children: $0) })
+        let topRow = UIMenu(options: .displayInline, children: [addTabs, rename])
+        topRow.preferredElementSize = .medium
+        let list = [[ungroup], [close]].map { UIMenu(options: .displayInline, children: $0) }
+        return UIMenu(children: [topRow] + list)
     }
 
     /// The one entry a tab has for groups: into one, or out of its own.
@@ -1988,7 +1993,7 @@ struct OpenPagesOverview: View {
         leaveDeck(tab) { pages.add(tab, toGroup: card.id) }
     }
 
-    /// The tabs picked in "Add tabs…". Inside the group the deck comes to rest
+    /// The tabs picked in "Add tabs". Inside the group the deck comes to rest
     /// on the newest of them, outside on the group's card.
     private func add(_ tabs: [OpenTab], to group: OpenTabGroup) {
         guard !tabs.isEmpty, pages.tabGroup(group.id) != nil else { return }

@@ -213,8 +213,12 @@ struct TabGroupBar: View {
 
     var body: some View {
         Menu {
-            Button(action: onAddTabs) { Label("group.add_tabs", systemImage: "plus") }
-            Button(action: onRename) { Label("group.rename", systemImage: "pencil") }
+            // Side by side on top, as on the group's card.
+            ControlGroup {
+                Button(action: onAddTabs) { Label("group.add_tabs_title", systemImage: "plus") }
+                Button(action: onRename) { Label("group.rename_short", systemImage: "pencil") }
+            }
+            .controlGroupStyle(.menu)
             Button(action: onUngroup) { Label("group.ungroup", systemImage: "rectangle.stack.badge.minus") }
             Section {
                 Button(role: .destructive, action: onClose) { Label("group.close", systemImage: "xmark") }
@@ -253,7 +257,7 @@ struct TabGroupBar: View {
     }
 }
 
-/// "Add tabs…": the open tabs in no group as the tab switcher's own grid. A
+/// "Add tabs": the open tabs in no group as the tab switcher's own grid. A
 /// tap picks a card instead of opening it.
 struct AddTabsSheet: View {
     let group: OpenTabGroup

@@ -633,7 +633,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
         return cards.reversed()
     }
 
-    /// The cards "Add tabs…" offers: a tab in another group has to leave that
+    /// The cards "Add tabs" offers: a tab in another group has to leave that
     /// one first, as in its own menu.
     var ungroupedTabs: [OpenTab] { cards().filter { $0.group == nil } }
 

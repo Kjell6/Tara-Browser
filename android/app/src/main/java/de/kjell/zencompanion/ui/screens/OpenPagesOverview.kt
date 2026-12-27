@@ -640,7 +640,7 @@ internal fun OpenPagesOverview(
     /** The group the reader just came out of: the grid comes back on its card. */
     var leftGroupId by remember { mutableStateOf<String?>(null) }
     var renamedGroup by remember { mutableStateOf<OpenTabGroup?>(null) }
-    /** The group "Add tabs…" picks tabs for. */
+    /** The group "Add tabs" picks tabs for. */
     var fillingGroupId by rememberSaveable { mutableStateOf<String?>(null) }
 
     // Ahead of the setting by the moment it takes to come back around.
@@ -776,7 +776,7 @@ internal fun OpenPagesOverview(
         },
     )
     /**
-     * The tabs picked in "Add tabs…". Inside the group the deck comes to rest
+     * The tabs picked in "Add tabs". Inside the group the deck comes to rest
      * on the newest of them, outside on the group's card.
      */
     fun addTabs(tabs: List<OpenTab>, group: OpenTabGroup) {
@@ -3169,27 +3169,24 @@ internal fun GroupMenuRows(
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
-    ZenMenuGroup(index = 0, count = 2) {
-        ZenMenuItem(
-            text = { Text(stringResource(R.string.group_add_tabs)) },
-            onClick = {
-                onDismiss()
-                groupActions.onAddTabs(tab)
-            },
-            index = 0,
-            count = 3,
-            leadingIcon = { Icon(Icons.Outlined.Add, contentDescription = null) },
+    // What fills or names the group sits side by side on top, as in a tab's
+    // menu; the rest is a list below.
+    ZenMenuGroup(index = 0, count = 3) {
+        ZenMenuTiles(
+            listOf(
+                ZenTile(Icons.Outlined.Add, stringResource(R.string.group_add_tabs_title), onClick = {
+                    onDismiss()
+                    groupActions.onAddTabs(tab)
+                }),
+                ZenTile(Icons.Outlined.Edit, stringResource(R.string.group_rename_short), onClick = {
+                    onDismiss()
+                    groupActions.onRename(tab)
+                }),
+            ),
         )
-        ZenMenuItem(
-            text = { Text(stringResource(R.string.group_rename)) },
-            onClick = {
-                onDismiss()
-                groupActions.onRename(tab)
-            },
-            index = 1,
-            count = 3,
-            leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
-        )
+    }
+    ZenMenuGroupGap()
+    ZenMenuGroup(index = 1, count = 3) {
         ZenMenuItem(
             text = { Text(stringResource(R.string.group_ungroup)) },
             onClick = {
@@ -3197,13 +3194,13 @@ internal fun GroupMenuRows(
                 Haptics.perform(context, Haptics.Kind.SELECTION)
                 groupActions.onUngroup(tab)
             },
-            index = 2,
-            count = 3,
+            index = 0,
+            count = 1,
             leadingIcon = { Icon(Icons.Outlined.LayersClear, contentDescription = null) },
         )
     }
     ZenMenuGroupGap()
-    CloseCardRow(R.string.group_close, onClose, groupIndex = 1, groupCount = 2)
+    CloseCardRow(R.string.group_close, onClose, groupIndex = 2, groupCount = 3)
 }
 
 /** Where "Add to group" leads: a new group, then those there are, by name. */

@@ -457,7 +457,7 @@ class OpenPagesStore(
     }
 
     /**
-     * The cards "Add tabs…" offers: a tab in another group has to leave that
+     * The cards "Add tabs" offers: a tab in another group has to leave that
      * one first, as in its own menu.
      */
     fun ungroupedTabs(): List<OpenTab> = cards().filter { it.group == null }
