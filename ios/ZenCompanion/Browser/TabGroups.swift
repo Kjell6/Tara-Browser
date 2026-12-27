@@ -132,7 +132,8 @@ struct TabGroupHand {
         let scale = Self.scale(behind: last, size: size, corner: corner)
         // The last card's top left corner touches the tab's left edge.
         let lean = scale * ((size.height - corner) * sin(angle) + corner * (1 - cos(angle)))
-        width = max(size.width * 0.5, (size.width - lean) / (0.5 + 0.5 * scale * cos(angle)))
+        let fitted = (size.width - lean) / (0.5 + 0.5 * scale * cos(angle))
+        width = max(size.width * 0.5, min(fitted, size.width / (1 + 0.03 * CGFloat(last))))
     }
 
     /// Smaller with every card, and never taller than the tab once it leans.
@@ -150,6 +151,15 @@ struct TabGroupHand {
     func lift(behind: Int) -> CGFloat {
         let angle = Self.turn * CGFloat(behind)
         return scale(behind: behind) * ((width / 2 - corner) * sin(angle) + corner * (1 - cos(angle)))
+    }
+
+    /// On wide cards the reduction in height needed for rotation can hide
+    /// the entire rear card. Slide it out to show at least 3% per layer.
+    func shift(behind: Int) -> CGFloat {
+        let angle = Self.turn * CGFloat(behind)
+        let lean = (size.height - corner) * sin(angle) + corner * (1 - cos(angle))
+        let visible = scale(behind: behind) * (lean + width / 2 * cos(angle)) - width / 2
+        return min(0, visible - width * 0.03 * CGFloat(behind))
     }
 
     /// The middle of the cards' foot, which they turn about.
@@ -212,7 +222,7 @@ struct TabGroupFan: View {
                     .frame(width: size.width, height: size.height, alignment: .trailing)
                     .scaleEffect(hand.scale(behind: behind), anchor: hand.anchor)
                     .rotationEffect(hand.angle(behind: behind), anchor: hand.anchor)
-                    .offset(y: -hand.lift(behind: behind))
+                    .offset(x: hand.shift(behind: behind), y: -hand.lift(behind: behind))
             }
         }
         .allowsHitTesting(false)
@@ -323,7 +333,7 @@ struct TabGroupFlightPlacement: ViewModifier, Animatable {
         return content
             .scaleEffect(between(hand.scale(behind: behind), 1), anchor: hand.anchor)
             .rotationEffect(hand.angle(behind: behind) * Double(1 - p), anchor: hand.anchor)
-            .offset(y: between(-hand.lift(behind: behind), 0))
+            .offset(x: between(hand.shift(behind: behind), 0), y: between(-hand.lift(behind: behind), 0))
             .scaleEffect(between(place.width, rest.width) / max(hand.size.width, 1))
             .position(x: between(place.midX, rest.midX), y: between(place.midY, rest.midY))
     }

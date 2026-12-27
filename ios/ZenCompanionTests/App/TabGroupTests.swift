@@ -379,6 +379,7 @@ final class TabGroupTests: XCTestCase {
         let pages = store(closed: closed, preferences: preferences) { time }
         let grouped = pages.open(url: a)
         let single = pages.open(url: b)
+        pages.pageDidFinishLoading(single.model)
         let group = pages.makeGroup(with: try tab(grouped, in: pages))
         pages.open(url: c)
         XCTAssertFalse(pages.offersKeepOpen(for: try tab(grouped, in: pages)))
@@ -437,7 +438,7 @@ final class TabGroupTests: XCTestCase {
         let card = CGRect(x: hand.size.width - hand.width, y: 0, width: hand.width, height: hand.size.height)
         let foot = CGPoint(x: hand.size.width * hand.anchor.x, y: hand.size.height)
         let scale = hand.scale(behind: behind)
-        let move = CGAffineTransform(translationX: foot.x, y: foot.y - hand.lift(behind: behind))
+        let move = CGAffineTransform(translationX: foot.x + hand.shift(behind: behind), y: foot.y - hand.lift(behind: behind))
             .rotated(by: CGFloat(hand.angle(behind: behind).radians))
             .scaledBy(x: scale, y: scale)
             .translatedBy(x: -foot.x, y: -foot.y)

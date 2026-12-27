@@ -143,7 +143,15 @@ internal object TabGroupHand {
         val a = radians(last)
         val scale = scale(last, w, h, corner)
         val lean = scale * ((h - corner) * sin(a) + corner * (1 - cos(a)))
-        return ((w - lean) / (0.5f + 0.5f * scale * cos(a))).coerceIn(w * 0.5f, w)
+        return ((w - lean) / (0.5f + 0.5f * scale * cos(a))).coerceIn(w * 0.5f, w / (1 + 0.03f * last))
+    }
+
+    // A wide, short card loses more height when rotated. Keep its edge visible.
+    fun shift(behind: Int, width: Float, height: Float, corner: Float, scale: Float): Float {
+        val a = radians(behind)
+        val lean = (height - corner) * sin(a) + corner * (1 - cos(a))
+        val visible = scale * (lean + width / 2 * cos(a)) - width / 2
+        return min(0f, visible - width * 0.03f * behind)
     }
 
     fun lift(behind: Int, width: Float, corner: Float): Float {
@@ -201,6 +209,7 @@ internal fun TabGroupFan(
                         val scale = TabGroupHand.scale(behind, size.width, size.height * foot(), radius)
                         scaleX = scale
                         scaleY = scale
+                        translationX = TabGroupHand.shift(behind, size.width, size.height * foot(), radius, scale)
                         translationY = -scale * TabGroupHand.lift(behind, size.width, radius)
                         shape = outline()
                         clip = true
@@ -387,6 +396,7 @@ internal fun TabGroupFlightCards(
                             val scale = between(TabGroupHand.scale(behind, handWidth, size.height, corner), 1f)
                             scaleX = scale
                             scaleY = scale
+                            translationX = TabGroupHand.shift(behind, handWidth, size.height, corner, scale) * (1f - progress())
                             translationY = -scale * TabGroupHand.lift(behind, handWidth, corner) * (1f - progress())
                         }
                         .drawWithContent {

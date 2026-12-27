@@ -451,10 +451,15 @@ class OpenPagesGroupTests {
 
     @Test
     fun fullHeightHandFitsOneCard() {
-        for ((w, h) in listOf(320f to 620f, 160f to 200f)) {
+        for ((w, h) in listOf(320f to 620f, 160f to 200f, 330f to 200f)) {
             assertEquals(w, TabGroupHand.width(1, w, h, 12f), 0.01f)
             val width = TabGroupHand.width(3, w, h, 12f)
             assertTrue(width in w * 0.8f..w)
+            assertTrue(width * 1.06f <= w + 0.01f)
+            if (w > h) {
+                val scale = TabGroupHand.scale(2, width, h, 12f)
+                assertTrue(TabGroupHand.shift(2, width, h, 12f, scale) < 0f)
+            }
             assertTrue(width < TabGroupHand.width(2, w, h, 12f))
             assertEquals(width, TabGroupHand.width(50, w, h, 12f), 0.01f)
         }
