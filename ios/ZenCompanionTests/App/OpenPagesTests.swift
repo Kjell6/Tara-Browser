@@ -262,6 +262,24 @@ final class OpenPagesTests: XCTestCase {
         XCTAssertEqual(pages.pages.map(\.id), [page.id])
     }
 
+    func testAWaitingPinKeepsASpacesTabWhenTheAppLeaves() {
+        let directory = tempDirectory()
+        let preferences = FakePreferences()
+        let writer = FakePinWriter()
+        let pages = OpenPagesStore(
+            directory: directory,
+            preferences: preferences,
+            closedPages: closedStore(),
+            makeModel: { MiniBrowserModel(initialURL: $0, pinWriter: writer, preferences: preferences) }
+        )
+        let page = pages.open(url: a, openedFromSpace: true)
+        page.model.hasPendingPinSave = true
+
+        NotificationCenter.default.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+
+        XCTAssertEqual(store(directory: directory).pages.map(\.id), [page.id])
+    }
+
     // MARK: - What stays
 
     func testLeavePolicy() {

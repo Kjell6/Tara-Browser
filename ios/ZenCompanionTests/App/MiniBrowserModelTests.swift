@@ -1984,7 +1984,7 @@ private final class FakeBookmarks: ZenCompanion.BrowserBookmarksProviding {
 }
 
 @MainActor
-private final class FakePinWriter: PinWriting {
+final class FakePinWriter: PinWriting {
     nonisolated init() {}
 
     struct Saved {

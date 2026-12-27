@@ -1710,7 +1710,7 @@ struct OpenPagesOverview: View {
         // These act on one page, and a split is two: its menu goes without them.
         if !tab.isSplit, let url = page.url {
             if !spaces.isEmpty {
-                top.append(pinMenu(for: tab, page: page, url: url))
+                top.append(pinMenu(for: page, url: url))
             }
             if page.model.canBookmarkPage, !BookmarksSaving.effectiveSources().isEmpty, !isLocked {
                 top.append(UIAction(
@@ -1758,7 +1758,7 @@ struct OpenPagesOverview: View {
         return UIMenu(children: ([topRow] + list).filter { !$0.children.isEmpty })
     }
 
-    private func pinMenu(for tab: OpenTab, page: OpenPage, url: URL) -> UIMenu {
+    private func pinMenu(for page: OpenPage, url: URL) -> UIMenu {
         func row(_ title: String, _ destination: PinDestination) -> UIAction {
             UIAction(title: title) { _ in pin(page, url: url, to: destination) }
         }

@@ -1931,6 +1931,9 @@ final class OpenPagesStore: MiniBrowserPageHost {
     /// The app may not come back, so what would stay on close is saved now.
     private func didEnterBackground() {
         for page in pages {
+            // A pin still waiting for its banner goes through first (Android
+            // does the same): it decides that a space's own tab stays.
+            page.model.commitPinBeforeSuspension()
             saveIfItStays(page)
             if isOnScreen(page) { page.lastUsedAt = now() }
             saveHistory(of: page)
@@ -1938,9 +1941,6 @@ final class OpenPagesStore: MiniBrowserPageHost {
         }
         peek?.appDidEnterBackground()
         writeKeptPages()
-        // A pin still waiting for its banner goes through now (Android does
-        // the same): the page above is saved until the space has it.
-        for page in pages { page.model.commitPinBeforeSuspension() }
     }
 
     /// Pages whose web process the system ended meanwhile load again.
