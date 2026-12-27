@@ -823,6 +823,7 @@ export const TaraEngine = {
             DOMDocElementInserted: {},
             click: { createActor: false, mozSystemGroup: true },
             input: { createActor: false, mozSystemGroup: true },
+            focusin: { createActor: false, mozSystemGroup: true },
             focusout: { createActor: false, mozSystemGroup: true },
             pagehide: { createActor: false, mozSystemGroup: true },
           },
