@@ -216,6 +216,7 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
             name: BrowserPageShow.handlerName
         )
         BrowserPageShow.addScript(to: configuration.userContentController)
+        FormFieldHints.addScript(to: configuration.userContentController)
 
         let webView = MiniBrowserWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = driver
