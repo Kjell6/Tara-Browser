@@ -45,7 +45,7 @@ function compile(code, cache = true) {
 
 /** The methods each bridge offers a script. All of them only tell. */
 const BRIDGES = {
-  ZenPull: ["pull"],
+  ZenScroll: ["update", "sync", "pull"],
   ZenPopup: ["opening", "tapped"],
   ZenPageFile: ["begin", "chunk", "end", "fail"],
   TaraMedia: ["onMediaState"],

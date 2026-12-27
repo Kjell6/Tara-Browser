@@ -464,8 +464,22 @@ internal fun MiniBrowserPageView(
                     onSiteThemeColorChange(parseCssColor(result))
                 }
             }
-            // The page says whether this touch may pull it down.
-            pageView.setBridge(PULL_BRIDGE_NAME) { _, args, _, _ -> page.pageAllowsPull = args.optBoolean(0) }
+            // The page reports its scroll offset, and whether the reader's own
+            // scrolling moved it: a back or a forward puts the previous page at
+            // its old offset before any finger is on it, and a page's own
+            // `scrollTo` is not the reader either. It also says whether this
+            // touch may pull the page down.
+            pageView.setBridge(SCROLL_BRIDGE_NAME) { method, args, _, _ ->
+                if (method == "pull") {
+                    page.pageAllowsPull = args.optBoolean(0)
+                } else {
+                    onScrollChange(args.optInt(0), method == "update")
+                    if (!colorReadPending) {
+                        colorReadPending = true
+                        pageView.postDelayed(readColorAfterScroll, 250)
+                    }
+                }
+            }
             pageView.setBridge(PAGE_FILE_BRIDGE) { method, args, _, _ ->
                 holder.requests.pageFiles?.onPageCall(method, args)
             }
@@ -493,8 +507,8 @@ internal fun MiniBrowserPageView(
             pageView.setStartScript("passkeys", Engine.passkeyScript(ctx))
             pageView.setStartScript("media", StartScript(MEDIA_BACKGROUND_SCRIPT, listOf(MEDIA_BRIDGE_NAME)))
             pageView.setStartScript(
-                "pull",
-                StartScript(PULL_SCRIPT, listOf(PULL_BRIDGE_NAME), topOnly = true),
+                "scroll",
+                StartScript(SCROLL_BINDING_SCRIPT, listOf(SCROLL_BRIDGE_NAME), topOnly = true),
             )
             // The element rules are asked per document, so a site's own
             // rules and the switches are current without swapping a script.
@@ -895,13 +909,6 @@ internal fun MiniBrowserPageView(
 
                     override fun onProgress(percent: Int) = onProgressChange(percent / 100f)
 
-                    override fun onScroll(y: Int, byReader: Boolean) {
-                        onScrollChange(y, byReader)
-                        if (colorReadPending) return
-                        colorReadPending = true
-                        pageView.postDelayed(readColorAfterScroll, 250)
-                    }
-
                     override fun onTitle(title: String) {
                         onTitleChange(title)
                         BackgroundPlayback.titleChanged(pageView)
@@ -1134,7 +1141,7 @@ internal fun MiniBrowserPageView(
  * The page inside the platform's pull-to-refresh indicator.
  *
  * A page scrolls its content itself and never says whether it can scroll
- * up. The page answers that over its own bridge, but only after the touch
+ * up. The page answers that over the scroll bridge, but only after the touch
  * has started: the layout first asks while it hands the touch down to itself,
  * and the page answers once it has handled the first move, which it may keep
  * for itself. So the down is let through at the top of the document, which is
@@ -1374,26 +1381,44 @@ internal fun pullRefreshTint(pageColor: Color?): Color = when {
     else -> Color(0.22f, 0.22f, 0.22f)
 }
 
-private const val PULL_BRIDGE_NAME = "ZenPull"
+private const val SCROLL_BRIDGE_NAME = "ZenScroll"
 private const val POPUP_BRIDGE_NAME = "ZenPopup"
 private const val COSMETIC_BRIDGE_NAME = "ZenCosmetic"
 
 /**
- * Binds the page's pull permission to the bridge once per document. Where the
- * page is scrolled to comes from the engine ([PageClient.onScroll]): a message
- * from the page for every frame it moves costs it frames.
- *
- * A pull is allowed only at the document's own top, with no scroller under the
- * finger that scrolls or keeps its overscroll, and no overscroll claimed by
- * the page. A page that takes the finger for itself, a
+ * Binds the page's scroll offset and its pull permission to the bridge once
+ * per document. A pull is allowed only at the document's own top, with no
+ * scroller under the finger that scrolls or keeps its overscroll, and no
+ * overscroll claimed by the page. A page that takes the finger for itself, a
  * game or a drawing canvas, never pulls either: Chrome and Safari leave it the
  * gesture when its `touch-action` rules out vertical panning or it cancels
  * the touch, so the answer waits until the page has handled the first move.
  */
-private const val PULL_SCRIPT = """
+private const val SCROLL_BINDING_SCRIPT = """
     (function() {
-      if (window.__zenPullBound) return;
-      window.__zenPullBound = true;
+      if (window.__zenScrollBound) return;
+      window.__zenScrollBound = true;
+      // Only the reader's own gesture may hide the bar. A back or a forward
+      // puts the previous page back at its old offset without a finger, and so
+      // does a page's own `scrollTo`: those offsets are the baseline instead.
+      var active = false;
+      var idle = 0;
+      // Momentum keeps the page scrolling after the finger lifts. That is still
+      // the reader, until the page has been quiet for a moment.
+      function keepActive() {
+        active = true;
+        clearTimeout(idle);
+        idle = setTimeout(function() { active = false; }, 150);
+      }
+      window.addEventListener('scroll', function() {
+        var y = Math.round(window.scrollY);
+        if (active) {
+          keepActive();
+          try { ZenScroll.update(y); } catch (e) {}
+        } else {
+          try { ZenScroll.sync(y); } catch (e) {}
+        }
+      }, { passive: true });
 
       function overscrollAllows(style) {
         var value = style.overscrollBehaviorY || style.getPropertyValue('overscroll-behavior-y');
@@ -1440,17 +1465,20 @@ private const val PULL_SCRIPT = """
       // layout takes a fast swipe over before a later refusal could reach it.
       var pending = null;
       function allowPull(allowed) {
-        try { ZenPull.pull(allowed); } catch (e) {}
+        try { ZenScroll.pull(allowed); } catch (e) {}
       }
 
       document.addEventListener('touchstart', function(event) {
         try {
+          keepActive();
+          ZenScroll.sync(Math.round(window.scrollY));
           allowPull(false);
           pending = mayPull(event.target) ? event : null;
         } catch (e) {}
       }, { passive: true, capture: true });
 
       document.addEventListener('touchmove', function(event) {
+        try { keepActive(); } catch (e) {}
         var start = pending;
         if (!start) return;
         // Once every listener of the page is through, even one that stops the
@@ -1464,10 +1492,14 @@ private const val PULL_SCRIPT = """
 
       document.addEventListener('touchend', function() {
         pending = null;
+        // The lift itself may start a momentum scroll: it stays the reader's
+        // until that goes quiet.
+        if (active) keepActive();
       }, { passive: true, capture: true });
 
       document.addEventListener('touchcancel', function() {
         pending = null;
+        if (active) keepActive();
       }, { passive: true, capture: true });
     })()
 """

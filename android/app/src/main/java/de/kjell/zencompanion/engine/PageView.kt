@@ -9,7 +9,6 @@ import android.graphics.SurfaceTexture
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
-import android.view.MotionEvent
 import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
@@ -23,7 +22,6 @@ import java.security.cert.X509Certificate
 import java.util.WeakHashMap
 import java.util.concurrent.Executors
 import kotlin.coroutines.resume
-import kotlin.math.roundToInt
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.json.JSONArray
 import org.json.JSONObject
@@ -126,7 +124,6 @@ open class PageView(
 
     /** False on the empty document every session starts on, which nobody asked for. */
     private var sawDocument = false
-    private val readerScroll = ReaderScroll()
 
     /** Whether the reader's tap asked for the window that opens next. */
     private var askedGesture = false
@@ -195,12 +192,6 @@ open class PageView(
         page.compositorScrollDelegate = object : GeckoSession.CompositorScrollDelegate {
             override fun onScrollChanged(session: GeckoSession, update: GeckoSession.ScrollPositionUpdate) {
                 pageScrollY = (update.scrollY * update.zoom).toInt()
-                val byReader = readerScroll.onMove(
-                    update.scrollY.roundToInt(),
-                    update.zoom,
-                    byUser = update.source == GeckoSession.ScrollPositionUpdate.SOURCE_USER_INTERACTION,
-                )
-                if (sawDocument) client.onScroll(readerScroll.y, byReader)
             }
         }
     }
@@ -615,7 +606,6 @@ open class PageView(
                 awaitingDocument = false
                 certificate = null
                 pageScrollY = 0
-                readerScroll.onNewDocument()
                 committedUrl = url
                 // Its certificate follows at once; a document that has none to
                 // report still counts.
@@ -701,7 +691,6 @@ open class PageView(
             painted = false
             awaitingDocument = true
             loading = true
-            readerScroll.onLoadStarted()
             client.onPageStarted(url)
         }
 
@@ -821,15 +810,6 @@ open class PageView(
             page.startWithCapital(outAttrs)
             outAttrs.initialCapsMode = it.getCursorCapsMode(outAttrs.inputType)
         }
-
-    /** Every touch starts from where the page is, whatever was reported before it. */
-    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_DOWN && sawDocument) {
-            readerScroll.onTouch()
-            client.onScroll(readerScroll.y, byReader = false)
-        }
-        return super.dispatchTouchEvent(event)
-    }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
@@ -1057,7 +1037,6 @@ open class PageView(
         page.historyDelegate = null
         page.promptDelegate = null
         page.permissionDelegate = null
-        page.compositorScrollDelegate = null
         client = NoClient
         Extensions.detach(this)
         releaseSession()
