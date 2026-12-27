@@ -194,6 +194,7 @@ class PageSession(
     var historyHandovers = 0
     /** `window.open` waiting for this page's view. */
     var pendingPopup: PendingWindow? = null
+    var allowPopupAppRedirect = false
     /**
      * A link chosen while the page slept. It is newer than what the page was
      * showing, so it loads on top of the restored back/forward list (Back then
@@ -261,11 +262,17 @@ class PageSession(
 
     /**
      * A popup (`target=_blank`, `window.open`) opened inside a preview loads
-     * into the preview itself: it has no second page to become.
+     * into the preview itself: it has no second page to become. A real web
+     * app may pass on the tap's one app-offer window; the preview never does.
      */
-    fun openPopupInPlace(popup: PendingWindow) {
+    fun openPopupInPlace(popup: PendingWindow, allowAppRedirect: Boolean = false) {
         val view = pageView
-        if (view == null) popup.drop() else popup.address(view::loadUrl)
+        if (view == null) {
+            popup.drop()
+            return
+        }
+        if (allowAppRedirect) AppLoadClock.markOffer(view)
+        popup.address(view::loadUrl)
     }
 
     init {
