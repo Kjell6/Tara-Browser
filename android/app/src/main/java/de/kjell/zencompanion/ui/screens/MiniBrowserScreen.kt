@@ -5206,11 +5206,7 @@ private fun PageStack(
                                                 // itself, so a shorter document is safe.
                                                 session.pageView?.post { session.pageView?.scrollPageTo(position) }
                                             }
-                                            // Loaded comes before drawn: the picture would
-                                            // still be of the page before.
-                                            session.pageView?.onceDrawn {
-                                                if (pages.store.isOnScreen(session.id)) pages.capture(session)
-                                            }
+                                            pages.captureLoaded(session)
                                         }
                                     },
                                     onSiteThemeColorChange = viewModel::onSiteThemeColorChange,

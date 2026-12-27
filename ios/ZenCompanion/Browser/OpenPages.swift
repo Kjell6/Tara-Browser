@@ -60,6 +60,8 @@ final class OpenPage: Identifiable {
     /// comes out late does not take a newer one's place.
     @ObservationIgnored var shotsStarted = 0
     @ObservationIgnored var shotTaken = 0
+    /// The pictures still to be taken after a load.
+    @ObservationIgnored var laterShots: Task<Void, Never>?
     /// True when `shot` is the picture on disk, so letting go of it loses nothing.
     @ObservationIgnored var dropAfterWrite = false
     @ObservationIgnored var shotStored = false
@@ -1731,7 +1733,22 @@ final class OpenPagesStore: MiniBrowserPageHost {
         saveIfItStays(page)
         saveHistory(of: page)
         guard isOnScreen(page) else { return }
-        Task { await capture(page) }
+        captureLoaded(page)
+    }
+
+    /// Pictures a page that has just loaded, and again while it stays on
+    /// screen: a fast page can be done before the browser is up or its text
+    /// and photos are drawn, and a page left by a link from another app is
+    /// not pictured on the way out.
+    private func captureLoaded(_ page: OpenPage) {
+        page.laterShots?.cancel()
+        page.laterShots = Task { [weak self, weak page] in
+            for wait in [0, 500, 1000, 1500] {
+                if wait > 0 { try? await Task.sleep(for: .milliseconds(wait)) }
+                guard !Task.isCancelled, let self, let page, isOnScreen(page) else { return }
+                await capture(page)
+            }
+        }
     }
 
     func pageWasPinned(_ model: MiniBrowserModel, url: URL) {

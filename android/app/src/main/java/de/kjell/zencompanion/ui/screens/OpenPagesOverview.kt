@@ -1304,6 +1304,12 @@ private fun OpenPagesDeck(
             val list = current
             val index = list.indexOfFirst { it.id == tab.id }
             if (index < 0) return
+            val from = tab.groupId
+            fun move() {
+                change()
+                // The group can have gone while the card faded: the tab stays.
+                if (pages.store.page(tab.face.id)?.groupId == from) closed.remove(tab.id)
+            }
             throwingId = tab.id
             liftedId = tab.id
             leavingId = tab.id
@@ -1319,10 +1325,10 @@ private fun OpenPagesDeck(
                     gap.snap(0f)
                     focus.snap(target)
                     changed = true
-                    change()
+                    move()
                 } finally {
                     throwingId = null
-                    if (!changed) change()
+                    if (!changed) move()
                 }
             }
         }

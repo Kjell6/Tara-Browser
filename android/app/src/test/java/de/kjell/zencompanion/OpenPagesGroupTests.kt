@@ -11,6 +11,7 @@ import de.kjell.zencompanion.data.OpenPagesStore
 import de.kjell.zencompanion.data.OpenTab
 import de.kjell.zencompanion.data.OpenTabGroup
 import de.kjell.zencompanion.data.ClosedAddress
+import de.kjell.zencompanion.data.TabSortOrder
 import de.kjell.zencompanion.data.closedEntries
 import de.kjell.zencompanion.data.prunedClosedPages
 import de.kjell.zencompanion.data.withClosedPage
@@ -221,6 +222,29 @@ class OpenPagesGroupTests {
         assertNull(pages.neighbours().second)
     }
 
+    @Test
+    fun testTheSwipeForwardsReachesTheGroupsNextTab() {
+        val pages = store()
+        val (first, _, third, fourth) = listOf(a, b, c, d).map { pages.add(it) }
+        val group = pages.makeGroup(pages.tab(first))
+        pages.addToGroup(pages.tab(third), group.id)
+        pages.addToGroup(pages.tab(fourth), group.id)
+
+        // Chosen in the deck: the order holds until the reader settles.
+        pages.beginSwitching()
+        clock += 1
+        pages.activate(first.id)
+        assertEquals(third.id, pages.neighbours().second?.id)
+        // Then it is the tab used last, as outside a group: a new one comes next.
+        pages.releaseSwitchingOrder()
+        assertNull(pages.neighbours().second)
+        assertEquals(fourth.id, pages.neighbours().first?.id)
+
+        pages.setSortOrder(TabSortOrder.CREATED)
+        assertEquals(third.id, pages.neighbours().second?.id)
+        assertNull(pages.neighbours().first)
+    }
+
     // MARK: - The archive
 
     @Test
@@ -243,7 +267,7 @@ class OpenPagesGroupTests {
         assertEquals("Japan", card.group?.name)
         assertEquals(listOf(b, c), card.members.map { it.primary.url })
         assertEquals(last, card.face.id)
-        assertTrue(card.pages.all { it.isKept })
+        assertEquals(listOf(true, true), card.pages.map { it.isKept })
         assertNull(pages.addGroup("Empty", emptyList()))
     }
 

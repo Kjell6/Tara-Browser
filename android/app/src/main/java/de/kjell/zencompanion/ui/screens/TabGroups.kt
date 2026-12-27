@@ -60,6 +60,7 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -75,6 +76,7 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -92,6 +94,7 @@ import de.kjell.zencompanion.util.Haptics
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * How the cards behind a group's front one lie: as a hand, or straight behind
@@ -203,14 +206,23 @@ internal fun TabGroupFan(
                 val split = member.split
                 val page = member.primary
                 if (split != null) {
-                    SplitCardContent(
-                        tab = member,
-                        pages = pages,
-                        split = split,
-                        layout = splitLayout,
-                        corner = corner,
-                        loadsPictures = false,
-                    )
+                    // Both halves fit the part the card shows, as on the front one.
+                    Box(
+                        Modifier.layout { measurable, constraints ->
+                            val height = (constraints.maxHeight * foot()).roundToInt().coerceAtLeast(1)
+                            val placeable = measurable.measure(Constraints.fixed(constraints.maxWidth, height))
+                            layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(0, 0) }
+                        },
+                    ) {
+                        SplitCardContent(
+                            tab = member,
+                            pages = pages,
+                            split = split,
+                            layout = splitLayout,
+                            corner = corner,
+                            loadsPictures = false,
+                        )
+                    }
                 } else if (page.isPrivate) {
                     PrivatePageCover()
                 } else {

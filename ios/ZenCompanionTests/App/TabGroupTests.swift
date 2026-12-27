@@ -192,6 +192,29 @@ final class TabGroupTests: XCTestCase {
         XCTAssertNil(pages.neighbours.next)
     }
 
+    func testTheSwipeForwardsReachesTheGroupsNextTab() throws {
+        for order in [TabSortOrder.lastUsed, .created] {
+            let preferences = FakePreferences()
+            preferences.setString(order.rawValue, PreferenceKeys.tabSortOrder, scope: .standard)
+            let pages = store(preferences: preferences)
+            let first = pages.open(url: a)
+            _ = pages.open(url: b)
+            let third = pages.open(url: c)
+            let fourth = pages.open(url: d)
+            let group = pages.makeGroup(with: try tab(first, in: pages))
+            pages.add(try tab(third, in: pages), toGroup: group.id)
+            pages.add(try tab(fourth, in: pages), toGroup: group.id)
+
+            // Chosen in the deck: the order holds until the reader settles.
+            pages.beginSwitching()
+            pages.activate(first.id)
+            XCTAssertEqual(pages.neighbours.next?.id, third.id)
+            // Then it is the tab used last, as outside a group: a new one comes next.
+            pages.releaseSwitchingOrder()
+            XCTAssertEqual(pages.neighbours.next?.id, order == .created ? third.id : nil)
+        }
+    }
+
     func testSwipingBackReachesAnOpenerOutsideTheGroup() throws {
         let pages = store()
         let opener = pages.open(url: a)
@@ -231,7 +254,7 @@ final class TabGroupTests: XCTestCase {
         XCTAssertEqual(card.group?.name, "Japan")
         XCTAssertEqual(card.members.map(\.primary.url), [b, c])
         XCTAssertEqual(pages.activeID, shown?.id)
-        XCTAssertTrue(card.pages.allSatisfy(\.isKept))
+        XCTAssertEqual(card.pages.map(\.isKept), [true, true])
     }
 
     func testAClosedGroupKeepsItsFrontCard() throws {
