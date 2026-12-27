@@ -188,17 +188,26 @@ enum FormFieldHints {
         clearTimeout(over);
         refreshed = null;
       }
+      // The events come late on a busy phone, so each one waits for the next.
+      function expectMore() {
+        clearTimeout(over);
+        over = setTimeout(finish, 500);
+      }
+      function tell(message) {
+        return window.webkit.messageHandlers.zenFormFieldMoved.postMessage(message);
+      }
       ['blur', 'focus', 'focusin', 'focusout'].forEach(function (type) {
         window.addEventListener(type, function (event) {
           // The page's own focus has not moved: only the app's has.
           if (refreshed && isFocused(refreshed)
               && (event.composedPath()[0] === refreshed || event.target === window)) {
             event.stopImmediatePropagation();
-            if (type === 'focusin') finish();
+            if (type === 'focusin') finish(); else expectMore();
           }
         }, true);
       });
 
+      var frame = String(Math.random());
       var last = null, left = 0, waiting = null, soon = 0;
       function wait(delay) {
         clearTimeout(soon);
@@ -208,10 +217,11 @@ enum FormFieldHints {
           if (!isFocused(field)) return;
           finish();
           refreshed = field;
-          over = setTimeout(finish, 500);
-          window.webkit.messageHandlers.zenFormFieldMoved.postMessage(null).then(function (looksAgain) {
+          expectMore();
+          tell({}).then(function (looksAgain) {
+            if (refreshed !== field) return;
             // Nothing happens to the focus then, so the page misses nothing.
-            if (!looksAgain && refreshed === field) finish();
+            if (looksAgain) expectMore(); else finish();
           }, finish);
         }, delay);
       }
@@ -225,7 +235,17 @@ enum FormFieldHints {
         last = field;
         waiting = null;
         clearTimeout(soon);
-        if (!isField(from) || field === from || field.type === 'password' || from.type === 'password') return;
+        if (field.type === 'password') return;
+        if (!isField(from)) {
+          // Frames do not hear of each other, but the app hears of them all.
+          tell({ entered: frame }).then(function (fromContact) {
+            if (!fromContact || last !== field || waiting) return;
+            waiting = field;
+            wait(200);
+          }, function () {});
+          return;
+        }
+        if (field === from || from.type === 'password') return;
         if (!isContact(field) && !isContact(from)) return;
         // Once iOS has taken over the new field, and only for the last of
         // several quick moves.
@@ -240,6 +260,7 @@ enum FormFieldHints {
         if (event.target !== window) return;
         waiting = null;
         clearTimeout(soon);
+        if (last && isContact(last) && (isFocused(last) || Date.now() - left < 300)) tell({ left: frame });
       }, true);
       // Someone who types already is not interrupted, only in the next pause.
       window.addEventListener('beforeinput', function () { if (waiting) wait(400); }, true);
@@ -264,14 +285,28 @@ enum FormFieldHints {
     /// Weak to the web view, which owns this handler through its configuration.
     final class Handler: NSObject, WKScriptMessageHandlerWithReply {
         weak var webView: MiniBrowserWebView?
+        /// The frame whose contact field lost the focus last, and when.
+        private var left: (frame: String, at: ContinuousClock.Instant)?
 
-        /// Answers whether the input was given away and taken back.
+        /// `left`: a frame lost the focus while it was in a contact field.
+        /// `entered`: a field got it; answers whether from such a frame.
+        /// Neither: answers whether the input was given away and taken back.
         func userContentController(
             _ userContentController: WKUserContentController,
             didReceive message: WKScriptMessage,
             replyHandler: @escaping (Any?, String?) -> Void
         ) {
-            replyHandler(webView?.refreshSuggestionsForHardwareKeyboard() ?? false, nil)
+            let body = message.body as? [String: String] ?? [:]
+            if let frame = body["left"] {
+                left = (frame, .now)
+                replyHandler(true, nil)
+            } else if let frame = body["entered"] {
+                let fromContact = left.map { $0.frame != frame && $0.at.duration(to: .now) < .seconds(1) } ?? false
+                left = nil
+                replyHandler(fromContact, nil)
+            } else {
+                replyHandler(webView?.refreshSuggestionsForHardwareKeyboard() ?? false, nil)
+            }
         }
     }
 }

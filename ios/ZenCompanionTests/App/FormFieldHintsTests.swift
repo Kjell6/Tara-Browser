@@ -150,6 +150,8 @@ final class FormFieldHintsTests: XCTestCase {
             _ controller: WKUserContentController, didReceive message: WKScriptMessage,
             replyHandler: @escaping (Any?, String?) -> Void
         ) {
+            // Only the requests to look again; frames are the handler's matter.
+            guard (message.body as? [String: String])?.isEmpty == true else { return replyHandler(false, nil) }
             count += 1
             replyHandler(looksAgain, nil)
         }
@@ -238,5 +240,53 @@ final class FormFieldHintsTests: XCTestCase {
         let plain = try await move(in: "<form><input id=a name=comment><input id=b name=note></form>")
         XCTAssertEqual(plain.told, 0)
         XCTAssertEqual(plain.heard, ["b", "then", "a"])
+    }
+
+    /// Forwards to the real handler and counts the requests to look again.
+    private final class Forwarder: NSObject, WKScriptMessageHandlerWithReply {
+        let handler = FormFieldHints.Handler()
+        var count = 0
+        func userContentController(
+            _ controller: WKUserContentController, didReceive message: WKScriptMessage,
+            replyHandler: @escaping (Any?, String?) -> Void
+        ) {
+            if (message.body as? [String: String])?.isEmpty == true { count += 1 }
+            handler.userContentController(controller, didReceive: message, replyHandler: replyHandler)
+        }
+    }
+
+    func testMovingToAnotherFrameCountsToo() async throws {
+        for (inner, expected) in [("<input id=a autocomplete=email>", 1), ("<input id=a name=comment>", 0)] {
+            let configuration = WKWebViewConfiguration()
+            let forwarder = Forwarder()
+            configuration.userContentController.addScriptMessageHandler(
+                forwarder, contentWorld: FormFieldHints.world, name: FormFieldHints.handlerName
+            )
+            FormFieldHints.addScript(to: configuration.userContentController)
+            let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 600), configuration: configuration)
+            webView.loadHTMLString(
+                "<!doctype html><body><iframe id=f srcdoc='\(inner)<p id=ready></p>'></iframe><input id=b name=comment>",
+                baseURL: URL(string: "https://example.com")
+            )
+            for _ in 0 ..< 100 {
+                let ready = "!!document.getElementById('f')?.contentDocument?.getElementById('ready') && !!document.getElementById('b')"
+                if (try? await webView.evaluateJavaScript(ready)) as? Bool == true { break }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            _ = try await webView.evaluateJavaScript("""
+            var frame = document.getElementById('f').contentWindow, one = frame.document.getElementById('a');
+            var two = document.getElementById('b');
+            one.focus();
+            one.dispatchEvent(new frame.FocusEvent('focusin', { bubbles: true, composed: true }));
+            one.dispatchEvent(new frame.FocusEvent('focusout', { bubbles: true, composed: true }));
+            frame.dispatchEvent(new frame.FocusEvent('blur'));
+            two.focus();
+            two.dispatchEvent(new FocusEvent('focusin', { bubbles: true, composed: true }));
+            true
+            """)
+            try await Task.sleep(for: .milliseconds(500))
+            XCTAssertEqual(forwarder.count, expected, inner)
+            configuration.userContentController.removeAllScriptMessageHandlers()
+        }
     }
 }
