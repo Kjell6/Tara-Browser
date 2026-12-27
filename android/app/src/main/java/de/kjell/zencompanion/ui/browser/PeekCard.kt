@@ -675,6 +675,7 @@ fun SpacePeekOverlay(
                 key(peek.pageViewGeneration) {
                     Box(Modifier.fillMaxSize().graphicsLayer { alpha = pageAlpha }) {
                     MiniBrowserPageView(
+                        isPreview = true,
                         // After a renderer crash the replacement loads where the
                         // reader had got to, not the link the peek began with.
                         initialUrl = state.currentUrl.ifEmpty { peek.startUrl },

@@ -12,7 +12,7 @@ internal enum class BrowserLinkAction {
     /** A tapped link whose app takes it at once, with no question. */
     OPEN_NOW,
 
-    /** A tapped link to another app, confirmed first: "Ask before opening apps" is on. */
+    /** An app link requiring confirmation, including inferred actions. */
     ASK,
 
     /** A page tried to open another app without a tap; drop it, as Chrome does. */
@@ -57,26 +57,36 @@ internal fun loadsInPage(url: String): Boolean =
 internal fun isWebScheme(scheme: String?): Boolean = scheme == null || scheme.lowercase() in WEB_SCHEMES
 
 /**
- * How a page answers a navigation by scheme and by what the page did.
- *
- * An `http`/`https` link loads here; whether its app takes it instead is
- * [webLinkAction]'s question. Another scheme only leaves the app from a tap
- * in the main frame — a page can start it on its own, which is dropped, as is
- * a tap inside an iframe. A tap on a mail, dialer or messages scheme goes
- * straight out; a link to any other app opens it at once, or is confirmed
- * first when [askBeforeApps] is on.
+ * A touch or an explicit load can lead through several redirects. Only one
+ * app offer may use it. Starting another document does not renew the offer.
  */
+internal class AppOfferWindow {
+    private var usedAt = 0L
+
+    fun available(now: Long, touchAt: Long, loadAt: Long, loading: Boolean): Boolean {
+        val start = maxOf(touchAt, if (loading) loadAt else 0L)
+        return start > usedAt && now - start in 0 until PopupBlocking.TOUCH_WINDOW
+    }
+
+    fun consume(now: Long) {
+        usedAt = now
+    }
+}
+
+/** Only an actual link tap can skip confirmation, even with asking disabled. */
 internal fun browserLinkAction(
     scheme: String?,
     hasGesture: Boolean,
     isMainFrame: Boolean,
     askBeforeApps: Boolean,
+    inferred: Boolean = false,
 ): BrowserLinkAction {
     val normalizedScheme = scheme?.lowercase()
     if (normalizedScheme == null || normalizedScheme in WEB_SCHEMES) {
         return BrowserLinkAction.LOAD_IN_PAGE
     }
-    if (!hasGesture || !isMainFrame) return BrowserLinkAction.BLOCK
+    if (!isMainFrame) return BrowserLinkAction.BLOCK
+    if (!hasGesture) return if (inferred) BrowserLinkAction.ASK else BrowserLinkAction.BLOCK
     return if (normalizedScheme in DIRECT_APP_SCHEMES || !askBeforeApps) {
         BrowserLinkAction.OPEN_NOW
     } else {
