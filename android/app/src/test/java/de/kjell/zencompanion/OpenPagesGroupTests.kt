@@ -11,6 +11,8 @@ import de.kjell.zencompanion.data.OpenPagesStore
 import de.kjell.zencompanion.data.OpenTab
 import de.kjell.zencompanion.data.OpenTabGroup
 import de.kjell.zencompanion.data.ClosedAddress
+import de.kjell.zencompanion.data.ClosedSplit
+import de.kjell.zencompanion.data.TabSortOrder
 import de.kjell.zencompanion.data.closedEntries
 import de.kjell.zencompanion.data.prunedClosedPages
 import de.kjell.zencompanion.data.withClosedPage
@@ -44,8 +46,13 @@ class OpenPagesGroupTests {
             dir,
             now = { clock },
             recordClosedPage = { url, _, _, _ -> closed += null to listOf(url) },
-            recordClosedGroup = { name, pages, _, _ -> closed += name to pages.map { it.url } },
+            recordClosedGroup = { name, pages, _, _ ->
+                closed += name to pages.map { it.url }
+                closedAddresses = pages
+            },
         )
+
+    private var closedAddresses = listOf<ClosedAddress>()
 
     /** What went to the archive: a group's name, or null, and its addresses. */
     private val closed = mutableListOf<Pair<String?, List<String?>>>()
@@ -221,6 +228,29 @@ class OpenPagesGroupTests {
         assertNull(pages.neighbours().second)
     }
 
+    @Test
+    fun testTheSwipeForwardsReachesTheGroupsNextTab() {
+        val pages = store()
+        val (first, _, third, fourth) = listOf(a, b, c, d).map { pages.add(it) }
+        val group = pages.makeGroup(pages.tab(first))
+        pages.addToGroup(pages.tab(third), group.id)
+        pages.addToGroup(pages.tab(fourth), group.id)
+
+        // Chosen in the deck: the order holds until the reader settles.
+        pages.beginSwitching()
+        clock += 1
+        pages.activate(first.id)
+        assertEquals(third.id, pages.neighbours().second?.id)
+        // Then it is the tab used last, as outside a group: a new one comes next.
+        pages.releaseSwitchingOrder()
+        assertNull(pages.neighbours().second)
+        assertEquals(fourth.id, pages.neighbours().first?.id)
+
+        pages.setSortOrder(TabSortOrder.CREATED)
+        assertEquals(third.id, pages.neighbours().second?.id)
+        assertNull(pages.neighbours().first)
+    }
+
     // MARK: - The archive
 
     @Test
@@ -243,8 +273,45 @@ class OpenPagesGroupTests {
         assertEquals("Japan", card.group?.name)
         assertEquals(listOf(b, c), card.members.map { it.primary.url })
         assertEquals(last, card.face.id)
-        assertTrue(card.pages.all { it.isKept })
+        assertEquals(listOf(true, true), card.pages.map { it.isKept })
         assertNull(pages.addGroup("Empty", emptyList()))
+    }
+
+    @Test
+    fun testASplitStaysOneOnEveryWayThroughAGroup() {
+        val pages = store()
+        val (first, second, third) = listOf(a, b, c).map { pages.add(it) }
+        val split = pages.makeSplit(first.id, second.id)!!
+        pages.setSplitRatio(0.3f, split.id)
+        fun isWhole() = pages.splitContaining(first.id)?.id == split.id
+
+        val own = pages.makeGroup(pages.tab(first))
+        assertEquals(own.id, pages.page(second.id)?.groupId)
+        pages.removeFromGroup(pages.tab(second))
+        assertNull(pages.page(first.id)?.groupId)
+        assertTrue(isWhole())
+        val group = pages.makeGroup(pages.tab(third))
+        pages.addToGroup(pages.ungroupedTabs(), group.id)
+        assertEquals(listOf(group.id, group.id), listOf(first, second).map { pages.page(it.id)?.groupId })
+        pages.ungroup(group.id)
+        assertTrue(isWhole())
+
+        val again = pages.makeGroup(pages.tab(third))
+        pages.addToGroup(pages.tab(first), again.id)
+        pages.closeTab(again.id)
+        assertEquals(3, closedAddresses.size)
+        clock += 10
+        pages.addGroup("Japan", closedAddresses)
+        val members = pages.cards().last().members
+        assertEquals(2, members.size)
+        val back = members.single { it.isSplit }
+        assertEquals(listOf(a, b), back.pages.map { it.url })
+        assertEquals(0.3f, back.split!!.ratio, 0.001f)
+
+        // One half was opened from the archive alone: the other is a tab.
+        clock += 10
+        pages.addGroup("Half", closedAddresses.filter { it.url != a })
+        assertFalse(pages.cards().last().members.any { it.isSplit })
     }
 
     @Test
@@ -333,7 +400,7 @@ class OpenPagesGroupTests {
     fun testGroupsInTheArchiveSurviveARestart() {
         val file = File(folder.root, "closed-pages.json")
         ClosedPages.start(file)
-        ClosedPages.recordGroup("Japan", listOf(ClosedAddress(a, "A"), ClosedAddress(b, null)), ClosedPageReason.MANUAL)
+        ClosedPages.recordGroup("Japan", listOf(ClosedAddress(a, "A", ClosedSplit("s", 0.3f)), ClosedAddress(b, null)), ClosedPageReason.MANUAL)
         ClosedPages.recordGroup("Alone", listOf(ClosedAddress(c, "C")), ClosedPageReason.MANUAL)
         ClosedPages.saveNow()
         val saved = ClosedPages.entries.value
@@ -350,14 +417,14 @@ class OpenPagesGroupTests {
     // MARK: - The card
 
     @Test
-    fun testAGroupsCardHasItsNameItsCountAndItsFrontPictures() {
+    fun testAGroupsCardHasItsNameAndItsFrontPictures() {
         val pages = store()
         val opened = listOf(a, b, c, d).map { pages.add(it) }
         val group = pages.makeGroup(pages.tab(opened[0]))
         opened.drop(1).forEach { pages.addToGroup(pages.tab(it), group.id) }
 
         val card = pages.cards().single()
-        assertEquals("New Group · 4", tabCardTitle(card, "Private Tab", "New Page"))
+        assertEquals("New Group", tabCardTitle(card, "Private Tab", "New Page"))
         assertEquals(opened.takeLast(TabGroupHand.Shown).map { it.id }, card.shownPages.map { it.id })
         assertTrue(cardMatchesId(card, group.id))
         assertFalse("A page inside is not the group's card", cardMatchesId(card, opened[0].id))
@@ -370,9 +437,11 @@ class OpenPagesGroupTests {
     }
 
     @Test
-    fun testOnlyATestBuildCanShowTheStack() {
-        assertFalse("A release has no label", TabGroupLook.showsStack("", chosen = true))
-        assertTrue(TabGroupLook.showsStack("Tab Groups", chosen = true))
-        assertFalse(TabGroupLook.showsStack("Tab Groups", chosen = false))
+    fun testOnlyATestBuildCanShowTheOtherLooks() {
+        assertEquals("A release has no label", TabGroupLook.Hand, TabGroupLook.shown("", TabGroupLook.Stack))
+        assertEquals(TabGroupLook.Stack, TabGroupLook.shown("Tab Groups", TabGroupLook.Stack))
+        assertEquals(TabGroupLook.Stack, TabGroupLook.Stack.next.next.next)
+        assertEquals(1f, TabGroupHand.spread(0f, TabGroupLook.Unfold))
+        assertEquals(0.25f, TabGroupHand.spread(-2f, TabGroupLook.Unfold))
     }
 }

@@ -3028,10 +3028,7 @@ private extension MiniBrowserView {
     /// used last on screen.
     private func openClosedGroup(_ entry: ClosedEntry) {
         guard let group = entry.group else { return }
-        let addresses = entry.pages.reversed().compactMap { page in
-            URL(string: page.url).map { (url: $0, title: page.title) }
-        }
-        guard let page = pages.openGroup(name: group.name, pages: addresses) else { return }
+        guard let page = pages.openGroup(name: group.name, pages: entry.pages.reversed().map(\.address)) else { return }
         ClosedPagesStore.shared.remove(entry)
         guard showOverview, let tab = pages.tab(containing: page.id) else { return }
         closeOverview(to: tab)

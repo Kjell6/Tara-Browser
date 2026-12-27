@@ -15,6 +15,20 @@ struct ClosedTabGroup: Codable, Equatable {
     var name: String
 }
 
+/// The split a page of a closed group was half of. Its two halves are next to
+/// each other in the group, the first one first.
+struct ClosedSplit: Codable, Equatable {
+    let id: String
+    var ratio: Double
+}
+
+/// One page of a group on its way into the archive or out of it.
+struct ClosedAddress {
+    var url: URL?
+    var title: String?
+    var split: ClosedSplit?
+}
+
 /// One page the reader closed, kept so it can be opened again. A page closed
 /// twice is two entries, unless the second close follows at once.
 struct ClosedPage: Codable, Identifiable, Equatable {
@@ -27,6 +41,9 @@ struct ClosedPage: Codable, Identifiable, Equatable {
     var reason: ClosedPageReason
     /// The group it closed with; nil for a page that closed on its own.
     var group: ClosedTabGroup?
+    var split: ClosedSplit?
+
+    var address: ClosedAddress { ClosedAddress(url: URL(string: url), title: title, split: split) }
 
     /// The site's name as the history rows print it: no `www`, no scheme.
     var host: String {
@@ -144,14 +161,14 @@ final class ClosedPagesStore {
     /// Remembers a group that closed as a whole, its pages in the order they
     /// had. With fewer than two web pages there is no group to bring back.
     func record(
-        group name: String, pages: [(url: URL?, title: String?)], reason: ClosedPageReason, at date: Date = Date()
+        group name: String, pages: [ClosedAddress], reason: ClosedPageReason, at date: Date = Date()
     ) {
         let group = ClosedTabGroup(id: UUID(), name: name)
         let closed = pages.compactMap { page in
             BrowserHistoryStore.address(of: page.url).map { address in
                 ClosedPage(
                     id: UUID(), url: address, title: page.title.flatMap { $0.isEmpty ? nil : $0 },
-                    closedAt: date, reason: reason, group: group
+                    closedAt: date, reason: reason, group: group, split: page.split
                 )
             }
         }

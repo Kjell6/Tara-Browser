@@ -235,7 +235,6 @@ import de.kjell.zencompanion.ui.browser.downloadPercent
 import de.kjell.zencompanion.ui.browser.downloadReferrer
 import de.kjell.zencompanion.ui.browser.downloadSummary
 import de.kjell.zencompanion.data.ClosedPages
-import de.kjell.zencompanion.data.ClosedAddress
 import de.kjell.zencompanion.ui.browser.translation.PageTranslationState
 import de.kjell.zencompanion.ui.browser.translation.PageTranslationTrigger
 import de.kjell.zencompanion.ui.browser.translation.SiteRuleAction
@@ -1497,12 +1496,12 @@ fun MiniBrowserScreen(
             }
             // Inside a group its name and the way back stand there.
             if (BuildConfig.TEST_LABEL.isNotEmpty() && deckSettled && overviewGroupId == null) {
-                // For now a tap changes how a group's cards lie, to compare the two.
+                // For now a tap changes how a group's cards lie, to compare them.
                 TestLabelPill(
-                    label = "${BuildConfig.TEST_LABEL} · ${if (TabGroupLook.isStack) "Stack" else "Hand"}",
+                    label = "${BuildConfig.TEST_LABEL} · ${TabGroupLook.current.label}",
                     onClick = {
                         Haptics.perform(context, Haptics.Kind.SELECTION)
-                        TabGroupLook.isStack = !TabGroupLook.isStack
+                        TabGroupLook.current = TabGroupLook.current.next
                     },
                     modifier = Modifier
                         .align(Alignment.TopStart)
@@ -1698,7 +1697,7 @@ fun MiniBrowserScreen(
                 if (showOverview && reopened != null) closeOverview(reopened)
             },
             onOpenClosedGroup = { entry ->
-                val addresses = entry.pages.asReversed().map { ClosedAddress(it.url, it.title) }
+                val addresses = entry.pages.asReversed().map { it.address }
                 val reopened = pages.openGroup(entry.group?.name.orEmpty(), addresses)
                 if (reopened != null) ClosedPages.remove(entry)
                 historyVisible = false
@@ -5198,18 +5197,17 @@ private fun PageStack(
                                         !requests.isFullscreen,
                                     onLoadingChange = { loading ->
                                         viewModel.onLoadingChange(loading)
-                                        if (!loading) {
+                                        if (loading) {
+                                            // They were for the page before.
+                                            session.laterShots?.cancel()
+                                        } else {
                                             session.reloadScroll?.let { position ->
                                                 session.reloadScroll = null
                                                 // The scroll clamps to the new page height
                                                 // itself, so a shorter document is safe.
                                                 session.pageView?.post { session.pageView?.scrollPageTo(position) }
                                             }
-                                            // Loaded comes before drawn: the picture would
-                                            // still be of the page before.
-                                            session.pageView?.onceDrawn {
-                                                if (pages.store.isOnScreen(session.id)) pages.capture(session)
-                                            }
+                                            pages.captureLoaded(session)
                                         }
                                     },
                                     onSiteThemeColorChange = viewModel::onSiteThemeColorChange,

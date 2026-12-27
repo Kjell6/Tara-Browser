@@ -36,8 +36,14 @@ data class ClosedTabGroup(
     val name: String,
 )
 
+/**
+ * The split a page of a closed group was half of. Its two halves are next to
+ * each other in the group, the first one first.
+ */
+data class ClosedSplit(val id: String, val ratio: Float)
+
 /** One page of a group on its way into the archive or out of it. */
-data class ClosedAddress(val url: String, val title: String?)
+data class ClosedAddress(val url: String, val title: String?, val split: ClosedSplit? = null)
 
 /**
  * One page the reader closed, kept so it can be opened again. A page closed
@@ -53,7 +59,10 @@ data class ClosedPage(
     val reason: ClosedPageReason,
     /** The group it closed with; null for a page that closed on its own. */
     val group: ClosedTabGroup? = null,
+    val split: ClosedSplit? = null,
 ) {
+    val address: ClosedAddress get() = ClosedAddress(url, title, split)
+
     /** The site's name as the history rows print it: no `www`, no scheme. */
     val host: String get() = hostOf(url)
 }
@@ -190,7 +199,7 @@ object ClosedPages {
         val group = ClosedTabGroup(UUID.randomUUID().toString(), name)
         val closed = pages.mapNotNull { page ->
             val address = historyAddress(page.url) ?: return@mapNotNull null
-            ClosedPage(UUID.randomUUID().toString(), address, page.title?.ifEmpty { null }, at, reason, group)
+            ClosedPage(UUID.randomUUID().toString(), address, page.title?.ifEmpty { null }, at, reason, group, page.split)
         }
         if (closed.size < 2) {
             pages.forEach { record(it.url, it.title, reason, at) }
@@ -296,7 +305,9 @@ object ClosedPages {
                     .put("reason", page.reason.wire)
                     // A null value leaves the key out.
                     .put("groupID", page.group?.id)
-                    .put("groupName", page.group?.name),
+                    .put("groupName", page.group?.name)
+                    .put("splitID", page.split?.id)
+                    .put("splitRatio", page.split?.ratio?.toDouble()),
             )
         }
     }.toString()
@@ -322,6 +333,8 @@ object ClosedPages {
                         reason = ClosedPageReason.fromWire(item.optString("reason")),
                         group = item.optString("groupID").ifEmpty { null }
                             ?.let { ClosedTabGroup(it, item.optString("groupName")) },
+                        split = item.optString("splitID").ifEmpty { null }
+                            ?.let { ClosedSplit(it, item.optDouble("splitRatio", 0.5).toFloat()) },
                     ),
                 )
             }

@@ -313,11 +313,11 @@ struct OpenPagesOverview: View {
     @GestureState private var pullingDrawer = false
     @State private var pinError: String?
     /// How a group's cards lie, which only a test build can change.
-    @AppStorage(TabGroupLook.key) private var groupLook = TabGroupLook.hand.rawValue
+    @AppStorage(TabGroupLook.key) private var groupLook = ""
     /// The group being renamed, and what is typed for it.
     @State private var renamedGroup: OpenTabGroup?
     @State private var newGroupName = ""
-    /// The group "Add tabs…" picks tabs for.
+    /// The group "Add tabs" picks tabs for.
     @State private var fillingGroup: OpenTabGroup?
     /// The group the reader just came out of, or its front tab where that was
     /// the group's end: the grid comes back on its card.
@@ -1112,7 +1112,7 @@ struct OpenPagesOverview: View {
         .opacity(1 - Double(min(0.7, abs(swipe) / max(screenWidth, 1))))
         .dragBeforeIOS18(gridSwipeGesture(tab, screenWidth: screenWidth))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(Text(verbatim: tab.cardTitle))
+        .accessibilityLabel(Text(verbatim: tab.spokenTitle))
         .accessibilityValue(tab.staysOpen ? Text("kept.kept_open") : Text(verbatim: ""))
         .accessibilityAddTraits(.isButton)
         .accessibilityAction(.default) { openGridCard(tab) }
@@ -1609,10 +1609,10 @@ struct OpenPagesOverview: View {
     }
 
     /// Across from the gear and centred on it. For now a tap changes how a
-    /// group's cards lie, to compare the two on the phone.
+    /// group's cards lie, to compare the looks on the phone.
     private func testLabelPill(_ label: String) -> some View {
-        let isStack = groupLook == TabGroupLook.stack.rawValue
-        return Text(verbatim: "\(label) · \(isStack ? "Stack" : "Hand")")
+        let look = TabGroupLook.shown(testLabel: label, chosen: groupLook)
+        return Text(verbatim: "\(label) · \(look.rawValue.capitalized)")
             .font(.system(size: 15, weight: .semibold))
             .foregroundStyle(Palette.ink(scheme))
             .lineLimit(1)
@@ -1624,7 +1624,7 @@ struct OpenPagesOverview: View {
             .onTapGesture {
                 AppServices.haptics.selectionChanged()
                 withAnimation(.spring(duration: 0.35)) {
-                    groupLook = (isStack ? TabGroupLook.hand : .stack).rawValue
+                    groupLook = look.next.rawValue
                 }
             }
             .accessibilityAddTraits(.isButton)
@@ -1651,13 +1651,15 @@ struct OpenPagesOverview: View {
         tab.group.map { groupMenu(for: tab, group: $0) } ?? tabMenu(for: tab)
     }
 
+    /// What fills or names the group sits side by side on top, as in a tab's
+    /// menu; the rest is a list below.
     private func groupMenu(for tab: OpenTab, group: OpenTabGroup) -> UIMenu {
         let addTabs = UIAction(
-            title: String(localized: "group.add_tabs"),
+            title: String(localized: "group.add_tabs_title"),
             image: UIImage(systemName: "plus")
         ) { _ in fillingGroup = group }
         let rename = UIAction(
-            title: String(localized: "group.rename"),
+            title: String(localized: "group.rename_short"),
             image: UIImage(systemName: "pencil")
         ) { _ in beginRename(group) }
         let ungroup = UIAction(
@@ -1669,7 +1671,10 @@ struct OpenPagesOverview: View {
             image: UIImage(systemName: "xmark"),
             attributes: .destructive
         ) { _ in closeByHand(tab) }
-        return UIMenu(children: [[addTabs, rename, ungroup], [close]].map { UIMenu(options: .displayInline, children: $0) })
+        let topRow = UIMenu(options: .displayInline, children: [addTabs, rename])
+        topRow.preferredElementSize = .medium
+        let list = [[ungroup], [close]].map { UIMenu(options: .displayInline, children: $0) }
+        return UIMenu(children: [topRow] + list)
     }
 
     /// The one entry a tab has for groups: into one, or out of its own.
@@ -1984,11 +1989,13 @@ struct OpenPagesOverview: View {
 
     /// The card goes into the group's, and the deck closes its gap.
     private func add(_ tab: OpenTab, to card: OpenTab) {
+        // The group can have gone while the menu was open: the tab stays.
+        guard pages.tabGroup(card.id) != nil else { return }
         AppServices.haptics.selectionChanged()
         leaveDeck(tab) { pages.add(tab, toGroup: card.id) }
     }
 
-    /// The tabs picked in "Add tabs…". Inside the group the deck comes to rest
+    /// The tabs picked in "Add tabs". Inside the group the deck comes to rest
     /// on the newest of them, outside on the group's card.
     private func add(_ tabs: [OpenTab], to group: OpenTabGroup) {
         guard !tabs.isEmpty, pages.tabGroup(group.id) != nil else { return }
@@ -2138,7 +2145,7 @@ private struct PageCardAccessibility: ViewModifier {
     func body(content: Content) -> some View {
         content
             .accessibilityElement(children: .contain)
-            .accessibilityLabel(isCurrent ? Text(verbatim: "\(tab.cardTitle), \(String(localized: "kept.current_page"))") : Text(verbatim: tab.cardTitle))
+            .accessibilityLabel(isCurrent ? Text(verbatim: "\(tab.spokenTitle), \(String(localized: "kept.current_page"))") : Text(verbatim: tab.spokenTitle))
             .accessibilityValue(tab.staysOpen ? Text("kept.kept_open") : Text(verbatim: ""))
             .accessibilityAddTraits(.isButton)
             .accessibilityAction(.default, onOpen)
@@ -2417,9 +2424,14 @@ extension OpenTab {
     /// A split's two names, a private one's kept to itself; one name when
     /// there is nothing to tell.
     var cardTitle: String {
-        if let group { return "\(group.name) · \(members.count)" }
+        if let group { return group.name }
         guard isSplit, !pages.allSatisfy(\.model.isPrivate) else { return primary.cardTitle }
         return pages.map { $0.cardTitle }.joined(separator: " · ")
+    }
+
+    /// The name VoiceOver reads: it cannot see how many cards a group holds.
+    var spokenTitle: String {
+        group == nil ? cardTitle : "\(cardTitle) · \(members.count)"
     }
 }
 
