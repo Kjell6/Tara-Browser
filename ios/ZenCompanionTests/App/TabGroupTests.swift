@@ -133,6 +133,8 @@ final class TabGroupTests: XCTestCase {
         let card = try XCTUnwrap(pages.cards().first)
         XCTAssertFalse(card.isSplit, "Two pages alone do not make a card a split")
         XCTAssertTrue(card.face.isSplit)
+        XCTAssertEqual(card.cardTitle, group.name)
+        XCTAssertEqual(card.spokenTitle, "\(group.name) · 1", "Only VoiceOver hears the count")
     }
 
     func testRenamingIgnoresBlanks() throws {

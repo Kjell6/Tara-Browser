@@ -374,14 +374,14 @@ class OpenPagesGroupTests {
     // MARK: - The card
 
     @Test
-    fun testAGroupsCardHasItsNameItsCountAndItsFrontPictures() {
+    fun testAGroupsCardHasItsNameAndItsFrontPictures() {
         val pages = store()
         val opened = listOf(a, b, c, d).map { pages.add(it) }
         val group = pages.makeGroup(pages.tab(opened[0]))
         opened.drop(1).forEach { pages.addToGroup(pages.tab(it), group.id) }
 
         val card = pages.cards().single()
-        assertEquals("New Group · 4", tabCardTitle(card, "Private Tab", "New Page"))
+        assertEquals("New Group", tabCardTitle(card, "Private Tab", "New Page"))
         assertEquals(opened.takeLast(TabGroupHand.Shown).map { it.id }, card.shownPages.map { it.id })
         assertTrue(cardMatchesId(card, group.id))
         assertFalse("A page inside is not the group's card", cardMatchesId(card, opened[0].id))

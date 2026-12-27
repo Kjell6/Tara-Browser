@@ -18,11 +18,11 @@ Both platforms behave the same; `TabGroups.swift` is the reference,
   entry is "Remove from group".
 - **A group's menu.** On its card by long press, inside it by a tap on its name:
   Add tabs…, Rename, Ungroup and Close group, which closes all its tabs.
-- **Add tabs.** A sheet with the switcher's own grid. A tap picks a card: a ring
+- **Add tabs.** A sheet with the switcher's own grid and green backdrop. A tap picks a card: a ring
   around it and a filled check. "Add 2" puts them all in at once. It offers the
   tabs in no group; one in another group has to leave that first, as in its own
   menu. The deck then rests on the newest added tab, or outside on the group.
-- **Card.** The front tab's picture with up to two more behind it, held like a
+- **Card.** The group's name alone, the count only for VoiceOver and TalkBack. The front tab's picture with up to two more behind it, held like a
   hand of cards: turned 3° each about the middle of the bottom edge, each 2.5%
   smaller. Beside the deck's focus the hand closes by half.
 - **Inside.** A tap opens the group as a deck (or grid) of its own, with a back

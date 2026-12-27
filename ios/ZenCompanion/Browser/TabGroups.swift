@@ -265,7 +265,8 @@ struct AddTabsSheet: View {
                 if tabs.isEmpty { emptyState } else { grid(tabs) }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Palette.groupedBackground(scheme).ignoresSafeArea())
+            // The switcher's own: white pages would be lost on a white sheet.
+            .background { NebelwaldBackground().ignoresSafeArea() }
             .navigationBarTitleDisplayMode(.inline)
             .navigationTitle(Text("group.add_tabs_title"))
             .toolbar {

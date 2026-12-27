@@ -342,10 +342,10 @@ internal fun pageCardTitle(page: OpenPage, privateTitle: String, newPageTitle: S
 
 /**
  * A card's name: both halves of a split joined, private halves kept anonymous.
- * A group's is its own, with how many tabs are in it.
+ * A group's is its own.
  */
 internal fun tabCardTitle(tab: OpenTab, privateTitle: String, newPageTitle: String): String {
-    tab.group?.let { return "${it.name} · ${tab.members.size}" }
+    tab.group?.let { return it.name }
     if (tab.pages.all { it.isPrivate }) return privateTitle
     if (tab.isSplit) {
         return tab.pages.joinToString(" · ") { page ->
@@ -2150,7 +2150,7 @@ private fun GridPageCard(
     }
     val surface = MaterialTheme.colorScheme.surface
     val face = tab.face
-    val title = cardTitle(tab)
+    val title = spokenTitle(tab)
     val closeLabel = stringResource(if (tab.group != null) R.string.group_close else R.string.kept_close_page)
     val keptOpenLabel = stringResource(R.string.kept_kept_open)
     // The same words the deck's card says for the page on screen.
@@ -2352,6 +2352,11 @@ private fun GridPageCard(
 internal fun cardTitle(tab: OpenTab): String =
     tabCardTitle(tab, stringResource(R.string.kept_private_tab), stringResource(R.string.kept_new_page))
 
+/** The name TalkBack reads: it cannot see how many cards a group holds. */
+@Composable
+private fun spokenTitle(tab: OpenTab): String =
+    if (tab.group == null) cardTitle(tab) else "${cardTitle(tab)} · ${tab.members.size}"
+
 /** Between a kept tab's icon and the edge of the shape around it. */
 private fun keptOpenInset(iconSide: Dp): Dp = if (iconSide > 16.dp) 3.dp else 2.dp
 
@@ -2513,7 +2518,7 @@ private fun OpenPageCard(
     val face = tab.face
     val page = face.primary
     val split = face.split
-    val title = cardTitle(tab)
+    val title = spokenTitle(tab)
     val currentLabel = stringResource(R.string.kept_current_page)
     val closeLabel = stringResource(if (tab.group != null) R.string.group_close else R.string.kept_close_page)
     val keptOpenLabel = stringResource(R.string.kept_kept_open)

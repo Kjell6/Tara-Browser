@@ -1112,7 +1112,7 @@ struct OpenPagesOverview: View {
         .opacity(1 - Double(min(0.7, abs(swipe) / max(screenWidth, 1))))
         .dragBeforeIOS18(gridSwipeGesture(tab, screenWidth: screenWidth))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(Text(verbatim: tab.cardTitle))
+        .accessibilityLabel(Text(verbatim: tab.spokenTitle))
         .accessibilityValue(tab.staysOpen ? Text("kept.kept_open") : Text(verbatim: ""))
         .accessibilityAddTraits(.isButton)
         .accessibilityAction(.default) { openGridCard(tab) }
@@ -2147,7 +2147,7 @@ private struct PageCardAccessibility: ViewModifier {
     func body(content: Content) -> some View {
         content
             .accessibilityElement(children: .contain)
-            .accessibilityLabel(isCurrent ? Text(verbatim: "\(tab.cardTitle), \(String(localized: "kept.current_page"))") : Text(verbatim: tab.cardTitle))
+            .accessibilityLabel(isCurrent ? Text(verbatim: "\(tab.spokenTitle), \(String(localized: "kept.current_page"))") : Text(verbatim: tab.spokenTitle))
             .accessibilityValue(tab.staysOpen ? Text("kept.kept_open") : Text(verbatim: ""))
             .accessibilityAddTraits(.isButton)
             .accessibilityAction(.default, onOpen)
@@ -2426,9 +2426,14 @@ extension OpenTab {
     /// A split's two names, a private one's kept to itself; one name when
     /// there is nothing to tell.
     var cardTitle: String {
-        if let group { return "\(group.name) · \(members.count)" }
+        if let group { return group.name }
         guard isSplit, !pages.allSatisfy(\.model.isPrivate) else { return primary.cardTitle }
         return pages.map { $0.cardTitle }.joined(separator: " · ")
+    }
+
+    /// The name VoiceOver reads: it cannot see how many cards a group holds.
+    var spokenTitle: String {
+        group == nil ? cardTitle : "\(cardTitle) · \(members.count)"
     }
 }
 
