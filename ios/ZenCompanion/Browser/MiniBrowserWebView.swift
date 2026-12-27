@@ -596,12 +596,13 @@ final class MiniBrowserWebView: WKWebView {
     ///
     /// Never with the keyboard on screen: iOS gets the new field right there by
     /// itself, and WebKit would not open that keyboard again.
-    func refreshSuggestionsForHardwareKeyboard() {
+    /// Returns whether it did.
+    func refreshSuggestionsForHardwareKeyboard() -> Bool {
         // VoiceOver would announce the field a second time.
         guard Self.hasHardwareKeyboard, !showsKeyboardOnScreen, !UIAccessibility.isVoiceOverRunning,
               let content = scrollView.subviews.first(where: { $0.isFirstResponder }),
               // Half a Japanese word would be lost.
-              (content as? UITextInput)?.markedTextRange == nil else { return }
+              (content as? UITextInput)?.markedTextRange == nil else { return false }
         let holder = UITextField(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
         holder.alpha = 0.01
         holder.isAccessibilityElement = false
@@ -614,6 +615,7 @@ final class MiniBrowserWebView: WKWebView {
             if holder.becomeFirstResponder() { content.becomeFirstResponder() }
         }
         holder.removeFromSuperview()
+        return true
     }
 
     private var isRefreshingSuggestions = false

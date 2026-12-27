@@ -41,7 +41,7 @@ enum FormFieldHints {
     (function () {
       // Matched against words split at case, dashes and underscores.
       var LOGIN = /\blog ?in|\bsign ?in\b|\buser ?(name|id)?\b|benutzer|anmeld/;
-      var OTHER = /search|\bsuch|coupon|voucher|gutschein|\bcard|karte|\biban\b|\bcv[cv]\b|\botp\b|verif|company|firma|captcha|\bsms\b|\b[2m]fa\b|einmal|(?<!(zip|post|postal) ?)code\b|vorwahl|durchwahl|prefix|extension|\bext\b|model|device|ger\u00e4t/;
+      var OTHER = /search|\bsuch|coupon|voucher|gutschein|\bcard|karte|\biban\b|\bcv[cv]\b|\botp\b|verif|company|firma|firmenname|unternehmen|organi[sz]ation|captcha|\bsms\b|\b[2m]fa\b|einmal|(?<!(zip|post|postal) ?)code\b|vorwahl|durchwahl|prefix|extension|\bext\b|model|device|ger\u00e4t/;
       // "Phone (with area code)" is still the whole number.
       var WITH_CODE = /\b(mit|inkl|incl|with|including) ((country|area) code|vorwahl)\b/g;
       var RULES = [
@@ -97,28 +97,59 @@ enum FormFieldHints {
 
       // The fields of the same form, or all that are in no form.
       function together(field) {
-        if (field.form) return Array.prototype.slice.call(field.form.elements, 0, 200);
+        if (field.form) return Array.prototype.slice.call(field.form.elements);
         return Array.prototype.filter.call(document.querySelectorAll('input'), function (other) {
           return !other.form;
-        }).slice(0, 200);
+        });
+      }
+
+      // What was added here, to be taken back when a page turns the form into
+      // a login later on.
+      var added = new WeakMap();
+      function isOurs(field) {
+        return added.has(field) && added.get(field) === field.getAttribute('autocomplete');
+      }
+      function say(field, kind) {
+        if (kind) {
+          if (kind === field.getAttribute('autocomplete')) return;
+          field.setAttribute('autocomplete', kind);
+          added.set(field, kind);
+        } else {
+          field.removeAttribute('autocomplete');
+          added.delete(field);
+        }
+      }
+      function guess(field) {
+        // A field without the attribute goes by its form's.
+        if (field.form && /^\s*off\s*$/i.test(field.form.getAttribute('autocomplete') || '')) return null;
+        if (!/^(text|email|tel)$/.test(field.type)) return null;
+        var described = describe(field).replace(WITH_CODE, '');
+        return LOGIN.test(described) || OTHER.test(described) ? null : hint(field);
       }
 
       function label(target) {
         if (!target || !target.matches || !target.matches('input') || inComponent(target)) return;
         var form = target.form, fields = together(target);
-        if (fields.some(function (field) { return field.type === 'password'; })) return;
-        if (form && LOGIN.test(['action', 'name', 'id'].map(function (key) {
-          return words(form.getAttribute(key));
-        }).join(' '))) return;
-        fields.forEach(function (field) {
-          if (!field.matches('input') || field.hasAttribute('autocomplete')) return;
-          if (!/^(text|email|tel)$/.test(field.type)) return;
-          var described = describe(field).replace(WITH_CODE, '');
-          if (LOGIN.test(described) || OTHER.test(described)) return;
-          var found = hint(field);
-          if (found) field.setAttribute('autocomplete', found);
+        var login = fields.some(function (field) { return field.type === 'password'; })
+          || !!form && LOGIN.test(['action', 'name', 'id'].map(function (key) {
+            return words(form.getAttribute(key));
+          }).join(' '));
+        fields = fields.slice(0, 200).filter(function (field) { return field.matches('input'); });
+        var kinds = fields.map(function (field) {
+          if (field.hasAttribute('autocomplete') && !isOurs(field)) return kindOf(field);
+          return login ? null : guess(field);
         });
-        streetOnly(fields);
+        var street = !login && streetOnly(kinds);
+        fields.forEach(function (field, i) {
+          var ours = isOurs(field);
+          var kind = street && kinds[i] === 'street-address' ? 'address-line1' : kinds[i];
+          if (ours || !field.hasAttribute('autocomplete')) {
+            if (kind || ours) say(field, kind);
+          } else if (kind !== kinds[i]) {
+            field.setAttribute('autocomplete',
+              field.getAttribute('autocomplete').replace(/street-address\s*$/i, kind));
+          }
+        });
       }
 
       function kindOf(field) {
@@ -127,15 +158,9 @@ enum FormFieldHints {
 
       // iOS fills "street-address" with city and postal code included. In one
       // line next to fields of their own, they would be in the form twice.
-      function streetOnly(fields) {
-        var kinds = fields.map(kindOf);
-        if (kinds.indexOf('address-level2') < 0 && kinds.indexOf('postal-code') < 0) return;
-        if (kinds.indexOf('address-line1') >= 0) return;
-        kinds.forEach(function (kind, i) {
-          if (kind !== 'street-address' || !fields[i].matches('input')) return;
-          fields[i].setAttribute('autocomplete',
-            fields[i].getAttribute('autocomplete').replace(/street-address\s*$/i, 'address-line1'));
-        });
+      function streetOnly(kinds) {
+        return (kinds.indexOf('address-level2') >= 0 || kinds.indexOf('postal-code') >= 0)
+          && kinds.indexOf('address-line1') < 0;
       }
 
       function touched(event) {
@@ -184,7 +209,10 @@ enum FormFieldHints {
           finish();
           refreshed = field;
           over = setTimeout(finish, 500);
-          window.webkit.messageHandlers.zenFormFieldMoved.postMessage(null);
+          window.webkit.messageHandlers.zenFormFieldMoved.postMessage(null).then(function (looksAgain) {
+            // Nothing happens to the focus then, so the page misses nothing.
+            if (!looksAgain && refreshed === field) finish();
+          }, finish);
         }, delay);
       }
       function moved(event) {
@@ -207,6 +235,12 @@ enum FormFieldHints {
       function leaving(event) {
         if (isField(event.composedPath()[0])) left = Date.now();
       }
+      // The focus went to another frame, or out of the page.
+      window.addEventListener('blur', function (event) {
+        if (event.target !== window) return;
+        waiting = null;
+        clearTimeout(soon);
+      }, true);
       // Someone who types already is not interrupted, only in the next pause.
       window.addEventListener('beforeinput', function () { if (waiting) wait(400); }, true);
 
@@ -228,11 +262,16 @@ enum FormFieldHints {
     """#
 
     /// Weak to the web view, which owns this handler through its configuration.
-    final class Handler: NSObject, WKScriptMessageHandler {
+    final class Handler: NSObject, WKScriptMessageHandlerWithReply {
         weak var webView: MiniBrowserWebView?
 
-        func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-            webView?.refreshSuggestionsForHardwareKeyboard()
+        /// Answers whether the input was given away and taken back.
+        func userContentController(
+            _ userContentController: WKUserContentController,
+            didReceive message: WKScriptMessage,
+            replyHandler: @escaping (Any?, String?) -> Void
+        ) {
+            replyHandler(webView?.refreshSuggestionsForHardwareKeyboard() ?? false, nil)
         }
     }
 }

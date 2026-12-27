@@ -218,7 +218,7 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
         )
         BrowserPageShow.addScript(to: configuration.userContentController)
         let formFields = FormFieldHints.Handler()
-        configuration.userContentController.add(
+        configuration.userContentController.addScriptMessageHandler(
             formFields,
             contentWorld: FormFieldHints.world,
             name: FormFieldHints.handlerName

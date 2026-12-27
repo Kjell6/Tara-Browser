@@ -60,6 +60,8 @@ final class FormFieldHintsTests: XCTestCase {
     func testWhatThePageSaysStays() async throws {
         let found = try await hints("<form><input id=a type=email autocomplete=off><input id=b name=phone autocomplete=tel-national></form>")
         XCTAssertEqual(found, ["a": "off", "b": "tel-national"])
+        let wholeForm = try await hints("<form autocomplete=off><input id=a type=email><input id=b name=phone autocomplete=tel></form>")
+        XCTAssertEqual(wholeForm, ["a": "", "b": "tel"])
     }
 
     func testLoginsStayWithThePasswordSuggestions() async throws {
@@ -69,11 +71,30 @@ final class FormFieldHintsTests: XCTestCase {
         XCTAssertEqual(nameFirst, ["a": ""])
         let userName = try await hints("<form><input id=a type=email name=username></form>")
         XCTAssertEqual(userName, ["a": ""])
+        let many = String(repeating: "<input type=hidden id=h>", count: 250)
+        let farApart = try await hints("<form><input id=a type=email>\(many)<input id=b type=password></form>")
+        XCTAssertEqual(farApart["a"], "")
+    }
+
+    func testAFormThatBecomesALoginIsLeftToThePasswordSuggestions() async throws {
+        let found = try await hints("""
+        <form id=f><input id=a type=email><input id=b name=city autocomplete=address-level2></form>
+        <script>
+        var a = document.getElementById('a');
+        function touch() { a.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true })); }
+        touch();
+        var before = a.getAttribute('autocomplete');
+        document.getElementById('f').insertAdjacentHTML('beforeend', '<input type=password id=p>');
+        touch();
+        document.getElementById('p').insertAdjacentHTML('afterend', '<input id=c autocomplete=' + before + '>');
+        </script>
+        """)
+        XCTAssertEqual(found, ["a": "", "b": "address-level2", "p": "", "c": "email"])
     }
 
     func testOtherNumbersAreNotTakenForContactData() async throws {
-        let found = try await hints("<form><input id=a type=tel name=cardnumber><input id=b name=company_name><input id=c name=coupon_code></form>")
-        XCTAssertEqual(found, ["a": "", "b": "", "c": ""])
+        let found = try await hints("<form><input id=a type=tel name=cardnumber><input id=b name=company_name><input id=c name=coupon_code><label>Firmenname<input id=d name=name></label></form>")
+        XCTAssertEqual(found, ["a": "", "b": "", "c": "", "d": ""])
     }
 
     func testCodesAndPartsOfANumberAreNotContactData() async throws {
@@ -122,20 +143,26 @@ final class FormFieldHintsTests: XCTestCase {
 
     // MARK: - Moving on to another field
 
-    private final class Counter: NSObject, WKScriptMessageHandler {
+    private final class Counter: NSObject, WKScriptMessageHandlerWithReply {
         var count = 0
-        func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        var looksAgain = true
+        func userContentController(
+            _ controller: WKUserContentController, didReceive message: WKScriptMessage,
+            replyHandler: @escaping (Any?, String?) -> Void
+        ) {
             count += 1
+            replyHandler(looksAgain, nil)
         }
     }
 
     /// Moves the focus from the first field to the second. Returns how often
     /// the app was told, and which `blur` events the page heard: the second
     /// field's meanwhile, then another field's.
-    private func move(in form: String, typing: Bool = false, component: Bool = false) async throws -> (told: Int, heard: [String]) {
+    private func move(in form: String, typing: Bool = false, component: Bool = false, leaving: Bool = false, looksAgain: Bool = true) async throws -> (told: Int, heard: [String]) {
         let configuration = WKWebViewConfiguration()
         let counter = Counter()
-        configuration.userContentController.add(counter, contentWorld: FormFieldHints.world, name: FormFieldHints.handlerName)
+        counter.looksAgain = looksAgain
+        configuration.userContentController.addScriptMessageHandler(counter, contentWorld: FormFieldHints.world, name: FormFieldHints.handlerName)
         FormFieldHints.addScript(to: configuration.userContentController)
         let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 600), configuration: configuration)
         webView.loadHTMLString("<!doctype html><body>\(form)<p id=ready></p>", baseURL: URL(string: "https://example.com"))
@@ -158,6 +185,7 @@ final class FormFieldHintsTests: XCTestCase {
         one.focus(); two.focus();
         two.dispatchEvent(new FocusEvent('focusin', { bubbles: true, composed: true, relatedTarget: one }));
         if (\(typing)) two.dispatchEvent(new InputEvent('beforeinput', { bubbles: true, composed: true }));
+        if (\(leaving)) window.dispatchEvent(new FocusEvent('blur'));
         document.addEventListener('blur', function (e) { heard.push(e.target.id); }, true);
         true
         """)
@@ -184,6 +212,15 @@ final class FormFieldHintsTests: XCTestCase {
         XCTAssertEqual(result.heard, ["then", "a"], "only the input being taken back stays unheard")
         let typing = try await move(in: "<form><input id=a name=vorname><input id=b type=email></form>", typing: true)
         XCTAssertEqual(typing.told, 1)
+    }
+
+    func testThePageHearsEverythingWhenTheAppDoesNothing() async throws {
+        let form = "<form><input id=a name=vorname><input id=b type=email></form>"
+        let skipped = try await move(in: form, looksAgain: false)
+        XCTAssertEqual(skipped.told, 1)
+        XCTAssertEqual(skipped.heard, ["b", "then", "a"])
+        let gone = try await move(in: form, leaving: true)
+        XCTAssertEqual(gone.told, 0, "the focus is in another frame by then")
     }
 
     func testMovesIntoOtherFieldsCountToo() async throws {
