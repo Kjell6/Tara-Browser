@@ -7,6 +7,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -28,8 +31,10 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -60,6 +65,7 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -75,6 +81,7 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -86,25 +93,47 @@ import de.kjell.zencompanion.data.OpenTabGroup
 import de.kjell.zencompanion.ui.browser.BrowserPages
 import de.kjell.zencompanion.ui.sheets.ZenSheet
 import de.kjell.zencompanion.ui.theme.LocalZenColors
+import de.kjell.zencompanion.ui.theme.Nebelwald
+import de.kjell.zencompanion.ui.theme.NebelwaldBackground
 import de.kjell.zencompanion.ui.theme.ZenMenu
 import de.kjell.zencompanion.ui.theme.ZenSheetTopBar
 import de.kjell.zencompanion.util.Haptics
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
- * How the cards behind a group's front one lie: as a hand, or straight behind
- * it with only their top edges showing. A test build can switch between them,
- * to compare; every other build has the hand. Port of iOS `TabGroupLook`.
+ * How the cards behind a group's front one lie: as a hand, as one that
+ * is all but closed beside the deck's focus and unfolds as its card comes to
+ * the front, or straight behind it with only their top edges showing. A test
+ * build starts with the stack and switches between them, to compare; every
+ * other build has the hand. Port of iOS `TabGroupLook`.
  */
-internal object TabGroupLook {
-    private val chosen = mutableStateOf(false)
-    var isStack: Boolean
-        get() = showsStack(BuildConfig.TEST_LABEL, chosen.value)
-        set(value) { chosen.value = value }
+internal enum class TabGroupLook(val label: String) {
+    Hand("Hand"),
+    Unfold("Unfold"),
+    Stack("Stack"),
+    ;
 
-    fun showsStack(testLabel: String, chosen: Boolean): Boolean = testLabel.isNotEmpty() && chosen
+    /** The one a tap on the test label leads to. */
+    val next: TabGroupLook
+        get() = when (this) {
+            Stack -> Hand
+            Hand -> Unfold
+            Unfold -> Stack
+        }
+
+    companion object {
+        private val chosen = mutableStateOf(Stack)
+        var current: TabGroupLook
+            get() = shown(BuildConfig.TEST_LABEL, chosen.value)
+            set(value) { chosen.value = value }
+
+        val isStack: Boolean get() = current == Stack
+
+        fun shown(testLabel: String, chosen: TabGroupLook): TabGroupLook = if (testLabel.isEmpty()) Hand else chosen
+    }
 }
 
 /**
@@ -126,7 +155,8 @@ internal object TabGroupHand {
     const val Depth = 0.5f
 
     /** Beside the focus a hand closes a little, so it keeps to its own place. */
-    fun spread(offset: Float): Float = 1f - 0.5f * min(1f, abs(offset))
+    fun spread(offset: Float, look: TabGroupLook = TabGroupLook.current): Float =
+        1f - (if (look == TabGroupLook.Unfold) 0.75f else 0.5f) * min(1f, abs(offset))
     fun angle(behind: Int, spread: Float): Float = if (TabGroupLook.isStack) 0f else Turn * behind * spread
     fun scale(behind: Int): Float = 1f - (if (TabGroupLook.isStack) StackShrink else Shrink) * behind
 
@@ -203,14 +233,23 @@ internal fun TabGroupFan(
                 val split = member.split
                 val page = member.primary
                 if (split != null) {
-                    SplitCardContent(
-                        tab = member,
-                        pages = pages,
-                        split = split,
-                        layout = splitLayout,
-                        corner = corner,
-                        loadsPictures = false,
-                    )
+                    // Both halves fit the part the card shows, as on the front one.
+                    Box(
+                        Modifier.layout { measurable, constraints ->
+                            val height = (constraints.maxHeight * foot()).roundToInt().coerceAtLeast(1)
+                            val placeable = measurable.measure(Constraints.fixed(constraints.maxWidth, height))
+                            layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(0, 0) }
+                        },
+                    ) {
+                        SplitCardContent(
+                            tab = member,
+                            pages = pages,
+                            split = split,
+                            layout = splitLayout,
+                            corner = corner,
+                            loadsPictures = false,
+                        )
+                    }
                 } else if (page.isPrivate) {
                     PrivatePageCover()
                 } else {
@@ -431,9 +470,10 @@ internal fun TabGroupBar(
 }
 
 /**
- * "Add tabs…": the open tabs in no group as the tab switcher's own grid. A tap
+ * "Add tabs": the open tabs in no group as the tab switcher's own grid. A tap
  * picks a card instead of opening it. Port of iOS `AddTabsSheet`.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AddTabsSheet(
     tabs: List<OpenTab>,
@@ -447,76 +487,91 @@ internal fun AddTabsSheet(
     var chosen by rememberSaveable { mutableStateOf(listOf<String>()) }
     // A page can close itself while the sheet is up.
     val picked = tabs.filter { it.id in chosen }
-    ZenSheet(onDismiss = onClose, skipPartiallyExpanded = true, containerColor = zen.grouped) {
-        Column(Modifier.fillMaxSize()) {
-            ZenSheetTopBar(
-                title = stringResource(R.string.group_add_tabs_title),
-                onClose = onClose,
-                closeLabel = stringResource(R.string.common_cancel),
-                actions = {
-                    if (tabs.isNotEmpty()) {
-                        Button(
-                            onClick = {
-                                onAdd(picked)
-                                onClose()
-                            },
-                            enabled = picked.isNotEmpty(),
-                            shapes = ButtonDefaults.shapes(),
-                        ) {
-                            Text(
-                                if (picked.isEmpty()) {
-                                    stringResource(R.string.group_add)
-                                } else {
-                                    stringResource(R.string.group_add_count, picked.size)
+    ZenSheet(
+        onDismiss = onClose,
+        skipPartiallyExpanded = true,
+        containerColor = Nebelwald.base(zen.isDark),
+        // The handle and the navigation bar lie on the backdrop as well.
+        dragHandle = null,
+        contentWindowInsets = { WindowInsets(0) },
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            // The switcher's own: white pages would be lost on a white sheet.
+            NebelwaldBackground()
+            Column(Modifier.fillMaxSize()) {
+                BottomSheetDefaults.DragHandle(Modifier.align(Alignment.CenterHorizontally))
+                ZenSheetTopBar(
+                    title = stringResource(R.string.group_add_tabs_title),
+                    onClose = onClose,
+                    closeLabel = stringResource(R.string.common_cancel),
+                    actions = {
+                        if (tabs.isNotEmpty()) {
+                            Button(
+                                onClick = {
+                                    onAdd(picked)
+                                    onClose()
                                 },
-                            )
+                                enabled = picked.isNotEmpty(),
+                                shapes = ButtonDefaults.shapes(),
+                            ) {
+                                Text(
+                                    if (picked.isEmpty()) {
+                                        stringResource(R.string.group_add)
+                                    } else {
+                                        stringResource(R.string.group_add_count, picked.size)
+                                    },
+                                )
+                            }
                         }
+                    },
+                )
+                if (tabs.isEmpty()) {
+                    Column(
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 40.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            stringResource(R.string.group_add_empty_title),
+                            style = MaterialTheme.typography.titleLarge,
+                            color = zen.ink,
+                        )
+                        Text(
+                            stringResource(R.string.group_add_empty_message),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = zen.ink,
+                            textAlign = TextAlign.Center,
+                        )
                     }
-                },
-            )
-            if (tabs.isEmpty()) {
-                Column(
-                    modifier = Modifier.fillMaxSize().padding(horizontal = 40.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        stringResource(R.string.group_add_empty_title),
-                        style = MaterialTheme.typography.titleLarge,
-                        color = zen.ink,
-                    )
-                    Text(
-                        stringResource(R.string.group_add_empty_message),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = zen.ink,
-                        textAlign = TextAlign.Center,
-                    )
+                    return@Column
                 }
-                return@Column
-            }
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(PageGridGeometry.Columns),
-                // The newest tabs are the last ones, as in the switcher.
-                state = rememberLazyGridState(initialFirstVisibleItemIndex = tabs.lastIndex),
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(
-                    horizontal = PageGridGeometry.Margin.dp,
-                    vertical = PageGridGeometry.RowSpacing.dp,
-                ),
-                horizontalArrangement = Arrangement.spacedBy(PageGridGeometry.ColumnSpacing.dp),
-                verticalArrangement = Arrangement.spacedBy(PageGridGeometry.RowSpacing.dp),
-            ) {
-                items(tabs, key = { it.id }) { tab ->
-                    PickableTabCard(
-                        tab = tab,
-                        pages = pages,
-                        splitLayout = splitLayout,
-                        isChosen = tab.id in chosen,
-                        onToggle = {
-                            Haptics.perform(context, Haptics.Kind.SELECTION)
-                            chosen = if (tab.id in chosen) chosen - tab.id else chosen + tab.id
-                        },
-                    )
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(PageGridGeometry.Columns),
+                    // The newest tabs are the last ones, as in the switcher.
+                    state = rememberLazyGridState(initialFirstVisibleItemIndex = tabs.lastIndex),
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        start = PageGridGeometry.Margin.dp,
+                        top = PageGridGeometry.RowSpacing.dp,
+                        end = PageGridGeometry.Margin.dp,
+                        bottom = PageGridGeometry.RowSpacing.dp +
+                            WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+                    ),
+                    horizontalArrangement = Arrangement.spacedBy(PageGridGeometry.ColumnSpacing.dp),
+                    verticalArrangement = Arrangement.spacedBy(PageGridGeometry.RowSpacing.dp),
+                ) {
+                    items(tabs, key = { it.id }) { tab ->
+                        PickableTabCard(
+                            tab = tab,
+                            pages = pages,
+                            splitLayout = splitLayout,
+                            isChosen = tab.id in chosen,
+                            onToggle = {
+                                Haptics.perform(context, Haptics.Kind.SELECTION)
+                                chosen = if (tab.id in chosen) chosen - tab.id else chosen + tab.id
+                            },
+                        )
+                    }
                 }
             }
         }
