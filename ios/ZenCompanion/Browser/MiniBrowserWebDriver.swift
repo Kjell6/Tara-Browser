@@ -263,7 +263,7 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
         let visible = webView.window?.windowScene?.activationState == .foregroundActive &&
             !webView.isHidden && (model.host?.canOfferApp(from: model) ?? true)
         return appOffers.take(
-            now: CACurrentMediaTime(), touchAt: (webView as? MiniBrowserWebView)?.lastTouchAt ?? 0,
+            now: CACurrentMediaTime(), touchAt: (webView as? MiniBrowserWebView)?.lastPageTouchAt ?? 0,
             loadAt: model.appLoadAt, loading: allowLoad && navigationInFlight,
             visible: visible,
             sourceMain: action.sourceFrame.isMainFrame, targetMain: action.targetFrame?.isMainFrame ?? true
@@ -275,7 +275,7 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
         guard takeAppOffer(action, in: webView, allowLoad: true) else { return }
         switch BrowserNavigationPolicy.externalSchemeAction(
             url, tapped: action.navigationType == .linkActivated &&
-                ((webView as? MiniBrowserWebView)?.lastTouchAt ?? 0) > (model?.appLoadAt ?? 0),
+                ((webView as? MiniBrowserWebView)?.lastPageTouchAt ?? 0) > (model?.appLoadAt ?? 0),
             fromReader: true, mainFrame: true
         ) {
         case .openNow: model?.openExternally(url)

@@ -57,13 +57,14 @@ final class OpenPagesTests: XCTestCase {
         XCTAssertTrue(pages.canOfferApp(from: second.model))
     }
 
-    func testSuccessfulAppHandoffOnlyClosesAnEmptyChildWindow() {
+    func testDismissingAppOfferOnlyClosesAnEmptyChildWindow() {
         let pages = store()
         let opener = pages.open(url: a)
         let child = pages.open(url: nil)
         child.openerID = opener.id
         child.model.webView = WKWebView()
-        pages.closeEmptyAppWindow(child.model)
+        child.model.confirmExternalOpen(URL(string: "maps://?q=Berlin")!, appName: "Maps")
+        child.model.dismissActionNotice()
         XCTAssertEqual(pages.active?.id, opener.id)
         opener.model.webView = WKWebView()
         pages.closeEmptyAppWindow(opener.model)

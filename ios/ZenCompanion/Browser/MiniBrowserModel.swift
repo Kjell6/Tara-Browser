@@ -636,6 +636,7 @@ struct BrowserActionNotice: Identifiable {
     let id = UUID()
     let message: String
     let actionTitle: String
+    var closesEmptyAppWindow = false
     let action: () -> Void
 }
 
@@ -1423,7 +1424,7 @@ final class MiniBrowserModel {
     /// is nil for a scheme this browser does not recognise.
     func confirmExternalOpen(_ url: URL, appName: String?) {
         let message = appName.map { "Open in \($0)?" } ?? "Open in app?"
-        showActionNotice(BrowserActionNotice(message: message, actionTitle: "Open") { [weak self] in
+        showActionNotice(BrowserActionNotice(message: message, actionTitle: "Open", closesEmptyAppWindow: true) { [weak self] in
             self?.openExternally(url)
         })
     }
@@ -1480,16 +1481,19 @@ final class MiniBrowserModel {
     /// notice the reader saw runs; one a page put in its place meanwhile does not.
     func runActionNotice(_ shown: BrowserActionNotice) {
         guard let notice = actionNotice, notice.id == shown.id else { return }
-        dismissActionNotice()
+        dismissActionNotice(confirmed: true)
         notice.action()
     }
 
-    func dismissActionNotice() {
+    func dismissActionNotice(confirmed: Bool = false) {
         actionNoticeDismissTask?.cancel()
         actionNoticeDismissTask = nil
-        guard actionNotice != nil else { return }
+        guard let notice = actionNotice else { return }
         withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
             actionNotice = nil
+        }
+        if !confirmed && notice.closesEmptyAppWindow {
+            host?.closeEmptyAppWindow(self)
         }
     }
 
