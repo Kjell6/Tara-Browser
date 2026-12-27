@@ -1656,7 +1656,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
               let opener = page.openerID, self.page(opener) != nil,
               !page.isKept, !page.staysOpen,
               let view = model.webView, !view.canGoBack, !view.isLoading,
-              view.url == nil || view.url?.absoluteString == "about:blank" else { return }
+              view.url == nil else { return }
         discardWithoutRecord(page.id)
     }
 
