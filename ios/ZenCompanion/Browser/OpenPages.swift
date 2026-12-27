@@ -396,6 +396,9 @@ final class OpenPagesStore: MiniBrowserPageHost {
     /// already back above it.
     private(set) var peekOpening = false
 
+    /// A Split View whose save failed: another try writes the same records.
+    @ObservationIgnored var failedSplitSave: TabsToSave?
+
     /// Whether this account can write normal tabs, and the spaces that still
     /// take pinned ones only. Follows the synced browser.
     @ObservationIgnored var pinnedOnlySpaces: Set<String> = [] {

@@ -1075,8 +1075,8 @@ A client MAY save several tabs at once: a tab group as a new folder, or one spli
 into a space or an existing folder. §7.5 applies.
 
 1. **One write.** All records go out in one conditional POST (§7.2). When they are
-   more than one request takes, the first tab records MAY go ahead in requests of
-   their own; the folder, the splits and the parent are always in the last one.
+   more than one request takes, the first tabs, and after them splits, MAY go ahead
+   in requests of their own; the folder and the parent are always in the last one.
 2. **Same ids on a retry.** The ids are made once per save, so a second try
    completes the same folder and never makes another.
 3. **Folder.** A new folder is always pinned, and so is everything in it. It is

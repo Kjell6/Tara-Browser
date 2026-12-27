@@ -379,6 +379,33 @@ class ShareViewModelTests {
     /** The common older-browser case: no readable prefs record at all still
      * writes pinned, even when the stored default says normal. */
     @Test
+    fun normalChoiceComesBackAfterASpaceThatTakesPinnedTabsOnly() = runTest(mainDispatcherRule.testDispatcher) {
+        val spaces = ZenSpaces.ZenSnapshot(
+            listOf(testSpace("s1"), testSpace("s2").copy(takesNormalTabs = false)), emptyMap(), 0L,
+            normalTabsCapability = ZenSpaces.NormalTabsCapability.ENABLED,
+        )
+        val vm = ShareViewModel(
+            repository = FakeShareRepository(signedIn = true, cached = spaces, fresh = spaces, saveKind = SaveKind.PINNED),
+            initialUrl = "https://example.com/page",
+            initialPageTitle = "Page",
+        )
+        runCurrent()
+        vm.selectSaveKind(SaveKind.NORMAL)
+
+        vm.selectDestination(PinDestination(spaceId = "s2"))
+        assertEquals(SaveKind.PINNED, vm.state.value.saveKind)
+        assertFalse(vm.state.value.allowsNormalTabs)
+        vm.selectDestination(PinDestination(spaceId = "s1"))
+        assertEquals(SaveKind.NORMAL, vm.state.value.saveKind)
+
+        // A folder chosen from there is a choice for a pinned tab.
+        vm.selectDestination(PinDestination(spaceId = "s2"))
+        vm.selectDestination(PinDestination(spaceId = "s1", folderId = "f"))
+        assertEquals(SaveKind.PINNED, vm.state.value.saveKind)
+        assertEquals("f", vm.state.value.destination?.folderId)
+    }
+
+    @Test
     fun absentCapabilitySavesPinnedEvenWhenTheSavedDefaultIsNormal() =
         runTest(mainDispatcherRule.testDispatcher) {
             val space = testSpace("s1")

@@ -787,6 +787,9 @@ final class MiniBrowserModel {
     /// How the pending save will be written (pinned vs normal). Captured when
     /// the banner is triggered and kept honest against the capability.
     private(set) var pinSaveKind: SaveKind = .pinned
+    /// What was asked for; `pinSaveKind` is pinned all the same where the
+    /// space takes nothing else.
+    @ObservationIgnored private var wantedPinSaveKind: SaveKind = .pinned
     /// Short-lived message for a refusal or a dead end (no spaces to pin to,
     /// no article to read). Rendered in the same bottom toast as the banner.
     var pinNotice: String?
@@ -2888,7 +2891,8 @@ final class MiniBrowserModel {
             )
         }
         // The saved setting is the default for this save; the row can change it.
-        pinSaveKind = offersNormalSave ? saveKind : .pinned
+        wantedPinSaveKind = saveKind
+        pinSaveKind = offersNormalSave ? wantedPinSaveKind : .pinned
         // A normal save ignores folders; never leave a stale folder selected.
         if pinSaveKind == .normal {
             pinnedDestination = PinDestination(spaceId: pinnedDestination.spaceId)
@@ -3012,6 +3016,7 @@ final class MiniBrowserModel {
     func selectPinSaveKind(_ kind: SaveKind) {
         guard kind != pinSaveKind else { return }
         guard kind == .pinned || offersNormalSave else { return }
+        wantedPinSaveKind = kind
         pinSaveKind = kind
         // A normal save always lands at the space root.
         if kind == .normal {
@@ -3022,10 +3027,11 @@ final class MiniBrowserModel {
     }
 
     func selectPinDestination(_ destination: PinDestination) {
-        pinnedDestination = pinSaveKind == .normal
-            ? PinDestination(spaceId: destination.spaceId)
-            : destination
-        if !offersNormalSave { pinSaveKind = .pinned }
+        // Only a pinned tab goes into a folder.
+        if pinSaveKind == .pinned, destination.folderId != nil { wantedPinSaveKind = .pinned }
+        pinnedDestination = destination
+        pinSaveKind = offersNormalSave ? wantedPinSaveKind : .pinned
+        if pinSaveKind == .normal { pinnedDestination = PinDestination(spaceId: destination.spaceId) }
         hasPendingPinSave = true
 
         haptics.selectionChanged()

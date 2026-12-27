@@ -320,8 +320,6 @@ struct OpenPagesOverview: View {
     /// The group "Add tabs" picks tabs for.
     @State private var fillingGroup: OpenTabGroup?
     @State private var savingGroup: SaveGroupSheet.Target?
-    /// A Split View whose save failed: another try writes the same records.
-    @State private var failedSplitSave: TabsToSave?
     /// The group the reader just came out of, or its front tab where that was
     /// the group's end: the grid comes back on its card.
     @State private var leftGroupID: String?
@@ -1733,7 +1731,7 @@ struct OpenPagesOverview: View {
         // A split is pinned as one. The rest acts on one page, so its menu goes
         // without them.
         if !spaces.isEmpty, let save = TabsToSave(split: tab) {
-            top.append(pinMenu { pin(split: save, to: $0) })
+            top.append(pinMenu { pin(split: tab, save, to: $0) })
         }
         if !tab.isSplit, let url = page.url {
             if !spaces.isEmpty {
@@ -2118,19 +2116,20 @@ struct OpenPagesOverview: View {
         spaces.first { $0.id == spaceId }?.takesNormalTabs == false ? .pinned : saveKind
     }
 
-    private func pin(split save: TabsToSave, to destination: PinDestination) {
+    private func pin(split tab: OpenTab, _ save: TabsToSave, to destination: PinDestination) {
         // The same two pages again, after an error: with the ids of the first try.
-        let save = failedSplitSave.flatMap { $0.tabs.map(\.url) == save.tabs.map(\.url) ? $0 : nil } ?? save
+        let save = pages.failedSplitSave.flatMap { $0.tabs.map(\.url) == save.tabs.map(\.url) ? $0 : nil } ?? save
         let kind = saveKind(in: destination.spaceId)
+        tab.pages.forEach { pages.pageWillBePinned($0.model) }
         Task { @MainActor in
             do {
                 try await AppServices.pinWriter.saveTabs(
                     save, to: destination.spaceId, folderId: kind == .normal ? nil : destination.folderId, kind: kind
                 )
-                failedSplitSave = nil
+                pages.failedSplitSave = nil
                 AppServices.haptics.pinSucceeded()
             } catch {
-                failedSplitSave = save
+                pages.failedSplitSave = save
                 pinError = error.zenUserMessage
             }
         }

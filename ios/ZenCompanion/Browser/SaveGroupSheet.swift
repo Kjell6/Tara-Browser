@@ -65,6 +65,7 @@ struct SaveGroupSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     ToolbarIconButton(systemName: "xmark", accessibilityKey: "common.cancel") { dismiss() }
+                        .disabled(isSaving)
                 }
             }
         }
@@ -79,7 +80,7 @@ struct SaveGroupSheet: View {
             nameCard
             HStack(spacing: 10) {
                 if offersNormal {
-                    SaveKindMenuButton(kind: kind, scheme: scheme, style: .glass) { kind = $0 }
+                    SaveKindMenuButton(kind: kind, scheme: scheme, style: .glass, isEnabled: !isSaving) { kind = $0 }
                         .layoutPriority(1)
                 }
                 PinDestinationMenuButton(
@@ -88,6 +89,7 @@ struct SaveGroupSheet: View {
                     scheme: scheme,
                     titleSize: 17,
                     allowsFolders: false,
+                    isEnabled: !isSaving,
                     inkColor: UIColor(Palette.ink(scheme)),
                     glass: true
                 ) { destination = $0 }

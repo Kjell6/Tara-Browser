@@ -1118,6 +1118,21 @@ final class MiniBrowserModelTests: XCTestCase {
         XCTAssertEqual(writer.saved.first?.kind, .normal, "the per-save choice is what gets written")
     }
 
+    func testNormalChoiceComesBackAfterASpaceThatTakesPinnedTabsOnly() {
+        let (model, _) = makeModel(
+            initialURL: URL(string: "https://pin.example/page")!,
+            preferences: preferences(saveKind: .normal),
+            allowsNormalTabs: true
+        )
+        model.pinnedOnlySpaces = ["b"]
+        model.triggerPinBanner(spaces: [space("a"), space("b")], fallbackSpace: space("a"))
+        XCTAssertEqual(model.pinSaveKind, .normal)
+        model.selectPinDestination(ZenCompanion.PinDestination(spaceId: "b"))
+        XCTAssertEqual(model.pinSaveKind, .pinned)
+        model.selectPinDestination(ZenCompanion.PinDestination(spaceId: "a"))
+        XCTAssertEqual(model.pinSaveKind, .normal)
+    }
+
     func testNormalKindNeedsTheCapability() async {
         let (model, _) = makeModel(
             initialURL: URL(string: "https://pin.example/page")!,

@@ -327,6 +327,9 @@ class MiniBrowserViewModel(
      */
     private var pendingPin: Pair<String, String>? = null
 
+    /** What was asked for; the state says pinned all the same where the space takes nothing else. */
+    private var wantedSaveKind = SaveKind.PINNED
+
     /** Whether this account can write normal tabs at all. Without it the save
      *  banner offers pinned only, like the share sheet. Signed out there is no
      *  account data to read at all. */
@@ -863,7 +866,8 @@ class MiniBrowserViewModel(
         hasPendingPinSave = true
         pendingPin = urlToPin to _state.value.currentTitle
         // The saved setting is the default for this save; the banner can change it.
-        val pendingKind = repository.saveKind().takeIf { offersNormalSave } ?: SaveKind.PINNED
+        wantedSaveKind = repository.saveKind()
+        val pendingKind = wantedSaveKind.takeIf { offersNormalSave } ?: SaveKind.PINNED
         _state.update {
             it.copy(
                 saveKind = pendingKind,
@@ -886,6 +890,7 @@ class MiniBrowserViewModel(
     fun selectPinSaveKind(kind: SaveKind) {
         if (kind == _state.value.saveKind) return
         if (kind == SaveKind.NORMAL && !offersNormalSave) return
+        wantedSaveKind = kind
         _state.update {
             it.copy(
                 saveKind = kind,
@@ -904,8 +909,11 @@ class MiniBrowserViewModel(
     fun changePinDestination(newDestination: PinDestination) {
         val forced = if (_state.value.hideFolders) newDestination.copy(folderId = null) else newDestination
         _state.update { it.copy(pinnedDestination = forced) }
-        // Another space may take pinned tabs only.
-        if (!offersNormalSave) _state.update { it.copy(saveKind = SaveKind.PINNED) }
+        // Only a pinned tab goes into a folder.
+        if (forced.folderId != null) wantedSaveKind = SaveKind.PINNED
+        // Another space may take pinned tabs only, or normal ones again.
+        val kind = wantedSaveKind.takeIf { offersNormalSave } ?: SaveKind.PINNED
+        _state.update { it.copy(saveKind = kind) }
         hasPendingPinSave = true
         startBannerDismissTimer(1200L) // 1.2s confirmation after explicit choice
     }
