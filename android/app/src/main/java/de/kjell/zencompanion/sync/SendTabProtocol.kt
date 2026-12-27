@@ -40,7 +40,7 @@ data class ReceivedTab(
     val index: Long,
     /**
      * Firefox can send a tab from one of its private windows. It is never
-     * kept: private browsing owns its own WebView profile, and an arrived page
+     * kept: private browsing owns its own cookie jar, and an arrived page
      * has none to open in, so such a tab is dropped before the inbox.
      */
     val isPrivate: Boolean = false,
@@ -281,7 +281,7 @@ object SendTabProtocol {
      * - Every `open-uri` message becomes its own tab: a sender may batch
      *   several, and collapsing them would lose all but one.
      * - A tab a sender marked private is dropped here, before the inbox: this
-     *   app's private browsing has its own WebView profile, and an arrived page
+     *   app's private browsing has its own cookie jar, and an arrived page
      *   has none to open in. The index still advances past it.
      * - Other commands and undecryptable ones advance the index but add
      *   nothing, which is what Firefox does too.

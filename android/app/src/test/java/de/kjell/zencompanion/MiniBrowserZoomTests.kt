@@ -1,7 +1,6 @@
 package de.kjell.zencompanion
 
 import de.kjell.zencompanion.ui.browser.MiniBrowserZoom
-import de.kjell.zencompanion.ui.screens.PageZoomScript
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -45,16 +44,5 @@ class MiniBrowserZoomTests {
         // And it stays inside the menu's own range.
         assertEquals(2f, MiniBrowserZoom.stepped(2f, up = true), 0.001f)
         assertEquals(0.5f, MiniBrowserZoom.stepped(0.5f, up = false), 0.001f)
-    }
-
-    @Test
-    fun scriptZoomsTheRootElement() {
-        assertTrue(PageZoomScript.source(1.1f).contains("root.style.zoom = '1.10';"))
-        assertTrue(PageZoomScript.source(0.5f).contains("root.style.zoom = '0.50';"))
-        // Frames are already scaled with their parent's layout.
-        assertTrue(PageZoomScript.source(1.1f).contains("window.self !== window.top"))
-        // 100% takes the property off again instead of pinning it at 1.
-        assertTrue(PageZoomScript.source(1f).contains("root.style.removeProperty('zoom');"))
-        assertFalse(PageZoomScript.source(1f).contains("style.zoom ="))
     }
 }

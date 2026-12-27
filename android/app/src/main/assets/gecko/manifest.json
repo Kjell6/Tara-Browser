@@ -1,0 +1,19 @@
+{
+  "manifest_version": 2,
+  "name": "Tara Browser",
+  "version": "1.0",
+  "description": "What the app's pages need from the engine. Part of the app, never offered as an add-on.",
+  "browser_specific_settings": { "gecko": { "id": "engine@tara-browser" } },
+  "permissions": ["mozillaAddons"],
+  "experiment_apis": {
+    "taraEngine": {
+      "schema": "schema.json",
+      "parent": {
+        "events": ["startup"],
+        "scopes": ["addon_parent"],
+        "script": "api.js",
+        "paths": [["taraEngine"]]
+      }
+    }
+  }
+}

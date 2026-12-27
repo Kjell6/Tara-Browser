@@ -1,97 +1,90 @@
 package de.kjell.zencompanion.ui.browser
 
+import android.content.Context
 import android.os.Handler
 import android.os.Looper
-import android.webkit.CookieManager
-import android.webkit.WebView
-import androidx.webkit.ProfileStore
-import androidx.webkit.WebViewCompat
-import androidx.webkit.WebViewFeature
+import androidx.core.content.edit
+import de.kjell.zencompanion.engine.Engine
 import java.util.UUID
 
 /**
- * Website data for private pages: every private page has a WebView profile of
- * its own, so nothing it signs into reaches another page, private or not. A
- * popup a page opens shares its profile, or a sign-in in the popup would never
- * reach the page that asked for it. A profile stays with its page through a
+ * Website data for private pages: every private page keeps its data in a jar
+ * of its own, so nothing it signs into reaches another page, private or not. A
+ * popup a page opens shares its jar, or a sign-in in the popup would never
+ * reach the page that asked for it. A jar stays with its page through a
  * restart and is deleted once the page has closed. Main thread only.
  */
 object PrivateBrowsing {
     private const val PREFIX = "private-"
-    /** A WebView needs a moment after its page closes before it lets go. */
+    private const val PREFS = "private_browsing"
+    private const val KEY_USED = "used"
+
+    /** A page needs a moment after it closes before it lets go. */
     private const val DELETE_DELAY_MS = 1_500L
 
     private val main = Handler(Looper.getMainLooper())
-    /** Profiles that may hold data: the stayed pages' from the start, and each one adopted since. */
+
+    /** Jars that may hold data: the stayed pages' from the start, and each one adopted since. */
     private val known = mutableSetOf<String>()
-    /** What earlier runs left behind without a page is looked for once. */
-    private var orphansChecked = false
 
-    /**
-     * Older WebViews have a single profile: there private pages are not
-     * offered. A WebView that cannot even be asked counts as one of them.
-     */
-    val isSupported: Boolean
-        get() = runCatching { WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) }.getOrDefault(false)
-
-    /** A profile for a new private page, used by no other. */
+    /** A jar for a new private page, used by no other. */
     fun newProfile(): String = PREFIX + UUID.randomUUID()
 
     /**
-     * The pages were read back as the app starts: their profiles keep their
-     * sign-ins. Only noted: the WebView is not woken for it before a page needs it.
+     * The pages were read back as the app starts: their jars keep their
+     * sign-ins.
      */
     fun startUp(profiles: Set<String>) {
         known += profiles
     }
 
     /**
-     * Puts a new WebView on its page's profile. Before it loads anything.
-     * False where profiles are missing: the page must then load nothing, or
-     * it would write into the phone's own data.
+     * Once per start, after [startUp]: what earlier runs left behind without a
+     * page goes for good. Jars deleted while the app ran are among them: it may
+     * have ended before the engine was through with one, so each is cleared
+     * once more here.
      */
-    fun adopt(webView: WebView, profile: String): Boolean {
-        if (!isSupported) return false
+    fun sweep(context: Context) {
+        val app = context.applicationContext
+        Engine.whenReady(app) {
+            val left = used(app) - known
+            left.forEach(Engine.runtime(app).storageController::clearDataForSessionContext)
+            // The engine writes its files a moment later; until then they stay noted.
+            if (left.isNotEmpty()) main.postDelayed({ remember(app, used(app) - left) }, DELETE_DELAY_MS)
+        }
+    }
+
+    /** A page is about to use [profile]. Written down first: the app can end without saying so. */
+    fun adopt(context: Context, profile: String) {
         known += profile
-        val store = ProfileStore.getInstance()
-        if (!orphansChecked) {
-            orphansChecked = true
-            store.allProfileNames
-                .filter { it.startsWith(PREFIX) && it !in known }
-                .forEach { runCatching { store.deleteProfile(it) } }
-        }
-        store.getOrCreateProfile(profile)
-        WebViewCompat.setProfile(webView, profile)
-        return true
+        val used = used(context)
+        if (profile !in used) remember(context, used + profile)
     }
 
-    /** The jar a WebView uses: its own profile's for a private page. */
-    fun cookies(webView: WebView): CookieManager =
-        if (isSupported) WebViewCompat.getProfile(webView).cookieManager else CookieManager.getInstance()
-
-    /** Every profile no open page uses any more goes, with all it held. */
-    fun releaseAllExcept(inUse: Set<String>) {
+    /** Every jar no open page uses any more goes, with all it held. */
+    fun releaseAllExcept(context: Context, inUse: Set<String>) {
         val gone = known - inUse
-        if (gone.isEmpty()) return
         known -= gone
-        // Without profile support there is no profile store to ask, and no
-        // private page could have written to one.
-        if (!isSupported) return
-        gone.forEach { profile -> main.postDelayed({ delete(profile) }, DELETE_DELAY_MS) }
+        val app = context.applicationContext
+        gone.forEach { profile -> main.postDelayed({ delete(app, profile) }, DELETE_DELAY_MS) }
     }
 
-    private fun delete(profile: String) {
-        // Taken up again in the meantime (cannot happen with fresh names, but cheap).
-        if (profile in known) return
-        val store = ProfileStore.getInstance()
-        if (runCatching { store.deleteProfile(profile) }.isSuccess) return
-        // A profile loaded in this run cannot be deleted until the next one.
-        // Everything in it goes now; the empty profile is a leftover the next
-        // run's first private page removes.
-        store.getProfile(profile)?.let { loaded ->
-            runCatching { loaded.cookieManager.removeAllCookies(null) }
-            runCatching { loaded.webStorage.deleteAllData() }
-            runCatching { loaded.geolocationPermissions.clearAll() }
+    /** [jar] goes with the next start's [sweep] too, should the app end before the engine has cleared it. */
+    fun sweepNextTime(context: Context, jar: String) = remember(context, used(context) + jar)
+
+    private fun delete(context: Context, profile: String) {
+        // Taken up again in the meantime, or never used at all. Its name stays
+        // written down for the next start (see [sweep]).
+        if (profile in known || profile !in used(context)) return
+        Engine.whenReady(context) {
+            Engine.runtime(context).storageController.clearDataForSessionContext(profile)
         }
     }
+
+    private fun used(context: Context): Set<String> =
+        prefs(context).getStringSet(KEY_USED, null).orEmpty().toSet()
+
+    private fun remember(context: Context, used: Set<String>) = prefs(context).edit(commit = true) { putStringSet(KEY_USED, used) }
+
+    private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 }

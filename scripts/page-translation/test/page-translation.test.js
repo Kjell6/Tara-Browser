@@ -24,9 +24,13 @@ function setup(body, options) {
     }
   );
   const posted = [];
-  dom.window.zTranslate = {
-    postMessage(raw) {
-      posted.push(JSON.parse(raw));
+  dom.window.webkit = {
+    messageHandlers: {
+      zTranslate: {
+        postMessage(message) {
+          posted.push(JSON.parse(JSON.stringify(message)));
+        }
+      }
     }
   };
   // jsdom has no layout, so every element reports an all-zero rect, which the
@@ -246,7 +250,7 @@ function readyOf(page) {
   return messagesOf(page.posted, "ready");
 }
 
-test("messages go to the iOS message handler when it exists", function () {
+test("messages go to the message handler as objects", function () {
   const page = setup("<p>Hello</p>");
   const received = [];
   page.window.webkit = {

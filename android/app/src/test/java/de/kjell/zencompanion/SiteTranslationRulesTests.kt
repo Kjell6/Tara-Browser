@@ -10,7 +10,7 @@ import org.junit.Test
 
 /**
  * The automatic translation decision and the site rules behind it: both are
- * plain Kotlin, so they run here without a WebView or SharedPreferences.
+ * plain Kotlin, so they run here without a page view or SharedPreferences.
  */
 class SiteTranslationRulesTests {
 

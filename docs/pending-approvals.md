@@ -36,19 +36,24 @@ for own domains (associated domains `applinks:`), and these Info.plist keys:
 
 ## Android — when Google approves the app
 
+Gecko does not replace the approval. Checked on 2026-12-24 (Android 14, GeckoView
+162): a page's passkey request reaches Android's Credential Manager and works
+with a password manager that trusts the app; Google's own refuses it with "the
+calling app did not match the privileged allowlist". Below Android 14 the engine
+asks Google Play services, which check the same list.
+
 1. Passkeys are an opt-in Settings toggle ("Passkeys (experimental)",
    `BrowserSettings.getBrowserPasskeys`, off by default) so password managers
-   that already trust the app, such as Bitwarden, work today. When Google
+   that already trust the app, such as Bitwarden, work today. The switch sets
+   Gecko's `security.webauth.webauthn` (`Engine.setPasskeys`). When Google
    approves the app, flip the switch's default to on: change the `false` default
-   in `BrowserSettings.getBrowserPasskeys` to `true`. The browser-mode WebAuthn
-   call (`WEB_AUTHENTICATION_SUPPORT_FOR_BROWSER`) and the
-   `CREDENTIAL_MANAGER_SET_ORIGIN` permission in the manifest are already in
+   in `BrowserSettings.getBrowserPasskeys` to `true`. The
+   `CREDENTIAL_MANAGER_SET_ORIGIN` permission in the manifest is already in
    place.
-2. Check on Android 14+ with a current WebView: webauthn.io → Register, then
+2. Check on Android 14+: webauthn.io → Register, then
    Authenticate, using Google Password Manager.
-3. Show the passkey button in the Mozilla sign-in, as iOS does: turn on the same
-   browser-mode WebAuthn support in that WebView (`MozillaSignInScreen.kt`),
-   remove `zenHidePasskeys` there and the passkey block in `SignInHelpSheet.kt`.
+3. Show the passkey button in the Mozilla sign-in, as iOS does: remove
+   `zenHidePasskeys` in `MozillaSignInScreen.kt` and the passkey block in `SignInHelpSheet.kt`.
    Mozilla asks for the account password after the passkey, because the Sync keys
    come from it; that is expected.
 4. Update the status table above.

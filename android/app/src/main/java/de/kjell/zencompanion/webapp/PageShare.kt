@@ -10,9 +10,9 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Parcelable
 import android.service.chooser.ChooserAction
-import android.webkit.WebView
 import androidx.core.content.pm.ShortcutManagerCompat
 import de.kjell.zencompanion.R
+import de.kjell.zencompanion.engine.PageView
 import de.kjell.zencompanion.ui.screens.pageHost
 import org.json.JSONTokener
 
@@ -20,12 +20,12 @@ import org.json.JSONTokener
 private const val PAGE_FACTS_TIMEOUT_MS = 400L
 
 /**
- * The share sheet for the page in [webView], with "Add to Home Screen" in it
+ * The share sheet for the page in [pageView], with "Add to Home Screen" in it
  * where the launcher takes shortcuts.
  */
-internal fun sharePage(context: Context, webView: WebView?, url: String, title: String) {
+internal fun sharePage(context: Context, pageView: PageView?, url: String, title: String) {
     if (url.isEmpty()) return
-    if (webView == null || pageHost(url) == null || !ShortcutManagerCompat.isRequestPinShortcutSupported(context)) {
+    if (pageView == null || pageHost(url) == null || !ShortcutManagerCompat.isRequestPinShortcutSupported(context)) {
         shareUrl(context, url, title)
         return
     }
@@ -35,7 +35,7 @@ internal fun sharePage(context: Context, webView: WebView?, url: String, title: 
         shared = true
         shareUrl(context, url, title, AddToHomeScreenActivity.intent(context, url, title, facts))
     }
-    webView.evaluateJavascript(PAGE_FACTS_SCRIPT) { raw ->
+    pageView.evaluateJavascript(PAGE_FACTS_SCRIPT) { raw ->
         share(runCatching { JSONTokener(raw).nextValue() as? String }.getOrNull())
     }
     Handler(Looper.getMainLooper()).postDelayed({ share(null) }, PAGE_FACTS_TIMEOUT_MS)
