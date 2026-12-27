@@ -1117,6 +1117,7 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
         lastConsentClick = nil
         DispatchQueue.main.async {
             self.model?.isLoading = true
+            if let model = self.model { model.host?.pageDidStartLoading(model) }
         }
         // A new document starts at the top: drop the previous page's
         // scroll history so the bar's first decision is not carried over.
