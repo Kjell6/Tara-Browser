@@ -132,11 +132,18 @@ final class TabGroupUITests: XCTestCase {
         hold("New Group · 3")
         attach("group-menu")
         app.buttons["Rename"].tap()
-        let name = app.alerts.textFields.firstMatch
+        // Scope both actions to the presented system alert. SwiftUI also
+        // exposes a transient alert while it moves above the keyboard.
+        let rename = app.alerts["Rename group"]
+        let name = rename.textFields.firstMatch
         XCTAssertTrue(name.waitForExistence(timeout: 4), app.debugDescription)
         name.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10), app.debugDescription)
         name.typeText(" Japan")
-        app.alerts.buttons["Done"].tap()
+        let done = rename.buttons["Done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5), app.debugDescription)
+        done.tap()
+        XCTAssertTrue(rename.waitForNonExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(appears("New Group Japan · 3"), app.debugDescription)
         sleep(1)
         hold("New Group Japan · 3")
