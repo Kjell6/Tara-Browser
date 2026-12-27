@@ -1090,7 +1090,7 @@ internal fun MiniBrowserPageView(
  * The page inside the platform's pull-to-refresh indicator.
  *
  * A page scrolls its content itself and never says whether it can scroll
- * up. The page answers that over the scroll bridge, but only after the touch
+ * up. The page answers that over its own bridge, but only after the touch
  * has started: the layout first asks while it hands the touch down to itself,
  * and the page answers once it has handled the first move, which it may keep
  * for itself. So the down is let through at the top of the document, which is
@@ -1337,9 +1337,11 @@ private const val COSMETIC_BRIDGE_NAME = "ZenCosmetic"
 /**
  * Binds the page's pull permission to the bridge once per document. Where the
  * page is scrolled to comes from the engine ([PageClient.onScroll]): a message
- * from the page for every frame it moves costs it frames. A pull is allowed only at the document's own top, with no
- * scroller under the finger that scrolls or keeps its overscroll, and no
- * overscroll claimed by the page. A page that takes the finger for itself, a
+ * from the page for every frame it moves costs it frames.
+ *
+ * A pull is allowed only at the document's own top, with no scroller under the
+ * finger that scrolls or keeps its overscroll, and no overscroll claimed by
+ * the page. A page that takes the finger for itself, a
  * game or a drawing canvas, never pulls either: Chrome and Safari leave it the
  * gesture when its `touch-action` rules out vertical panning or it cancels
  * the touch, so the answer waits until the page has handled the first move.

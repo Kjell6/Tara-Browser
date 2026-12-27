@@ -81,7 +81,8 @@ interface PageClient {
     /** What [PageView.canGoBack] and [PageView.canGoForward] say changed. */
     fun onHistoryChanged() = Unit
 
-    /** The document moved to [y], in CSS pixels. [byReader]: a finger or its momentum moved it, not the page. */
+    /** The document moved to [y], in CSS pixels. [byReader]: a finger or its
+     *  momentum scrolled it, not the page itself or a zoom. */
     fun onScroll(y: Int, byReader: Boolean) = Unit
 
     fun onProgress(percent: Int) = Unit
