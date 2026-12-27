@@ -45,6 +45,23 @@ enum BrowserNavigationPolicy {
         return "\(major).\(minor)"
     }
 
+    /// One offer per touch or browser load, even if a document never finishes.
+    /// A redirect started by the page cannot renew the time window.
+    struct AppOfferWindow {
+        private var consumedAt: TimeInterval = 0
+
+        mutating func take(
+            now: TimeInterval, touchAt: TimeInterval, loadAt: TimeInterval,
+            loading: Bool, visible: Bool, sourceMain: Bool, targetMain: Bool
+        ) -> Bool {
+            guard visible, sourceMain, targetMain else { return false }
+            let start = max(touchAt, loading ? loadAt : 0)
+            guard start > consumedAt, now - start < PopupBlocking.touchWindow else { return false }
+            consumedAt = now
+            return true
+        }
+    }
+
     /// Another app opens only from something the user did in the main page.
     /// What a page or an iframe starts on its own is dropped.
     static func opensExternally(userTapped: Bool, isMainFrame: Bool) -> Bool {

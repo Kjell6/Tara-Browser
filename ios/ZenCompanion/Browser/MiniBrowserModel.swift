@@ -1433,9 +1433,13 @@ final class MiniBrowserModel {
     /// nothing reads like a broken browser.
     func openExternally(_ url: URL) {
         ExternalBrowser.open(url) { [weak self] opened in
-            guard !opened else { return }
             Task { @MainActor in
-                self?.showNotice(String(localized: "browser.link_unavailable"))
+                guard let self else { return }
+                if opened {
+                    self.host?.closeEmptyAppWindow(self)
+                } else {
+                    self.showNotice(String(localized: "browser.link_unavailable"))
+                }
             }
         }
     }

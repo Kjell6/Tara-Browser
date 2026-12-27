@@ -109,6 +109,7 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// A page load (and its server redirects) is under way. Redirects while
     /// a page loads are part of reaching it, never blocked.
     private var navigationInFlight = false
+    private var appOffers = BrowserNavigationPolicy.AppOfferWindow()
     /// The cleaned address this driver loads in place of a link. It is the
     /// link's own navigation, which the redirect rule already let through.
     private var cleanedLoad: URL?
@@ -255,30 +256,39 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
         return webView
     }
 
+    @MainActor
+    private func takeAppOffer(_ action: WKNavigationAction, in webView: WKWebView, allowLoad: Bool) -> Bool {
+        guard let model, !model.isPreview, model.webView === webView,
+              !PrivateTabLock.shared.isLocked(page: model.privateLockID) else { return false }
+        let visible = webView.window?.windowScene?.activationState == .foregroundActive &&
+            !webView.isHidden && (model.host?.canOfferApp(from: model) ?? true)
+        return appOffers.take(
+            now: CACurrentMediaTime(), touchAt: (webView as? MiniBrowserWebView)?.lastTouchAt ?? 0,
+            loadAt: model.appLoadAt, loading: allowLoad && navigationInFlight,
+            visible: visible,
+            sourceMain: action.sourceFrame.isMainFrame, targetMain: action.targetFrame?.isMainFrame ?? true
+        )
+    }
+
+    @MainActor
+    private func handleAppLink(_ url: URL, action: WKNavigationAction, in webView: WKWebView) {
+        guard takeAppOffer(action, in: webView, allowLoad: true) else { return }
+        switch BrowserNavigationPolicy.externalSchemeAction(
+            url, tapped: action.navigationType == .linkActivated &&
+                ((webView as? MiniBrowserWebView)?.lastTouchAt ?? 0) > (model?.appLoadAt ?? 0),
+            fromReader: true, mainFrame: true
+        ) {
+        case .openNow: model?.openExternally(url)
+        case .ask(let appName): model?.confirmExternalOpen(url, appName: appName)
+        case .block: break
+        }
+    }
+
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         guard navigationAction.targetFrame == nil else { return nil }
         let url = navigationAction.request.url
         if let url, !BrowserNavigationPolicy.loadsInWebView(url) {
-            // A popup aimed at an app: never drop it silently. A tapped one
-            // is handed over or asked about as in the main frame; a popup the
-            // page made on its own asks instead of opening anything.
-            MainActor.assumeIsolated {
-                switch BrowserNavigationPolicy.externalSchemeAction(
-                    url,
-                    tapped: navigationAction.navigationType == .linkActivated,
-                    mainFrame: true
-                ) {
-                case .openNow:
-                    model?.openExternally(url)
-                case .ask(let appName):
-                    model?.confirmExternalOpen(url, appName: appName)
-                case .block:
-                    model?.confirmExternalOpen(
-                        url,
-                        appName: BrowserNavigationPolicy.appName(forScheme: url.scheme)
-                    )
-                }
-            }
+            MainActor.assumeIsolated { handleAppLink(url, action: navigationAction, in: webView) }
             return nil
         }
         if let url, PopupBlocking.blocksPopup(
@@ -294,7 +304,8 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
             if let model, let host = model.host {
                 // A real window: the page keeps its `window.opener`, and a
                 // blank popup can still be given its address afterwards.
-                return host.openPopup(from: model, url: url, configuration: configuration)
+                let userInitiated = takeAppOffer(navigationAction, in: webView, allowLoad: false)
+                return host.openPopup(from: model, url: url, configuration: configuration, userInitiated: userInitiated)
             }
             if let sameTab = BrowserNavigationPolicy.sameTabURL(url) {
                 webView.load(URLRequest(url: sameTab))
@@ -719,23 +730,7 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
             decisionHandler(.allow, preferences)
             return
         }
-        // Only the reader may leave the app; a page that opens another app on
-        // its own is ignored. A tapped message link goes at once, any other
-        // app is asked about first (see `externalSchemeAction`).
-        let lastTouchAt = MainActor.assumeIsolated { (webView as? MiniBrowserWebView)?.lastTouchAt ?? 0 }
-        switch BrowserNavigationPolicy.externalSchemeAction(
-            url,
-            tapped: navigationAction.navigationType == .linkActivated,
-            fromReader: navigationInFlight || CACurrentMediaTime() - lastTouchAt < PopupBlocking.touchWindow,
-            mainFrame: navigationAction.targetFrame?.isMainFrame ?? true
-        ) {
-        case .openNow:
-            model?.openExternally(url)
-        case .ask(let appName):
-            model?.confirmExternalOpen(url, appName: appName)
-        case .block:
-            break
-        }
+        MainActor.assumeIsolated { handleAppLink(url, action: navigationAction, in: webView) }
         decisionHandler(.cancel, preferences)
     }
 

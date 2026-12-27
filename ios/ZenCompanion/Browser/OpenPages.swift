@@ -5,9 +5,11 @@ import WebKit
 /// What a page reports to the open pages it belongs to.
 @MainActor
 protocol MiniBrowserPageHost: AnyObject {
+    func canOfferApp(from model: MiniBrowserModel) -> Bool
+    func closeEmptyAppWindow(_ model: MiniBrowserModel)
     /// `target=_blank` or `window.open`. Returns the web view of the new page,
     /// built on WebKit's [configuration].
-    func openPopup(from model: MiniBrowserModel, url: URL?, configuration: WKWebViewConfiguration) -> WKWebView?
+    func openPopup(from model: MiniBrowserModel, url: URL?, configuration: WKWebViewConfiguration, userInitiated: Bool) -> WKWebView?
     func openInNewPage(_ url: URL, from model: MiniBrowserModel)
     /// A long press on a link: peek it over the browser, or inside the peek
     /// when the link is in the peek itself. `point` is where the finger is,
@@ -1644,7 +1646,21 @@ final class OpenPagesStore: MiniBrowserPageHost {
 
     // MARK: - Page reports
 
-    func openPopup(from model: MiniBrowserModel, url: URL?, configuration: WKWebViewConfiguration) -> WKWebView? {
+    func canOfferApp(from model: MiniBrowserModel) -> Bool {
+        peek == nil && activeTab?.pages.contains { $0.model === model } == true
+    }
+
+    /// Keep a real document, a saved tab or a tab without an opener.
+    func closeEmptyAppWindow(_ model: MiniBrowserModel) {
+        guard let page = pages.first(where: { $0.model === model }),
+              let opener = page.openerID, self.page(opener) != nil,
+              !page.isKept, !page.staysOpen,
+              let view = model.webView, !view.canGoBack, !view.isLoading,
+              view.url == nil || view.url?.absoluteString == "about:blank" else { return }
+        discardWithoutRecord(page.id)
+    }
+
+    func openPopup(from model: MiniBrowserModel, url: URL?, configuration: WKWebViewConfiguration, userInitiated: Bool) -> WKWebView? {
         // A preview has no window to give: a popup loads inside it.
         if peek === model {
             if let url { model.load(url: url) }
@@ -1653,6 +1669,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
         let opener = pages.first { $0.model === model }
         let popup = makeModel(url ?? URL(string: "about:blank"))
         popup.inheritPrivacy(from: model, sharingData: true)
+        if userInitiated { popup.appLoadAt = CACurrentMediaTime() }
         let webView = MiniBrowserWebDriver.attach(to: popup, configuration: configuration)
         let page = OpenPage(model: popup, openerID: opener?.id, lastUsedAt: now())
         _ = insert(page, after: opener)

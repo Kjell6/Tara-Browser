@@ -128,10 +128,32 @@ final class BrowserNavigationPolicyTests: XCTestCase {
         XCTAssertNil(BrowserNavigationPolicy.appName(forScheme: nil))
     }
 
+    func testAppOffersRequireOneRecentActionOnAVisibleMainPage() {
+        var offers = BrowserNavigationPolicy.AppOfferWindow()
+        func take(
+            now: Double, touch: Double = 0, load: Double = 0, loading: Bool = true,
+            visible: Bool = true, source: Bool = true, target: Bool = true
+        ) -> Bool {
+            offers.take(now: now, touchAt: touch, loadAt: load, loading: loading,
+                        visible: visible, sourceMain: source, targetMain: target)
+        }
+        XCTAssertFalse(take(now: 1))
+        XCTAssertFalse(take(now: 11, load: 10, visible: false))
+        XCTAssertFalse(take(now: 11, load: 10, source: false))
+        XCTAssertFalse(take(now: 11, load: 10, target: false))
+        XCTAssertFalse(take(now: 11, load: 10, loading: false))
+        XCTAssertTrue(take(now: 11, load: 10))
+        XCTAssertFalse(take(now: 12, load: 10))
+        XCTAssertTrue(take(now: 14, touch: 13, loading: false))
+        XCTAssertFalse(take(now: 15, touch: 13, load: 10))
+        XCTAssertFalse(take(now: 25, load: 20))
+        XCTAssertTrue(take(now: 31, load: 30))
+    }
+
     /// A button's script or a redirect asks, also for a message app: only a
     /// tapped link is certain.
     func testAppLinksThatFollowFromTheReaderAreAskedAbout() {
-        for (raw, app) in [("itms-appss://apps.apple.com/app/id1", "App Store"), ("mailto:test@example.com", nil)] {
+        for (raw, app) in [("itms-appss://apps.apple.com/app/id1", "App Store"), ("mailto:test@example.com", nil), ("tel:123", nil)] {
             let url = URL(string: raw)!
             XCTAssertEqual(
                 BrowserNavigationPolicy.externalSchemeAction(url, tapped: false, fromReader: true, mainFrame: true),
