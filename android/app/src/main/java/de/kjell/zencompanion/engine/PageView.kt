@@ -22,6 +22,7 @@ import java.security.cert.X509Certificate
 import java.util.WeakHashMap
 import java.util.concurrent.Executors
 import kotlin.coroutines.resume
+import kotlin.math.roundToInt
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.json.JSONArray
 import org.json.JSONObject
@@ -187,6 +188,11 @@ open class PageView(
         page.compositorScrollDelegate = object : GeckoSession.CompositorScrollDelegate {
             override fun onScrollChanged(session: GeckoSession, update: GeckoSession.ScrollPositionUpdate) {
                 pageScrollY = (update.scrollY * update.zoom).toInt()
+                if (!sawDocument) return
+                client.onScroll(
+                    update.scrollY.roundToInt(),
+                    byReader = update.source == GeckoSession.ScrollPositionUpdate.SOURCE_USER_INTERACTION,
+                )
             }
         }
     }
