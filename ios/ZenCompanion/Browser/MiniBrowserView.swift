@@ -675,6 +675,7 @@ struct MiniBrowserView: View {
         // Here rather than on the body: the body's modifier chain is at the
         // compiler's limit. The backdrop is always on screen.
         .onChange(of: showOverview, initial: true) { _, isShown in
+            pages.isShowingOverview = isShown
             if isShown { overviewSeen = true }
         }
         .onReceive(NotificationCenter.default.publisher(for: .taraShowTabSwitcher)) { _ in
