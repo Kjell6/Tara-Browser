@@ -314,7 +314,8 @@ internal class TabGroupActions(
     val onRename: (OpenTab) -> Unit,
     val onUngroup: (OpenTab) -> Unit,
     val onColor: (String, String?) -> Unit = { _, _ -> },
-    val fog: Color? = null,
+    /** The open group's fog, clear outside of one. Read in the draw phase. */
+    val fog: () -> Color = { Color.Transparent },
 ) {
     companion object {
         val None = TabGroupActions(emptyList(), {}, { _, _ -> }, {}, {}, {}, {})
@@ -741,7 +742,6 @@ internal fun RenameGroupDialog(group: OpenTabGroup, onRename: (String) -> Unit, 
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) } },
     )
 }
-
 
 @Composable
 internal fun GroupColorPicker(selected: GroupColor?, onSelect: (GroupColor?) -> Unit) {

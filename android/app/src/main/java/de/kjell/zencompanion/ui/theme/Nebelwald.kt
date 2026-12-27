@@ -3,6 +3,8 @@ package de.kjell.zencompanion.ui.theme
 import android.graphics.Bitmap
 import android.os.Build
 import android.provider.Settings
+import androidx.compose.animation.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -36,6 +38,7 @@ import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
@@ -105,32 +108,20 @@ private const val LightRadius = 0.95f
  * blurred: the base stays crisp, the fog is defocused by 40, sage and sand
  * clouds drift slowly over it (the onboarding's backdrop, a touch quieter),
  * and the grain goes on top sharp. [drifts] says when the clouds move; a
- * hidden backdrop should say no, so it costs no frames.
+ * hidden backdrop should say no, so it costs no frames. [groupFog] is an open
+ * tab group's color; its alpha says how far it covers the green, read in the
+ * draw phase.
  */
 @Composable
 fun NebelwaldBackground(
     modifier: Modifier = Modifier,
     dark: Boolean = LocalZenColors.current.isDark,
-    groupFog: Color? = null,
+    groupFog: () -> Color = { Color.Transparent },
     drifts: () -> Boolean = { true },
 ) {
     val grainBrush = rememberGrainBrush(dark)
-    if (groupFog != null) {
-        Canvas(modifier.fillMaxSize()) {
-            val base = if (dark) Color.Black else Color.White
-            drawRect(Brush.radialGradient(
-                colors = listOf(
-                    lerp(base, groupFog, if (dark) 0.30f else 0.09f),
-                    lerp(base, groupFog, if (dark) 0.13f else 0.23f),
-                ),
-                center = Offset(size.width * LightCentreX, size.height * LightCentreY),
-                radius = size.maxDimension * LightRadius,
-            ))
-            drawGrain(dark, grainBrush)
-        }
-        return
-    }
-    val drift = rememberNebelwaldDrift(drifts)
+    // Clouds under a group's own fog are not seen, so they rest.
+    val drift = rememberNebelwaldDrift { drifts() && groupFog().alpha < 1f }
     Box(modifier.fillMaxSize().clipToBounds()) {
         Box(Modifier.fillMaxSize().background(Nebelwald.base(dark)))
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -141,7 +132,36 @@ fun NebelwaldBackground(
         // Its own layer: only the drifting clouds repaint, never the blurred fog.
         Canvas(Modifier.fillMaxSize()) { drawClouds(dark, drift.floatValue) }
         Canvas(Modifier.fillMaxSize()) { drawGrain(dark, grainBrush) }
+        Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = groupFog().alpha }) {
+            val fog = groupFog()
+            if (fog.alpha == 0f) return@Canvas
+            val tone = fog.copy(alpha = 1f)
+            val base = if (dark) Color.Black else Color.White
+            drawRect(
+                Brush.radialGradient(
+                    colors = listOf(
+                        lerp(base, tone, if (dark) 0.30f else 0.09f),
+                        lerp(base, tone, if (dark) 0.13f else 0.23f),
+                    ),
+                    center = Offset(size.width * LightCentreX, size.height * LightCentreY),
+                    radius = size.maxDimension * LightRadius,
+                ),
+            )
+            drawGrain(dark, grainBrush)
+        }
     }
+}
+
+/** An open group's fog on its way in, out or to another color, for [NebelwaldBackground]. */
+@Composable
+fun rememberGroupFog(color: Color?): () -> Color {
+    val fog = remember { Animatable(color ?: Color.Transparent) }
+    LaunchedEffect(color) {
+        // Coming in it only fades, without passing through another hue.
+        if (color != null && fog.value.alpha == 0f) fog.snapTo(color.copy(alpha = 0f))
+        fog.animateTo(color ?: fog.value.copy(alpha = 0f), tween(300))
+    }
+    return remember(fog) { { fog.value } }
 }
 
 /**

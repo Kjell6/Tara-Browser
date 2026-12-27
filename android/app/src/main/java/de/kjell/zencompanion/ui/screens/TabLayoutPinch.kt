@@ -361,7 +361,6 @@ internal fun MorphingPageCard(
                                 style = Stroke(width),
                             )
                         }
-
                         if (zen.isDark) rim(Color.White.copy(alpha = 0.14f * deck), 0.75.dp.toPx())
                         val unscale = size.width / max(rect().width, 1f)
                         rim(

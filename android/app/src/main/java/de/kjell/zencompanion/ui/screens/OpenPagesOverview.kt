@@ -151,6 +151,7 @@ import de.kjell.zencompanion.ui.motion.springStiffness
 import de.kjell.zencompanion.ui.sendtab.SendToDeviceMenu
 import de.kjell.zencompanion.ui.theme.LocalZenColors
 import de.kjell.zencompanion.ui.theme.NebelwaldBackground
+import de.kjell.zencompanion.ui.theme.rememberGroupFog
 import de.kjell.zencompanion.ui.theme.PrivateInk
 import de.kjell.zencompanion.ui.theme.PrivatePageDark
 import de.kjell.zencompanion.ui.theme.MenuTouch
@@ -749,7 +750,7 @@ internal fun OpenPagesOverview(
     }
 
     val groupActions = TabGroupActions(
-        fog = level?.palette?.fog,
+        fog = rememberGroupFog(level?.palette?.fog),
         onColor = pages.store::setGroupColor,
         groups = ordered.asReversed().filter { it.group != null },
         // The card stays where it is and is a group's from now on.

@@ -93,7 +93,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tabs and groups you close appear here."
+            "value": "Tabs you close, and tabs you leave unused, show up here."
           }
         }
       }

@@ -567,7 +567,7 @@
     <string name="archive_title">Archive</string>
     <string name="archive_history">History</string>
     <string name="archive_empty_title">No archived tabs yet</string>
-    <string name="archive_empty_text">Tabs and groups you close appear here.</string>
+    <string name="archive_empty_text">Tabs you close, and tabs you leave unused, show up here.</string>
     <plurals name="archive_tab_count">
         <item quantity="one">%d tab</item>
         <item quantity="other">%d tabs</item>

@@ -209,11 +209,11 @@ internal fun ClosedTabsContent(
         val calendar = Calendar.getInstance()
         entries.groupBy { dayOf(it.closedAt, calendar) }.map { (day, pages) -> day to closedEntries(pages) }
     }
-    /** The groups whose tabs are listed. */
     val context = androidx.compose.ui.platform.LocalContext.current
     var includeGroups by remember {
         mutableStateOf(de.kjell.zencompanion.data.BrowserSettings.getArchiveTabsInGroups(context))
     }
+    /** The groups whose tabs are listed. */
     var openGroups by remember { mutableStateOf(emptySet<String>()) }
     val deleteLabel = stringResource(R.string.history_delete)
 
