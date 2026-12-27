@@ -203,6 +203,7 @@ internal class PopupWindowReport(
     val url: String?,
     val sized: Boolean,
     val openedAt: Long,
+    val mainFrame: Boolean,
 )
 
 /**
@@ -215,23 +216,41 @@ internal class PopupWindowBridge {
     private var report: PopupWindowReport? = null
     private var link: String? = null
     private var tappedAt = 0L
+    private var mainFrameTap = true
 
-    fun opening(url: String?, features: String?, now: Long = SystemClock.uptimeMillis()) {
+    fun opening(url: String?, features: String?, now: Long = SystemClock.uptimeMillis(), mainFrame: Boolean = true) {
         report = PopupWindowReport(
             url = url?.trim()?.takeIf { it.isNotEmpty() },
             sized = PopupBlocking.sizedFeatures(features),
             openedAt = now,
+            mainFrame = mainFrame,
         )
     }
 
-    /** A tap in the page: the address of the link under it, or empty beside one. */
-    fun tapped(url: String?, now: Long = SystemClock.uptimeMillis()) {
+    /**
+     * A trusted click in the page: the address of the link under it, or empty
+     * beside one. A link in a frame still counts for a web popup's own
+     * decision; app offers use only the main frame (see [mainFrameTappedLink]).
+     */
+    fun tapped(url: String?, now: Long = SystemClock.uptimeMillis(), mainFrame: Boolean = true) {
         link = url?.trim()?.takeIf { it.isNotEmpty() }
         tappedAt = now
+        mainFrameTap = mainFrame
     }
 
     /** The link whose tap the page is answering right now, or null. */
     fun tappedLink(now: Long): String? = link?.takeIf { now - tappedAt in 0..PopupBlocking.POPUP_OPEN_WINDOW }
+
+    /** The link tapped in the main frame right now, or null. */
+    fun mainFrameTappedLink(now: Long): String? =
+        tappedLink(now)?.takeIf { mainFrameTap }
+
+    /** When the reader last made a trusted click in the page, if recent. */
+    fun recentTapAt(now: Long): Long? =
+        tappedAt.takeIf { it > 0L && now - it in 0..PopupBlocking.POPUP_OPEN_WINDOW }
+
+    /** When the reader last made a trusted click in the main page, if recent. */
+    fun mainFrameTapAt(now: Long): Long? = recentTapAt(now)?.takeIf { mainFrameTap }
 
     /**
      * The report for the window opening now, and clears it: the window's
@@ -296,10 +315,22 @@ internal val POPUP_WINDOW_SCRIPT = """
  */
 internal object AppLoadClock {
     private val loads = WeakHashMap<PageView, Long>()
+    private val offers = WeakHashMap<PageView, Long>()
 
     fun mark(view: PageView) {
         loads[view] = SystemClock.uptimeMillis()
     }
 
+    /** A reader-opened page may offer its app once, without exempting it from redirect blocking. */
+    fun markOffer(view: PageView) {
+        // An in-place popup loads in this same view right after the tap's offer
+        // was consumed at the current millisecond; stay just ahead of it.
+        offers[view] = SystemClock.uptimeMillis() + 1L
+    }
+
+    /** The app's own load: never a redirect to block. */
     fun at(view: PageView): Long = loads[view] ?: 0L
+
+    /** A recent touch or app load, or the reader opening this page in a new window. */
+    fun offerAt(view: PageView): Long = maxOf(at(view), offers[view] ?: 0L)
 }

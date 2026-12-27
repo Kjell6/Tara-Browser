@@ -3017,9 +3017,14 @@ private extension MiniBrowserView {
     /// of its own, never a private one, and leaves the list.
     private func openClosedPage(_ closed: ClosedPage) {
         guard let url = URL(string: closed.url) else { return }
+        let page: OpenPage
+        if closed.originGroupID != nil {
+            guard let restored = pages.restoreTab(closed) else { return }
+            page = restored
+        } else {
+            page = pages.open(url: url, title: closed.title, groupID: openGroupID)
+        }
         ClosedPagesStore.shared.remove(id: closed.id)
-        // Opened from inside a group it belongs there, as from its plus.
-        let page = pages.open(url: url, title: closed.title, groupID: openGroupID)
         guard showOverview, let tab = pages.tab(containing: page.id) else { return }
         closeOverview(to: tab)
     }
@@ -3028,10 +3033,10 @@ private extension MiniBrowserView {
     /// used last on screen.
     private func openClosedGroup(_ entry: ClosedEntry) {
         guard let group = entry.group else { return }
-        let addresses = entry.pages.reversed().compactMap { page in
-            URL(string: page.url).map { (url: $0, title: page.title) }
-        }
-        guard let page = pages.openGroup(name: group.name, pages: addresses) else { return }
+        guard let page = pages.openGroup(
+            name: group.name, color: group.color.flatMap(TabGroupColor.init),
+            pages: entry.pages.reversed().map(\.address)
+        ) else { return }
         ClosedPagesStore.shared.remove(entry)
         guard showOverview, let tab = pages.tab(containing: page.id) else { return }
         closeOverview(to: tab)
