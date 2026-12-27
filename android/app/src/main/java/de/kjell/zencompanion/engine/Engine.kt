@@ -453,6 +453,10 @@ object Engine {
         ask(context, "Tara:ChosenExtension", GeckoBundle().apply { putString("path", path) })
     }
 
+    /** Whether [source] can be read as JavaScript. Nothing of it runs. */
+    suspend fun isJavaScript(context: Context, source: String): Boolean =
+        ask(context, "Tara:CheckUserScript", GeckoBundle().apply { putString("code", source) }) == "true"
+
     /** What [jars] hold on the phone goes; what they hold in private mode, in memory, stays. */
     suspend fun clearOutsidePrivateMode(context: Context, jars: Set<String>) {
         val message = GeckoBundle().apply {
@@ -490,6 +494,11 @@ object Engine {
     internal fun keyOf(code: String): String {
         val key = MessageDigest.getInstance("SHA-256").digest(code.toByteArray())
             .take(12).joinToString("") { "%02x".format(it) }
+        publishCode(key, code)
+        return key
+    }
+
+    internal fun publishCode(key: String, code: String) {
         if (sentCode.add(key)) {
             val message = GeckoBundle().apply {
                 putString("key", key)
@@ -497,7 +506,15 @@ object Engine {
             }
             if (ready) sendCode(message) else unsentCode += message
         }
-        return key
+    }
+
+    internal fun forgetUserScript(key: String) {
+        if (!sentCode.remove(key)) return
+        if (!ready) {
+            unsentCode.removeAll { it.getString("key") == key }
+            return
+        }
+        sendCode(GeckoBundle().apply { putString("key", key) })
     }
 
     private fun sendCode(message: GeckoBundle) = EventDispatcher.getInstance().dispatch("Tara:Code", message)
