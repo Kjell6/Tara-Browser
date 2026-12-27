@@ -35,8 +35,8 @@ Both platforms behave the same; `TabGroups.swift` is the reference,
   places and back; the grid and reduced motion fade. The system back leads out
   of the group first (Android).
 - **Where tabs open.** The switcher's plus inside a group, links opened from a
-  grouped page and a tab brought back from the archive while in a group belong
-  to it.
+  grouped page and an unrelated single tab opened from the archive belong
+  to it. A tab with an original group follows the restore rule below.
 - **Way back.** From a page the switcher comes up on the level it was left at:
   inside the group, or at the top, where the page lands on its group's card.
   Where the page has no card on that level (taken out of the group, the group
@@ -44,6 +44,7 @@ Both platforms behave the same; `TabGroups.swift` is the reference,
 - **Archive.** A group that closes as a whole is one row there and comes back
   whole, its splits as splits; its arrow lists the tabs, to open one alone. A tab closed out of a
   group is archived on its own. By default neither groups nor their members
-  expire. With "Archive tab groups" enabled a whole group expires once all
-  members are inactive for the chosen interval. "Never" hides the switch.
+  expire. With "Archive tabs in groups" enabled each inactive tab expires on
+  its own. A split stays together. A restored tab rejoins its original group
+  if that group still exists, otherwise it opens outside any group. "Never" hides the switch.
   The limit of 100 never cuts a group.

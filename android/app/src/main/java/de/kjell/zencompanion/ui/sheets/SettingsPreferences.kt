@@ -675,7 +675,7 @@ internal fun SettingsKeptLifetimeRow(
     onGroupsChanged: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
-    var includeGroups by remember { mutableStateOf(BrowserSettings.getArchiveTabGroups(context)) }
+    var includeGroups by remember { mutableStateOf(BrowserSettings.getArchiveTabsInGroups(context)) }
     var lifetimeExpanded by remember { mutableStateOf(false) }
     Box(modifier = Modifier.fillMaxWidth()) {
         SettingsMenuRow(
@@ -710,14 +710,14 @@ internal fun SettingsKeptLifetimeRow(
     }
     if (lifetime != KeptPageLifetime.NEVER) {
         ZenSwitchListItem(
-            headline = stringResource(R.string.settings_archive_tab_groups),
+            headline = stringResource(R.string.settings_archive_tabs_in_groups),
             leadingContent = { androidx.compose.material3.Icon(
                 androidx.compose.ui.res.painterResource(R.drawable.ic_tab_group), contentDescription = null,
             ) },
             checked = includeGroups,
             onCheckedChange = {
                 includeGroups = it
-                BrowserSettings.setArchiveTabGroups(context, it)
+                BrowserSettings.setArchiveTabsInGroups(context, it)
                 onGroupsChanged(it)
             },
         )

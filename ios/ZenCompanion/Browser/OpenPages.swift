@@ -244,9 +244,9 @@ enum KeptPageLifetime: String, CaseIterable, Identifiable {
     }
 
     /// The archive's note under its lifetime row: what lands there, and when.
-    func archiveFooter(withGroups archivesGroups: Bool) -> String {
+    func archiveFooter(withGroups archivesGroupedTabs: Bool) -> String {
         guard self != .never else { return tabsFooter }
-        let groups = archivesGroups
+        let groups = archivesGroupedTabs
             ? String(localized: "archive.footer.groups") : String(localized: "archive.footer.groups_stay")
         return "\(tabsFooter) \(groups)"
     }
@@ -926,6 +926,20 @@ final class OpenPagesStore: MiniBrowserPageHost {
         guard !addresses.isEmpty else { return nil }
         let group = OpenTabGroup(id: UUID().uuidString, name: name, color: color)
         groups.append(group)
+        return restore(addresses, groupID: group.id)
+    }
+
+    /// An expired tab never creates a group or joins an unrelated open group.
+    func restoreTab(_ tab: ClosedPage) -> OpenPage? {
+        guard let url = URL(string: tab.url) else { return nil }
+        var addresses = [ClosedAddress(url: url, title: tab.title, split: tab.split)]
+        if let second = tab.secondURL.flatMap(URL.init(string:)), let split = tab.split {
+            addresses.append(ClosedAddress(url: second, title: tab.secondTitle, split: split))
+        }
+        return restore(addresses, groupID: tab.originGroupID.flatMap(tabGroup)?.id)
+    }
+
+    private func restore(_ addresses: [ClosedAddress], groupID: String?) -> OpenPage? {
         let start = now().addingTimeInterval(-0.001 * Double(addresses.count))
         var last: OpenPage?
         for (index, address) in addresses.enumerated() {
@@ -933,7 +947,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
             if let title = address.title { model.restore(title: title) }
             // Apart in time, so they keep their order in the deck.
             let page = OpenPage(model: model, lastUsedAt: start.addingTimeInterval(0.001 * Double(index)))
-            page.groupID = group.id
+            page.groupID = groupID
             page.keptAt = now()
             // Both halves are back: they are one tab again.
             if let half = address.split, index > 0, addresses[index - 1].split?.id == half.id, let first = last {
@@ -1482,10 +1496,23 @@ final class OpenPagesStore: MiniBrowserPageHost {
         guard let reason else { return }
         let goneIDs = Set(gone.map(\.id))
         let staying = Set(pages.filter { !goneIDs.contains($0.id) }.compactMap(\.groupID))
+        var recordedTabs = Set<String>()
+        func address(_ page: OpenPage) -> ClosedAddress {
+            ClosedAddress(
+                url: page.url, title: PageTitle.usable(page.model.pageTitle, url: page.url),
+                split: split(containing: page.id).map { ClosedSplit(id: $0.id, ratio: Double($0.ratio)) }
+            )
+        }
         var recorded = Set<String>()
         for page in gone {
-            guard let group = page.groupID.flatMap(tabGroup), !staying.contains(group.id) else {
+            guard let group = page.groupID.flatMap(tabGroup) else {
                 recordClosed(page, reason: reason)
+                continue
+            }
+            if reason == .automatic || staying.contains(group.id) {
+                guard let tab = tab(containing: page.id), recordedTabs.insert(tab.id).inserted else { continue }
+                let members = tab.pages.filter { goneIDs.contains($0.id) && !$0.model.isPrivate }
+                closedPages.recordTab(from: group.id, pages: members.map(address), reason: reason, at: now())
                 continue
             }
             guard recorded.insert(group.id).inserted else { continue }
@@ -1496,13 +1523,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
             closedPages.record(
                 group: group.name,
                 color: group.color,
-                pages: members.map { page in
-                    ClosedAddress(
-                        url: page.url,
-                        title: PageTitle.usable(page.model.pageTitle, url: page.url),
-                        split: split(containing: page.id).map { ClosedSplit(id: $0.id, ratio: Double($0.ratio)) }
-                    )
-                },
+                pages: members.map(address),
                 reason: reason,
                 at: now()
             )
@@ -1590,15 +1611,14 @@ final class OpenPagesStore: MiniBrowserPageHost {
 
     /// Tabs past the chosen lifetime close by themselves. The tab on screen
     /// is in use, so it is never one of them, nor is a tab kept open; a split
-    /// goes as one tab. A group stays, or with "Archive tab groups" on goes as a
-    /// whole once all its tabs may.
+    /// goes as one tab. When enabled, grouped tabs expire independently.
     func closeExpired() {
         guard let interval = KeptPageLifetime.stored(in: preferences).interval else { return }
         let deadline = now().addingTimeInterval(-interval)
-        for tab in cards() where !tab.contains(activeID) && !tab.pages.contains(where: \.staysOpen) {
-            guard tab.group == nil || archivesGroups else { continue }
+        for tab in tabs where !tab.contains(activeID) && !tab.pages.contains(where: \.staysOpen) {
+            guard tab.groupID == nil || archivesGroupedTabs else { continue }
             guard tab.pages.allSatisfy({ $0.isKept && $0.lastUsedAt <= deadline }) else { continue }
-            if tab.isSplit || tab.group != nil {
+            if tab.isSplit {
                 removePages(tab.pages, closedAs: .automatic)
             } else {
                 closeByItself(tab.primary.id)
@@ -1606,7 +1626,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
         }
     }
 
-    private var archivesGroups: Bool { preferences.bool(PreferenceKeys.archiveTabGroups, scope: .standard) }
+    private var archivesGroupedTabs: Bool { preferences.bool(PreferenceKeys.archiveTabsInGroups, scope: .standard) }
 
     // MARK: - Keeping
 
@@ -1615,7 +1635,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
     func offersKeepOpen(for tab: OpenTab) -> Bool {
         guard tab.primary.url != nil else { return false }
         let expires = KeptPageLifetime.stored(in: preferences).interval != nil
-            && (tab.primary.groupID == nil || archivesGroups)
+            && (tab.primary.groupID == nil || archivesGroupedTabs)
         return tab.staysOpen || expires
     }
 

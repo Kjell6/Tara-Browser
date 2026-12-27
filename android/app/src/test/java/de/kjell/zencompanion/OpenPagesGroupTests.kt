@@ -45,12 +45,17 @@ class OpenPagesGroupTests {
             dir,
             now = { clock },
             recordClosedPage = { url, _, _, _ -> closed += null to listOf(url) },
+            recordGroupedTab = {
+                archivedTabs += it
+                closed += null to listOf(it.url)
+            },
             recordClosedGroup = { name, pages, _, _, _ ->
                 closed += name to pages.map { it.url }
                 closedAddresses = pages
             },
         )
 
+    private val archivedTabs = mutableListOf<ClosedPage>()
     private var closedAddresses = listOf<ClosedAddress>()
 
     /** What went to the archive: a group's name, or null, and its addresses. */
@@ -350,7 +355,7 @@ class OpenPagesGroupTests {
     }
 
     @Test
-    fun testAnUnusedGroupIsArchivedOnlyAsAWhole() {
+    fun groupedTabsExpireIndependentlyAndRejoinOnlyTheirOriginalGroup() {
         val hour = 60 * 60 * 1_000L
         val pages = store()
         val first = pages.add(a)
@@ -360,16 +365,73 @@ class OpenPagesGroupTests {
         clock += 20 * hour
         pages.activate(second.id)
         pages.add(c)
-
         clock += 10 * hour
-        pages.closeExpired(KeptPageLifetime.DAY, archiveGroups = true)
-        assertEquals("One of its tabs is still in use", 2, pages.cards(group.id).size)
-        clock += 20 * hour
         pages.closeExpired(KeptPageLifetime.DAY)
         assertEquals(2, pages.cards(group.id).size)
-        pages.closeExpired(KeptPageLifetime.DAY, archiveGroups = true)
+        pages.closeExpired(KeptPageLifetime.DAY, archiveGroupedTabs = true)
+        assertEquals(listOf(second.id), pages.cards(group.id).ids())
+        val entry = archivedTabs.single()
+        assertEquals(ClosedPageReason.AUTOMATIC, entry.reason)
+        assertNull(entry.group)
+        assertEquals(group.id, entry.originGroupId)
+        pages.renameGroup(group.id, "Renamed")
+        val restored = pages.restoreTab(entry)
+        pages.activate(restored)
+        assertEquals(group.id, pages.page(restored)?.groupId)
+        archivedTabs.clear()
+        clock += 48 * hour
+        pages.closeExpired(KeptPageLifetime.DAY, archiveGroupedTabs = true)
+        assertEquals(listOf(restored), pages.cards(group.id).ids())
+        val other = pages.add(d)
+        clock += 48 * hour
+        pages.closeExpired(KeptPageLifetime.DAY, archiveGroupedTabs = true)
         assertNull(pages.group(group.id))
-        assertEquals(listOf<Pair<String?, List<String?>>>("New Group" to listOf(a, b)), closed)
+        assertEquals(2, archivedTabs.size)
+        val unrelated = pages.makeGroup(pages.tab(other))
+        pages.renameGroup(unrelated.id, "Renamed")
+        assertNull(pages.page(pages.restoreTab(archivedTabs.first()))!!.groupId)
+    }
+
+    @Test
+    fun twoExpiredTabsAtTheSameAddressStaySeparate() {
+        val pages = store()
+        val first = pages.add(a)
+        val second = pages.add(a)
+        val group = pages.makeGroup(pages.tab(first))
+        pages.addToGroup(pages.tab(second), group.id)
+        pages.add(c)
+        clock += 48 * 3600_000L
+        pages.closeExpired(KeptPageLifetime.DAY, archiveGroupedTabs = true)
+        assertNull(pages.group(group.id))
+        val entries = archivedTabs.fold(emptyList<ClosedPage>()) { list, tab -> withClosedPage(list, tab) }
+        assertEquals(2, closedEntries(entries).size)
+        assertEquals(listOf(a, a), entries.map { it.url })
+    }
+
+    @Test
+    fun groupedSplitExpiresAndRestoresAsOneTab() {
+        val pages = store()
+        val (first, second, third) = listOf(a, b, c).map { pages.add(it) }
+        val split = pages.makeSplit(first.id, second.id)!!
+        pages.setSplitRatio(0.3f, split.id)
+        val group = pages.makeGroup(pages.tab(first))
+        pages.addToGroup(pages.tab(third), group.id)
+        pages.activate(third.id)
+        clock += 48 * 3600_000L
+        pages.closeExpired(KeptPageLifetime.DAY)
+        assertTrue(archivedTabs.isEmpty())
+        pages.closeExpired(KeptPageLifetime.DAY, archiveGroupedTabs = true)
+        assertEquals(listOf(third.id), pages.cards(group.id).ids())
+        val file = File(folder.root, "closed-split.json")
+        ClosedPages.start(file)
+        ClosedPages.recordTab(archivedTabs.single().copy(closedAt = System.currentTimeMillis()))
+        ClosedPages.saveNow()
+        ClosedPages.start(file)
+        val back = pages.tabContaining(pages.restoreTab(ClosedPages.entries.value.single()))!!
+        assertEquals(listOf(a, b), back.pages.map { it.url })
+        assertEquals(group.id, back.groupId)
+        assertEquals(0.3f, back.split!!.ratio, 0.001f)
+        ClosedPages.removeAll()
     }
 
     @Test

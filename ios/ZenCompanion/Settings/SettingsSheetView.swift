@@ -1064,7 +1064,7 @@ private struct TabsSettingsPage: View {
 
             SettingsSection(title: "settings.archive", scheme: scheme) {
                 KeptPageLifetimeCard(
-                    lifetime: $model.keptPageLifetime, archivesGroups: $model.archiveTabGroups, scheme: scheme
+                    lifetime: $model.keptPageLifetime, archivesGroupedTabs: $model.archiveTabsInGroups, scheme: scheme
                 )
             }
 
@@ -1112,7 +1112,7 @@ private struct TabsSettingsPage: View {
 /// top of the archive show this one view, so both look and read the same.
 struct KeptPageLifetimeCard: View {
     @Binding var lifetime: KeptPageLifetime
-    @Binding var archivesGroups: Bool
+    @Binding var archivesGroupedTabs: Bool
     let scheme: ColorScheme
 
     var body: some View {
@@ -1121,8 +1121,8 @@ struct KeptPageLifetimeCard: View {
             if lifetime != .never {
                 SettingsHairline(scheme: scheme)
                 SettingsToggleRow(
-                    title: "settings.archive_tab_groups", systemImage: "rectangle.stack", scheme: scheme,
-                    isOn: $archivesGroups
+                    title: "settings.archive_tabs_in_groups", systemImage: "rectangle.stack", scheme: scheme,
+                    isOn: $archivesGroupedTabs
                 )
             }
         }

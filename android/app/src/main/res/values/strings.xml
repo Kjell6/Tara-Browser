@@ -837,9 +837,9 @@
     <string name="ardia_error_not_found">This isn’t in Ardia anymore. Pull to refresh and try again.</string>
     <string name="ardia_error_not_movable">This can’t be moved there.</string>
     <string name="ardia_error_open_tab_has_no_name">Only pinned tabs can be renamed in Ardia.</string>
-    <string name="settings_archive_tab_groups">Archive tab groups</string>
-    <string name="archive_groups">A tab group is archived as a whole.</string>
-    <string name="archive_groups_stay">Tab groups stay open until you close them.</string>
+    <string name="settings_archive_tabs_in_groups">Archive tabs in groups</string>
+    <string name="archive_groups">Inactive tabs in groups are archived individually.</string>
+    <string name="archive_groups_stay">Tabs in groups stay open until you close them.</string>
     <string name="group_no_color">No color</string>
     <string name="group_red">Red</string>
     <string name="group_orange">Orange</string>

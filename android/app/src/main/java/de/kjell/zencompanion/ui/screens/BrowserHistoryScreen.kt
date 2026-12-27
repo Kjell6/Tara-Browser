@@ -212,7 +212,7 @@ internal fun ClosedTabsContent(
     /** The groups whose tabs are listed. */
     val context = androidx.compose.ui.platform.LocalContext.current
     var includeGroups by remember {
-        mutableStateOf(de.kjell.zencompanion.data.BrowserSettings.getArchiveTabGroups(context))
+        mutableStateOf(de.kjell.zencompanion.data.BrowserSettings.getArchiveTabsInGroups(context))
     }
     var openGroups by remember { mutableStateOf(emptySet<String>()) }
     val deleteLabel = stringResource(R.string.history_delete)
@@ -307,7 +307,7 @@ private fun ClosedPageItem(page: ClosedPage, isInGroup: Boolean, onOpen: () -> U
         page.host
     }
     ZenListItem(
-        headline = page.title ?: page.host,
+        headline = listOfNotNull(page.title ?: page.host, page.secondTitle ?: page.secondUrl).joinToString(" + "),
         supportingText = supporting,
         singleLine = true,
         onClick = onOpen,

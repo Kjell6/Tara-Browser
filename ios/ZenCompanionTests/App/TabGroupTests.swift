@@ -346,29 +346,90 @@ final class TabGroupTests: XCTestCase {
         XCTAssertEqual(ClosedEntry.rows(of: closed.entries).map(\.pages.count).sorted(), [1, 2])
     }
 
-    func testAnUnusedGroupIsArchivedOnlyAsAWhole() throws {
+    func testGroupedTabsExpireIndependentlyAndRejoinOnlyTheirOriginalGroup() throws {
         let closed = closedStore()
         let preferences = FakePreferences()
         preferences.setString(KeptPageLifetime.day.rawValue, PreferenceKeys.keptPageLifetime, scope: .standard)
-        preferences.setBool(true, PreferenceKeys.archiveTabGroups, scope: .standard)
-        var time = Date(timeIntervalSince1970: 1_000_000)
+        preferences.setBool(true, PreferenceKeys.archiveTabsInGroups, scope: .standard)
+        var time = Date()
+        let pages = store(closed: closed, preferences: preferences) { time }
+        let first = pages.open(url: a)
+        let group = pages.makeGroup(with: try tab(first, in: pages))
+        let second = pages.open(url: b)
+        pages.add(try tab(second, in: pages), toGroup: group.id)
+        time += 20 * 3600
+        pages.activate(second.id)
+        pages.open(url: c)
+        time += 10 * 3600
+        pages.closeExpired()
+        XCTAssertEqual(pages.cards(in: group.id).map(\.id), [second.id])
+        let entry = try XCTUnwrap(closed.entries.first)
+        XCTAssertEqual(entry.reason, .automatic)
+        XCTAssertNil(entry.group)
+        XCTAssertEqual(entry.originGroupID, group.id)
+        pages.renameGroup(group.id, to: "Renamed")
+        let restored = try XCTUnwrap(pages.restoreTab(entry))
+        XCTAssertEqual(restored.groupID, group.id)
+        closed.remove(id: entry.id)
+        time += 48 * 3600
+        pages.closeExpired()
+        XCTAssertEqual(pages.cards(in: group.id).map(\.id), [restored.id], "The active tab stays")
+        pages.open(url: d)
+        time += 48 * 3600
+        pages.closeExpired()
+        XCTAssertNil(pages.tabGroup(group.id))
+        XCTAssertEqual(closed.entries.count, 2)
+        XCTAssertTrue(closed.entries.allSatisfy { $0.group == nil })
+        let other = pages.makeGroup(with: try tab(try XCTUnwrap(pages.pages.last), in: pages))
+        pages.renameGroup(other.id, to: "Renamed")
+        XCTAssertNil(try XCTUnwrap(pages.restoreTab(closed.entries[0])).groupID)
+    }
+
+    func testTwoExpiredTabsAtTheSameAddressStaySeparate() throws {
+        let closed = closedStore()
+        let preferences = FakePreferences()
+        preferences.setString(KeptPageLifetime.day.rawValue, PreferenceKeys.keptPageLifetime, scope: .standard)
+        preferences.setBool(true, PreferenceKeys.archiveTabsInGroups, scope: .standard)
+        var time = Date()
+        let pages = store(closed: closed, preferences: preferences) { time }
+        let first = pages.open(url: a)
+        let second = pages.open(url: a)
+        let group = pages.makeGroup(with: try tab(first, in: pages))
+        pages.add(try tab(second, in: pages), toGroup: group.id)
+        pages.open(url: c)
+        time += 48 * 3600
+        pages.closeExpired()
+        XCTAssertNil(pages.tabGroup(group.id))
+        XCTAssertEqual(ClosedEntry.rows(of: closed.entries).count, 2)
+        XCTAssertEqual(closed.entries.map(\.url), [a.absoluteString, a.absoluteString])
+    }
+
+    func testGroupedSplitExpiresAndRestoresAsOneTab() throws {
+        let closed = closedStore()
+        let preferences = FakePreferences()
+        preferences.setString(KeptPageLifetime.day.rawValue, PreferenceKeys.keptPageLifetime, scope: .standard)
+        var time = Date()
         let pages = store(closed: closed, preferences: preferences) { time }
         let first = pages.open(url: a)
         let second = pages.open(url: b)
+        let split = try XCTUnwrap(pages.makeSplit(firstID: first.id, secondID: second.id))
+        pages.setSplitRatio(0.3, for: split.id)
         let group = pages.makeGroup(with: try tab(first, in: pages))
-        pages.add(try tab(second, in: pages), toGroup: group.id)
-        time += 20 * 60 * 60
-        pages.activate(second.id)
-        pages.open(url: c)
-
-        time += 10 * 60 * 60
+        let third = pages.open(url: c)
+        pages.add(try tab(third, in: pages), toGroup: group.id)
+        time += 48 * 3600
         pages.closeExpired()
-        XCTAssertEqual(pages.cards(in: group.id).count, 2, "One of its tabs is still in use")
-        time += 20 * 60 * 60
+        XCTAssertTrue(closed.entries.isEmpty)
+        preferences.setBool(true, PreferenceKeys.archiveTabsInGroups, scope: .standard)
         pages.closeExpired()
-        XCTAssertNil(pages.tabGroup(group.id))
-        XCTAssertEqual(closed.entries.map(\.reason), [.automatic, .automatic])
-        XCTAssertEqual(ClosedEntry.rows(of: closed.entries).count, 1)
+        XCTAssertEqual(closed.entries.count, 1)
+        XCTAssertEqual(pages.cards(in: group.id).map(\.id), [third.id])
+        let data = try JSONEncoder().encode(closed.entries)
+        let entry = try JSONDecoder().decode([ClosedPage].self, from: data)[0]
+        let back = try tab(try XCTUnwrap(pages.restoreTab(entry)), in: pages)
+        XCTAssertEqual(back.pages.map(\.url), [a, b])
+        XCTAssertEqual(back.groupID, group.id)
+        XCTAssertEqual(try XCTUnwrap(back.split).ratio, 0.3, accuracy: 0.001)
     }
 
     func testAGroupIsNeverArchivedUnlessTurnedOn() throws {
@@ -394,7 +455,7 @@ final class TabGroupTests: XCTestCase {
         pages.closeTab(group.id)
         XCTAssertEqual(closed.entries.count, 2)
 
-        preferences.setBool(true, PreferenceKeys.archiveTabGroups, scope: .standard)
+        preferences.setBool(true, PreferenceKeys.archiveTabsInGroups, scope: .standard)
         XCTAssertNotEqual(
             KeptPageLifetime.day.archiveFooter(withGroups: true), KeptPageLifetime.day.archiveFooter(withGroups: false)
         )

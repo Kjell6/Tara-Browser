@@ -1683,12 +1683,13 @@ fun MiniBrowserScreen(
                 openPageAddress(url)
             },
             onOpenClosed = { closed ->
-                // A closed page comes back as a page of its own, never a
-                // private one, and leaves the list.
-                ClosedPages.remove(closed.id)
-                // Opened from inside a group it belongs there, as from its plus.
-                val group = if (showOverview) overviewGroupId else pages.active?.id?.let(pages.store::page)?.groupId
-                val reopened = pages.store.page(pages.open(closed.url, title = closed.title, groupId = group).id)
+                val reopened = if (closed.originGroupId != null) {
+                    pages.restoreTab(closed)
+                } else {
+                    val group = if (showOverview) overviewGroupId else pages.active?.id?.let(pages.store::page)?.groupId
+                    pages.store.page(pages.open(closed.url, title = closed.title, groupId = group).id)
+                }
+                if (reopened != null) ClosedPages.remove(closed.id)
                 historyVisible = false
                 if (showOverview && reopened != null) closeOverview(reopened)
             },

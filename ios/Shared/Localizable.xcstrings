@@ -113,7 +113,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "A tab group is archived as a whole."
+            "value": "Inactive tabs in groups are archived individually."
           }
         }
       }
@@ -123,7 +123,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tab groups stay open until you close them."
+            "value": "Tabs in groups stay open until you close them."
           }
         }
       }
@@ -6032,12 +6032,12 @@
         }
       }
     },
-    "settings.archive_tab_groups": {
+    "settings.archive_tabs_in_groups": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Archive tab groups"
+            "value": "Archive tabs in groups"
           }
         }
       }

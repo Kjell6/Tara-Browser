@@ -273,6 +273,7 @@ class OpenPagesStore(
     /** The same for a group that closes as a whole. */
     private val recordClosedGroup: (name: String, pages: List<ClosedAddress>, reason: ClosedPageReason, at: Long, color: String?) -> Unit =
         ClosedPages::recordGroup,
+    private val recordGroupedTab: (ClosedPage) -> Unit = ClosedPages::recordTab,
     /**
      * Where the list is written. In place by default; the app hands it to a
      * thread of its own, for title updates while a page is loading.
@@ -632,6 +633,22 @@ class OpenPagesStore(
     fun addGroup(name: String, addresses: List<ClosedAddress>, color: String? = null): String? {
         if (addresses.isEmpty()) return null
         val group = OpenTabGroup(id = UUID.randomUUID().toString(), name = name, color = color)
+        _groups.value += group
+        return restore(addresses, group.id)
+    }
+
+    /** Restore into the original group only while that same group exists. */
+    fun restoreTab(tab: ClosedPage): String {
+        val addresses = buildList {
+            add(tab.address)
+            if (tab.secondUrl != null && tab.split != null) {
+                add(ClosedAddress(tab.secondUrl, tab.secondTitle, tab.split))
+            }
+        }
+        return restore(addresses, tab.originGroupId?.let(::group)?.id)
+    }
+
+    private fun restore(addresses: List<ClosedAddress>, groupId: String?): String {
         val at = now()
         val added = addresses.mapIndexed { index, address ->
             OpenPage(
@@ -641,7 +658,7 @@ class OpenPagesStore(
                 keptAt = at,
                 // Apart in time, so they keep their order in the deck.
                 lastUsedAt = at - addresses.size + index,
-                groupId = group.id,
+                groupId = groupId,
             )
         }
         // Both halves are back: they are one tab again.
@@ -654,7 +671,6 @@ class OpenPagesStore(
                 ratio = OpenSplit.clampRatio(half.ratio),
             )
         }
-        _groups.value += group
         change(splits = _splits.value + splits) { it + added }
         return added.last().id
     }
@@ -1126,16 +1142,16 @@ class OpenPagesStore(
     /**
      * Pages past the chosen lifetime close by themselves. The page on
      * screen is in use, so it is never one of them, nor is a tab kept open; a
-     * split goes as one tab. A group goes as a whole, once all its tabs may.
+     * split goes as one tab. Grouped tabs expire independently when enabled.
      */
-    fun closeExpired(lifetime: KeptPageLifetime, archiveGroups: Boolean = false) {
+    fun closeExpired(lifetime: KeptPageLifetime, archiveGroupedTabs: Boolean = false) {
         val span = lifetime.millis ?: return
         val deadline = now() - span
-        for (tab in cards()) {
-            if (tab.group != null && !archiveGroups) continue
+        for (tab in tabs()) {
+            if (tab.groupId != null && !archiveGroupedTabs) continue
             if (tab.contains(_activeId.value) || tab.pages.any { it.staysOpen }) continue
             if (!tab.pages.all { it.isKept && it.lastUsedAt <= deadline }) continue
-            if (tab.isSplit || tab.group != null) {
+            if (tab.isSplit) {
                 removePages(tab.pages, ClosedPageReason.AUTOMATIC)
             } else {
                 closeByItself(tab.primary.id)
@@ -1152,10 +1168,30 @@ class OpenPagesStore(
         val goneIds = gone.map { it.id }.toSet()
         val staying = _pages.value.filterNot { it.id in goneIds }.mapNotNull { it.groupId }.toSet()
         val recorded = HashSet<String>()
+        val recordedTabs = HashSet<String>()
         for (page in gone) {
             val group = page.groupId?.let(::group)
-            if (group == null || group.id in staying) {
+            if (group == null) {
                 recordClosed(page, reason)
+                continue
+            }
+            if (reason == ClosedPageReason.AUTOMATIC || group.id in staying) {
+                val tab = tabContaining(page.id) ?: continue
+                if (!recordedTabs.add(tab.id)) continue
+                val safe = tab.pages.filter { it.id in goneIds && !it.isPrivate }.mapNotNull { member ->
+                    val url = historyAddress(member.url) ?: return@mapNotNull null
+                    ClosedAddress(url, PageTitle.usable(member.title, member.url))
+                }
+                val first = safe.firstOrNull() ?: continue
+                val second = safe.getOrNull(1)
+                recordGroupedTab(
+                    ClosedPage(
+                        id = UUID.randomUUID().toString(), url = first.url, title = first.title,
+                        closedAt = now(), reason = reason, originGroupId = group.id,
+                        split = tab.split?.takeIf { second != null }?.let { ClosedSplit(it.id, it.ratio) },
+                        secondUrl = second?.url, secondTitle = second?.title,
+                    ),
+                )
                 continue
             }
             if (!recorded.add(group.id)) continue
