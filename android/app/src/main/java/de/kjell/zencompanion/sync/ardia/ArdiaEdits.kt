@@ -83,22 +83,31 @@ class ArdiaEditor(val replica: ArdiaReplica, private val now: Double) {
      * Saves a tab group as a new folder after all others, or before all open
      * tabs when it is a normal one; or tabs without a new folder. Ardia keeps
      * splits on the computer they were made on, so a Split View becomes tabs
-     * side by side in the list. Returns whether the tabs are normal ones.
+     * side by side in the list. What an earlier try wrote stays where it is.
+     * Returns whether the tabs are normal ones.
      */
     fun saveTabs(save: TabsToSave, profile: String, folder: String?, normal: Boolean): Boolean {
         if (view.profiles.none { it.id == profile }) throw ArdiaEditException.NotFound()
         val tabs = save.tabs.map { Triple(key(it.id, "tab-"), it.url, it.title) }
         val group = save.folder?.let { key(it.id, "g-") }
-        val look = mapOf("n" to save.folder?.name.orEmpty(), "i" to null, "c" to null)
+        val name = save.folder?.name.orEmpty()
         if (normal && view.syncsOpenTabs(profile)) {
-            if (group != null) put(look + ("p" to null), "otab:g:$group", profile)
-            putOpenTabs(tabs, group, profile)
+            if (group != null) {
+                val look = scope(profile).value("otab:g:$group") ?: mapOf("i" to null, "c" to null, "p" to null)
+                put(look.setting("n", name), "otab:g:$group", profile)
+            }
+            putOpenTabs(tabs.filter { scope(profile).value("otab:t:${it.first}") == null }, group, profile)
             return true
         }
         if (group != null) {
-            put(look + ("pos" to rootPosition(group, afterGroups = true, profile)), "pin:g:$group", profile)
+            val look = scope(profile).value("pin:g:$group")
+                ?: mapOf("i" to null, "c" to null, "pos" to rootPosition(group, afterGroups = true, profile))
+            put(look.setting("n", name), "pin:g:$group", profile)
         }
-        for ((key, url, title) in tabs) addTab(key, url, title, profile, group ?: folder, normal = false)
+        for ((key, url, title) in tabs) {
+            if (scope(profile).value("pin:t:$key") != null) continue
+            addTab(key, url, title, profile, group ?: folder, normal = false)
+        }
         return false
     }
 

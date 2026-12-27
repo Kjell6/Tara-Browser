@@ -98,7 +98,8 @@ struct ArdiaEditor {
     /// Saves a tab group as a new folder after all others, or before all open
     /// tabs when it is a normal one; or tabs without a new folder. Ardia keeps
     /// splits on the computer they were made on, so a Split View becomes tabs
-    /// side by side in the list. Returns whether the tabs are normal ones.
+    /// side by side in the list. What an earlier try wrote stays where it is.
+    /// Returns whether the tabs are normal ones.
     mutating func saveTabs(_ save: TabsToSave, profile: String, folder: String?, normal: Bool) throws -> Bool {
         try requireProfile(profile)
         let tabs = save.tabs.map { (key: Self.key($0.id, "tab-"), url: $0.url.absoluteString, title: $0.title) }
@@ -106,16 +107,21 @@ struct ArdiaEditor {
         let name = ArdiaJSON.string(save.folder?.name ?? "")
         if normal, view.syncsOpenTabs(profile) {
             if let group {
-                put(.object(["n": name, "i": .null, "c": .null, "p": .null]), "otab:g:\(group)", profile)
+                let look = scope(profile).value("otab:g:\(group)") ?? .object(["i": .null, "c": .null, "p": .null])
+                put(look.setting("n", name), "otab:g:\(group)", profile)
             }
-            putOpenTabs(tabs, group: group, profile: profile)
+            let new = tabs.filter { scope(profile).value("otab:t:\($0.key)") == nil }
+            putOpenTabs(new, group: group, profile: profile)
             return true
         }
         if let group {
-            let position = rootPosition(for: group, afterGroups: true, profile: profile)
-            put(.object(["n": name, "i": .null, "c": .null, "pos": .string(position)]), "pin:g:\(group)", profile)
+            let look = scope(profile).value("pin:g:\(group)") ?? .object([
+                "i": .null, "c": .null,
+                "pos": .string(rootPosition(for: group, afterGroups: true, profile: profile))
+            ])
+            put(look.setting("n", name), "pin:g:\(group)", profile)
         }
-        for tab in tabs {
+        for tab in tabs where scope(profile).value("pin:t:\(tab.key)") == nil {
             _ = try addTab(
                 key: tab.key, url: tab.url, title: tab.title, profile: profile, folder: group ?? folder, normal: false
             )
