@@ -6,6 +6,7 @@ import de.kjell.zencompanion.ui.browser.PopupWindowBridge
 import de.kjell.zencompanion.ui.browser.PopupWindowDecision
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -22,6 +23,18 @@ class PopupBlockingTests {
         assertEquals(null, bridge.take(102))
         bridge.opening("mailto:test@example.com", null, now = 110, mainFrame = true)
         assertEquals(true, bridge.take(111)?.mainFrame)
+    }
+
+    @Test
+    fun onlyATrustedMainFrameClickStartsAnAppOfferWindow() {
+        val bridge = PopupWindowBridge()
+        assertEquals(null, bridge.trustedTapAt(100))
+        bridge.tapped("mailto:test@example.com", now = 100)
+        assertEquals(100L, bridge.trustedTapAt(101))
+        assertEquals("mailto:test@example.com", bridge.tappedLink(101))
+        assertNull(bridge.trustedTapAt(1_200))
+        bridge.tapped("https://news.example/a", now = 2_000, mainFrame = false)
+        assertNull(bridge.trustedTapAt(2_001))
     }
 
     @Test

@@ -57,14 +57,15 @@ internal fun loadsInPage(url: String): Boolean =
 internal fun isWebScheme(scheme: String?): Boolean = scheme == null || scheme.lowercase() in WEB_SCHEMES
 
 /**
- * A touch or an explicit load can lead through several redirects. Only one
- * app offer may use it. Starting another document does not renew the offer.
+ * A touch, a trusted link activation or an explicit load can lead through
+ * several redirects. Only one app offer may use it. Starting another document
+ * does not renew the offer.
  */
 internal class AppOfferWindow {
     private var usedAt = 0L
 
-    fun available(now: Long, touchAt: Long, loadAt: Long, loading: Boolean): Boolean {
-        val start = maxOf(touchAt, if (loading) loadAt else 0L)
+    fun available(now: Long, touchAt: Long, loadAt: Long, loading: Boolean, actionAt: Long = 0L): Boolean {
+        val start = maxOf(touchAt, actionAt, if (loading) loadAt else 0L)
         return start > usedAt && now - start in 0 until PopupBlocking.TOUCH_WINDOW
     }
 

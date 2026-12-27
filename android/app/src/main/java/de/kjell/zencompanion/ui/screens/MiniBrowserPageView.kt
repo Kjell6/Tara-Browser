@@ -488,7 +488,7 @@ internal fun MiniBrowserPageView(
                 if (method == "opening") {
                     popupWindows.opening(args.optString(0), args.optString(1), mainFrame = isTop)
                 } else {
-                    popupWindows.tapped(args.optString(0).takeIf { isTop })
+                    popupWindows.tapped(args.optString(0), mainFrame = isTop)
                 }
             }
             // The page keeps believing it is on screen, so its own player does
@@ -516,9 +516,9 @@ internal fun MiniBrowserPageView(
 
             val appOffers = AppOfferWindow()
             fun visiblePage() = holder.canOfferApps && pageView.isShown && pageView.hasWindowFocus()
-            fun canOffer(now: Long, loading: Boolean): Boolean =
+            fun canOffer(now: Long, loading: Boolean, actionAt: Long = 0L): Boolean =
                 visiblePage() &&
-                    appOffers.available(now, lastTouchAt, AppLoadClock.at(pageView), loading)
+                    appOffers.available(now, lastTouchAt, AppLoadClock.offerAt(pageView), loading, actionAt)
 
             // A link to another app, chosen by a tap. Mail, dialer and messages
             // go at once; every other scheme is named and confirmed first.
@@ -841,12 +841,14 @@ internal fun MiniBrowserPageView(
                     private fun takes(navigation: PageNavigation, inFlight: Boolean): Boolean {
                         val uri = Uri.parse(navigation.url)
                         val now = SystemClock.uptimeMillis()
+                        val trustedTapAt = popupWindows.trustedTapAt(now) ?: 0L
+                        val trustedLink = popupWindows.tappedLink(now)
                         // Gecko also reports a gesture for script buttons. Only a
-                        // matching anchor can skip the question for a custom scheme.
-                        val direct = navigation.isMainFrame && canOffer(now, loading = false) &&
-                            navigation.hasGesture && !navigation.isRedirect &&
-                            popupWindows.tappedLink(now) == navigation.url
-                        val inferred = navigation.isMainFrame && canOffer(now, inFlight || navigation.isRedirect)
+                        // matching trusted anchor click can skip the question for
+                        // a custom scheme, including keyboard and assistive clicks.
+                        val direct = navigation.isMainFrame && canOffer(now, loading = false, actionAt = trustedTapAt) &&
+                            !navigation.isRedirect && trustedLink == navigation.url
+                        val inferred = navigation.isMainFrame && canOffer(now, inFlight || navigation.isRedirect, actionAt = trustedTapAt)
                         val action = browserLinkAction(
                             scheme = uri.scheme,
                             hasGesture = direct,
@@ -871,7 +873,7 @@ internal fun MiniBrowserPageView(
                         val from = pageView.url
                         // Keep the site available when a redirect offers its app.
                         val offerWebApp = inferred && (navigation.isRedirect || navigation.hasGesture ||
-                            (lastTouchAt > 0 && now - lastTouchAt < TAP_CHAIN_MS))
+                            trustedTapAt > 0L || (lastTouchAt > 0 && now - lastTouchAt < TAP_CHAIN_MS))
                         if (handOffToApp(from, uri, direct, offerWebApp)) return true
                         if (uri.scheme != "http" && uri.scheme != "https") return false
                         // A page sending the tab to another site on its
@@ -919,18 +921,20 @@ internal fun MiniBrowserPageView(
                         val now = SystemClock.uptimeMillis()
                         val report = popupWindows.take(now)
                         val anchor = popupWindows.tappedLink(now)
+                        val trustedTapAt = popupWindows.trustedTapAt(now) ?: 0L
+                        val userGesture = window.hasGesture || trustedTapAt > 0L
                         // A tapped link is a window the reader asked for, but
                         // only when the window is that very link: a script that
                         // rides a tap to another address is a popup. A typed
                         // `target=_blank` anchor makes no report, so it opens.
-                        val tapped = window.hasGesture && anchor != null && report?.mainFrame != false
+                        val tapped = userGesture && anchor != null && report?.mainFrame != false
                         val linkTapped = tapped && PopupBlocking.tapOpens(report?.url, anchor)
                         // A popup aimed at another app's scheme goes to that app,
                         // never into a window we cannot render. A mail, dialer or
                         // messages scheme goes at once; anything else is confirmed.
                         val address = window.url?.takeUnless { it == "about:blank" } ?: report?.url ?: anchor.takeIf { tapped }
                         if (address != null && !loadsInPage(address)) {
-                            if (!canOffer(now, loading = false) || report?.mainFrame == false) return false
+                            if (!canOffer(now, loading = false, actionAt = trustedTapAt) || report?.mainFrame == false) return false
                             if (!linkTapped || address != anchor) {
                                 if (report?.mainFrame == true) askForApp(Uri.parse(address))
                                 return false
@@ -952,7 +956,7 @@ internal fun MiniBrowserPageView(
                         val target = report?.url
                         when (
                             PopupBlocking.windowDecision(
-                                isUserGesture = window.hasGesture,
+                                isUserGesture = userGesture,
                                 linkTapped = linkTapped,
                                 reported = report != null,
                                 fromUrl = pageView.url,
@@ -972,7 +976,7 @@ internal fun MiniBrowserPageView(
                         // When the reader is asked first, the question goes on
                         // the window's own page: on this one it would sit behind
                         // the page that replaces it.
-                        if (canOffer(now, loading = false) && linkTapped && sameTabUrl(anchor) != null) {
+                        if (canOffer(now, loading = false, actionAt = trustedTapAt) && linkTapped && sameTabUrl(anchor) != null) {
                             val uri = Uri.parse(anchor)
                             when (appLinkAction(pageView.url, uri, hasGesture = true)) {
                                 BrowserLinkAction.ASK -> {
@@ -995,7 +999,8 @@ internal fun MiniBrowserPageView(
                         // blank popup can still be given its address afterwards.
                         // Transfer the gesture once. A window that already
                         // received a notice above must not offer a second app.
-                        val transfer = (linkTapped || report?.mainFrame == true) && canOffer(now, loading = false)
+                        val transfer = (linkTapped || report?.mainFrame == true) &&
+                            canOffer(now, loading = false, actionAt = trustedTapAt)
                         if (transfer) appOffers.consume(now)
                         openPopup(window, null, transfer)
                         return true
@@ -1058,7 +1063,7 @@ internal fun MiniBrowserPageView(
                 onPageViewCreated(this)
                 val loadTarget = formatBrowserInput(initialUrl ?: "")
                 if (popup != null) {
-                    if (allowPopupAppRedirect) AppLoadClock.mark(this)
+                    if (allowPopupAppRedirect) AppLoadClock.markOffer(this)
                     open(popup)
                 } else {
                     val restored = history != null && restoreState(history)

@@ -83,6 +83,16 @@ class BrowserLinkPolicyTests {
         assertFalse(window.available(now = 5200, touchAt = 120, loadAt = 200, loading = true))
     }
 
+    @Test
+    fun oneOfferPerTrustedLinkActivationWithoutATouch() {
+        val window = AppOfferWindow()
+        assertTrue(window.available(now = 100, touchAt = 0, loadAt = 0, loading = false, actionAt = 99))
+        window.consume(100)
+        assertFalse(window.available(now = 101, touchAt = 0, loadAt = 0, loading = false, actionAt = 99))
+        assertTrue(window.available(now = 300, touchAt = 0, loadAt = 0, loading = false, actionAt = 299))
+        assertFalse(window.available(now = 5400, touchAt = 0, loadAt = 0, loading = false, actionAt = 400))
+    }
+
     /** Off, the default: a tapped link to another app's scheme opens it at once. */
     @Test
     fun appSchemesOpenAtOnceUnlessAskingIsOn() {

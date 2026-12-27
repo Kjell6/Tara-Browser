@@ -226,14 +226,19 @@ internal class PopupWindowBridge {
         )
     }
 
-    /** A tap in the page: the address of the link under it, or empty beside one. */
-    fun tapped(url: String?, now: Long = SystemClock.uptimeMillis()) {
+    /** A trusted click in the page: the address of the link under it, or empty beside one. */
+    fun tapped(url: String?, now: Long = SystemClock.uptimeMillis(), mainFrame: Boolean = true) {
+        if (!mainFrame) return
         link = url?.trim()?.takeIf { it.isNotEmpty() }
         tappedAt = now
     }
 
     /** The link whose tap the page is answering right now, or null. */
     fun tappedLink(now: Long): String? = link?.takeIf { now - tappedAt in 0..PopupBlocking.POPUP_OPEN_WINDOW }
+
+    /** When the reader last made a trusted click in the main page, if recent. */
+    fun trustedTapAt(now: Long): Long? =
+        tappedAt.takeIf { it > 0L && now - it in 0..PopupBlocking.POPUP_OPEN_WINDOW }
 
     /**
      * The report for the window opening now, and clears it: the window's
@@ -298,10 +303,20 @@ internal val POPUP_WINDOW_SCRIPT = """
  */
 internal object AppLoadClock {
     private val loads = WeakHashMap<PageView, Long>()
+    private val offers = WeakHashMap<PageView, Long>()
 
     fun mark(view: PageView) {
         loads[view] = SystemClock.uptimeMillis()
     }
 
+    /** A reader-opened page may offer its app once, without exempting it from redirect blocking. */
+    fun markOffer(view: PageView) {
+        offers[view] = SystemClock.uptimeMillis()
+    }
+
+    /** The app's own load: never a redirect to block. */
     fun at(view: PageView): Long = loads[view] ?: 0L
+
+    /** A recent touch or app load, or the reader opening this page in a new window. */
+    fun offerAt(view: PageView): Long = maxOf(at(view), offers[view] ?: 0L)
 }
