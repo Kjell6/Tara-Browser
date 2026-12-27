@@ -185,11 +185,17 @@ internal fun ZenListItem(
     colors: ListItemColors = zenListItemColors(),
     /** Page titles and addresses: one line each, cut with an ellipsis. */
     singleLine: Boolean = false,
+    /** Names of any length: only the headline is cut, a second line that explains something is not. */
+    singleLineHeadline: Boolean = singleLine,
 ) {
     val maxLines = if (singleLine) 1 else Int.MAX_VALUE
     val overflow = if (singleLine) TextOverflow.Ellipsis else TextOverflow.Clip
     val label: @Composable () -> Unit = {
-        Text(text = headline, maxLines = maxLines, overflow = overflow)
+        Text(
+            text = headline,
+            maxLines = if (singleLineHeadline) 1 else Int.MAX_VALUE,
+            overflow = if (singleLineHeadline) TextOverflow.Ellipsis else TextOverflow.Clip,
+        )
     }
     val supporting: (@Composable () -> Unit)? = supportingText?.let { line ->
         { Text(text = line, maxLines = maxLines, overflow = overflow) }

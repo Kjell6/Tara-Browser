@@ -1,17 +1,23 @@
 package de.kjell.zencompanion.ui.screens
 
 import android.text.format.DateUtils
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -20,16 +26,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import de.kjell.zencompanion.R
 import de.kjell.zencompanion.data.BrowserHistory
 import de.kjell.zencompanion.data.BrowserVisit
+import de.kjell.zencompanion.data.ClosedEntry
 import de.kjell.zencompanion.data.ClosedPage
 import de.kjell.zencompanion.data.ClosedPageReason
 import de.kjell.zencompanion.data.ClosedPages
 import de.kjell.zencompanion.data.KeptPageLifetime
+import de.kjell.zencompanion.data.closedEntries
 import de.kjell.zencompanion.data.searchVisits
 import de.kjell.zencompanion.ui.components.Favicon
 import de.kjell.zencompanion.ui.sheets.SettingsKeptLifetimeRow
@@ -181,6 +193,8 @@ internal fun ClosedTabsContent(
     lifetime: KeptPageLifetime,
     onSetLifetime: (KeptPageLifetime) -> Unit,
     onOpen: (ClosedPage) -> Unit,
+    /** Brings a whole group back. */
+    onOpenGroup: (ClosedEntry) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val zen = LocalZenColors.current
@@ -193,8 +207,10 @@ internal fun ClosedTabsContent(
     val days = remember(entries) {
         // One calendar for the whole grouping: `dayOf` resets it on every call.
         val calendar = Calendar.getInstance()
-        entries.groupBy { dayOf(it.closedAt, calendar) }.toList()
+        entries.groupBy { dayOf(it.closedAt, calendar) }.map { (day, pages) -> day to closedEntries(pages) }
     }
+    /** The groups whose tabs are listed. */
+    var openGroups by remember { mutableStateOf(emptySet<String>()) }
     val deleteLabel = stringResource(R.string.history_delete)
 
     LazyColumn(
@@ -231,13 +247,30 @@ internal fun ClosedTabsContent(
             item(key = DAY_KEY + day) {
                 ZenListSectionLabel(text = dayHeader.textFor(day), spaced = true)
             }
-            itemsIndexed(group, key = { _, page -> page.id }) { index, page ->
+            // An opened group's tabs are rows of their own, right under it.
+            val rows = group.flatMap { entry ->
+                val tabs = if (entry.group != null && entry.id in openGroups) entry.pages else emptyList()
+                listOf(entry) + tabs.map { ClosedEntry(null, listOf(it)) }
+            }
+            itemsIndexed(rows, key = { _, entry -> entry.id }) { index, entry ->
                 ZenSwipeToDelete(
                     deleteLabel = deleteLabel,
-                    onDelete = { ClosedPages.remove(page.id) },
-                    modifier = Modifier.zenLazySegment(index, group.size),
+                    onDelete = { ClosedPages.remove(entry) },
+                    modifier = Modifier.zenLazySegment(index, rows.size),
                 ) {
-                    ClosedPageItem(page = page, onOpen = { onOpen(page) })
+                    if (entry.group != null) {
+                        ClosedGroupItem(
+                            entry = entry,
+                            isOpen = entry.id in openGroups,
+                            onOpen = { onOpenGroup(entry) },
+                            onToggle = {
+                                openGroups = if (entry.id in openGroups) openGroups - entry.id else openGroups + entry.id
+                            },
+                        )
+                    } else {
+                        val page = entry.pages[0]
+                        ClosedPageItem(page = page, isInGroup = page.group != null, onOpen = { onOpen(page) })
+                    }
                 }
             }
         }
@@ -262,33 +295,72 @@ private fun KeptPageLifetime.archiveFooter(): String = stringResource(
  * browser let go of itself, a word on why.
  */
 @Composable
-private fun ClosedPageItem(page: ClosedPage, onOpen: () -> Unit) {
+private fun ClosedPageItem(page: ClosedPage, isInGroup: Boolean, onOpen: () -> Unit) {
     val supporting = if (page.reason == ClosedPageReason.AUTOMATIC) {
         "${page.host} · ${stringResource(R.string.archive_closed_automatically)}"
     } else {
         page.host
-    }
-    val closedAt = remember(page.closedAt) {
-        DateUtils.getRelativeTimeSpanString(
-            page.closedAt,
-            System.currentTimeMillis(),
-            DateUtils.MINUTE_IN_MILLIS,
-        ).toString()
     }
     ZenListItem(
         headline = page.title ?: page.host,
         supportingText = supporting,
         singleLine = true,
         onClick = onOpen,
-        leadingContent = { Favicon(urlString = page.url, size = 26.dp) },
-        trailingContent = {
-            Text(
-                text = closedAt,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
+        leadingContent = {
+            Favicon(urlString = page.url, size = 26.dp, modifier = Modifier.padding(start = if (isInGroup) 26.dp else 0.dp))
+        },
+        trailingContent = { ClosedAtLabel(page.closedAt) },
+    )
+}
+
+/** A tab group in the archive. The row brings it back; the arrow lists its tabs, for one alone. */
+@Composable
+private fun ClosedGroupItem(entry: ClosedEntry, isOpen: Boolean, onOpen: () -> Unit, onToggle: () -> Unit) {
+    val count = pluralStringResource(R.plurals.archive_tab_count, entry.pages.size, entry.pages.size)
+    val turn by animateFloatAsState(if (isOpen) 180f else 0f, label = "archiveGroup")
+    ZenListItem(
+        headline = entry.group?.name.orEmpty(),
+        supportingText = if (entry.pages[0].reason == ClosedPageReason.AUTOMATIC) {
+            "$count · ${stringResource(R.string.archive_closed_automatically)}"
+        } else {
+            count
+        },
+        singleLine = true,
+        onClick = onOpen,
+        leadingContent = {
+            Icon(
+                painter = painterResource(R.drawable.ic_tab_stack),
+                contentDescription = null,
+                modifier = Modifier.size(26.dp),
             )
         },
+        trailingContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ClosedAtLabel(entry.pages[0].closedAt)
+                IconButton(onClick = onToggle) {
+                    Icon(
+                        imageVector = Icons.Outlined.KeyboardArrowDown,
+                        contentDescription = stringResource(
+                            if (isOpen) R.string.archive_hide_tabs else R.string.archive_show_tabs,
+                        ),
+                        modifier = Modifier.rotate(turn),
+                    )
+                }
+            }
+        },
+    )
+}
+
+@Composable
+private fun ClosedAtLabel(at: Long) {
+    val text = remember(at) {
+        DateUtils.getRelativeTimeSpanString(at, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()
+    }
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
     )
 }
 

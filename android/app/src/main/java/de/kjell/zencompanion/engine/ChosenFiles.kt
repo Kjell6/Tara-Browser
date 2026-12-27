@@ -34,6 +34,9 @@ internal object ChosenFiles {
         thread(name = "chosen-files") { gone.deleteRecursively() }
     }
 
+    /** An empty folder for one copy. */
+    fun place(context: Context) = File(folder(context), UUID.randomUUID().toString()).apply { mkdirs() }
+
     private fun folder(context: Context) = File(context.cacheDir, "uploads")
 
     private fun fileFor(context: Context, uri: Uri): File? {
@@ -54,7 +57,7 @@ internal object ChosenFiles {
     }.getOrNull()
 
     private fun copy(context: Context, uri: Uri): File? {
-        val place = File(folder(context), UUID.randomUUID().toString()).apply { mkdirs() }
+        val place = place(context)
         val copy = File(place, chosenFileName(displayName(context, uri) ?: uri.lastPathSegment))
         val copied = runCatching {
             context.contentResolver.openInputStream(uri)?.use { from -> copy.outputStream().use(from::copyTo) }
