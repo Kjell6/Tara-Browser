@@ -133,6 +133,8 @@ final class TabGroupTests: XCTestCase {
         let card = try XCTUnwrap(pages.cards().first)
         XCTAssertFalse(card.isSplit, "Two pages alone do not make a card a split")
         XCTAssertTrue(card.face.isSplit)
+        XCTAssertEqual(card.cardTitle, group.name)
+        XCTAssertEqual(card.spokenTitle, "\(group.name) · 1", "Only VoiceOver hears the count")
     }
 
     func testRenamingIgnoresBlanks() throws {
@@ -192,6 +194,29 @@ final class TabGroupTests: XCTestCase {
         XCTAssertNil(pages.neighbours.next)
     }
 
+    func testTheSwipeForwardsReachesTheGroupsNextTab() throws {
+        for order in [TabSortOrder.lastUsed, .created] {
+            let preferences = FakePreferences()
+            preferences.setString(order.rawValue, PreferenceKeys.tabSortOrder, scope: .standard)
+            let pages = store(preferences: preferences)
+            let first = pages.open(url: a)
+            _ = pages.open(url: b)
+            let third = pages.open(url: c)
+            let fourth = pages.open(url: d)
+            let group = pages.makeGroup(with: try tab(first, in: pages))
+            pages.add(try tab(third, in: pages), toGroup: group.id)
+            pages.add(try tab(fourth, in: pages), toGroup: group.id)
+
+            // Chosen in the deck: the order holds until the reader settles.
+            pages.beginSwitching()
+            pages.activate(first.id)
+            XCTAssertEqual(pages.neighbours.next?.id, third.id)
+            // Then it is the tab used last, as outside a group: a new one comes next.
+            pages.releaseSwitchingOrder()
+            XCTAssertEqual(pages.neighbours.next?.id, order == .created ? third.id : nil)
+        }
+    }
+
     func testSwipingBackReachesAnOpenerOutsideTheGroup() throws {
         let pages = store()
         let opener = pages.open(url: a)
@@ -224,14 +249,51 @@ final class TabGroupTests: XCTestCase {
         XCTAssertEqual(entry.group?.name, "Japan")
         XCTAssertEqual(entry.pages.map(\.url), [c, b].map(\.absoluteString))
 
-        let addresses = entry.pages.reversed().map { (url: URL(string: $0.url)!, title: $0.title) }
-        let shown = pages.openGroup(name: "Japan", pages: addresses)
+        let shown = pages.openGroup(name: "Japan", pages: entry.pages.reversed().map(\.address))
         let card = try XCTUnwrap(pages.cards().last)
         XCTAssertEqual(pages.cards().first?.id, first.id)
         XCTAssertEqual(card.group?.name, "Japan")
         XCTAssertEqual(card.members.map(\.primary.url), [b, c])
         XCTAssertEqual(pages.activeID, shown?.id)
-        XCTAssertTrue(card.pages.allSatisfy(\.isKept))
+        XCTAssertEqual(card.pages.map(\.isKept), [true, true])
+    }
+
+    func testASplitStaysOneOnEveryWayThroughAGroup() throws {
+        let closed = closedStore()
+        let pages = store(closed: closed)
+        let first = pages.open(url: a)
+        let second = pages.open(url: b)
+        let third = pages.open(url: c)
+        let split = try XCTUnwrap(pages.makeSplit(firstID: first.id, secondID: second.id))
+        pages.setSplitRatio(0.3, for: split.id)
+        func isWhole() -> Bool { pages.split(containing: first.id)?.id == split.id }
+
+        let own = pages.makeGroup(with: try tab(first, in: pages))
+        XCTAssertEqual(second.groupID, own.id)
+        pages.removeFromGroup(try tab(second, in: pages))
+        XCTAssertNil(first.groupID)
+        XCTAssertTrue(isWhole())
+        let group = pages.makeGroup(with: try tab(third, in: pages))
+        pages.add(pages.ungroupedTabs, toGroup: group.id)
+        XCTAssertEqual([first.groupID, second.groupID], [group.id, group.id])
+        pages.ungroup(group.id)
+        XCTAssertTrue(isWhole())
+
+        let again = pages.makeGroup(with: try tab(third, in: pages))
+        pages.add(try tab(first, in: pages), toGroup: again.id)
+        pages.closeTab(again.id)
+        let entry = try XCTUnwrap(ClosedEntry.rows(of: closed.entries).first)
+        XCTAssertEqual(entry.pages.count, 3)
+        pages.openGroup(name: "Japan", pages: entry.pages.reversed().map(\.address))
+        let members = try XCTUnwrap(pages.cards().last).members
+        XCTAssertEqual(members.count, 2)
+        let back = try XCTUnwrap(members.first(where: \.isSplit))
+        XCTAssertEqual(back.pages.map(\.url), [a, b])
+        XCTAssertEqual(try XCTUnwrap(back.split).ratio, 0.3, accuracy: 0.001)
+
+        // One half was opened from the archive alone: the other is a tab.
+        pages.openGroup(name: "Half", pages: entry.pages.reversed().map(\.address).filter { $0.url != a })
+        XCTAssertFalse(try XCTUnwrap(pages.cards().last).members.contains(where: \.isSplit))
     }
 
     func testAClosedGroupKeepsItsFrontCard() throws {
@@ -251,7 +313,7 @@ final class TabGroupTests: XCTestCase {
 
     func testATabWithAGroupedAddressDoesNotTakeItsPlaceInTheArchive() {
         let closed = closedStore()
-        closed.record(group: "Japan", pages: [(url: a, title: nil), (url: b, title: nil)], reason: .manual)
+        closed.record(group: "Japan", pages: [ClosedAddress(url: a), ClosedAddress(url: b)], reason: .manual)
         closed.record(url: b, reason: .manual)
         XCTAssertEqual(ClosedEntry.rows(of: closed.entries).map(\.pages.count), [1, 2])
     }
@@ -307,13 +369,17 @@ final class TabGroupTests: XCTestCase {
         XCTAssertEqual(ClosedEntry.rows(of: closed.entries).count, 1)
     }
 
-    func testOnlyATestBuildCanShowTheStack() {
+    func testOnlyATestBuildCanShowTheOtherLooks() {
         let stack = TabGroupLook.stack.rawValue
         XCTAssertNil(OpenPagesOverview.testLabel(from: ""), "What an archive carries")
         XCTAssertNil(OpenPagesOverview.testLabel(from: nil))
         XCTAssertEqual(TabGroupLook.shown(testLabel: nil, chosen: stack), .hand, "Chosen in a test build before")
-        XCTAssertEqual(TabGroupLook.shown(testLabel: "Tab Groups", chosen: stack), .stack)
-        XCTAssertEqual(TabGroupLook.shown(testLabel: "Tab Groups", chosen: nil), .hand)
+        XCTAssertEqual(TabGroupLook.shown(testLabel: nil, chosen: nil), .hand)
+        XCTAssertEqual(TabGroupLook.shown(testLabel: "Tab Groups", chosen: nil), .stack)
+        XCTAssertEqual(TabGroupLook.shown(testLabel: "Tab Groups", chosen: "unfold"), .unfold)
+        XCTAssertEqual(TabGroupLook.stack.next.next.next, .stack)
+        XCTAssertEqual(TabGroupLook.unfold.spread(at: 0), 1)
+        XCTAssertEqual(TabGroupLook.unfold.spread(at: -2), 0.25)
     }
 
     func testTheArchivesLimitNeverCutsAGroup() {
@@ -333,7 +399,9 @@ final class TabGroupTests: XCTestCase {
     func testGroupsInTheArchiveSurviveARestart() {
         let file = tempDirectory().appendingPathComponent("closed.json")
         let closed = ClosedPagesStore(fileURL: file, saveDelay: .seconds(60))
-        closed.record(group: "Japan", pages: [(url: a, title: "A"), (url: b, title: nil)], reason: .manual)
+        closed.record(group: "Japan", pages: [
+            ClosedAddress(url: a, title: "A", split: ClosedSplit(id: "s", ratio: 0.3)), ClosedAddress(url: b),
+        ], reason: .manual)
         closed.saveNow()
         let restored = ClosedPagesStore(fileURL: file)
         XCTAssertEqual(restored.entries, closed.entries)

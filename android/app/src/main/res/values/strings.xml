@@ -321,12 +321,12 @@
     <string name="group_add_count">Add %1$d</string>
     <string name="group_add_empty_message">Every open tab is already in a group.</string>
     <string name="group_add_empty_title">No tabs to add</string>
-    <string name="group_add_tabs">Add tabs…</string>
     <string name="group_add_tabs_title">Add tabs</string>
     <string name="group_add_to">Add to group</string>
     <string name="group_new">New Group</string>
     <string name="group_remove">Remove from group</string>
     <string name="group_rename">Rename group</string>
+    <string name="group_rename_short">Rename</string>
     <string name="group_name">Name</string>
     <string name="group_ungroup">Ungroup</string>
     <string name="group_close">Close group</string>
