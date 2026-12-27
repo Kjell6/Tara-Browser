@@ -37,7 +37,7 @@ Both platforms behave the same; `TabGroups.swift` is the reference,
   Where the page has no card on that level (taken out of the group, the group
   gone) or the switcher was not up yet, the page's own group decides.
 - **Archive.** A group that closes as a whole is one row there and comes back
-  whole; its arrow lists the tabs, to open one alone. A tab closed out of a
+  whole, its splits as splits; its arrow lists the tabs, to open one alone. A tab closed out of a
   group is archived on its own. Unused tabs in a group are archived only
   together, once all of them have run out. The limit of 100 never cuts a group.
 - **Test switch.** A build with a test label starts with a straight stack. A

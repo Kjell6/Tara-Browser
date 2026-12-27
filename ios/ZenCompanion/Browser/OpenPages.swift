@@ -913,7 +913,8 @@ final class OpenPagesStore: MiniBrowserPageHost {
     /// Brings a closed group back with all its pages, given in their order, and
     /// puts the last one on screen. The others load once they are looked at.
     @discardableResult
-    func openGroup(name: String, pages addresses: [(url: URL, title: String?)]) -> OpenPage? {
+    func openGroup(name: String, pages addresses: [ClosedAddress]) -> OpenPage? {
+        let addresses = addresses.filter { $0.url != nil }
         guard !addresses.isEmpty else { return nil }
         let group = OpenTabGroup(id: UUID().uuidString, name: name)
         groups.append(group)
@@ -926,6 +927,13 @@ final class OpenPagesStore: MiniBrowserPageHost {
             let page = OpenPage(model: model, lastUsedAt: start.addingTimeInterval(0.001 * Double(index)))
             page.groupID = group.id
             page.keptAt = now()
+            // Both halves are back: they are one tab again.
+            if let half = address.split, index > 0, addresses[index - 1].split?.id == half.id, let first = last {
+                splits.append(OpenSplit(
+                    id: UUID().uuidString, firstID: first.id, secondID: page.id,
+                    ratio: CGFloat(min(max(half.ratio, 0.2), 0.8))
+                ))
+            }
             last = insert(page, after: nil, activates: false)
         }
         if let last { activate(last.id) }
@@ -1472,8 +1480,12 @@ final class OpenPagesStore: MiniBrowserPageHost {
             }
             closedPages.record(
                 group: group.name,
-                pages: members.map {
-                    (url: $0.url, title: PageTitle.usable($0.model.pageTitle, url: $0.url))
+                pages: members.map { page in
+                    ClosedAddress(
+                        url: page.url,
+                        title: PageTitle.usable(page.model.pageTitle, url: page.url),
+                        split: split(containing: page.id).map { ClosedSplit(id: $0.id, ratio: Double($0.ratio)) }
+                    )
                 },
                 reason: reason,
                 at: now()

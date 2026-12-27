@@ -644,8 +644,18 @@ class OpenPagesStore(
                 groupId = group.id,
             )
         }
+        // Both halves are back: they are one tab again.
+        val splits = addresses.zipWithNext().mapIndexedNotNull { index, (first, second) ->
+            val half = first.split?.takeIf { it.id == second.split?.id } ?: return@mapIndexedNotNull null
+            OpenSplit(
+                id = UUID.randomUUID().toString(),
+                firstId = added[index].id,
+                secondId = added[index + 1].id,
+                ratio = OpenSplit.clampRatio(half.ratio),
+            )
+        }
         _groups.value += group
-        change { it + added }
+        change(splits = _splits.value + splits) { it + added }
         return added.last().id
     }
 
@@ -1148,7 +1158,10 @@ class OpenPagesStore(
                 .filter { it.id in goneIds && it.groupId == group.id && !it.isPrivate && it.url.isNotEmpty() }
             recordClosedGroup(
                 group.name,
-                members.map { ClosedAddress(it.url, PageTitle.usable(it.title, it.url)) },
+                members.map { page ->
+                    val split = splitContaining(page.id)?.let { ClosedSplit(it.id, it.ratio) }
+                    ClosedAddress(page.url, PageTitle.usable(page.title, page.url), split)
+                },
                 reason,
                 now(),
             )

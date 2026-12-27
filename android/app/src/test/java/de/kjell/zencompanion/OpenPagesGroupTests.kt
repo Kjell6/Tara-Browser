@@ -11,6 +11,7 @@ import de.kjell.zencompanion.data.OpenPagesStore
 import de.kjell.zencompanion.data.OpenTab
 import de.kjell.zencompanion.data.OpenTabGroup
 import de.kjell.zencompanion.data.ClosedAddress
+import de.kjell.zencompanion.data.ClosedSplit
 import de.kjell.zencompanion.data.TabSortOrder
 import de.kjell.zencompanion.data.closedEntries
 import de.kjell.zencompanion.data.prunedClosedPages
@@ -45,8 +46,13 @@ class OpenPagesGroupTests {
             dir,
             now = { clock },
             recordClosedPage = { url, _, _, _ -> closed += null to listOf(url) },
-            recordClosedGroup = { name, pages, _, _ -> closed += name to pages.map { it.url } },
+            recordClosedGroup = { name, pages, _, _ ->
+                closed += name to pages.map { it.url }
+                closedAddresses = pages
+            },
         )
+
+    private var closedAddresses = listOf<ClosedAddress>()
 
     /** What went to the archive: a group's name, or null, and its addresses. */
     private val closed = mutableListOf<Pair<String?, List<String?>>>()
@@ -272,6 +278,43 @@ class OpenPagesGroupTests {
     }
 
     @Test
+    fun testASplitStaysOneOnEveryWayThroughAGroup() {
+        val pages = store()
+        val (first, second, third) = listOf(a, b, c).map { pages.add(it) }
+        val split = pages.makeSplit(first.id, second.id)!!
+        pages.setSplitRatio(0.3f, split.id)
+        fun isWhole() = pages.splitContaining(first.id)?.id == split.id
+
+        val own = pages.makeGroup(pages.tab(first))
+        assertEquals(own.id, pages.page(second.id)?.groupId)
+        pages.removeFromGroup(pages.tab(second))
+        assertNull(pages.page(first.id)?.groupId)
+        assertTrue(isWhole())
+        val group = pages.makeGroup(pages.tab(third))
+        pages.addToGroup(pages.ungroupedTabs(), group.id)
+        assertEquals(listOf(group.id, group.id), listOf(first, second).map { pages.page(it.id)?.groupId })
+        pages.ungroup(group.id)
+        assertTrue(isWhole())
+
+        val again = pages.makeGroup(pages.tab(third))
+        pages.addToGroup(pages.tab(first), again.id)
+        pages.closeTab(again.id)
+        assertEquals(3, closedAddresses.size)
+        clock += 10
+        pages.addGroup("Japan", closedAddresses)
+        val members = pages.cards().last().members
+        assertEquals(2, members.size)
+        val back = members.single { it.isSplit }
+        assertEquals(listOf(a, b), back.pages.map { it.url })
+        assertEquals(0.3f, back.split!!.ratio, 0.001f)
+
+        // One half was opened from the archive alone: the other is a tab.
+        clock += 10
+        pages.addGroup("Half", closedAddresses.filter { it.url != a })
+        assertFalse(pages.cards().last().members.any { it.isSplit })
+    }
+
+    @Test
     fun testAClosedGroupKeepsItsFrontCard() {
         val pages = store()
         val first = pages.add(a)
@@ -357,7 +400,7 @@ class OpenPagesGroupTests {
     fun testGroupsInTheArchiveSurviveARestart() {
         val file = File(folder.root, "closed-pages.json")
         ClosedPages.start(file)
-        ClosedPages.recordGroup("Japan", listOf(ClosedAddress(a, "A"), ClosedAddress(b, null)), ClosedPageReason.MANUAL)
+        ClosedPages.recordGroup("Japan", listOf(ClosedAddress(a, "A", ClosedSplit("s", 0.3f)), ClosedAddress(b, null)), ClosedPageReason.MANUAL)
         ClosedPages.recordGroup("Alone", listOf(ClosedAddress(c, "C")), ClosedPageReason.MANUAL)
         ClosedPages.saveNow()
         val saved = ClosedPages.entries.value

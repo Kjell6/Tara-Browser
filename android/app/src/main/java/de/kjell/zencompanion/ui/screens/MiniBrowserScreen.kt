@@ -235,7 +235,6 @@ import de.kjell.zencompanion.ui.browser.downloadPercent
 import de.kjell.zencompanion.ui.browser.downloadReferrer
 import de.kjell.zencompanion.ui.browser.downloadSummary
 import de.kjell.zencompanion.data.ClosedPages
-import de.kjell.zencompanion.data.ClosedAddress
 import de.kjell.zencompanion.ui.browser.translation.PageTranslationState
 import de.kjell.zencompanion.ui.browser.translation.PageTranslationTrigger
 import de.kjell.zencompanion.ui.browser.translation.SiteRuleAction
@@ -1699,7 +1698,7 @@ fun MiniBrowserScreen(
                 if (showOverview && reopened != null) closeOverview(reopened)
             },
             onOpenClosedGroup = { entry ->
-                val addresses = entry.pages.asReversed().map { ClosedAddress(it.url, it.title) }
+                val addresses = entry.pages.asReversed().map { it.address }
                 val reopened = pages.openGroup(entry.group?.name.orEmpty(), addresses)
                 if (reopened != null) ClosedPages.remove(entry)
                 historyVisible = false
