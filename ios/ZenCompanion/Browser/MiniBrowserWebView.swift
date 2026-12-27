@@ -250,6 +250,7 @@ final class MiniBrowserWebView: WKWebView {
 
     override init(frame: CGRect, configuration: WKWebViewConfiguration) {
         super.init(frame: frame, configuration: configuration)
+        _ = OnScreenKeyboard.shared
         if #available(iOS 26.0, *) {
             NotificationCenter.default.addObserver(
                 self,
@@ -468,8 +469,6 @@ final class MiniBrowserWebView: WKWebView {
     @available(iOS 26.0, *)
     @objc private func keyboardWillChangeFrame(_ note: Notification) {
         guard !isRefreshingSuggestions else { return }
-        // Asked early: the system looks for keyboards from the first question on.
-        _ = Self.hasHardwareKeyboard
         let isOurs = scrollView.subviews.contains(where: \.isFirstResponder)
         keyboardFrame = isOurs ? note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect : nil
         updateKeyboardOverlap()
@@ -623,11 +622,10 @@ final class MiniBrowserWebView: WKWebView {
     }
 
     /// With a hardware keyboard, only the bar above the keyboard is left of it.
-    /// Not knowing (its frame is only followed from iOS 26 on) counts as yes.
     private var showsKeyboardOnScreen: Bool {
-        guard let keyboardFrame else { return true }
+        guard let screen = window?.screen else { return true }
         let bar = scrollView.subviews.first { $0.isFirstResponder }?.inputAccessoryView?.frame.height ?? 0
-        return keyboardFrame.height > bar + 120
+        return OnScreenKeyboard.shared.frame.intersection(screen.bounds).height > bar + 120
     }
 
     /// WKContentView (not WKWebView) owns the keyboard accessory. It is given
@@ -644,6 +642,26 @@ final class MiniBrowserWebView: WKWebView {
                 accessory: WebKeyboardAccessory(webView: self)
             )
         }
+    }
+}
+
+/// Where the keyboard is, whoever has it. A page cannot tell by itself: with a
+/// hardware keyboard, iOS reports the frame before the page's field has focus.
+@MainActor
+private final class OnScreenKeyboard {
+    static let shared = OnScreenKeyboard()
+    private(set) var frame = CGRect.zero
+
+    private init() {
+        // Asked early: the system looks for keyboards from the first question on.
+        DispatchQueue.main.async { _ = GCKeyboard.coalesced }
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(changed), name: UIResponder.keyboardWillChangeFrameNotification, object: nil
+        )
+    }
+
+    @objc private func changed(_ note: Notification) {
+        frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect ?? .zero
     }
 }
 
