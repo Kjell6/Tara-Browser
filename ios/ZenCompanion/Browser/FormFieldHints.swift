@@ -135,7 +135,7 @@ enum FormFieldHints {
         return field.type !== 'password' && KINDS.indexOf(kind) >= 0;
       }
 
-      var refreshed = null, over = 0;
+      var refreshed = null, over = 0, soon = 0;
       function finish() {
         clearTimeout(over);
         refreshed = null;
@@ -156,8 +156,10 @@ enum FormFieldHints {
         if (field.type === 'password' || last.type === 'password') return;
         if (!isContact(field) && !isContact(last)) return;
         finish();
-        // Once the keyboard has taken over the new field.
-        setTimeout(function () {
+        // Once the keyboard has taken over the new field, and only for the
+        // last of several quick moves.
+        clearTimeout(soon);
+        soon = setTimeout(function () {
           if (document.activeElement !== field) return;
           refreshed = field;
           over = setTimeout(finish, 500);
