@@ -37,6 +37,9 @@ These parts exist because GeckoView does something else than one would expect:
 - `TaraPageChild.offerForm`: the engine tells Android's autofill only about forms
   with a password, so the app names every other form itself, by the engine's own
   `GeckoViewAutoFill` actor. After an engine upgrade, check an address form.
+- `autofillForEveryTab`: the engine has one autofill session for all tabs, and the
+  last tab that named a form silences the others. After an engine upgrade, check a
+  sign-in with a second tab open, and in a split.
 - `MiniBrowserPageView.takes`: a page's start is reported before the app is asked
   about it; the protection against unwanted redirects must not count it as under way.
 - `Tara:Settled`: the engine's messages reach the app only on its main thread, which
