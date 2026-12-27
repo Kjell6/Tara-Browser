@@ -2645,9 +2645,8 @@ private fun OpenPageCard(
                 OpenPageShot(page = page, session = session, surface = surface,
                     contentScale = if (tab.group == null && flightPicture == Modifier) ContentScale.FillWidth else ContentScale.Crop)
             }
-            val ring = TabGroupHand.deckRing(0)
-            if (ring > 0) tab.group?.palette?.let {
-                Box(Modifier.fillMaxSize().border(ring.dp, it.ring(zen.isDark), shape))
+            tab.group?.palette?.let {
+                Box(Modifier.fillMaxSize().border(TabGroupHand.DeckRing.dp, it.ring(zen.isDark), shape))
             }
             // Cards the deck is not resting on sit a little in the dark, the
             // ones behind more than the one lying on top. On a dark background

@@ -128,7 +128,7 @@ internal object TabGroupHand {
     const val Shown = 3
     const val Depth = 0.5f
     const val GridRing = 3f
-    fun deckRing(behind: Int) = if (behind == 0) 0f else 4f
+    const val DeckRing = 3.5f
     fun angle(behind: Int) = -2.25f * behind
     private fun radians(behind: Int) = -angle(behind) * (Math.PI / 180).toFloat()
 
@@ -189,7 +189,7 @@ internal fun TabGroupFan(
     foot: () -> Float = { 1f },
     /** The front card's place in the deck, from its focus. Read in the draw phase, like the rest. */
     offset: () -> Float = { 0f },
-    ring: (Int) -> Float = TabGroupHand::deckRing,
+    ring: () -> Float = { TabGroupHand.DeckRing },
     contentScale: ContentScale = ContentScale.Crop,
 ) {
     val cards = tab.members.dropLast(1).takeLast(TabGroupHand.Shown - 1)
@@ -222,7 +222,7 @@ internal fun TabGroupFan(
                         drawContent()
                         tab.group?.palette?.let {
                             drawOutline(outline().createOutline(size, layoutDirection, this), it.ring(dark),
-                                style = Stroke(2 * ring(behind).dp.toPx()))
+                                style = Stroke(2 * ring().dp.toPx()))
                         }
                         drawRect(Color.Black, alpha = deckCardDim(offset() - behind * TabGroupHand.Depth, dark))
                         // A faint rim draws the card's edge: over the one below in the
@@ -401,8 +401,8 @@ internal fun TabGroupFlightCards(
                         }
                         .drawWithContent {
                             drawContent()
-                            val stroke = TabGroupHand.deckRing(behind).dp.toPx()
-                            if (color != null && stroke > 0) {
+                            val stroke = TabGroupHand.DeckRing.dp.toPx()
+                            if (color != null) {
                                 val inset = stroke / 2
                                 drawRoundRect(
                                     color, Offset(inset, inset), Size(size.width - stroke, size.height - stroke),

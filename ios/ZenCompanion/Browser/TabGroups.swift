@@ -107,9 +107,7 @@ struct TabGroupHand {
     /// Two layers of a hand are as far apart in the dark as this share of a
     /// step from one card of the deck to the next.
     static let depth: CGFloat = 0.5
-    /// The coloured ring in the deck: on the cards behind only, so the colour
-    /// frames the front page without a rim of its own.
-    static func deckRing(behind: Int) -> CGFloat { behind == 0 ? 0 : 4 }
+    static let deckRing: CGFloat = 3.5
     /// The ring on the grid's smaller cards, on all of them.
     static let gridRing: CGFloat = 3
 

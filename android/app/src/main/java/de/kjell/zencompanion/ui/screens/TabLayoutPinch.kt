@@ -322,6 +322,7 @@ internal fun MorphingPageCard(
                 val corner = deckCorner + (gridCorner - deckCorner) * progress()
                 return MorphOutline(r.height / scale, corner / scale)
             }
+            fun ringWidth() = TabGroupHand.DeckRing + (TabGroupHand.GridRing - TabGroupHand.DeckRing) * progress()
             if (tab.group != null) {
                 TabGroupFan(
                     tab = tab,
@@ -331,10 +332,7 @@ internal fun MorphingPageCard(
                     outline = ::outline,
                     foot = { outline().height / max(boxHeight, 1f) },
                     offset = { offset },
-                    ring = { behind ->
-                        val deck = TabGroupHand.deckRing(behind)
-                        deck + (TabGroupHand.GridRing - deck) * progress()
-                    },
+                    ring = ::ringWidth,
                 )
             }
             Box(
@@ -365,8 +363,7 @@ internal fun MorphingPageCard(
                             )
                         }
                         tab.group?.palette?.let {
-                            val width = TabGroupHand.GridRing.dp.toPx() * progress()
-                            if (width > 0f) rim(it.ring(zen.isDark), width)
+                            rim(it.ring(zen.isDark), ringWidth().dp.toPx())
                         }
 
                         if (zen.isDark) rim(Color.White.copy(alpha = 0.14f * deck), 0.75.dp.toPx())

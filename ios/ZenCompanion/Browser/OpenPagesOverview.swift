@@ -1964,7 +1964,7 @@ struct OpenPagesOverview: View {
                     isFrontCard: index == flight.inner.count - 1, reveal: 2 * groupProgress - 1,
                     pose: HandPose(
                         width: hand.width + (hand.size.width - hand.width) * groupProgress,
-                        color: color, ringWidth: TabGroupHand.deckRing(behind: behind), ring: 1 - Double(groupProgress)
+                        color: color, ring: 1 - Double(groupProgress)
                     )
                 )
                 .modifier(TabGroupFlightPlacement(
@@ -2329,7 +2329,6 @@ private struct CardMenuLayer: UIViewRepresentable {
 private struct HandPose {
     let width: CGFloat
     let color: TabGroupColor?
-    let ringWidth: CGFloat
     /// How much of the ring shows.
     let ring: Double
 }
@@ -2405,7 +2404,7 @@ private struct OpenPageCard: View {
             ))
             .animation(.easeOut(duration: 0.2), value: hidesPicture)
             .overlay {
-                TabGroupRing(color: pose?.color ?? tab.group?.color, width: pose?.ringWidth ?? TabGroupHand.deckRing(behind: 0), shape: shape)
+                TabGroupRing(color: pose?.color ?? tab.group?.color, width: TabGroupHand.deckRing, shape: shape)
                     .opacity(pose?.ring ?? 1 - Double(expansion))
             }
             .overlay {
@@ -2447,7 +2446,7 @@ private struct OpenPageCard: View {
                 if tab.group != nil {
                     TabGroupFan(
                         tab: tab, store: store, splitLayout: splitLayout, size: size,
-                        corner: PageDeckGeometry.cornerRadius, ring: TabGroupHand.deckRing(behind: 1), offset: offset
+                        corner: PageDeckGeometry.cornerRadius, ring: TabGroupHand.deckRing, offset: offset
                     )
                     // Under a card grown into its page nothing may stick out.
                     .opacity(1 - Double(expansion))

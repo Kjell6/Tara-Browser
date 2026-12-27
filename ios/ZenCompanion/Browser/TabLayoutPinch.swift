@@ -284,10 +284,7 @@ struct MorphingPageCard: View, Animatable {
         let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
         let deckShare = Double(min(1, max(0, 1 - t)))
         let gridShare = Double(min(1, max(0, t)))
-        func ring(behind: Int) -> CGFloat {
-            let inDeck = TabGroupHand.deckRing(behind: behind)
-            return max(0, inDeck + (TabGroupHand.gridRing - inDeck) * t)
-        }
+        let ring = TabGroupHand.deckRing + (TabGroupHand.gridRing - TabGroupHand.deckRing) * t
         let place = CGSize(width: max(1, rect.width), height: max(1, rect.height))
         let isPrivate = !face.isSplit && face.primary.model.isPrivate
         let width = tab.group == nil
@@ -296,7 +293,7 @@ struct MorphingPageCard: View, Animatable {
         .frame(width: isPrivate ? width : place.width, height: max(1, pictureHeight))
         .frame(height: place.height, alignment: .top)
         .frame(width: width, alignment: .leading)
-        .overlay { TabGroupRing(color: tab.group?.color, width: ring(behind: 0), shape: shape) }
+        .overlay { TabGroupRing(color: tab.group?.color, width: ring, shape: shape) }
         .overlay {
             Color.black
                 .modifier(DeckCardDim(offset: offset, isDark: scheme == .dark))
@@ -315,7 +312,7 @@ struct MorphingPageCard: View, Animatable {
         .background {
             if tab.group != nil {
                 TabGroupFan(
-                    tab: tab, store: store, splitLayout: splitLayout, size: place, corner: corner, ring: ring(behind: 1),
+                    tab: tab, store: store, splitLayout: splitLayout, size: place, corner: corner, ring: ring,
                     offset: offset * (1 - t)
                 )
             }
