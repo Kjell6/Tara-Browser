@@ -117,9 +117,6 @@ object Engine {
             .remoteDebuggingEnabled(BuildConfig.DEBUG)
             // The app's own dialogs and the system's password manager do this.
             .loginAutofillEnabled(false)
-            // Two fingers zoom every page, also one that forbids it in its viewport
-            // (`user-scalable=no`, `maximum-scale=1`), as in Safari.
-            .forceUserScalableEnabled(true)
             .allowInsecureConnections(insecureConnections(BrowserSettings.httpsOnly(context)))
             // What the reader adds runs in a process of its own, and the store's
             // own button adds it (see [Extensions]).
