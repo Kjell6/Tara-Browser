@@ -2404,10 +2404,6 @@ private struct OpenPageCard: View {
             ))
             .animation(.easeOut(duration: 0.2), value: hidesPicture)
             .overlay {
-                TabGroupRing(color: pose?.color ?? tab.group?.color, width: TabGroupHand.deckRing, shape: shape)
-                    .opacity(pose?.ring ?? 1 - Double(expansion))
-            }
-            .overlay {
                 Color.black
                     .modifier(DeckCardDim(offset: offset, isDark: scheme == .dark))
                     .clipShape(shape)
@@ -2418,6 +2414,10 @@ private struct OpenPageCard: View {
                 radius: PageDeckGeometry.cornerRadius, expansion: expansion, open: face.isSplit,
                 cutsSide: pose != nil || tab.group != nil
             ))
+            .overlay {
+                TabGroupRing(color: pose?.color ?? tab.group?.color, shape: shape)
+                    .opacity(pose?.ring ?? 1 - Double(expansion))
+            }
             // Dark: the shadow is lost on the background, so a faint light rim
             // draws each card's edge over the one below.
             .overlay {
@@ -2446,7 +2446,7 @@ private struct OpenPageCard: View {
                 if tab.group != nil {
                     TabGroupFan(
                         tab: tab, store: store, splitLayout: splitLayout, size: size,
-                        corner: PageDeckGeometry.cornerRadius, ring: TabGroupHand.deckRing, offset: offset
+                        corner: PageDeckGeometry.cornerRadius, offset: offset
                     )
                     // Under a card grown into its page nothing may stick out.
                     .opacity(1 - Double(expansion))

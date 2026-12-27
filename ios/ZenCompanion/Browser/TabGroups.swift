@@ -107,9 +107,6 @@ struct TabGroupHand {
     /// Two layers of a hand are as far apart in the dark as this share of a
     /// step from one card of the deck to the next.
     static let depth: CGFloat = 0.5
-    static let deckRing: CGFloat = 3.5
-    /// The ring on the grid's smaller cards, on all of them.
-    static let gridRing: CGFloat = 3
 
     /// Radians from one card to the next.
     private static let turn: CGFloat = 2.25 * .pi / 180
@@ -186,7 +183,6 @@ struct TabGroupFan: View {
     /// The tab's own place, which the whole hand fills.
     let size: CGSize
     let corner: CGFloat
-    let ring: CGFloat
     /// The front card's place in the deck, from its focus.
     var offset: CGFloat = 0
 
@@ -204,7 +200,7 @@ struct TabGroupFan: View {
                         isPrivate: !member.isSplit && member.primary.model.isPrivate, size: size, width: hand.width
                     ))
                     .clipShape(shape)
-                    .overlay { TabGroupRing(color: tab.group?.color, width: ring, shape: shape) }
+                    .overlay { TabGroupRing(color: tab.group?.color, shape: shape) }
                     .overlay {
                         Color.black
                             .modifier(DeckCardDim(
@@ -231,15 +227,15 @@ struct TabGroupFan: View {
 /// A coloured group's ring on one of its cards.
 struct TabGroupRing: View {
     let color: TabGroupColor?
-    let width: CGFloat
+    private let width: CGFloat = 3
     let shape: RoundedRectangle
 
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        if let color, width > 0 {
-            shape
-                .strokeBorder(color.ring(scheme), lineWidth: width)
+        if let color {
+            shape.inset(by: -width / 2)
+                .stroke(color.ring(scheme), lineWidth: width)
                 .allowsHitTesting(false)
         }
     }
@@ -267,14 +263,13 @@ struct GridGroupPicture: View {
                 ))
                 .animation(.easeOut(duration: 0.2), value: hidesFront)
                 .clipShape(shape)
-                .overlay { TabGroupRing(color: tab.group?.color, width: TabGroupHand.gridRing, shape: shape) }
+                .overlay { TabGroupRing(color: tab.group?.color, shape: shape) }
                 .overlay { shape.strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5) }
                 .opacity(hidesFront ? 0 : 1)
                 .frame(width: size.width, height: size.height, alignment: .trailing)
                 .background {
                     TabGroupFan(
-                        tab: tab, store: store, splitLayout: splitLayout, size: size, corner: corner,
-                        ring: TabGroupHand.gridRing
+                        tab: tab, store: store, splitLayout: splitLayout, size: size, corner: corner
                     )
                 }
         }

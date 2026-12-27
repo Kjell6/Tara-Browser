@@ -284,7 +284,6 @@ struct MorphingPageCard: View, Animatable {
         let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
         let deckShare = Double(min(1, max(0, 1 - t)))
         let gridShare = Double(min(1, max(0, t)))
-        let ring = TabGroupHand.deckRing + (TabGroupHand.gridRing - TabGroupHand.deckRing) * t
         let place = CGSize(width: max(1, rect.width), height: max(1, rect.height))
         let isPrivate = !face.isSplit && face.primary.model.isPrivate
         let width = tab.group == nil
@@ -293,13 +292,13 @@ struct MorphingPageCard: View, Animatable {
         .frame(width: isPrivate ? width : place.width, height: max(1, pictureHeight))
         .frame(height: place.height, alignment: .top)
         .frame(width: width, alignment: .leading)
-        .overlay { TabGroupRing(color: tab.group?.color, width: ring, shape: shape) }
         .overlay {
             Color.black
                 .modifier(DeckCardDim(offset: offset, isDark: scheme == .dark))
                 .opacity(deckShare)
         }
         .clipShape(shape)
+        .overlay { TabGroupRing(color: tab.group?.color, shape: shape) }
         .overlay {
             if scheme == .dark {
                 shape.strokeBorder(Color.white.opacity(0.14 * deckShare), lineWidth: 0.75)
@@ -312,7 +311,7 @@ struct MorphingPageCard: View, Animatable {
         .background {
             if tab.group != nil {
                 TabGroupFan(
-                    tab: tab, store: store, splitLayout: splitLayout, size: place, corner: corner, ring: ring,
+                    tab: tab, store: store, splitLayout: splitLayout, size: place, corner: corner,
                     offset: offset * (1 - t)
                 )
             }

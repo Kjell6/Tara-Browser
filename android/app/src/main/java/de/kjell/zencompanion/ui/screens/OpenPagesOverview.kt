@@ -2272,7 +2272,6 @@ private fun GridPageCard(
                         corner = corner.value,
                         outline = { shape },
                         contentScale = ContentScale.Crop,
-                        ring = { TabGroupHand.GridRing },
                     )
                 }
             }
@@ -2290,6 +2289,7 @@ private fun GridPageCard(
                     }
                     // The page itself stands in for the picture on its way.
                     .graphicsLayer { if (hidesPicture) this.alpha = 0f }
+                    .groupRing(tab.group?.palette?.ring(zen.isDark), { shape })
                     .clip(shape)
                     .background(surface)
                     .combinedClickable(onClick = onOpen, onLongClick = onMenuOpen)
@@ -2307,9 +2307,6 @@ private fun GridPageCard(
                     },
             ) {
                 GridCardPicture(face, pages, splitLayout)
-                tab.group?.palette?.let {
-                    Box(Modifier.fillMaxSize().border(TabGroupHand.GridRing.dp, it.ring(zen.isDark), shape))
-                }
                 if (isCurrent) {
                     Box(Modifier.fillMaxSize().border(2.dp, zen.ink.copy(alpha = 0.7f), shape))
                 }
@@ -2585,6 +2582,9 @@ private fun OpenPageCard(
                 .then(flightPicture)
                 .handWidth(tab, cornerPx / density.density)
                 .graphicsLayer { alpha = if (hidesPicture) 0f else 1f }
+                .groupRing(tab.group?.palette?.ring(zen.isDark), { shape }) {
+                    if (isExpanding) 1f - expansion() else 1f
+                }
                 .shadow(
                     elevation = if (isExpanding) 0.dp else 7.dp,
                     shape = shape,
@@ -2644,9 +2644,6 @@ private fun OpenPageCard(
             } else {
                 OpenPageShot(page = page, session = session, surface = surface,
                     contentScale = if (tab.group == null && flightPicture == Modifier) ContentScale.FillWidth else ContentScale.Crop)
-            }
-            tab.group?.palette?.let {
-                Box(Modifier.fillMaxSize().border(TabGroupHand.DeckRing.dp, it.ring(zen.isDark), shape))
             }
             // Cards the deck is not resting on sit a little in the dark, the
             // ones behind more than the one lying on top. On a dark background

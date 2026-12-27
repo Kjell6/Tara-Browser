@@ -61,6 +61,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -127,8 +128,6 @@ internal val OpenTabGroup.palette: GroupColor?
 internal object TabGroupHand {
     const val Shown = 3
     const val Depth = 0.5f
-    const val GridRing = 3f
-    const val DeckRing = 3.5f
     fun angle(behind: Int) = -2.25f * behind
     private fun radians(behind: Int) = -angle(behind) * (Math.PI / 180).toFloat()
 
@@ -176,6 +175,27 @@ internal fun Modifier.handWidth(tab: OpenTab, corner: Float, foot: () -> Float =
         layout(w, h) { card.place(w - width, 0) }
     }
 
+/** Draw outside the clipped preview. The pinch outline can be shorter than its box. */
+internal fun Modifier.groupRing(
+    color: Color?,
+    outline: () -> Shape,
+    opacity: () -> Float = { 1f },
+): Modifier = if (color == null) this else drawWithContent {
+    drawContent()
+    val edge = outline().createOutline(size, layoutDirection, this) as? Outline.Rounded ?: return@drawWithContent
+    val rect = edge.roundRect
+    val width = 3.dp.toPx()
+    val half = width / 2
+    drawRoundRect(
+        color = color,
+        topLeft = Offset(rect.left - half, rect.top - half),
+        size = Size(rect.width + width, rect.height + width),
+        cornerRadius = CornerRadius(rect.topLeftCornerRadius.x + half),
+        alpha = opacity().coerceIn(0f, 1f),
+        style = Stroke(width),
+    )
+}
+
 /** The cards behind a group's front one. A group of one tab has none. */
 @Composable
 internal fun TabGroupFan(
@@ -189,7 +209,6 @@ internal fun TabGroupFan(
     foot: () -> Float = { 1f },
     /** The front card's place in the deck, from its focus. Read in the draw phase, like the rest. */
     offset: () -> Float = { 0f },
-    ring: () -> Float = { TabGroupHand.DeckRing },
     contentScale: ContentScale = ContentScale.Crop,
 ) {
     val cards = tab.members.dropLast(1).takeLast(TabGroupHand.Shown - 1)
@@ -212,18 +231,16 @@ internal fun TabGroupFan(
                         translationX = TabGroupHand.shift(behind, size.width, size.height * foot(), radius, scale)
                         translationY = -scale * TabGroupHand.lift(behind, size.width, radius)
                         shape = outline()
-                        clip = true
+                        clip = false
                         shadowElevation = 7.dp.toPx()
                         ambientShadowColor = Color.Black.copy(alpha = 0.3f)
                         spotShadowColor = Color.Black.copy(alpha = 0.3f)
                     }
+                    .groupRing(tab.group?.palette?.ring(dark), outline)
+                    .graphicsLayer { shape = outline(); clip = true }
                     .background(surface)
                     .drawWithContent {
                         drawContent()
-                        tab.group?.palette?.let {
-                            drawOutline(outline().createOutline(size, layoutDirection, this), it.ring(dark),
-                                style = Stroke(2 * ring().dp.toPx()))
-                        }
                         drawRect(Color.Black, alpha = deckCardDim(offset() - behind * TabGroupHand.Depth, dark))
                         // A faint rim draws the card's edge: over the one below in the
                         // dark, and a white page's on the pale fog.
@@ -399,18 +416,7 @@ internal fun TabGroupFlightCards(
                             translationX = TabGroupHand.shift(behind, handWidth, size.height, corner, scale) * (1f - progress())
                             translationY = -scale * TabGroupHand.lift(behind, handWidth, corner) * (1f - progress())
                         }
-                        .drawWithContent {
-                            drawContent()
-                            val stroke = TabGroupHand.DeckRing.dp.toPx()
-                            if (color != null) {
-                                val inset = stroke / 2
-                                drawRoundRect(
-                                    color, Offset(inset, inset), Size(size.width - stroke, size.height - stroke),
-                                    CornerRadius(max(0f, corner - inset)), alpha = (1f - progress()).coerceIn(0f, 1f),
-                                    style = Stroke(stroke),
-                                )
-                            }
-                        },
+                        .groupRing(color, { RoundedCornerShape(corner) }) { 1f - progress() },
                 )
             }
         }
