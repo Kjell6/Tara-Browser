@@ -220,6 +220,13 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
             name: BrowserPageShow.handlerName
         )
         BrowserPageShow.addScript(to: configuration.userContentController)
+        let formFields = FormFieldHints.Handler()
+        configuration.userContentController.addScriptMessageHandler(
+            formFields,
+            contentWorld: FormFieldHints.world,
+            name: FormFieldHints.handlerName
+        )
+        FormFieldHints.addScript(to: configuration.userContentController)
         // A trusted link click in the main page, with no touch needed so the
         // keyboard and VoiceOver can activate mailto:, tel: and app links.
         configuration.userContentController.add(
@@ -230,6 +237,7 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
         BrowserLinkClicks.addScript(to: configuration.userContentController)
 
         let webView = MiniBrowserWebView(frame: .zero, configuration: configuration)
+        formFields.webView = webView
         webView.navigationDelegate = driver
         webView.uiDelegate = driver
         webView.allowsBackForwardNavigationGestures = true

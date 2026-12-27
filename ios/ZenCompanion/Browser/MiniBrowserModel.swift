@@ -2728,6 +2728,8 @@ final class MiniBrowserModel {
         // `apply` clears every user script, these included.
         BrowserGeolocation.addScript(to: controller)
         BrowserPageShow.addScript(to: controller)
+        FormFieldHints.addScript(to: controller)
+        BrowserLinkClicks.addScript(to: controller)
         BackgroundPlayback.addScript(to: controller)
         UserScriptStore.shared.apply(to: controller, for: self)
         controller.addUserScript(WKUserScript(
