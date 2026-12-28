@@ -173,8 +173,8 @@
     <string name="settings_page_zoom_value">%1$d%%</string>
     <string name="settings_request_desktop_site">Request desktop site</string>
     <string name="settings_request_desktop_site_subtitle">Loads the desktop version of a site when it has one.</string>
-    <string name="settings_link_sheet">Placeholder</string>
-    <string name="settings_link_sheet_subtitle">Links from other apps open in a sheet. Keep the ones you need as a tab.</string>
+    <string name="settings_link_sheet">Little Tara</string>
+    <string name="settings_link_sheet_subtitle">Links from other apps open in a sheet. Keep the ones you need as a real tab.</string>
     <string name="settings_link_previews">Link previews</string>
     <string name="settings_link_previews_subtitle">Long-press a link to preview the page.</string>
     <string name="settings_archive_inactive">Archive inactive tabs</string>
