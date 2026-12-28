@@ -42,6 +42,7 @@ import org.mozilla.geckoview.pageDispatcher
 import org.mozilla.geckoview.showFocusedField
 import org.mozilla.geckoview.setRunning
 import org.mozilla.geckoview.startWithCapital
+import kotlin.math.abs
 
 /**
  * One web page: a view with an engine session of its own.
@@ -141,7 +142,7 @@ open class PageView(
     /** The tallest this view was at its width: where it goes back to as the keyboard closes. */
     private var fullHeight = 0
     private val settle = Runnable {
-        pageHeight = height
+        pageHeight = height + (barRoom?.hidden ?: 0)
         requestLayout()
     }
 
@@ -865,7 +866,7 @@ open class PageView(
         getLocationInWindow(place)
         return coveredByKeyboard(
             top = place[1],
-            height = height,
+            height = height + (barRoom?.hidden ?: 0),
             window = root.height,
             keyboard = keyboard,
             least = (LEAST_PAGE_DP * resources.displayMetrics.density).toInt(),
@@ -881,6 +882,7 @@ open class PageView(
         if (height == covered) return
         val more = height > covered
         covered = height
+        tellBarRoom()
         if (page.isOpen) {
             page.keyboardCovers(height)
             // Its own look for the field ends before slow keys have come up.
@@ -918,7 +920,10 @@ open class PageView(
      */
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         val width = right - left
-        val height = bottom - top
+        // What the page is laid out for: the view and what the bar hides of it.
+        // Dp round differently on the way here, so a pixel or two is no change.
+        val tall = bottom - top + (barRoom?.hidden ?: 0)
+        val height = if (barRoom != null && abs(tall - pageHeight) <= 2) pageHeight else tall
         if (width != pageWidth || pageHeight == 0) {
             pageWidth = width
             pageHeight = height
@@ -937,6 +942,48 @@ open class PageView(
                 MeasureSpec.makeMeasureSpec(shown, MeasureSpec.EXACTLY),
             )
             child.layout(0, 0, width, shown)
+        }
+    }
+
+    /**
+     * How much of the page the bar hides at its foot right now, in pixels, and
+     * how much it can. Null: the page ends where the view does.
+     *
+     * The page is as tall as with the bar folded all along, and its foot lies
+     * behind an open bar. A page that changed its height with the bar would be
+     * laid out anew each time: its last picture stretched to the new size until
+     * the next one, and what stands in the middle of the screen moved, and the
+     * page with it. The engine knows bars like this one and keeps what a site
+     * pins to the bottom above it.
+     */
+    data class BarRoom(val hidden: Int, val travel: Int) {
+        /** The engine's own measure: 0 with the bar open, minus its travel once it is folded. */
+        val clipping: Int get() = hidden.coerceIn(0, travel) - travel
+    }
+
+    var barRoom: BarRoom? = null
+        set(value) {
+            if (field == value) return
+            field = value
+            tellBarRoom()
+            requestLayout()
+        }
+
+    private var toldTravel = 0
+    private var toldClipping = 0
+
+    private fun tellBarRoom() {
+        // The keyboard stands over the bar: nothing of the page is behind it then.
+        val room = barRoom?.takeIf { covered == 0 }
+        val travel = room?.travel ?: 0
+        if (travel != toldTravel) {
+            toldTravel = travel
+            setDynamicToolbarMaxHeight(travel)
+        }
+        val clipping = room?.clipping ?: 0
+        if (clipping != toldClipping) {
+            toldClipping = clipping
+            setVerticalClipping(clipping)
         }
     }
 

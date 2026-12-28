@@ -22,6 +22,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import de.kjell.zencompanion.StoreScreenshots
@@ -199,6 +202,12 @@ internal fun MiniBrowserPageView(
     desktopSite: Boolean,
     /** 1.0 = 100%. Page zoom for the page's document. */
     pageZoom: Float,
+    /**
+     * How much further down the page goes behind the open bar right now, and
+     * how much at most. Null in a split, whose panes end above their bars.
+     */
+    barHidden: Dp? = null,
+    barTravel: Dp = 0.dp,
     /** The page's own colour: the pull indicator has to sit on it and contrast. */
     pageThemeColor: Color?,
     /** The back and forward list to come back to, if the page has one. */
@@ -407,6 +416,9 @@ internal fun MiniBrowserPageView(
     val zen = LocalZenColors.current
 
     // The page itself, inside the platform's pull-to-refresh indicator.
+    val barRoom = with(LocalDensity.current) {
+        barHidden?.let { PageView.BarRoom(hidden = it.roundToPx(), travel = barTravel.roundToPx()) }
+    }
     AndroidView(
         factory = { ctx ->
             holder.moveTo(place)?.let { moved ->
@@ -1063,6 +1075,7 @@ internal fun MiniBrowserPageView(
                 consent.sync(this, blocker, consentBundle)
                 forceDarkSlot.sync(this, forceDark, forceDarkActive)
                 setPageZoom(pageZoom)
+                this.barRoom = barRoom
                 setDark(wantsDarkPages)
                 setGround(ground)
                 setDesktopSite(desktopSite)
@@ -1093,6 +1106,7 @@ internal fun MiniBrowserPageView(
         },
         update = { page ->
             val view = page.pageView
+            view.barRoom = barRoom
             // With a sheet or a panel over the page, a pull belongs to that.
             page.isEnabled = pullToRefreshEnabled
             // The indicator sits on the page: its tint follows the page's own
