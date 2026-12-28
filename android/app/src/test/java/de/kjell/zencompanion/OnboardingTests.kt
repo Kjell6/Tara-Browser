@@ -60,9 +60,36 @@ class OnboardingTests {
             onboardingPath(isConnected = false, offersDefaultBrowser = true).takeLast(4),
         )
         assertEquals(
-            listOf(OnboardingStep.FORK, OnboardingStep.SPACES) + late,
-            onboardingPath(isConnected = true, offersDefaultBrowser = true).takeLast(5),
+            listOf(OnboardingStep.SPACES) + late,
+            onboardingPath(isConnected = true, offersDefaultBrowser = true).takeLast(4),
         )
+    }
+
+    @Test
+    fun skipAndBackUseOneDesktopStep() {
+        for (connected in listOf(false, true)) {
+            val path = onboardingPath(connected, offersDefaultBrowser = true)
+            val desktop = if (connected) OnboardingStep.SPACES else OnboardingStep.FORK
+            for (step in listOf(OnboardingStep.SEARCH, OnboardingStep.PRIVACY, OnboardingStep.ARCHIVE)) {
+                assertEquals(desktop, step.skipTarget(path))
+            }
+            assertEquals(8, path.size)
+            assertEquals(4, path.indexOf(desktop))
+            assertEquals(OnboardingStep.ARCHIVE, path[3])
+            assertEquals(OnboardingStep.MORE, OnboardingStep.START.skipTarget(path))
+        }
+    }
+
+    @Test
+    fun signInReplacesTheQuestionAndExpiryKeepsContinueWorking() {
+        val step = OnboardingStep.FORK.resolved(isConnected = true)
+        assertEquals(OnboardingStep.SPACES, step)
+        assertEquals(OnboardingStep.SPACES, step.resolved(isConnected = false))
+        val expired = onboardingPath(false, false, current = step)
+        assertEquals(OnboardingStep.ARCHIVE, expired[expired.indexOf(step) - 1])
+        assertEquals(OnboardingStep.START, expired[expired.indexOf(step) + 1])
+        val after = onboardingPath(false, false, current = OnboardingStep.START)
+        assertEquals(OnboardingStep.FORK, after[after.indexOf(OnboardingStep.START) - 1])
     }
 
     @Test

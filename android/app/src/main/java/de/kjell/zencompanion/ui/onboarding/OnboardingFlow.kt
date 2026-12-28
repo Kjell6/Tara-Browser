@@ -3,6 +3,8 @@ package de.kjell.zencompanion.ui.onboarding
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -75,15 +77,27 @@ import de.kjell.zencompanion.ui.desktopsync.ConnectBrowserButton
 import de.kjell.zencompanion.ui.theme.LocalZenColors
 import de.kjell.zencompanion.ui.theme.ZenLayout
 
-internal enum class OnboardingStep { WELCOME, SEARCH, PRIVACY, ARCHIVE, FORK, SPACES, DEFAULT_BROWSER, START, MORE }
+internal enum class OnboardingStep {
+    WELCOME, SEARCH, PRIVACY, ARCHIVE, FORK, SPACES, DEFAULT_BROWSER, START, MORE;
+
+    fun skipTarget(path: List<OnboardingStep>): OnboardingStep =
+        path.drop(path.indexOf(this) + 1).firstOrNull { it == FORK || it == SPACES } ?: MORE
+
+    fun resolved(isConnected: Boolean): OnboardingStep =
+        if (this == FORK && isConnected) SPACES else this
+}
 
 /**
  * The pages in order. What the sync brings is shown once it is connected. The default browser comes late: its button can leave
  * the app, and by then the rest is chosen.
  */
-internal fun onboardingPath(isConnected: Boolean, offersDefaultBrowser: Boolean): List<OnboardingStep> = buildList {
-    addAll(listOf(OnboardingStep.WELCOME, OnboardingStep.SEARCH, OnboardingStep.PRIVACY, OnboardingStep.ARCHIVE, OnboardingStep.FORK))
-    if (isConnected) add(OnboardingStep.SPACES)
+internal fun onboardingPath(
+    isConnected: Boolean,
+    offersDefaultBrowser: Boolean,
+    current: OnboardingStep? = null,
+): List<OnboardingStep> = buildList {
+    addAll(listOf(OnboardingStep.WELCOME, OnboardingStep.SEARCH, OnboardingStep.PRIVACY, OnboardingStep.ARCHIVE))
+    add(if (isConnected || current == OnboardingStep.SPACES) OnboardingStep.SPACES else OnboardingStep.FORK)
     if (offersDefaultBrowser) add(OnboardingStep.DEFAULT_BROWSER)
     add(OnboardingStep.START)
     add(OnboardingStep.MORE)
@@ -117,7 +131,9 @@ fun OnboardingFlow(
     // Survives the system ending the app while the reader is away, like `step`.
     var choices by rememberSaveable(stateSaver = OnboardingChoicesSaver) { mutableStateOf(initial) }
     val ownEngine = customEngines.firstOrNull { it.id == initial.searchEngineId }
-    var step by rememberSaveable { mutableStateOf(OnboardingStep.WELCOME) }
+    var selection by rememberSaveable { mutableStateOf(OnboardingStep.WELCOME) }
+    // Sign-in replaces the question in place, keeping the same progress dot.
+    val step = selection.resolved(isSignedIn)
     var forward by remember { mutableStateOf(true) }
     var welcomeReady by rememberSaveable { mutableStateOf(false) }
     var connectingBrowser by rememberSaveable { mutableStateOf<DesktopBrowser?>(null) }
@@ -134,7 +150,8 @@ fun OnboardingFlow(
 
     val path = onboardingPath(
         // The spaces page stays until it is left, also when the session ends on it.
-        isConnected = isSignedIn || step == OnboardingStep.SPACES,
+        isConnected = isSignedIn,
+        current = step,
         offersDefaultBrowser = !isDefaultBrowser || step == OnboardingStep.DEFAULT_BROWSER,
     )
     val index = path.indexOf(step).coerceAtLeast(0)
@@ -142,19 +159,13 @@ fun OnboardingFlow(
     fun go(target: OnboardingStep) {
         forward = path.indexOf(target) >= index
         haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-        step = target
+        selection = target
     }
     fun next() {
         if (index + 1 < path.size) go(path[index + 1]) else onFinish(choices)
     }
     fun back() { if (index > 0) go(path[index - 1]) }
-    fun skip() {
-        val fork = path.indexOf(OnboardingStep.FORK)
-        when {
-            index < fork -> go(OnboardingStep.FORK)
-            else -> go(OnboardingStep.MORE)
-        }
-    }
+    fun skip() = go(step.skipTarget(path))
 
     connectingBrowser?.let { browser ->
         signInSheet(browser, { connectingBrowser = null }) {
@@ -163,12 +174,12 @@ fun OnboardingFlow(
         }
     }
 
-    // The sign-in went through: on to what the sync brings. Being
-    // signed in already moves nothing.
-    var wasSignedIn by rememberSaveable { mutableStateOf(isSignedIn) }
-    LaunchedEffect(isSignedIn) {
-        if (isSignedIn && !wasSignedIn && step == OnboardingStep.FORK) next()
-        wasSignedIn = isSignedIn
+    // Keep Spaces visible if the session expires before the reader moves on.
+    LaunchedEffect(step) {
+        if (step == OnboardingStep.SPACES) {
+            selection = step
+            connectingBrowser = null
+        }
     }
 
     // The choice was made, in the prompt or in the Settings app: on to the
@@ -255,10 +266,15 @@ fun OnboardingFlow(
                 AnimatedContent(
                     targetState = step,
                     transitionSpec = {
-                        // Material's shared X axis: a short slide with a crossfade.
-                        val dir = if (forward) 1 else -1
-                        (slideInHorizontally(tween(420, delayMillis = 60)) { it / 6 * dir } + fadeIn(tween(260, delayMillis = 110)))
-                            .togetherWith(slideOutHorizontally(tween(420)) { -it / 6 * dir } + fadeOut(tween(110)))
+                        // Sign-in replaces the current step behind the sheet, even after Back.
+                        if (initialState == OnboardingStep.FORK && targetState == OnboardingStep.SPACES) {
+                            EnterTransition.None togetherWith ExitTransition.None
+                        } else {
+                            // Material's shared X axis: a short slide with a crossfade.
+                            val dir = if (forward) 1 else -1
+                            (slideInHorizontally(tween(420, delayMillis = 60)) { it / 6 * dir } + fadeIn(tween(260, delayMillis = 110)))
+                                .togetherWith(slideOutHorizontally(tween(420)) { -it / 6 * dir } + fadeOut(tween(110)))
+                        }
                     },
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     label = "step",
@@ -293,7 +309,7 @@ fun OnboardingFlow(
                     else -> R.string.onboarding_continue
                 }
                 val secondary = when (step) {
-                    OnboardingStep.FORK -> if (isSignedIn) null else R.string.onboarding_skip
+                    OnboardingStep.FORK -> R.string.onboarding_skip
                     OnboardingStep.DEFAULT_BROWSER -> R.string.onboarding_default_not_now
                     else -> null
                 }
@@ -308,7 +324,7 @@ fun OnboardingFlow(
                 ) {
                     val container by animateColorAsState(if (onWelcome) WelcomeInk else zen.accent, tween(800), label = "button")
                     val content by animateColorAsState(if (onWelcome) WelcomeButtonInk else zen.paper, tween(800), label = "buttonInk")
-                    if (step == OnboardingStep.FORK && !isSignedIn) {
+                    if (step == OnboardingStep.FORK) {
                         ConnectBrowserButton(
                             onConnect = { signInTried = true; connectingBrowser = it },
                             full = true,
@@ -333,7 +349,7 @@ fun OnboardingFlow(
                             onClick = ::next,
                         )
                     }
-                    AnimatedVisibility(step == OnboardingStep.FORK && signInTried && !isSignedIn) {
+                    AnimatedVisibility(step == OnboardingStep.FORK && signInTried) {
                         TextButton(onClick = onSignInHelp) {
                             Text(stringResource(R.string.onboarding_zen_sign_in_help), color = zen.ink.copy(alpha = 0.55f), fontSize = 15.sp)
                         }
