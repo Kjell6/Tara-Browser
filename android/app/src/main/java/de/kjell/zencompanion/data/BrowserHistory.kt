@@ -141,7 +141,8 @@ internal fun firstVisits(visits: List<BrowserVisit>): Map<String, Long> =
 
 private val PORT = Regex(":\\d+$")
 
-private fun words(text: String) = text.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+/** What is searched for, by the history and the archive alike. */
+internal fun searchWords(text: String) = text.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
 
 private fun BrowserVisit.matches(words: List<String>): Boolean {
     val title = title.lowercase()
@@ -151,7 +152,7 @@ private fun BrowserVisit.matches(words: List<String>): Boolean {
 
 /** Every word must appear in the title or the address. */
 internal fun searchVisits(visits: List<BrowserVisit>, query: String): List<BrowserVisit> {
-    val words = words(query)
+    val words = searchWords(query)
     return if (words.isEmpty()) visits else visits.filter { it.matches(words) }
 }
 

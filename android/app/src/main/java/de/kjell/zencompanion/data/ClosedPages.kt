@@ -75,6 +75,21 @@ data class ClosedPage(
 /** One row of the archive: a page, or a group's pages together, newest first. */
 data class ClosedEntry(val group: ClosedTabGroup?, val pages: List<ClosedPage>) {
     val id: String get() = group?.id ?: pages[0].id
+
+    /**
+     * The tabs that match when every one of [words] is in a tab's title, its
+     * address or its group's name. Empty when the group's name alone matches:
+     * that finds the group, not one of its tabs. Null when nothing matches.
+     */
+    fun matches(words: List<String>): List<ClosedPage>? {
+        val name = group?.name.orEmpty().lowercase()
+        val rest = words.filter { it !in name }
+        if (rest.isEmpty()) return emptyList()
+        return pages.filter { page ->
+            val texts = listOfNotNull(page.title, page.url, page.secondTitle, page.secondUrl).map { it.lowercase() }
+            rest.all { word -> texts.any { word in it } }
+        }.ifEmpty { null }
+    }
 }
 
 /** [pages] as rows, in their order: a group stands where its first page does. */

@@ -1,11 +1,16 @@
 package de.kjell.zencompanion
 
+import de.kjell.zencompanion.data.ClosedEntry
+import de.kjell.zencompanion.data.ClosedPage
 import de.kjell.zencompanion.data.ClosedPageReason
 import de.kjell.zencompanion.data.ClosedPages
+import de.kjell.zencompanion.data.ClosedTabGroup
 import de.kjell.zencompanion.data.KeptPageLifetime
 import de.kjell.zencompanion.data.OpenPagesStore
+import de.kjell.zencompanion.data.searchWords
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -39,6 +44,38 @@ class ClosedPagesRecordingTests {
             now = { clock },
             recordClosedPage = ClosedPages::record,
         )
+    }
+
+    // MARK: - Search
+
+    private fun closed(url: String, title: String) = ClosedPage(url, url, title, clock, ClosedPageReason.MANUAL)
+
+    @Test
+    fun searchFindsTabsByTitleAddressAndSplitHalf() {
+        val rows = listOf(
+            closed(a, "Left").copy(secondUrl = b, secondTitle = "Right"),
+            closed("https://www.vedur.is/en", "Weather in Iceland"),
+        ).map { ClosedEntry(null, listOf(it)) }
+        fun found(query: String) = rows.filter { it.matches(searchWords(query)) != null }.map { it.pages[0].title }
+
+        assertEquals(listOf("Left", "Weather in Iceland"), found("  "))
+        assertEquals(listOf("Weather in Iceland"), found("ICELAND vedur"))
+        assertEquals(listOf("Left"), found("right"))
+        assertEquals(listOf("Left"), found("b.example"))
+        assertEquals(emptyList<String>(), found("iceland left"))
+    }
+
+    @Test
+    fun searchFindsAGroupByItsNameOrTheTabsInIt() {
+        val entry = ClosedEntry(
+            ClosedTabGroup("g", "Summer trip"),
+            listOf(closed(a, "Flights"), closed(b, "Campsites")),
+        )
+
+        assertEquals(emptyList<ClosedPage>(), entry.matches(listOf("summer")))
+        assertEquals(listOf("Flights"), entry.matches(listOf("flights"))?.map { it.title })
+        assertEquals(listOf("Campsites"), entry.matches(listOf("trip", "camp"))?.map { it.title })
+        assertNull(entry.matches(listOf("trip", "hotel")))
     }
 
     // MARK: - What the reader closed

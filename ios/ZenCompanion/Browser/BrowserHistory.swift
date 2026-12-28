@@ -433,7 +433,8 @@ final class BrowserHistoryStore {
         text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
     }
 
-    private nonisolated static func words(in text: String) -> [String] {
+    /// What is searched for, by the history and the archive alike.
+    nonisolated static func words(in text: String) -> [String] {
         text.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
     }
 
