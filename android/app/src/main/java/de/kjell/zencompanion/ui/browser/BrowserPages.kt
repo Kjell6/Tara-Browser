@@ -505,12 +505,7 @@ class BrowserPages(
         // The desktop choice stays with the page the same way.
         viewModel.onPageDesktopChange = { next -> store.updateDesktop(id, next) }
         if (page.desktop == null) store.updateDesktop(id, viewModel.state.value.requestsDesktopSite)
-        viewModel.onPinStarted = { url -> store.markPinned(id, url) }
-        viewModel.onPinFailed = { store.unmarkPinned(id) }
-        viewModel.onPinned = { url ->
-            store.pinned(id, url, PageTitle::sameDocument)
-            sessions[id]?.let(::holdReleasedShot)
-        }
+        viewModel.onPinStarted = { store.pinStarted(id) }
     }
 
     /** Opens a page and puts it on screen. */
@@ -1413,7 +1408,6 @@ class BrowserPages(
         val state = session?.viewModel?.state?.value
         return OpenPagesStore.PageExit(
             failed = state?.pageError != null,
-            pinnedHere = PageTitle.sameDocument(page.pinnedUrl.orEmpty(), page.url),
             browsedAway = session?.pageView?.canGoBack() ?: (state?.canGoBack == true),
         )
     }
@@ -1567,15 +1561,6 @@ class BrowserPages(
         shotBitmaps.filterKeys { it in kept }.forEach { (id, bitmap) -> writeShot(id, bitmap) }
         shotBitmaps.keys.removeAll(kept)
         shotBitmaps.keys.retainAll(sessions.keys)
-    }
-
-    /** A page pinned into a space has lost its file: its picture waits here in case it stays again. */
-    private fun holdReleasedShot(session: PageSession) {
-        if (store.page(session.id)?.isKept == true || session.id in shotBitmaps) return
-        val shot = session.shot ?: return
-        shotBitmaps[session.id] = shot.asAndroidBitmap()
-        // The file goes with the release, so the picture in memory is no disk copy.
-        session.shotStored = false
     }
 
     private fun writeShot(id: String, bitmap: Bitmap) {

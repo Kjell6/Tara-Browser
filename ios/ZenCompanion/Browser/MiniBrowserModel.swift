@@ -782,8 +782,6 @@ final class MiniBrowserModel {
     /// The page the user pinned, captured when the banner opened, so a later
     /// navigation can't swap in another page before the save commits.
     private var pendingPin: (url: URL, title: String)?
-    /// The address saved from this page, which does not stay as an open page too.
-    private(set) var pinnedURL: URL?
     /// `canGoBack` starts over with the next web view; a sleeping page still
     /// remembers having been browsed.
     private(set) var sleptWithBackHistory = false
@@ -3068,7 +3066,7 @@ final class MiniBrowserModel {
         let fallbackTitle = stillOnPage && !pageTitle.isEmpty ? pageTitle : pin.title
         let target = pinnedDestination
         let kind = pinSaveKind
-        pinnedURL = pin.url
+        host?.pageWillBePinned(self)
 
         pinSaveTask = Task(priority: .userInitiated) {
             // document.title is the browser tab name. WebKit's `title` is often
@@ -3087,11 +3085,7 @@ final class MiniBrowserModel {
                 if outcome.fellBackToPinned {
                     showPinNotice(DesktopSyncText.savedPinnedInstead, duration: 6.0)
                 }
-                // Pinned, the page belongs to the space.
-                host?.pageWasPinned(self, url: pin.url)
             } catch {
-                // It never reached the space, so the page is not its to give up.
-                pinnedURL = nil
                 showPinNotice("\(String(localized: "browser.pin_failed")) \(error.zenUserMessage)", duration: 6.0)
             }
         }

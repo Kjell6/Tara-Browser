@@ -1737,7 +1737,7 @@ struct OpenPagesOverview: View {
         // These act on one page, and a split is two: its menu goes without them.
         if !tab.isSplit, let url = page.url {
             if !spaces.isEmpty {
-                top.append(pinMenu(for: tab, page: page, url: url))
+                top.append(pinMenu(for: page, url: url))
             }
             if page.model.canBookmarkPage, !BookmarksSaving.effectiveSources().isEmpty, !isLocked {
                 top.append(UIAction(
@@ -1785,9 +1785,9 @@ struct OpenPagesOverview: View {
         return UIMenu(children: ([topRow] + list).filter { !$0.children.isEmpty })
     }
 
-    private func pinMenu(for tab: OpenTab, page: OpenPage, url: URL) -> UIMenu {
+    private func pinMenu(for page: OpenPage, url: URL) -> UIMenu {
         func row(_ title: String, _ destination: PinDestination) -> UIAction {
-            UIAction(title: title) { _ in pin(tab, page: page, url: url, to: destination) }
+            UIAction(title: title) { _ in pin(page, url: url, to: destination) }
         }
         return UIMenu(
             // A save as a normal tab reads as one, as the browser's own Save does.
@@ -2121,10 +2121,10 @@ struct OpenPagesOverview: View {
         }
     }
 
-    /// Once the page belongs to a space it leaves the list; a failed write
-    /// leaves it where it was.
-    private func pin(_ tab: OpenTab, page: OpenPage, url: URL, to destination: PinDestination) {
+    /// The tab stays open beside its pin.
+    private func pin(_ page: OpenPage, url: URL, to destination: PinDestination) {
         let kind = saveKind
+        pages.pageWillBePinned(page.model)
         Task { @MainActor in
             do {
                 try await AppServices.pinWriter.addTab(
@@ -2136,15 +2136,6 @@ struct OpenPagesOverview: View {
                     kind: kind
                 )
                 AppServices.haptics.pinSucceeded()
-                // The tab as it is now: a split may have come apart meanwhile.
-                // One that is kept open stays beside its pin.
-                guard let current = pages.tab(containing: page.id), !current.staysOpen else { return }
-                if current.isSplit {
-                    // Only the saved half goes; the other stays as a tab.
-                    withAnimation(.spring(duration: 0.34, bounce: 0)) { _ = pages.close(page.id) }
-                } else {
-                    close(current)
-                }
             } catch {
                 pinError = error.zenUserMessage
             }

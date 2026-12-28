@@ -287,7 +287,7 @@ its card would otherwise show the half's picture, cropped and far too large.
 
 - A page is on screen when it is in the active tab, not only when it has the
   bar (`isOnScreen`). That decides whether a crash shows its error panel, a
-  finished load is pictured, a new pin keeps the page and its time counts.
+  finished load is pictured and its time counts.
 - The picker belongs to the page it was opened from. Another page coming to the
   front (a link from another app) or that page closing ends it.
 - With the private tab lock on, a split locks and unlocks as one tab: its

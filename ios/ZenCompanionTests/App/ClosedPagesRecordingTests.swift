@@ -3,8 +3,8 @@ import XCTest
 @testable import ZenCompanion
 
 /// What reaches the archive when a page goes, and what does not: a page the
-/// reader closed is remembered, a private one, a new tab nothing was ever
-/// loaded in and a page that moved into a space are not.
+/// reader closed is remembered, a private one and a new tab nothing was
+/// ever loaded in are not.
 @MainActor
 final class ClosedPagesRecordingTests: XCTestCase {
     private let a = URL(string: "https://a.example/")!
@@ -97,19 +97,6 @@ final class ClosedPagesRecordingTests: XCTestCase {
 
         XCTAssertTrue(pages.pages.isEmpty)
         XCTAssertTrue(closed.entries.isEmpty)
-    }
-
-    func testAPagePinnedIntoASpaceHasNotClosed() {
-        let closed = closedStore()
-        let pages = store(closedPages: closed)
-        let kept = pages.open(url: a, title: "A")
-        pages.pageDidFinishLoading(kept.model)
-        _ = pages.open(url: b, title: "B")
-
-        pages.pageWasPinned(kept.model, url: a)
-
-        XCTAssertNil(pages.page(kept.id), "It left the list")
-        XCTAssertTrue(closed.entries.isEmpty, "It moved into the space, it did not close")
     }
 
     // MARK: - What the browser closed by itself

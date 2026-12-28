@@ -1582,7 +1582,7 @@ class PageDesktopLifetimeTests {
             val store = OpenPagesStore(dir)
             val pages = BrowserPages(FakeAppContext(), store, FakeBrowserRepository())
             val page = pages.open("https://a.example/")
-            pages.store.promote(page.id) { OpenPagesStore.PageExit(failed = false, pinnedHere = false, browsedAway = false) }
+            pages.store.promote(page.id) { OpenPagesStore.PageExit(failed = false, browsedAway = false) }
 
             // The next launch reads the Settings default as on, but the page
             // comes back mobile: the default only starts a page.

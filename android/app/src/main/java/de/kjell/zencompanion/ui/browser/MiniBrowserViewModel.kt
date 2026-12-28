@@ -318,12 +318,8 @@ class MiniBrowserViewModel(
     /** The page's own desktop choice changed, so the open pages can keep it. */
     var onPageDesktopChange: (Boolean) -> Unit = {}
 
-    /** A save started: this address goes into a space. */
-    var onPinStarted: (url: String) -> Unit = {}
-    var onPinFailed: () -> Unit = {}
-
-    /** The save went through. */
-    var onPinned: (url: String) -> Unit = {}
+    /** A save into a space started. */
+    var onPinStarted: () -> Unit = {}
 
     /**
      * The page the user pinned (url to title), captured when the banner
@@ -949,7 +945,7 @@ class MiniBrowserViewModel(
         val (urlToPin, capturedTitle) = pendingPin ?: (effectiveUrl() to _state.value.currentTitle)
         pendingPin = null
         if (urlToPin.isEmpty()) return
-        onPinStarted(urlToPin)
+        onPinStarted()
         // Still on the pinned page: the live title, or one that loaded after
         // the tap, wins over the one captured when the banner opened.
         val stillOnPage = PageTitle.sameDocument(urlToPin, effectiveUrl())
@@ -974,11 +970,9 @@ class MiniBrowserViewModel(
                     kind = kind,
                 )
                 if (outcome.fellBackToPinned) showNotice(Notice(DesktopSyncText.savedPinnedInstead(repository.browser())))
-                onPinned(urlToPin)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                onPinFailed()
                 showNotice(Notice(R.string.browser_pin_failed, FriendlyError.messageRes(e)))
             }
         }

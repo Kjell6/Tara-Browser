@@ -24,7 +24,7 @@ protocol MiniBrowserPageHost: AnyObject {
     func extensionLoadProtectionEnded()
     func pageDidStartLoading(_ model: MiniBrowserModel)
     func pageDidFinishLoading(_ model: MiniBrowserModel)
-    func pageWasPinned(_ model: MiniBrowserModel, url: URL)
+    func pageWillBePinned(_ model: MiniBrowserModel)
     /// Returns true when the page was out of sight and simply went to sleep.
     func pageProcessDidTerminate(_ model: MiniBrowserModel) -> Bool
 }
@@ -39,7 +39,8 @@ final class OpenPage: Identifiable {
     let model: MiniBrowserModel
     /// Opened from one of a space's own tabs: it stays only once the user
     /// browses away, so the list does not fill with copies of pinned tabs.
-    let openedFromSpace: Bool
+    /// One the user pins from here stays like any other page.
+    fileprivate(set) var openedFromSpace: Bool
     /// The page a link opened this one from. Back returns there once this
     /// page's own history runs out.
     var openerID: String?
@@ -296,19 +297,18 @@ enum EmptyAddressEnding: Equatable {
 enum KeptPagesPolicy {
     /// Any page stays, and a kept one takes its latest address. A page is not
     /// kept when there is nothing worth reopening (no web address, a failed
-    /// load), when it was just pinned into a space, or when it is a space's
-    /// tab that was opened and left without browsing away from it.
+    /// load), or when it is a space's tab that was opened and left without
+    /// browsing away from it. Pinning a page never closes it.
     static func onLeave(
         isKept: Bool,
         url: URL?,
         failed: Bool,
-        pinnedHere: Bool,
         openedFromSpace: Bool,
         browsedAway: Bool
     ) -> LeaveAction {
         if isKept { return .update }
         guard let scheme = url?.scheme?.lowercased(), scheme == "https" || scheme == "http" else { return .discard }
-        if failed || pinnedHere { return .discard }
+        if failed { return .discard }
         if openedFromSpace && !browsedAway { return .discard }
         return .keep
     }
@@ -1400,8 +1400,8 @@ final class OpenPagesStore: MiniBrowserPageHost {
         end(id, closedAs: .automatic)
     }
 
-    /// Ends a page that did not close: one that moved into a space, or a new
-    /// tab nothing was ever loaded in. Neither belongs in the archive.
+    /// Ends a new tab nothing was ever loaded in. It does not belong in the
+    /// archive.
     private func discardWithoutRecord(_ id: String) {
         end(id, closedAs: nil)
     }
@@ -1659,13 +1659,6 @@ final class OpenPagesStore: MiniBrowserPageHost {
         persist()
     }
 
-    private func release(_ page: OpenPage) {
-        page.keptAt = nil
-        restoreShot(of: page)
-        removeFiles(of: page)
-        writeKeptPages()
-    }
-
     private var privateDataIDs: Set<UUID> {
         var ids = Set(pages.compactMap(\.model.privateDataID))
         // A preview shares its opener's store and is not a page yet: while it
@@ -1696,7 +1689,6 @@ final class OpenPagesStore: MiniBrowserPageHost {
             isKept: page.isKept,
             url: page.url,
             failed: model.pageError != nil,
-            pinnedHere: PageTitle.sameDocument(model.pinnedURL, page.url),
             openedFromSpace: page.openedFromSpace,
             browsedAway: model.webView?.canGoBack ?? model.sleptWithBackHistory
         )
@@ -1835,16 +1827,8 @@ final class OpenPagesStore: MiniBrowserPageHost {
         }
     }
 
-    func pageWasPinned(_ model: MiniBrowserModel, url: URL) {
-        guard let page = pages.first(where: { $0.model === model }), page.isKept, !page.staysOpen else { return }
-        // Still pinned? A page that moved on stays what it was.
-        guard PageTitle.sameDocument(url, page.url) else { return }
-        if isOnScreen(page) {
-            // Still on screen; it stays if the user browses on from here.
-            release(page)
-        } else {
-            discardWithoutRecord(page.id)
-        }
+    func pageWillBePinned(_ model: MiniBrowserModel) {
+        pages.first { $0.model === model }?.openedFromSpace = false
     }
 
     func pageProcessDidTerminate(_ model: MiniBrowserModel) -> Bool {
@@ -1927,18 +1911,6 @@ final class OpenPagesStore: MiniBrowserPageHost {
             // What the disk holds, so letting go of it costs nothing.
             page.shotStored = true
         }
-    }
-
-    /// Reads a kept page's picture back from its file. Letting go of the page
-    /// deletes that file, and a card far from the deck's focus has already
-    /// dropped the picture, so it must be here before that happens.
-    private func restoreShot(of page: OpenPage) {
-        guard page.shot == nil else { return }
-        let file = fileURL(page.id, "jpg")
-        guard let data = Self.disk.sync(execute: { try? Data(contentsOf: file) }), let image = UIImage(data: data) else { return }
-        page.shot = image
-        // The file goes right after this.
-        page.shotStored = false
     }
 
     /// A card far from the deck's focus lets go of its picture, but only when
@@ -2058,8 +2030,11 @@ final class OpenPagesStore: MiniBrowserPageHost {
     }
 
     /// The app may not come back, so what would stay on close is saved now.
-    private func didEnterBackground() {
+    func didEnterBackground() {
         for page in pages {
+            // A pin still waiting for its banner goes through first (Android
+            // does the same): it decides that a space's own tab stays.
+            page.model.commitPinBeforeSuspension()
             saveIfItStays(page)
             if isOnScreen(page) { page.lastUsedAt = now() }
             saveHistory(of: page)
@@ -2067,9 +2042,6 @@ final class OpenPagesStore: MiniBrowserPageHost {
         }
         peek?.appDidEnterBackground()
         writeKeptPages()
-        // A pin still waiting for its banner goes through now (Android does
-        // the same): the page above is saved until the space has it.
-        for page in pages { page.model.commitPinBeforeSuspension() }
     }
 
     /// Pages whose web process the system ended meanwhile load again.
