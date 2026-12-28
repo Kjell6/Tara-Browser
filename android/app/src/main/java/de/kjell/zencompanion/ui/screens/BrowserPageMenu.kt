@@ -231,9 +231,8 @@ internal fun BrowserPageMenu(
     var dragOffset by remember { mutableFloatStateOf(0f) }
     val dismissDistance = with(density) { 96.dp.toPx() }
     val page = when (state.menuPage) {
-        MenuPage.SITE_SETTINGS -> if (host != null) MenuPage.SITE_SETTINGS else MenuPage.MAIN
         MenuPage.EXTENSIONS -> if (onManageExtensions != null) MenuPage.EXTENSIONS else MenuPage.MAIN
-        MenuPage.MAIN -> MenuPage.MAIN
+        else -> state.menuPage
     }
     Surface(
         shape = MaterialTheme.shapes.extraLarge.copy(
@@ -286,7 +285,7 @@ internal fun BrowserPageMenu(
                         .verticalScroll(rememberScrollState())
                         .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
                 ) {
-                    if (shown == MenuPage.SITE_SETTINGS && host != null) {
+                    if (shown == MenuPage.SITE_SETTINGS) {
                         val blockedCount by viewModel.blockedCount.collectAsState()
                         SiteSettingsPage(
                             state = state,
@@ -322,7 +321,6 @@ internal fun BrowserPageMenu(
                             onOpenDownloads = onOpenDownloads,
                             showsExtensions = onManageExtensions != null,
                             onOpenPage = onOpenPage,
-                            canOpenSiteSettings = host != null,
                             onPin = onPin,
                             canAddEssential = canAddEssential,
                             isEssential = isEssential,
@@ -364,7 +362,6 @@ private fun MainPage(
     onOpenDownloads: () -> Unit,
     showsExtensions: Boolean,
     onOpenPage: (MenuPage) -> Unit,
-    canOpenSiteSettings: Boolean,
     onPin: () -> Unit,
     /** "Add to Essentials": the row is on and shows the custom set. */
     canAddEssential: Boolean = false,
@@ -422,7 +419,6 @@ private fun MainPage(
                         chevron()()
                     }
                 },
-                enabled = canOpenSiteSettings,
                 onClick = { onOpenPage(MenuPage.SITE_SETTINGS) },
             )
             if (canTranslatePage) {
@@ -600,11 +596,15 @@ private fun ExtensionsPage(onDismiss: () -> Unit, onManage: () -> Unit, onBack: 
     }
 }
 
+/**
+ * How the page is shown, and below it the site's own switches. A page without
+ * a web host, such as an extension's options, has only the first.
+ */
 @Composable
 private fun SiteSettingsPage(
     state: MiniBrowserViewModel.State,
     viewModel: MiniBrowserViewModel,
-    host: String,
+    host: String?,
     blockedCount: Int,
     settings: ContentBlockingSettings,
     onAdsTrackersChange: (Boolean) -> Unit,
@@ -615,29 +615,8 @@ private fun SiteSettingsPage(
     onTranslationRuleChange: (SiteTranslationRule) -> Unit,
     onBack: () -> Unit,
 ) {
-    val site = blockingSiteKey(host)
-    // The pair's one switch: usable when Settings leaves either category on.
-    // Checked when any category that is on in Settings is still on for this
-    // site, so a site that turned off only the ads it can turn off reads Off.
-    val blockingEnabled = AdsAndTrackers.any { settings.isOn(it) }
-    val blockingOn = AdsAndTrackers.any { category ->
-        settings.isOn(category) && settings.isOn(category, host)
-    }
-    val cookieBannersOn = settings.isOn(BlockCategory.COOKIE_BANNERS, host)
-    val cookieBannersEnabled = settings.isOn(BlockCategory.COOKIE_BANNERS)
-    val choices by permissions.choices.collectAsState()
-    // Collected so a newly asked kind shows up while the sheet is open.
-    val asked by permissions.asked.collectAsState()
-    val askedKinds = remember(asked, host) {
-        SitePermission.entries.filter { it in permissions.askedKinds(host) }
-    }
-    // A certificate the reader went past, collected so taking it back hides
-    // the row while the sheet is open.
-    val certificates by permissions.certificateExceptions.collectAsState()
-    val certificateTrusted = certificateHostKey(host) in certificates
-
     Column(verticalArrangement = Arrangement.spacedBy(MenuGroupGap)) {
-        MenuPageHeader(stringResource(R.string.browser_site_settings), site, onBack)
+        MenuPageHeader(stringResource(R.string.browser_site_settings), host?.let(::blockingSiteKey), onBack)
 
         // How this page is shown, first: per tab and session-only, unlike the
         // site's own settings below. The sheet stays open while the zoom moves,
@@ -665,116 +644,165 @@ private fun SiteSettingsPage(
             )
         }
 
-        ZenListGroup {
-            ZenSwitchListItem(
-                headline = stringResource(R.string.site_settings_block_ads_trackers),
-                checked = blockingOn,
-                onCheckedChange = onAdsTrackersChange,
-                enabled = blockingEnabled,
-                icon = Icons.Outlined.Shield,
-                supportingText = when {
-                    !blockingEnabled -> stringResource(R.string.blocking_off_in_settings)
-                    blockedCount > 0 -> stringResource(R.string.site_settings_blocked, blockedCount)
-                    else -> null
-                },
-            )
-            ChoiceRow(
-                icon = Icons.Outlined.Cookie,
-                title = stringResource(R.string.browser_cookie_banners),
-                value = stringResource(
-                    when {
-                        !cookieBannersEnabled -> R.string.blocking_off_in_settings
-                        cookieBannersOn -> settings.cookieBannerMode.title
-                        else -> R.string.browser_cookie_mode_off
-                    },
-                ),
-                enabled = cookieBannersEnabled,
-                options = listOf(true, false),
-                optionTitle = {
-                    stringResource(
-                        if (it) settings.cookieBannerMode.title else R.string.browser_cookie_mode_off,
-                    )
-                },
-                selected = cookieBannersOn,
-                onSelect = onCookieBannersChange,
+        if (host != null) {
+            SiteControls(
+                host = host,
+                blockedCount = blockedCount,
+                settings = settings,
+                onAdsTrackersChange = onAdsTrackersChange,
+                onCookieBannersChange = onCookieBannersChange,
+                permissions = permissions,
+                translationRules = translationRules,
+                showsTranslation = showsTranslation,
+                onTranslationRuleChange = onTranslationRuleChange,
             )
         }
+    }
+}
 
-        // This Site: the page's own translation rule, kept out of the menu.
-        if (showsTranslation) {
-            Column {
-                ZenListSectionLabel(stringResource(R.string.site_settings_this_site))
-                ZenListGroup {
-                    var rule by remember(host) { mutableStateOf(translationRules.rule(host)) }
-                    ChoiceRow(
-                        icon = Icons.Outlined.Translate,
-                        title = stringResource(R.string.browser_translate_site),
-                        value = stringResource(rule.title),
-                        options = SiteTranslationRule.entries,
-                        optionTitle = { stringResource(it.title) },
-                        selected = rule,
-                        onSelect = { option ->
-                            rule = option
-                            translationRules.set(host, option)
-                            onTranslationRuleChange(option)
-                        },
-                    )
-                }
+/** What is set for this site: blocking, translation, permissions and its certificate. */
+@Composable
+private fun SiteControls(
+    host: String,
+    blockedCount: Int,
+    settings: ContentBlockingSettings,
+    onAdsTrackersChange: (Boolean) -> Unit,
+    onCookieBannersChange: (Boolean) -> Unit,
+    permissions: SitePermissionStore,
+    translationRules: SiteTranslationRules,
+    showsTranslation: Boolean,
+    onTranslationRuleChange: (SiteTranslationRule) -> Unit,
+) {
+    val site = blockingSiteKey(host)
+    // The pair's one switch: usable when Settings leaves either category on.
+    // Checked when any category that is on in Settings is still on for this
+    // site, so a site that turned off only the ads it can turn off reads Off.
+    val blockingEnabled = AdsAndTrackers.any { settings.isOn(it) }
+    val blockingOn = AdsAndTrackers.any { category ->
+        settings.isOn(category) && settings.isOn(category, host)
+    }
+    val cookieBannersOn = settings.isOn(BlockCategory.COOKIE_BANNERS, host)
+    val cookieBannersEnabled = settings.isOn(BlockCategory.COOKIE_BANNERS)
+    val choices by permissions.choices.collectAsState()
+    // Collected so a newly asked kind shows up while the sheet is open.
+    val asked by permissions.asked.collectAsState()
+    val askedKinds = remember(asked, host) {
+        SitePermission.entries.filter { it in permissions.askedKinds(host) }
+    }
+    // A certificate the reader went past, collected so taking it back hides
+    // the row while the sheet is open.
+    val certificates by permissions.certificateExceptions.collectAsState()
+    val certificateTrusted = certificateHostKey(host) in certificates
+
+    ZenListGroup {
+        ZenSwitchListItem(
+            headline = stringResource(R.string.site_settings_block_ads_trackers),
+            checked = blockingOn,
+            onCheckedChange = onAdsTrackersChange,
+            enabled = blockingEnabled,
+            icon = Icons.Outlined.Shield,
+            supportingText = when {
+                !blockingEnabled -> stringResource(R.string.blocking_off_in_settings)
+                blockedCount > 0 -> stringResource(R.string.site_settings_blocked, blockedCount)
+                else -> null
+            },
+        )
+        ChoiceRow(
+            icon = Icons.Outlined.Cookie,
+            title = stringResource(R.string.browser_cookie_banners),
+            value = stringResource(
+                when {
+                    !cookieBannersEnabled -> R.string.blocking_off_in_settings
+                    cookieBannersOn -> settings.cookieBannerMode.title
+                    else -> R.string.browser_cookie_mode_off
+                },
+            ),
+            enabled = cookieBannersEnabled,
+            options = listOf(true, false),
+            optionTitle = {
+                stringResource(
+                    if (it) settings.cookieBannerMode.title else R.string.browser_cookie_mode_off,
+                )
+            },
+            selected = cookieBannersOn,
+            onSelect = onCookieBannersChange,
+        )
+    }
+
+    // This Site: the page's own translation rule, kept out of the menu.
+    if (showsTranslation) {
+        Column {
+            ZenListSectionLabel(stringResource(R.string.site_settings_this_site))
+            ZenListGroup {
+                var rule by remember(host) { mutableStateOf(translationRules.rule(host)) }
+                ChoiceRow(
+                    icon = Icons.Outlined.Translate,
+                    title = stringResource(R.string.browser_translate_site),
+                    value = stringResource(rule.title),
+                    options = SiteTranslationRule.entries,
+                    optionTitle = { stringResource(it.title) },
+                    selected = rule,
+                    onSelect = { option ->
+                        rule = option
+                        translationRules.set(host, option)
+                        onTranslationRuleChange(option)
+                    },
+                )
             }
         }
+    }
 
-        // Only what this site actually asked for.
-        if (askedKinds.isNotEmpty()) {
-            Column {
-                ZenListSectionLabel(stringResource(R.string.site_settings_permissions))
-                ZenListGroup {
-                    askedKinds.forEachIndexed { index, kind ->
-                        // A remembered dropdown stays with its kind when the
-                        // list gains a row while the sheet is open.
-                        key(host, kind) {
-                            val current = choices.let { permissions.choice(kind, host) }
-                            ChoiceRow(
-                                icon = kind.icon,
-                                title = stringResource(kind.title),
-                                value = stringResource(choiceTitle(current)),
-                                options = listOf(null, SitePermissionChoice.ALLOW, SitePermissionChoice.BLOCK),
-                                optionTitle = { stringResource(choiceTitle(it)) },
-                                selected = current,
-                                onSelect = { choice ->
-                                    permissions.set(choice, listOf(kind), host)
-                                    if (kind == SitePermission.NOTIFICATIONS) Engine.notificationsChanged(host, choice)
-                                },
-                            )
-                        }
+    // Only what this site actually asked for.
+    if (askedKinds.isNotEmpty()) {
+        Column {
+            ZenListSectionLabel(stringResource(R.string.site_settings_permissions))
+            ZenListGroup {
+                askedKinds.forEachIndexed { index, kind ->
+                    // A remembered dropdown stays with its kind when the
+                    // list gains a row while the sheet is open.
+                    key(host, kind) {
+                        val current = choices.let { permissions.choice(kind, host) }
+                        ChoiceRow(
+                            icon = kind.icon,
+                            title = stringResource(kind.title),
+                            value = stringResource(choiceTitle(current)),
+                            options = listOf(null, SitePermissionChoice.ALLOW, SitePermissionChoice.BLOCK),
+                            optionTitle = { stringResource(choiceTitle(it)) },
+                            selected = current,
+                            onSelect = { choice ->
+                                permissions.set(choice, listOf(kind), host)
+                                if (kind == SitePermission.NOTIFICATIONS) Engine.notificationsChanged(host, choice)
+                            },
+                        )
                     }
                 }
             }
         }
+    }
 
-        // The certificate exception the reader gave this site, and the way
-        // back: the next visit stops at the error again.
-        if (certificateTrusted) {
-            Column {
-                ZenListSectionLabel(stringResource(R.string.site_settings_security))
-                ZenListGroup {
-                    MenuRow(
-                        icon = Icons.Outlined.GppMaybe,
-                        title = stringResource(R.string.site_settings_certificate_exception),
-                        trailing = { Text(stringResource(R.string.site_settings_certificate_forget)) },
-                        onClick = { permissions.forgetCertificate(host) },
-                    )
-                }
+    // The certificate exception the reader gave this site, and the way
+    // back: the next visit stops at the error again.
+    if (certificateTrusted) {
+        Column {
+            ZenListSectionLabel(stringResource(R.string.site_settings_security))
+            ZenListGroup {
+                MenuRow(
+                    icon = Icons.Outlined.GppMaybe,
+                    title = stringResource(R.string.site_settings_certificate_exception),
+                    trailing = { Text(stringResource(R.string.site_settings_certificate_forget)) },
+                    onClick = { permissions.forgetCertificate(host) },
+                )
             }
         }
-
-        // What these switches cover, and where the global ones live.
-        Text(
-            text = stringResource(R.string.site_settings_footer, site),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp),
-        )
     }
+
+    // What these switches cover, and where the global ones live.
+    Text(
+        text = stringResource(R.string.site_settings_footer, site),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp),
+    )
 }
 
 /**

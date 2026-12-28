@@ -2240,8 +2240,12 @@ private fun NavControls(
 
             androidx.compose.animation.AnimatedVisibility(
                 visible = onCopyLink != null,
-                enter = androidx.compose.animation.fadeIn(tween(200)),
-                exit = androidx.compose.animation.fadeOut(tween(200)),
+                // Its slot grows and shrinks with the domain's inset below, so
+                // a long domain never runs under the icon on the way.
+                enter = androidx.compose.animation.expandHorizontally(tween(200)) +
+                    androidx.compose.animation.fadeIn(tween(200)),
+                exit = androidx.compose.animation.shrinkHorizontally(tween(200)) +
+                    androidx.compose.animation.fadeOut(tween(200)),
             ) {
                 NavGlyph(
                     icon = Icons.Outlined.ContentCopy,
@@ -2447,6 +2451,9 @@ private fun NavGlyph(
         IconButton(
             onClick = onClick,
             shapes = IconButtonDefaults.shapes(shape = CircleShape),
+            // The slot the domain's insets count with, not the 48 dp an icon
+            // button takes by itself.
+            modifier = Modifier.size(GlyphWidth),
             enabled = enabled,
             // The bar's ink, like the reload next to it: the inherited
             // content colour is black even on the dark bar.
@@ -2466,7 +2473,7 @@ private fun NavGlyph(
         Box {
             Box(
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(GlyphWidth)
                     .clip(CircleShape)
                     .combinedClickable(
                         interactionSource = remember { MutableInteractionSource() },

@@ -1023,18 +1023,13 @@ struct MiniBrowserChrome<NavBar: View>: View {
         .padding(14)
     }
 
-    private var currentMenuPage: MiniBrowserModel.MenuPage {
-        if model.menuPage == .siteSettings && model.blockingHost == nil { return .main }
-        return model.menuPage
-    }
-
     @ViewBuilder
     private var menuPage: some View {
-        if currentMenuPage == .siteSettings, let host = model.blockingHost {
-            siteSettingsPage(host: host)
-        } else if #available(iOS 18.4, *), currentMenuPage == .extensions {
+        if model.menuPage == .siteSettings {
+            siteSettingsPage(host: model.blockingHost)
+        } else if #available(iOS 18.4, *), model.menuPage == .extensions {
             VStack(spacing: 8) {
-                menuPageHeader(host: nil)
+                menuPageHeader(Text(verbatim: "Extensions"))
                 ExtensionActionRows(closeMenu: closeMenu(then:))
             }
         } else {
@@ -1064,9 +1059,9 @@ struct MiniBrowserChrome<NavBar: View>: View {
             // move. The pages overlap while they pass, so the column is never
             // both of them stacked.
             ZStack(alignment: .top) {
-                menuSheetPage(currentMenuPage) { menuPage }
-                    .id(currentMenuPage)
-                    .transition(.move(edge: currentMenuPage == .main ? .leading : .trailing))
+                menuSheetPage(model.menuPage) { menuPage }
+                    .id(model.menuPage)
+                    .transition(.move(edge: model.menuPage == .main ? .leading : .trailing))
             }
         }
         .scrollBounceBehavior(.basedOnSize)
@@ -1123,7 +1118,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
     /// The page, the air above the row and the row. Below it the sheet keeps
     /// its own safe area.
     private var menuSheetHeight: CGFloat {
-        let page = menuSheetPageHeights[currentMenuPage] ?? menuSheetPageHeights[.main] ?? 0
+        let page = menuSheetPageHeights[model.menuPage] ?? menuSheetPageHeights[.main] ?? 0
         return page
             + MiniBrowserChromeMetrics.menuSheetNavSpacing
             + MiniBrowserChromeMetrics.menuNavBarHeight
@@ -1295,10 +1290,11 @@ struct MiniBrowserChrome<NavBar: View>: View {
     /// The menu's second page. Its header is a quiet inline nav bar: the
     /// chevron at the leading edge, title and site centred, both a touch
     /// smaller so the row still belongs to the panel. Its groups are the
-    /// menu's own flat cards.
-    private func siteSettingsPage(host: String) -> some View {
+    /// menu's own flat cards. Without a web host, as on a blob: document, there
+    /// is only how the page is shown.
+    private func siteSettingsPage(host: String?) -> some View {
         VStack(spacing: 8) {
-            menuPageHeader(host: host)
+            menuPageHeader(Text("browser.site_settings"), site: host.map(blockingSiteKey))
             // How this page is shown, first: per tab and session-only, unlike
             // the site's own settings below. The page stays open while the
             // zoom moves, so each step shows on the page above.
@@ -1309,32 +1305,34 @@ struct MiniBrowserChrome<NavBar: View>: View {
             }
             .padding(.horizontal, 16)
             .menuCard(scheme)
-            SiteSettingsControls(
-                host: host,
-                permissions: model.sitePermissions,
-                rules: model.siteTranslationRules,
-                canTranslate: model.canTranslatePage,
-                blockedCount: model.blockedCount,
-                scheme: scheme,
-                onTranslationRuleChange: { model.siteTranslationRuleChanged($0) },
-                onChange: {
-                    // A moved switch ends a page loaded without blocking, so
-                    // the switch never reads on over an unblocked page.
-                    model.endBlockingBypass()
-                    model.blockingSettingsDidChange()
-                }
-            )
+            if let host {
+                SiteSettingsControls(
+                    host: host,
+                    permissions: model.sitePermissions,
+                    rules: model.siteTranslationRules,
+                    canTranslate: model.canTranslatePage,
+                    blockedCount: model.blockedCount,
+                    scheme: scheme,
+                    onTranslationRuleChange: { model.siteTranslationRuleChanged($0) },
+                    onChange: {
+                        // A moved switch ends a page loaded without blocking, so
+                        // the switch never reads on over an unblocked page.
+                        model.endBlockingBypass()
+                        model.blockingSettingsDidChange()
+                    }
+                )
+            }
         }
     }
 
-    private func menuPageHeader(host: String?) -> some View {
+    private func menuPageHeader(_ title: Text, site: String? = nil) -> some View {
         ZStack {
             VStack(spacing: 0) {
-                (host == nil ? Text(verbatim: "Extensions") : Text("browser.site_settings"))
+                title
                     .zenFont(16, weight: .semibold, design: .rounded)
                     .foregroundStyle(Color.primary)
-                if let host {
-                    Text(blockingSiteKey(host))
+                if let site {
+                    Text(site)
                         .zenFont(12, design: .rounded)
                         .foregroundStyle(Color.primary.opacity(0.55))
                         .lineLimit(1)
@@ -1946,7 +1944,6 @@ struct MiniBrowserChrome<NavBar: View>: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(CardPressStyle())
-        .disabled(model.blockingHost == nil)
     }
 
     /// Downloads and Extensions belong to the app, not to the page: two flat
