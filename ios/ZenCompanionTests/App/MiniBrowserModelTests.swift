@@ -1338,6 +1338,41 @@ final class MiniBrowserModelTests: XCTestCase {
         XCTAssertEqual(offsetAfterBarOpens(contentHeight: 540, from: 0), 0)
     }
 
+    /// An invisible layer as tall as the viewport, with a spinner in its
+    /// middle, is what WebKit would keep in place by scrolling the page.
+    func testThePageStaysWhereItIsWhenTheBarChangesSize() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIViewController()
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let webView = MiniBrowserWebView(frame: window.bounds, configuration: WKWebViewConfiguration())
+        window.addSubview(webView)
+        webView.setBottomClearance(116)
+        let rows = (0..<60).map { "<p style='height:60px;margin:0'>Row \($0)</p>" }.joined()
+        webView.loadHTMLString("""
+        <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+        <body style="margin:0">
+        <div style="position:absolute;top:0;left:0;width:100%;height:100%;opacity:0">
+        <div style="position:absolute;top:50%;left:50%;width:40px;height:40px">Loading</div></div>
+        \(rows)
+        """, baseURL: URL(string: "https://example.com"))
+        for _ in 0..<100 where webView.scrollView.contentSize.height < 3_600 {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        webView.scrollView.contentOffset.y = 250
+        try await Task.sleep(for: .milliseconds(500))
+
+        // Long enough for the page to be corrected again after each change.
+        for clearance in [53.0, 116.0] {
+            webView.setBottomClearance(clearance)
+            try await Task.sleep(for: .milliseconds(1_000))
+            XCTAssertEqual(webView.scrollView.contentOffset.y, 250, accuracy: 0.5)
+        }
+        let sheets = try await webView.evaluateJavaScript("document.adoptedStyleSheets.length") as? Int
+        XCTAssertEqual(sheets, 0)
+    }
+
     func testThePageGetsScrollRoomForTheKeyboard() {
         let webView = MiniBrowserWebView(
             frame: CGRect(x: 0, y: 0, width: 320, height: 600),

@@ -418,8 +418,38 @@ final class MiniBrowserWebView: WKWebView {
         let target = max(0, clearance.rounded())
         guard abs(target - bottomClearance) > 0.5 else { return }
         bottomClearance = target
+        pauseScrollAnchoring()
         applyClearances()
     }
+
+    /// WebKit keeps the first element it finds on screen in place when the
+    /// page's layout changes, by scrolling the page along. An element that is
+    /// centred in the viewport (often an invisible loading spinner) moves when
+    /// the viewport grows or shrinks with the bar, and WebKit would scroll the
+    /// whole page after it: a visible jump each time the bar folds or opens.
+    /// So the page goes without that correction while the bar changes size.
+    ///
+    /// Not waited for: WebKit hands the page its messages in order, so the
+    /// script has run before the new viewport arrives.
+    private func pauseScrollAnchoring() {
+        guard url != nil else { return }
+        evaluateJavaScript(Self.pauseScrollAnchoringScript, in: nil, in: .defaultClient)
+    }
+
+    /// A style sheet of its own, so the page's elements stay untouched. Each
+    /// call starts the wait over; the page is then as it was.
+    private static let pauseScrollAnchoringScript = """
+    (() => {
+      if (!CSS.supports("overflow-anchor", "none")) return;
+      const state = window.__taraScrollAnchoring ??= { sheet: new CSSStyleSheet(), timer: 0 };
+      if (!state.sheet.cssRules.length) state.sheet.replaceSync(":root, body { overflow-anchor: none !important; }");
+      if (!document.adoptedStyleSheets.includes(state.sheet)) document.adoptedStyleSheets.push(state.sheet);
+      clearTimeout(state.timer);
+      state.timer = setTimeout(() => {
+        document.adoptedStyleSheets = document.adoptedStyleSheets.filter((sheet) => sheet !== state.sheet);
+      }, 600);
+    })()
+    """
 
     /// The page's top edge stays clear of the status bar the web view runs
     /// under. Set by the view that lays the web view out, together with its
