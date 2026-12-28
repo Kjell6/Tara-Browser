@@ -17,6 +17,7 @@ import de.kjell.zencompanion.data.SiteTranslationRulesStore
 import de.kjell.zencompanion.data.SnapshotCache
 import de.kjell.zencompanion.engine.Engine
 import de.kjell.zencompanion.favicon.FaviconLoader
+import de.kjell.zencompanion.supporter.SupporterStore
 import de.kjell.zencompanion.sync.DesktopSync
 import de.kjell.zencompanion.ui.browser.BrowserDownloadCentre
 import de.kjell.zencompanion.ui.browser.ImageSearchPictures
@@ -45,6 +46,7 @@ class ZenCompanionApp : Application() {
         BrowserDownloadHistory.start(this)
         BrowserDownloadCentre.init(this)
         ImageSearchPictures.clearLeftovers(this)
+        SupporterStore.shared(this).start()
         DesktopSync.clearLeftovers(this)
     }
 

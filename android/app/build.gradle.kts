@@ -125,6 +125,11 @@ android {
         unitTests.isReturnDefaultValues = true
     }
     sourceSets {
+        // initWith copies the settings, not the source folder: the emulator
+        // build uses the release variant of SupporterDebug.
+        getByName("emulator") {
+            kotlin.directories += "src/release/java"
+        }
         getByName("test") {
             // Leaf dirs so JSON lands at the classpath root (loaders use basename).
             resources.srcDir(rootProject.file("../shared/contract/fixtures/crypto"))
@@ -195,6 +200,8 @@ dependencies {
     // The system's face / fingerprint / screen-lock prompt for locked private tabs.
     implementation("androidx.biometric:biometric:1.1.0")
     implementation("com.google.android.play:review-ktx:2.0.2")
+    // Tips that unlock the supporter app icons (one-time products).
+    implementation("com.android.billingclient:billing-ktx:9.2.1")
     implementation("com.caverock:androidsvg-aar:1.4")
     // The browser engine: Firefox's Gecko, shipped in the app.
     implementation("org.mozilla.geckoview:geckoview:162.0.20261218144139")
