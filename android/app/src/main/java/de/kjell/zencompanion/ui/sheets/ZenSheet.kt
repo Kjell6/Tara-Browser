@@ -82,6 +82,8 @@ fun ZenSheet(
      * False while a write it started is still running.
      */
     dismissible: Boolean = true,
+    /** The keyboard too: a field in the sheet rises above it. */
+    contentWindowInsets: @Composable () -> WindowInsets = { WindowInsets.navigationBars.union(WindowInsets.ime) },
     content: @Composable () -> Unit,
 ) {
     // Sheets open to the expanded anchor and are shown by ModalBottomSheet;
@@ -104,8 +106,7 @@ fun ZenSheet(
         modifier = Modifier
             .windowInsetsPadding(WindowInsets.statusBars)
             .padding(top = SheetTopClearance),
-        // The keyboard too: a field in the sheet rises above it.
-        contentWindowInsets = { WindowInsets.navigationBars.union(WindowInsets.ime) },
+        contentWindowInsets = contentWindowInsets,
         sheetState = state,
         sheetGesturesEnabled = dismissible,
         shape = shape,

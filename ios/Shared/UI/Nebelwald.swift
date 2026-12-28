@@ -59,6 +59,46 @@ enum Nebelwald {
     }
 }
 
+/// The colours one backdrop is made of: the app's own green, or the ones of a
+/// coloured tab group.
+struct FogTint: Equatable {
+    /// The colour itself, in two opposite corners.
+    let fog: Color
+    /// Its cool and its warm neighbour, for the clouds between them.
+    let near: Color
+    let warm: Color
+    let baseLight: Color
+    let baseDark: Color
+    /// How much of the fog shows over the base.
+    let lightShare: Double
+    let darkShare: Double
+
+    static let nebelwald = FogTint(
+        fog: Nebelwald.fog, near: Color(fogHex: 0xA9C9B8), warm: Color(fogHex: 0xE8D5BF),
+        baseLight: Nebelwald.baseLight, baseDark: Nebelwald.baseDark, lightShare: 0.48, darkShare: 0.19
+    )
+
+    func base(_ scheme: ColorScheme) -> Color { scheme == .dark ? baseDark : baseLight }
+}
+
+extension Color {
+    init(fogHex hex: UInt32) {
+        self.init(
+            .sRGB, red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255,
+            blue: Double(hex & 0xFF) / 255, opacity: 1
+        )
+    }
+
+    /// The colour mixed with white, or with black for a negative share.
+    init(fogHex hex: UInt32, white share: Double) {
+        func part(_ shift: UInt32) -> Double {
+            let value = Double((hex >> shift) & 0xFF) / 255
+            return share < 0 ? value * (1 + share) : value + (1 - value) * share
+        }
+        self.init(.sRGB, red: part(16), green: part(8), blue: part(0), opacity: 1)
+    }
+}
+
 /// The Nebelwald backdrop: the base, soft green, sage and sand fog drifting
 /// slowly over it, the sand grain on top. The same backdrop as the onboarding's
 /// later pages, a touch quieter.
@@ -74,6 +114,7 @@ enum Nebelwald {
 /// so it stops redrawing.
 struct NebelwaldBackground: View {
     var drifts = true
+    var tint = FogTint.nebelwald
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.displayScale) private var displayScale
@@ -95,10 +136,12 @@ struct NebelwaldBackground: View {
         GeometryReader { geo in
             let size = geo.size
             ZStack {
-                Nebelwald.base(scheme)
+                tint.base(scheme)
                 if size.width > 0, size.height > 0 {
                     TimelineView(.animation(minimumInterval: 1 / 30, paused: still)) { context in
-                        NebelwaldFog(size: size, drift: reduceMotion ? 0 : Self.drift(at: context.date), scheme: scheme)
+                        NebelwaldFog(
+                            size: size, drift: reduceMotion ? 0 : Self.drift(at: context.date), scheme: scheme, tint: tint
+                        )
                     }
                     grain
                 }
@@ -131,22 +174,20 @@ private struct NebelwaldFog: View {
     let drift: CGFloat
     let scheme: ColorScheme
     var blur: CGFloat = 60
-
-    private static let sage = Color(.sRGB, red: 0xA9 / 255, green: 0xC9 / 255, blue: 0xB8 / 255, opacity: 1)
-    private static let sand = Color(.sRGB, red: 0xE8 / 255, green: 0xD5 / 255, blue: 0xBF / 255, opacity: 1)
+    var tint = FogTint.nebelwald
 
     var body: some View {
         let w = size.width
         ZStack {
-            blob(Nebelwald.fog, size: w * 1.15, x: lerp(0.12, -0.05), y: lerp(0.0, 0.08))
-            blob(Self.sage, size: w * 1.0, x: lerp(0.85, 1.0), y: lerp(0.42, 0.30))
-            blob(Self.sand, size: w * 0.9, x: lerp(0.3, 0.15), y: lerp(0.62, 0.70))
-            blob(Nebelwald.fog, size: w * 1.1, x: lerp(0.75, 0.95), y: lerp(0.92, 1.02))
+            blob(tint.fog, size: w * 1.15, x: lerp(0.12, -0.05), y: lerp(0.0, 0.08))
+            blob(tint.near, size: w * 1.0, x: lerp(0.85, 1.0), y: lerp(0.42, 0.30))
+            blob(tint.warm, size: w * 0.9, x: lerp(0.3, 0.15), y: lerp(0.62, 0.70))
+            blob(tint.fog, size: w * 1.1, x: lerp(0.75, 0.95), y: lerp(0.92, 1.02))
             blob(.white, size: w * 0.8, x: 0.5, y: lerp(0.5, 0.42))
         }
         .frame(width: size.width, height: size.height)
         .blur(radius: blur)
-        .opacity(scheme == .dark ? 0.19 : 0.48)
+        .opacity(scheme == .dark ? tint.darkShare : tint.lightShare)
     }
 
     private func lerp(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * drift }

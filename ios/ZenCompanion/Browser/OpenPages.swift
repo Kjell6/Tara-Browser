@@ -5,9 +5,11 @@ import WebKit
 /// What a page reports to the open pages it belongs to.
 @MainActor
 protocol MiniBrowserPageHost: AnyObject {
+    func canOfferApp(from model: MiniBrowserModel) -> Bool
+    func closeEmptyAppWindow(_ model: MiniBrowserModel)
     /// `target=_blank` or `window.open`. Returns the web view of the new page,
     /// built on WebKit's [configuration].
-    func openPopup(from model: MiniBrowserModel, url: URL?, configuration: WKWebViewConfiguration) -> WKWebView?
+    func openPopup(from model: MiniBrowserModel, url: URL?, configuration: WKWebViewConfiguration, userInitiated: Bool) -> WKWebView?
     func openInNewPage(_ url: URL, from model: MiniBrowserModel)
     /// A long press on a link: peek it over the browser, or inside the peek
     /// when the link is in the peek itself. `point` is where the finger is,
@@ -20,6 +22,7 @@ protocol MiniBrowserPageHost: AnyObject {
     func pageDidChange(_ model: MiniBrowserModel)
     func pagePrivacyDidChange()
     func extensionLoadProtectionEnded()
+    func pageDidStartLoading(_ model: MiniBrowserModel)
     func pageDidFinishLoading(_ model: MiniBrowserModel)
     func pageWasPinned(_ model: MiniBrowserModel, url: URL)
     /// Returns true when the page was out of sight and simply went to sleep.
@@ -60,6 +63,8 @@ final class OpenPage: Identifiable {
     /// comes out late does not take a newer one's place.
     @ObservationIgnored var shotsStarted = 0
     @ObservationIgnored var shotTaken = 0
+    /// The pictures still to be taken after a load.
+    @ObservationIgnored var laterShots: Task<Void, Never>?
     /// True when `shot` is the picture on disk, so letting go of it loses nothing.
     @ObservationIgnored var dropAfterWrite = false
     @ObservationIgnored var shotStored = false
@@ -132,6 +137,7 @@ struct OpenSplit: Identifiable, Equatable {
 struct OpenTabGroup: Identifiable, Equatable {
     let id: String
     var name: String
+    var color: TabGroupColor?
 }
 
 /// One card in the tab switcher and one stop in the swipe order: a normal
@@ -240,7 +246,14 @@ enum KeptPageLifetime: String, CaseIterable, Identifiable {
     }
 
     /// The archive's note under its lifetime row: what lands there, and when.
-    var archiveFooter: String {
+    func archiveFooter(withGroups archivesGroupedTabs: Bool) -> String {
+        guard self != .never else { return tabsFooter }
+        let groups = archivesGroupedTabs
+            ? String(localized: "archive.footer.groups") : String(localized: "archive.footer.groups_stay")
+        return "\(tabsFooter) \(groups)"
+    }
+
+    private var tabsFooter: String {
         switch self {
         case .twelveHours: return String(localized: "archive.footer.twelve_hours")
         case .day: return String(localized: "archive.footer.twenty_four_hours")
@@ -392,6 +405,8 @@ final class OpenPagesStore: MiniBrowserPageHost {
     /// the screen while the page loads the link, and the browser's bar is
     /// already back above it.
     private(set) var peekOpening = false
+    /// The tab switcher covers the page: nothing behind it can offer an app.
+    @ObservationIgnored var isShowingOverview = false
 
     /// Whether this account can write normal tabs. Follows the synced browser.
     @ObservationIgnored var allowsNormalTabs = false {
@@ -630,7 +645,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
         return cards.reversed()
     }
 
-    /// The cards "Add tabs…" offers: a tab in another group has to leave that
+    /// The cards "Add tabs" offers: a tab in another group has to leave that
     /// one first, as in its own menu.
     var ungroupedTabs: [OpenTab] { cards().filter { $0.group == nil } }
 
@@ -910,10 +925,25 @@ final class OpenPagesStore: MiniBrowserPageHost {
     /// Brings a closed group back with all its pages, given in their order, and
     /// puts the last one on screen. The others load once they are looked at.
     @discardableResult
-    func openGroup(name: String, pages addresses: [(url: URL, title: String?)]) -> OpenPage? {
+    func openGroup(name: String, color: TabGroupColor? = nil, pages addresses: [ClosedAddress]) -> OpenPage? {
+        let addresses = addresses.filter { $0.url != nil }
         guard !addresses.isEmpty else { return nil }
-        let group = OpenTabGroup(id: UUID().uuidString, name: name)
+        let group = OpenTabGroup(id: UUID().uuidString, name: name, color: color)
         groups.append(group)
+        return restore(addresses, groupID: group.id)
+    }
+
+    /// An expired tab never creates a group or joins an unrelated open group.
+    func restoreTab(_ tab: ClosedPage) -> OpenPage? {
+        guard let url = URL(string: tab.url) else { return nil }
+        var addresses = [ClosedAddress(url: url, title: tab.title, split: tab.split)]
+        if let second = tab.secondURL.flatMap(URL.init(string:)), let split = tab.split {
+            addresses.append(ClosedAddress(url: second, title: tab.secondTitle, split: split))
+        }
+        return restore(addresses, groupID: tab.originGroupID.flatMap(tabGroup)?.id)
+    }
+
+    private func restore(_ addresses: [ClosedAddress], groupID: String?) -> OpenPage? {
         let start = now().addingTimeInterval(-0.001 * Double(addresses.count))
         var last: OpenPage?
         for (index, address) in addresses.enumerated() {
@@ -921,8 +951,15 @@ final class OpenPagesStore: MiniBrowserPageHost {
             if let title = address.title { model.restore(title: title) }
             // Apart in time, so they keep their order in the deck.
             let page = OpenPage(model: model, lastUsedAt: start.addingTimeInterval(0.001 * Double(index)))
-            page.groupID = group.id
+            page.groupID = groupID
             page.keptAt = now()
+            // Both halves are back: they are one tab again.
+            if let half = address.split, index > 0, addresses[index - 1].split?.id == half.id, let first = last {
+                splits.append(OpenSplit(
+                    id: UUID().uuidString, firstID: first.id, secondID: page.id,
+                    ratio: CGFloat(min(max(half.ratio, 0.2), 0.8))
+                ))
+            }
             last = insert(page, after: nil, activates: false)
         }
         if let last { activate(last.id) }
@@ -946,6 +983,13 @@ final class OpenPagesStore: MiniBrowserPageHost {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, let index = groups.firstIndex(where: { $0.id == groupID }) else { return }
         groups[index].name = name
+        persist()
+    }
+
+    /// Nil takes the group's colour away.
+    func setGroupColor(_ groupID: String, to color: TabGroupColor?) {
+        guard let index = groups.firstIndex(where: { $0.id == groupID }) else { return }
+        groups[index].color = color
         persist()
     }
 
@@ -1456,10 +1500,23 @@ final class OpenPagesStore: MiniBrowserPageHost {
         guard let reason else { return }
         let goneIDs = Set(gone.map(\.id))
         let staying = Set(pages.filter { !goneIDs.contains($0.id) }.compactMap(\.groupID))
+        var recordedTabs = Set<String>()
+        func address(_ page: OpenPage) -> ClosedAddress {
+            ClosedAddress(
+                url: page.url, title: PageTitle.usable(page.model.pageTitle, url: page.url),
+                split: split(containing: page.id).map { ClosedSplit(id: $0.id, ratio: Double($0.ratio)) }
+            )
+        }
         var recorded = Set<String>()
         for page in gone {
-            guard let group = page.groupID.flatMap(tabGroup), !staying.contains(group.id) else {
+            guard let group = page.groupID.flatMap(tabGroup) else {
                 recordClosed(page, reason: reason)
+                continue
+            }
+            if reason == .automatic || staying.contains(group.id) {
+                guard let tab = tab(containing: page.id), recordedTabs.insert(tab.id).inserted else { continue }
+                let members = tab.pages.filter { goneIDs.contains($0.id) && !$0.model.isPrivate }
+                closedPages.recordTab(from: group.id, pages: members.map(address), reason: reason, at: now())
                 continue
             }
             guard recorded.insert(group.id).inserted else { continue }
@@ -1469,9 +1526,8 @@ final class OpenPagesStore: MiniBrowserPageHost {
             }
             closedPages.record(
                 group: group.name,
-                pages: members.map {
-                    (url: $0.url, title: PageTitle.usable($0.model.pageTitle, url: $0.url))
-                },
+                color: group.color,
+                pages: members.map(address),
                 reason: reason,
                 at: now()
             )
@@ -1559,13 +1615,14 @@ final class OpenPagesStore: MiniBrowserPageHost {
 
     /// Tabs past the chosen lifetime close by themselves. The tab on screen
     /// is in use, so it is never one of them, nor is a tab kept open; a split
-    /// goes as one tab. A group goes as a whole, once all its tabs may.
+    /// goes as one tab. When enabled, grouped tabs expire independently.
     func closeExpired() {
         guard let interval = KeptPageLifetime.stored(in: preferences).interval else { return }
         let deadline = now().addingTimeInterval(-interval)
-        for tab in cards() where !tab.contains(activeID) && !tab.pages.contains(where: \.staysOpen) {
+        for tab in tabs where !tab.contains(activeID) && !tab.pages.contains(where: \.staysOpen) {
+            guard tab.groupID == nil || archivesGroupedTabs else { continue }
             guard tab.pages.allSatisfy({ $0.isKept && $0.lastUsedAt <= deadline }) else { continue }
-            if tab.isSplit || tab.group != nil {
+            if tab.isSplit {
                 removePages(tab.pages, closedAs: .automatic)
             } else {
                 closeByItself(tab.primary.id)
@@ -1573,13 +1630,17 @@ final class OpenPagesStore: MiniBrowserPageHost {
         }
     }
 
+    private var archivesGroupedTabs: Bool { preferences.bool(PreferenceKeys.archiveTabsInGroups, scope: .standard) }
+
     // MARK: - Keeping
 
-    /// Whether "Keep tab open" has something to say: with tabs that never expire
+    /// Whether "Keep tab open" has something to say: on a tab that never expires
     /// it is only there to be turned off again.
     func offersKeepOpen(for tab: OpenTab) -> Bool {
-        tab.primary.url != nil
-            && (tab.staysOpen || KeptPageLifetime.stored(in: preferences).interval != nil)
+        guard tab.primary.url != nil else { return false }
+        let expires = KeptPageLifetime.stored(in: preferences).interval != nil
+            && (tab.primary.groupID == nil || archivesGroupedTabs)
+        return tab.staysOpen || expires
     }
 
     func setStaysOpen(_ staysOpen: Bool, tab: OpenTab) {
@@ -1644,7 +1705,22 @@ final class OpenPagesStore: MiniBrowserPageHost {
 
     // MARK: - Page reports
 
-    func openPopup(from model: MiniBrowserModel, url: URL?, configuration: WKWebViewConfiguration) -> WKWebView? {
+    func canOfferApp(from model: MiniBrowserModel) -> Bool {
+        peek == nil && !isShowingOverview && model.readerArticle == nil &&
+            activeTab?.pages.contains { $0.model === model } == true
+    }
+
+    /// Keep a real document, a saved tab or a tab without an opener.
+    func closeEmptyAppWindow(_ model: MiniBrowserModel) {
+        guard let page = pages.first(where: { $0.model === model }),
+              let opener = page.openerID, self.page(opener) != nil,
+              !page.isKept, !page.staysOpen,
+              let view = model.webView, !view.canGoBack, !view.isLoading,
+              view.url == nil else { return }
+        discardWithoutRecord(page.id)
+    }
+
+    func openPopup(from model: MiniBrowserModel, url: URL?, configuration: WKWebViewConfiguration, userInitiated: Bool) -> WKWebView? {
         // A preview has no window to give: a popup loads inside it.
         if peek === model {
             if let url { model.load(url: url) }
@@ -1653,6 +1729,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
         let opener = pages.first { $0.model === model }
         let popup = makeModel(url ?? URL(string: "about:blank"))
         popup.inheritPrivacy(from: model, sharingData: true)
+        if userInitiated { popup.appOfferAt = CACurrentMediaTime() }
         let webView = MiniBrowserWebDriver.attach(to: popup, configuration: configuration)
         let page = OpenPage(model: popup, openerID: opener?.id, lastUsedAt: now())
         _ = insert(page, after: opener)
@@ -1724,6 +1801,15 @@ final class OpenPagesStore: MiniBrowserPageHost {
         persist()
     }
 
+    /// The pictures still to come were for the page before.
+    func pageDidStartLoading(_ model: MiniBrowserModel) {
+        guard let page = pages.first(where: { $0.model === model }) else { return }
+        page.laterShots?.cancel()
+        // A snapshot already in WebKit or being scaled may finish after cancellation.
+        // Only captures started for the new document may replace the card now.
+        page.shotTaken = page.shotsStarted
+    }
+
     /// A page that stays is saved as soon as it has loaded, not only when the
     /// browser closes: the app can end at any moment without saying so.
     func pageDidFinishLoading(_ model: MiniBrowserModel) {
@@ -1731,7 +1817,22 @@ final class OpenPagesStore: MiniBrowserPageHost {
         saveIfItStays(page)
         saveHistory(of: page)
         guard isOnScreen(page) else { return }
-        Task { await capture(page) }
+        captureLoaded(page)
+    }
+
+    /// Pictures a page that has just loaded, and again while it stays on
+    /// screen: a fast page can be done before the browser is up or its text
+    /// and photos are drawn, and a page left by a link from another app is
+    /// not pictured on the way out.
+    private func captureLoaded(_ page: OpenPage) {
+        page.laterShots?.cancel()
+        page.laterShots = Task { [weak self, weak page] in
+            for wait in [0, 500, 1000, 1500] {
+                if wait > 0 { try? await Task.sleep(for: .milliseconds(wait)) }
+                guard !Task.isCancelled, let self, let page, isOnScreen(page) else { return }
+                await capture(page)
+            }
+        }
     }
 
     func pageWasPinned(_ model: MiniBrowserModel, url: URL) {
@@ -2006,6 +2107,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
             guard let keptAt = page.keptAt, let url = page.url else { return nil }
             let split = split(containing: page.id)
             let part = split.map { $0.firstID == page.id ? 0 : 1 }
+            let group = page.groupID.flatMap(tabGroup)
             return SavedPage(
                 id: page.id, url: url, title: page.model.pageTitle, keptAt: keptAt,
                 lastUsedAt: page.lastUsedAt, createdAt: page.createdAt, zoom: page.model.pageZoom,
@@ -2013,7 +2115,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
                 privateDataID: page.model.privateDataID, isPrivate: nil,
                 splitID: split?.id, splitPart: part, splitRatio: split.map { Double($0.ratio) },
                 staysOpen: page.staysOpen ? true : nil,
-                groupID: page.groupID, groupName: page.groupID.flatMap(tabGroup)?.name
+                groupID: page.groupID, groupName: group?.name, groupColor: group?.color?.rawValue
             )
         }
         // A page reports its address, title and more within moments: of the
@@ -2067,12 +2169,15 @@ final class OpenPagesStore: MiniBrowserPageHost {
         /// The tab group and its name. Absent for a tab on its own.
         let groupID: String?
         let groupName: String?
+        /// Absent for a group without a colour.
+        let groupColor: String?
 
         init(
             id: String, url: URL?, title: String, keptAt: Date, lastUsedAt: Date, createdAt: Date?,
             zoom: Double?, desktop: Bool?, privateDataID: UUID?, isPrivate: Bool?,
             splitID: String? = nil, splitPart: Int? = nil, splitRatio: Double? = nil,
-            staysOpen: Bool? = nil, groupID: String? = nil, groupName: String? = nil
+            staysOpen: Bool? = nil, groupID: String? = nil, groupName: String? = nil,
+            groupColor: String? = nil
         ) {
             self.id = id
             self.url = url
@@ -2090,6 +2195,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
             self.staysOpen = staysOpen
             self.groupID = groupID
             self.groupName = groupName
+            self.groupColor = groupColor
         }
     }
 
@@ -2097,7 +2203,10 @@ final class OpenPagesStore: MiniBrowserPageHost {
         var seen = Set<String>()
         return saved.compactMap { item in
             guard let id = item.groupID, seen.insert(id).inserted else { return nil }
-            return OpenTabGroup(id: id, name: item.groupName ?? String(localized: "group.new"))
+            return OpenTabGroup(
+                id: id, name: item.groupName ?? String(localized: "group.new"),
+                color: item.groupColor.flatMap(TabGroupColor.init)
+            )
         }
     }
 

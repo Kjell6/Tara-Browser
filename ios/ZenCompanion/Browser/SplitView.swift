@@ -555,14 +555,36 @@ struct SplitCardLayout: Equatable {
     var top: CGFloat
     var leading: CGFloat
     var trailing: CGFloat
+    /// The screen decides; a card narrowed to a group's hand keeps it.
+    let sideBySide: Bool
 
-    var sideBySide: Bool { screen.width > screen.height }
+    init(screen: CGSize, top: CGFloat, leading: CGFloat, trailing: CGFloat, sideBySide: Bool? = nil) {
+        self.screen = screen
+        self.top = top
+        self.leading = leading
+        self.trailing = trailing
+        self.sideBySide = sideBySide ?? (screen.width > screen.height)
+    }
+
     /// The part of the screen a card is a picture of.
     var page: CGRect {
         CGRect(
             x: leading, y: top,
             width: max(1, screen.width - leading - trailing),
             height: max(1, screen.height - top)
+        )
+    }
+
+    /// The same layout for a card narrower than the page, as in a group's
+    /// hand: both halves give up width, so the split still fills the card's
+    /// height and none of it is cut off.
+    func narrowed(to cardSize: CGSize) -> SplitCardLayout {
+        let strips = leading + trailing
+        let width = max(1, page.height * cardSize.width / max(cardSize.height, 1))
+        guard width < page.width else { return self }
+        return SplitCardLayout(
+            screen: CGSize(width: width + strips, height: screen.height),
+            top: top, leading: leading, trailing: trailing, sideBySide: sideBySide
         )
     }
 
@@ -638,6 +660,7 @@ struct SplitCardContent: View, Animatable {
 
     var body: some View {
         GeometryReader { proxy in
+            let layout = layout.narrowed(to: proxy.size)
             let page = layout.page
             let scale = proxy.size.width / page.width
             let grown = min(1, max(0, expansion))
@@ -689,7 +712,7 @@ struct SplitCardContent: View, Animatable {
         }
         .task {
             guard loadsPictures else { return }
-            for page in tab.pages { await store.loadShot(of: page) }
+            for page in tab.pages where !Task.isCancelled { await store.loadShot(of: page) }
         }
     }
 
