@@ -433,8 +433,9 @@ final class SessionModelTests: XCTestCase {
         let page = URL(string: "https://example.com/1")!
 
         // A shortcut's link is always a tab, and so is the same page then
-        // asked for once more.
+        // asked for once more. It keeps its place in the queue.
         model.openLinkFromAnotherApp(page)
+        model.openLinkFromAnotherApp(URL(string: "https://example.com/2")!)
         XCTAssertEqual(model.pendingLink, IncomingLink(url: page, fromAnotherApp: true))
         model.openLinkFromAnotherApp(URL(string: "tara://open?url=https%3A%2F%2Fexample.com%2F1")!)
         XCTAssertEqual(model.pendingLink, IncomingLink(url: page))
@@ -442,7 +443,7 @@ final class SessionModelTests: XCTestCase {
         XCTAssertEqual(model.pendingLink, IncomingLink(url: page))
 
         model.consumePendingLink(IncomingLink(url: page, fromAnotherApp: true))
-        XCTAssertNil(model.pendingLink)
+        XCTAssertEqual(model.pendingLink?.url.lastPathComponent, "2")
     }
 
     func testIncomingWebLinkStaysReadyThroughSignIn() {

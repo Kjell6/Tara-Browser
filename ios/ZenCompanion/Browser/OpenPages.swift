@@ -440,7 +440,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
 
     /// Whether saving into a space is offered. Follows the signed-in state:
     /// signed out, every page's pin control is off.
-    @ObservationIgnored var canSave = true {
+    var canSave = true {
         didSet {
             pages.forEach { $0.model.canSave = canSave }
             // An open preview follows too, so its menu drops the signed-in

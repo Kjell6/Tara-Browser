@@ -145,8 +145,11 @@ final class SessionModel {
     /// once to one that is.
     private func arrived(_ link: IncomingLink) {
         // The same page once more: asked for as a tab, it is one.
-        if !link.fromAnotherApp { pendingLinks.removeAll { $0.url == link.url } }
-        if !pendingLinks.contains(where: { $0.url == link.url }) { pendingLinks.append(link) }
+        if let waiting = pendingLinks.firstIndex(where: { $0.url == link.url }) {
+            if !link.fromAnotherApp { pendingLinks[waiting] = link }
+        } else {
+            pendingLinks.append(link)
+        }
         LinkArrival.arrived.send(.page(link))
     }
 

@@ -1703,8 +1703,9 @@ private struct LinkSheetBrowser: View {
             space: model.activeSpace,
             allSpaces: model.snapshot.spaces,
             allowsNormalTabs: model.snapshot.normalTabsCapability.allowsNormalTabs,
-            canSave: model.isSignedIn,
-            essentials: SearchEssentialsStore.shared.tiles(snapshot: model.snapshot, signedIn: model.isSignedIn),
+            // The store follows the account, also when it goes while the sheet is up.
+            canSave: pages.canSave,
+            essentials: SearchEssentialsStore.shared.tiles(snapshot: model.snapshot, signedIn: pages.canSave),
             linkSheet: controls,
             onDismiss: controls.onClose
         )
