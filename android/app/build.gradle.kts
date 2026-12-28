@@ -125,6 +125,11 @@ android {
         unitTests.isReturnDefaultValues = true
     }
     sourceSets {
+        // initWith copies the settings, not the source folder: the emulator
+        // build uses the release variant of SupporterDebug.
+        getByName("emulator") {
+            kotlin.directories += "src/release/java"
+        }
         getByName("test") {
             // Leaf dirs so JSON lands at the classpath root (loaders use basename).
             resources.srcDir(rootProject.file("../shared/contract/fixtures/crypto"))
