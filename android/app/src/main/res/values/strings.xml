@@ -604,6 +604,8 @@
     <!-- The browser's archive: this phone's closed tabs, history behind a menu -->
     <string name="archive_title">Archive</string>
     <string name="archive_history">History</string>
+    <string name="archive_search">Search archive</string>
+    <string name="archive_no_results">No tabs found</string>
     <string name="archive_empty_title">No archived tabs yet</string>
     <string name="archive_empty_text">Tabs you close, and tabs you leave unused, show up here.</string>
     <plurals name="archive_tab_count">

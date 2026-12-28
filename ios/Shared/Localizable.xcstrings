@@ -208,6 +208,26 @@
         }
       }
     },
+    "archive.no_results": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No tabs found"
+          }
+        }
+      }
+    },
+    "archive.search": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search archive"
+          }
+        }
+      }
+    },
     "archive.show_tabs": {
       "localizations": {
         "en": {

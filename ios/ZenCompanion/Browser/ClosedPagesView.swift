@@ -86,7 +86,8 @@ struct ClosedGroupRow: View {
 /// The lifetime row on top is the same choice as Settings → Tabs, so the page
 /// says what it holds and where that comes from. It is the archive sheet's
 /// root, so it builds no navigation stack of its own and leaves the title to
-/// the sheet; the history is pushed on top of it. The rows are the platform's
+/// the sheet; the history is pushed on top of it. A search leaves only the
+/// matches, right under the field. The rows are the platform's
 /// own inset-grouped list rows, so the swipe to delete and the row spacing are
 /// the system's, not this screen's.
 struct ClosedPagesView: View {
@@ -99,19 +100,34 @@ struct ClosedPagesView: View {
     @Environment(\.colorScheme) private var scheme
     @State private var lifetime: KeptPageLifetime?
     @State private var archivesGroupedTabs: Bool?
-    /// The groups whose tabs are listed.
-    @State private var openGroups: Set<UUID> = []
+    @State private var query = ""
+    /// The groups whose chevron was tapped. Groups start closed, but a search
+    /// that found tabs inside one starts it open.
+    @State private var toggledGroups: Set<UUID> = []
 
     private var store: ClosedPagesStore { .shared }
 
-    /// Today, yesterday, and so on, each holding the pages closed that day.
-    /// `entries` is newest first, so every day keeps that order.
-    private var days: [(day: Date, pages: [ClosedPage])] {
+    /// One row, and the tabs in it the search found.
+    private struct Row: Identifiable {
+        let entry: ClosedEntry
+        let found: [ClosedPage]
+        var id: UUID { entry.id }
+    }
+
+    /// Today, yesterday, and so on, each holding what closed that day and
+    /// matches the search. `entries` is newest first, so every day keeps that
+    /// order.
+    private func days(matching words: [String]) -> [(day: Date, rows: [Row])] {
         let calendar = Calendar.current
         let grouped = Dictionary(grouping: store.entries) {
             calendar.startOfDay(for: $0.closedAt)
         }
-        return grouped.keys.sorted(by: >).map { ($0, grouped[$0] ?? []) }
+        return grouped.keys.sorted(by: >).compactMap { day in
+            let rows = ClosedEntry.rows(of: grouped[day] ?? []).compactMap { entry in
+                entry.matches(words).map { Row(entry: entry, found: $0) }
+            }
+            return rows.isEmpty ? nil : (day, rows)
+        }
     }
 
     /// The stored lifetime, read when the sheet opens; a choice made here is
@@ -137,18 +153,26 @@ struct ClosedPagesView: View {
     }
 
     var body: some View {
+        let words = BrowserHistoryStore.words(in: query)
+        // Once per pass: it searches and groups the whole archive.
+        let days = self.days(matching: words)
         List {
-            lifetimeSection
-            if store.entries.isEmpty {
-                emptyState
+            // Out of the way of the matches while searching.
+            if words.isEmpty { lifetimeSection }
+            if days.isEmpty {
+                if words.isEmpty { emptyState } else { noResults }
             } else {
                 ForEach(days, id: \.day) { group in
                     Section {
-                        ForEach(ClosedEntry.rows(of: group.pages)) { entry in
+                        ForEach(group.rows) { item in
+                            let entry = item.entry
                             if entry.group != nil {
-                                groupRow(entry)
-                                if openGroups.contains(entry.id) {
-                                    ForEach(entry.pages) { row($0).padding(.leading, 26) }
+                                let isOpen = toggledGroups.contains(entry.id) == item.found.isEmpty
+                                groupRow(entry, isOpen: isOpen)
+                                if isOpen {
+                                    ForEach(item.found.isEmpty ? entry.pages : item.found) {
+                                        row($0).padding(.leading, 26)
+                                    }
                                 }
                             } else {
                                 row(entry.pages[0])
@@ -167,7 +191,15 @@ struct ClosedPagesView: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
+        .scrollDismissesKeyboard(.immediately)
         .background(Palette.groupedBackground(scheme).ignoresSafeArea())
+        // Always shown, as in the history.
+        .searchable(
+            text: $query,
+            placement: .navigationBarDrawer(displayMode: .always),
+            prompt: Text("archive.search")
+        )
+        .onChange(of: query) { toggledGroups = [] }
     }
 
     /// When unused tabs close by themselves, and a sentence on what lands
@@ -193,9 +225,8 @@ struct ClosedPagesView: View {
     }
 
     /// The row brings the group back; the chevron lists its tabs, for one alone.
-    private func groupRow(_ entry: ClosedEntry) -> some View {
-        let isOpen = openGroups.contains(entry.id)
-        return HStack(spacing: 4) {
+    private func groupRow(_ entry: ClosedEntry, isOpen: Bool) -> some View {
+        HStack(spacing: 4) {
             Button {
                 onOpenGroup(entry)
             } label: {
@@ -203,7 +234,7 @@ struct ClosedPagesView: View {
             }
             .buttonStyle(.plain)
             Button {
-                withAnimation { openGroups.formSymmetricDifference([entry.id]) }
+                withAnimation { toggledGroups.formSymmetricDifference([entry.id]) }
             } label: {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 13, weight: .semibold))
@@ -238,6 +269,22 @@ struct ClosedPagesView: View {
                 Label("history.delete", systemImage: "trash")
             }
             .tint(Palette.destructive)
+        }
+    }
+
+    private var noResults: some View {
+        Section {
+            VStack(spacing: 10) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 30, weight: .medium))
+                    .foregroundStyle(Palette.ink(scheme).opacity(0.3))
+                Text("archive.no_results")
+                    .zenFont(15, weight: .medium, design: .rounded)
+                    .foregroundStyle(Palette.ink(scheme).opacity(0.55))
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 32)
+            .listRowBackground(Color.clear)
         }
     }
 

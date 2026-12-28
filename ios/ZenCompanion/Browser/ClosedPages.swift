@@ -83,6 +83,20 @@ struct ClosedEntry: Identifiable, Equatable {
         }
         return rows
     }
+
+    /// The tabs that match when every one of [words] is in a tab's title, its
+    /// address or its group's name. Empty when the group's name alone matches:
+    /// that finds the group, not one of its tabs. Nil when nothing matches.
+    func matches(_ words: [String]) -> [ClosedPage]? {
+        let name = group?.name.lowercased() ?? ""
+        let rest = words.filter { !name.contains($0) }
+        if rest.isEmpty { return [] }
+        let found = pages.filter { page in
+            let texts = [page.title, page.url, page.secondTitle, page.secondURL].compactMap { $0?.lowercased() }
+            return rest.allSatisfy { word in texts.contains { $0.contains(word) } }
+        }
+        return found.isEmpty ? nil : found
+    }
 }
 
 /// The pages closed in the browser, on this phone only: it never enters Zen's

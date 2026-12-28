@@ -38,6 +38,42 @@ final class ClosedPagesRecordingTests: XCTestCase {
         )
     }
 
+    // MARK: - Search
+
+    func testSearchFindsTabsByTitleAddressAndSplitHalf() {
+        let closed = closedStore()
+        closed.record(url: URL(string: "https://www.vedur.is/en"), title: "Weather in Iceland", reason: .manual)
+        closed.recordTab(
+            from: "g", pages: [
+                ClosedAddress(url: a, title: "Left", split: ClosedSplit(id: "s", ratio: 0.5)),
+                ClosedAddress(url: b, title: "Right", split: ClosedSplit(id: "s", ratio: 0.5)),
+            ], reason: .manual, at: Date()
+        )
+        func found(_ query: String) -> [String?] {
+            let words = BrowserHistoryStore.words(in: query)
+            return ClosedEntry.rows(of: closed.entries).filter { $0.matches(words) != nil }.map(\.pages[0].title)
+        }
+
+        XCTAssertEqual(found("  "), ["Left", "Weather in Iceland"])
+        XCTAssertEqual(found("ICELAND vedur"), ["Weather in Iceland"])
+        XCTAssertEqual(found("right"), ["Left"])
+        XCTAssertEqual(found("b.example"), ["Left"])
+        XCTAssertEqual(found("iceland left"), [])
+    }
+
+    func testSearchFindsAGroupByItsNameOrTheTabsInIt() throws {
+        let closed = closedStore()
+        closed.record(group: "Summer trip", pages: [
+            ClosedAddress(url: a, title: "Flights"), ClosedAddress(url: b, title: "Campsites"),
+        ], reason: .manual)
+        let entry = try XCTUnwrap(ClosedEntry.rows(of: closed.entries).first)
+
+        XCTAssertEqual(entry.matches(["summer"]), [])
+        XCTAssertEqual(entry.matches(["flights"])?.map(\.title), ["Flights"])
+        XCTAssertEqual(entry.matches(["trip", "camp"])?.map(\.title), ["Campsites"])
+        XCTAssertNil(entry.matches(["trip", "hotel"]))
+    }
+
     // MARK: - What the reader closed
 
     func testClosingAPageFromTheMenuRemembersIt() {
