@@ -93,7 +93,39 @@ final class BrowserNavigationPolicyTests: XCTestCase {
         }
     }
 
-    /// Every other app is named in the question the reader answers.
+    /// A link the reader certainly tapped opens any app at once: iOS asks the
+    /// first time by itself. Never from a frame.
+    func testATrustedLinkClickOpensAnyAppAtOnce() {
+        for raw in ["spotify://track/1", "someapp://open", "itms-appss://apps.apple.com/app/id1", "mailto:a@example.com"] {
+            let url = URL(string: raw)!
+            XCTAssertEqual(
+                BrowserNavigationPolicy.externalSchemeAction(url, tapped: true, trusted: true, fromReader: true, mainFrame: true),
+                .openNow,
+                raw
+            )
+            XCTAssertEqual(
+                BrowserNavigationPolicy.externalSchemeAction(url, tapped: true, trusted: true, fromReader: true, mainFrame: false),
+                .block,
+                raw
+            )
+        }
+    }
+
+    /// A link this browser loads under another address still goes to its app,
+    /// but only from a real tap that leads to another site.
+    func testRewrittenLinksAreOfferedToTheirAppOnlyFromATapToAnotherSite() {
+        let video = URL(string: "https://www.youtube.com/watch?v=abc")!
+        func offers(_ trusted: Bool, _ page: String?) -> Bool {
+            BrowserNavigationPolicy.offersUniversalLink(trusted: trusted, from: page.flatMap { URL(string: $0) }, to: video)
+        }
+        XCTAssertTrue(offers(true, "https://www.google.com/search?q=a"))
+        XCTAssertTrue(offers(true, nil))
+        XCTAssertFalse(offers(true, "https://m.youtube.com/"))
+        XCTAssertFalse(offers(false, "https://www.google.com/search?q=a"))
+    }
+
+    /// Without a certain tap, every other app is named in the question the
+    /// reader answers.
     func testOtherAppsAreAskedAboutFirst() {
         let known = [
             ("instagram://app", "Instagram"),
