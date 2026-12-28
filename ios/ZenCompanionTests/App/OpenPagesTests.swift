@@ -156,6 +156,22 @@ final class OpenPagesTests: XCTestCase {
         XCTAssertEqual(pages.active?.id, opener.id)
     }
 
+    func testTheOpenerIsTheLastPageBehindALinkedTab() throws {
+        let pages = store()
+        let opener = pages.open(url: a, title: "Opener")
+        let linked = pages.open(url: b, title: "Linked")
+        let back = { PageHistoryMenu.menu(for: linked, model: linked.model, in: pages, onPick: { _ in }).back }
+        XCTAssertTrue(back().isEmpty)
+
+        linked.openerID = opener.id
+        let entry = try XCTUnwrap(back().last)
+        XCTAssertEqual(entry, PageHistoryEntry(target: .opener, title: "Opener", url: a))
+        XCTAssertTrue(
+            PageHistoryMenu.menu(for: linked, model: linked.model, in: pages, locked: true, onPick: { _ in }).back.isEmpty,
+            "A locked page keeps its history to itself"
+        )
+    }
+
     // MARK: - Like any browser
 
     func testKeptPageLosesItsWayBackWhenItsOpenerGoesWithTheBrowser() {

@@ -16,6 +16,9 @@ import android.view.ViewStructure
 import android.view.ViewTreeObserver
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import java.security.cert.X509Certificate
@@ -83,8 +86,8 @@ open class PageView(
     var pageScrollY: Int = 0
         private set
 
-    /** The back and forward list as it last was, for [restoreState]. */
-    var state: String? = null
+    /** The back and forward list as it last was, for [restoreState]. An open history menu follows it. */
+    var state: String? by mutableStateOf(null)
         private set
 
     /** Told each time [state] is renewed, also once more after [destroy]. */
@@ -296,6 +299,19 @@ open class PageView(
     }
 
     fun canGoForward(): Boolean = forwards
+
+    class Place(val url: String, val title: String)
+
+    /** The tab's whole list, the oldest first, and where in it the page is. */
+    class Places(val all: List<Place>, val current: Int)
+
+    /** The back and forward list as [state] has it; [renewState] brings it up to date. */
+    fun places(): Places? = state?.let(::readState)?.let { list ->
+        Places(list.map { Place(it.uri, it.title) }, list.currentIndex)
+    }
+
+    /** To the document at [index] of [places]. */
+    fun goTo(index: Int) = onceOpen { page.gotoHistoryIndex(index) }
 
     /** Posts a finished form, as if its own site had: [body] is what the browser would send. */
     fun post(url: String, contentType: String, body: ByteArray) = onceOpen {

@@ -895,6 +895,7 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
                 // for the chrome even when WebKit answers it from its cache.
                 self?.startOver(for: url)
                 self?.model?.updateCurrentURL(url)
+                self?.model?.historyDidChange()
                 if sameDocument { self?.routeDidChange(url) }
                 BrowserExtensions.pageDidChange(self?.model, .url)
             }
@@ -903,21 +904,24 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
         titleObservation = webView.observe(\.title, options: [.new]) { [weak self] wv, _ in
             DispatchQueue.main.async {
                 self?.model?.adoptPageTitle(wv.title ?? "")
+                self?.model?.historyDidChange()
                 BrowserExtensions.pageDidChange(self?.model, .title)
             }
         }
 
         backObservation = webView.observe(\.canGoBack, options: [.new]) { [weak self] wv, _ in
             DispatchQueue.main.async {
-                guard let model = self?.model, model.canGoBack != wv.canGoBack else { return }
-                model.canGoBack = wv.canGoBack
+                guard let model = self?.model else { return }
+                model.historyDidChange()
+                if model.canGoBack != wv.canGoBack { model.canGoBack = wv.canGoBack }
             }
         }
 
         forwardObservation = webView.observe(\.canGoForward, options: [.new]) { [weak self] wv, _ in
             DispatchQueue.main.async {
-                guard let model = self?.model, model.canGoForward != wv.canGoForward else { return }
-                model.canGoForward = wv.canGoForward
+                guard let model = self?.model else { return }
+                model.historyDidChange()
+                if model.canGoForward != wv.canGoForward { model.canGoForward = wv.canGoForward }
             }
         }
 
@@ -1280,6 +1284,7 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
         committedDocumentUnderCertificateException = loadedUnderCertificateException
         DispatchQueue.main.async {
             self.model?.pageDidCommit(loadedUnderCertificateException: loadedUnderCertificateException)
+            self.model?.historyDidChange()
             // A new document starts at 100%: this lands before the page is
             // painted, so the zoom never jumps in front of the reader.
             self.model?.applyPageZoom(force: true)

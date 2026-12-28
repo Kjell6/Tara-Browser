@@ -231,7 +231,10 @@ import de.kjell.zencompanion.ui.browser.DownloadState
 import de.kjell.zencompanion.ui.browser.DownloadSummary
 import de.kjell.zencompanion.ui.browser.DownloadTask
 import de.kjell.zencompanion.ui.browser.MiniBrowserViewModel
+import de.kjell.zencompanion.ui.browser.PageHistoryEntry
 import de.kjell.zencompanion.ui.browser.PageSession
+import de.kjell.zencompanion.ui.browser.entriesAhead
+import de.kjell.zencompanion.ui.browser.entriesBehind
 import de.kjell.zencompanion.ui.browser.downloadPercent
 import de.kjell.zencompanion.ui.browser.downloadReferrer
 import de.kjell.zencompanion.ui.browser.downloadSummary
@@ -4177,6 +4180,16 @@ private fun BrowserPageScreen(
                         onOpenPages = onOpenOverview,
                         canReturnToOpener = pages.canReturnToOpener(session.id),
                         onReturnToOpener = { pages.close(session.id) },
+                        backHistory = if (locked) null else navHistory(pages, session, state) {
+                            entriesBehind(
+                                pageView?.places(),
+                                reveals = revealsPage(pageView, state),
+                                opener = openerEntry(pages, session.id, lock, privateTitle),
+                            )
+                        },
+                        forwardHistory = if (locked) null else navHistory(pages, session, state) {
+                            entriesAhead(pageView?.places())
+                        },
                         swipe = swipe,
                         effectiveUrl = effectiveUrl,
                         addressText = state.addressText,
@@ -6214,15 +6227,52 @@ private const val RecededCardDim = 0.42f
  *  the status bar's glyphs go light on it and the address panel stands off it. */
 private fun recededBackdropScrim(dark: Boolean) = if (dark) 0.55f else 0.62f
 
+/** The menu behind a long press on Back or Forward, and what picking a page in it does. */
+private fun navHistory(
+    pages: BrowserPages,
+    session: PageSession,
+    state: MiniBrowserViewModel.State,
+    entries: () -> List<PageHistoryEntry>,
+) = NavHistory(
+    entries = entries,
+    isPrivate = session.isPrivate,
+    onPress = { session.pageView?.renewState() },
+    onPick = { entry ->
+        when (val target = entry.target) {
+            PageHistoryEntry.Target.Reveal -> goBackPastError(session.pageView, state, session.viewModel)
+            is PageHistoryEntry.Target.Place -> session.pageView?.goTo(target.index)
+            PageHistoryEntry.Target.Opener -> pages.close(session.id)
+        }
+    },
+)
+
+/** The tab a link opened this one from, as one more page behind it. */
+private fun openerEntry(
+    pages: BrowserPages,
+    id: String,
+    lock: PrivateTabLock.State,
+    privateTitle: String,
+): PageHistoryEntry? {
+    val opener = pages.store.page(id)?.openerId?.let(pages.store::page) ?: return null
+    // A locked private page keeps its title and address to itself.
+    if (lock.isLocked(opener.privateProfile?.let { opener.id })) {
+        return PageHistoryEntry(PageHistoryEntry.Target.Opener, privateTitle, url = "")
+    }
+    return PageHistoryEntry(PageHistoryEntry.Target.Opener, opener.title, opener.url)
+}
+
+/** The failed load never replaced the page underneath: Back shows it again. */
+private fun revealsPage(pageView: PageView?, state: MiniBrowserViewModel.State): Boolean =
+    state.pageError != null &&
+        browserErrorExit(pageView?.url, state.failedUrl, pageView?.canGoBack() == true) == BrowserErrorExit.REVEAL
+
 /**
  * Back on a page behind the error panel. When the failed load never replaced
  * the page underneath, back first shows that page again, as on iOS, instead of
  * stepping history behind a panel that stays painted.
  */
 private fun goBackPastError(pageView: PageView?, state: MiniBrowserViewModel.State, viewModel: MiniBrowserViewModel) {
-    if (state.pageError != null &&
-        browserErrorExit(pageView?.url, state.failedUrl, pageView?.canGoBack() == true) == BrowserErrorExit.REVEAL
-    ) {
+    if (revealsPage(pageView, state)) {
         viewModel.revealPage(pageView?.url.orEmpty())
         return
     }
