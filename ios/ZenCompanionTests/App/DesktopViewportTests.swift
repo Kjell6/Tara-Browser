@@ -109,4 +109,31 @@ final class DesktopViewportTests: XCTestCase {
         XCTAssertEqual(contents, "width=980")
         withExtendedLifetime(window) {}
     }
+
+    /// Two fingers zoom a page that forbids it, as in Safari.
+    func testAPageThatForbidsZoomingCanStillBeZoomed() async throws {
+        for lock in ["user-scalable=no", "maximum-scale=1"] {
+            let model = MiniBrowserModel(initialURL: nil, preferences: FakePreferences())
+            let webView = MiniBrowserWebDriver.attach(to: model)
+            webView.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
+            let window = UIWindow(frame: webView.frame)
+            window.addSubview(webView)
+            window.isHidden = false
+            webView.loadHTMLString("""
+            <html><head><meta name="viewport" content="width=device-width, initial-scale=1, \(lock)">
+            <title>Locked</title></head><body><div style="height:2000px">Text</div></body></html>
+            """, baseURL: site)
+
+            // The page's own height tells that its viewport is in force; an
+            // empty web view can be zoomed anyway.
+            for _ in 0..<50 where webView.scrollView.contentSize.height < 2000 {
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            XCTAssertGreaterThanOrEqual(webView.scrollView.contentSize.height, 2000, lock)
+            XCTAssertGreaterThan(webView.scrollView.maximumZoomScale, 1, lock)
+            XCTAssertEqual(webView.scrollView.zoomScale, 1, accuracy: 0.001, lock)
+            XCTAssertEqual(webView.scrollView.pinchGestureRecognizer?.isEnabled, true, lock)
+            withExtendedLifetime(window) {}
+        }
+    }
 }
