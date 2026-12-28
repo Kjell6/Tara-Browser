@@ -2079,19 +2079,46 @@ private fun Modifier.loadingFill(isLoading: Boolean, progress: () -> Float): Mod
     }
     return drawBehind {
         val a = fillAlpha.value
-        if (a > 0f) drawRect(
-            fillTint,
-            size = Size(size.width * fillWidth.value, size.height),
-            alpha = a,
-        )
+        if (a > 0f) {
+            // One piece that slides in from the left. At the end of a load the
+            // front has left the bar.
+            val front = LoadingFrontLength.toPx()
+            val span = size.width + front
+            val left = -span * (1f - fillWidth.value)
+            drawRect(
+                Brush.horizontalGradient(
+                    *loadingFillStops(fillTint, size.width, front),
+                    startX = left,
+                    endX = left + span,
+                ),
+                alpha = a,
+            )
+        }
+    }
+}
+
+/**
+ * The same strength everywhere up to the front, as on iOS. The front falls
+ * along an S-curve that starts and ends level: a straight ramp has a kink where
+ * it begins, and the eye reads that as an edge of its own.
+ */
+private fun loadingFillStops(tint: Color, width: Float, front: Float): Array<Pair<Float, Color>> {
+    val steps = 16
+    return Array(steps + 2) { index ->
+        if (index == 0) return@Array 0f to tint
+        val t = (index - 1f) / steps
+        val fall = t * t * t * (t * (t * 6f - 15f) + 10f)
+        (width + front * t) / (width + front) to tint.copy(alpha = tint.alpha * (1f - fall))
     }
 }
 
 /** The pill: slimmer than iOS's, the domain at 13 of the bar's 16. */
 private val MiniPillHeight = 28.dp
 private val MiniPillPadding = 12.dp
-/** The loading fill's tint over the bar, as light as iOS's. */
+/** The loading fill's tint: lighter than iOS's, whose glass swallows some of it. */
 private const val LoadingFillAlpha = 0.1f
+/** How long the loading fill's soft front is. */
+private val LoadingFrontLength = 56.dp
 /** From the middle of the system's gesture handle up to the pill. */
 private val PillHandleGap = 6.dp
 /** Between the pill and the system's own buttons. */

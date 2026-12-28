@@ -2106,6 +2106,25 @@ private struct LoadingFill: View {
     /// Tells a finish apart from a load that started while it was running.
     @State private var run = 0
 
+    /// How long the fill's soft front is.
+    private static let frontLength: CGFloat = 56
+
+    /// The same strength everywhere up to the front. The front falls along an
+    /// S-curve that starts and ends level: a straight ramp has a kink where it
+    /// begins, and the eye reads that as an edge of its own.
+    private func fillStops(width: CGFloat) -> [Gradient.Stop] {
+        let span = max(width + Self.frontLength, 1)
+        let steps = 16
+        return [.init(color: tint, location: 0)] + (0...steps).map { step in
+            let t = Double(step) / Double(steps)
+            let fall = t * t * t * (t * (t * 6 - 15) + 10)
+            return .init(
+                color: tint.opacity(1 - fall),
+                location: (width + Self.frontLength * t) / span
+            )
+        }
+    }
+
     var body: some View {
         GeometryReader { proxy in
             if glassPill {
@@ -2114,9 +2133,16 @@ private struct LoadingFill: View {
                     .frame(width: max(proxy.size.height, proxy.size.width * shown))
                     .tintedGlassCapsule(tint)
             } else {
-                Rectangle()
-                    .fill(tint)
-                    .frame(width: proxy.size.width * shown)
+                // One piece that slides in from the left. At the end of a load
+                // the front has left the bar.
+                let span = proxy.size.width + Self.frontLength
+                LinearGradient(
+                    stops: fillStops(width: proxy.size.width),
+                    startPoint: .leading,
+                    endPoint: .trailing
+                )
+                .frame(width: span)
+                .offset(x: -span * (1 - shown))
             }
         }
         // The glass pill is its own capsule: clipping it again would cut off
@@ -2477,7 +2503,7 @@ struct BrowserNavigationBar: View {
             LoadingFill(
                 isLoading: isLoading,
                 progress: progress,
-                tint: ink.opacity(0.1)
+                tint: ink.opacity(0.18)
             )
             // A page brings its own load: nothing carries over a switch.
             .id(pageID)
