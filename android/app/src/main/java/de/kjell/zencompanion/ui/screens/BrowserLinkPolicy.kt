@@ -2,18 +2,17 @@ package de.kjell.zencompanion.ui.screens
 
 import android.content.Intent
 import android.net.Uri
-import android.webkit.WebView
 import de.kjell.zencompanion.ui.browser.PopupBlocking
 import de.kjell.zencompanion.ui.browser.isPageLocalDownload
 import de.kjell.zencompanion.ui.browser.isWebDownload
 
 internal enum class BrowserLinkAction {
-    LOAD_IN_WEBVIEW,
+    LOAD_IN_PAGE,
 
     /** A tapped link whose app takes it at once, with no question. */
     OPEN_NOW,
 
-    /** A tapped link to another app, confirmed first: "Ask before opening apps" is on. */
+    /** An app link requiring confirmation, including inferred actions. */
     ASK,
 
     /** A page tried to open another app without a tap; drop it, as Chrome does. */
@@ -40,45 +39,55 @@ internal fun openInAppMessage(appLabel: String?): String {
 }
 
 /**
- * Schemes the WebView renders itself: http(s) plus the page-internal ones.
- * Every other scheme belongs to another app, and letting the WebView try it
- * ends on its own `net::ERR_UNKNOWN_URL_SCHEME` page, which leaves the
- * browser stranded on a dead document.
+ * Schemes the engine renders itself: http(s) plus the page-internal ones and
+ * extensions' own pages, which it guards itself. Every other scheme belongs to
+ * another app.
  */
-private val WEB_SCHEMES = setOf("http", "https", "about", "data", "blob", "file", "javascript")
+private val WEB_SCHEMES = setOf("http", "https", "about", "data", "blob", "file", "javascript", "moz-extension")
 
-/** True when the WebView may load this scheme at all. */
-internal fun schemeLoadsInWebView(scheme: String?): Boolean =
+/** True when a page may load this scheme at all. */
+internal fun schemeLoadsInPage(scheme: String?): Boolean =
     scheme?.lowercase() in WEB_SCHEMES
 
 /** Same question for a whole URL, as typed into the bar or sent by a page. */
-internal fun loadsInWebView(url: String): Boolean =
-    schemeLoadsInWebView(url.trim().substringBefore(':', missingDelimiterValue = ""))
+internal fun loadsInPage(url: String): Boolean =
+    schemeLoadsInPage(url.trim().substringBefore(':', missingDelimiterValue = ""))
 
-/** True when a URL with [scheme] loads in the WebView instead of another app. */
+/** True when a URL with [scheme] loads in a page instead of another app. */
 internal fun isWebScheme(scheme: String?): Boolean = scheme == null || scheme.lowercase() in WEB_SCHEMES
 
 /**
- * How the WebView answers a navigation by scheme and by what the page did.
- *
- * An `http`/`https` link loads here; whether its app takes it instead is
- * [webLinkAction]'s question. Another scheme only leaves the app from a tap
- * in the main frame — a page can start it on its own, which is dropped, as is
- * a tap inside an iframe. A tap on a mail, dialer or messages scheme goes
- * straight out; a link to any other app opens it at once, or is confirmed
- * first when [askBeforeApps] is on.
+ * A touch, a trusted link activation or an explicit load can lead through
+ * several redirects. Only one app offer may use it. Starting another document
+ * does not renew the offer.
  */
+internal class AppOfferWindow {
+    private var usedAt = 0L
+
+    fun available(now: Long, touchAt: Long, loadAt: Long, loading: Boolean, actionAt: Long = 0L): Boolean {
+        val start = maxOf(touchAt, actionAt, if (loading) loadAt else 0L)
+        return start > usedAt && now - start in 0 until PopupBlocking.TOUCH_WINDOW
+    }
+
+    fun consume(now: Long) {
+        usedAt = now
+    }
+}
+
+/** Only an actual link tap can skip confirmation, even with asking disabled. */
 internal fun browserLinkAction(
     scheme: String?,
     hasGesture: Boolean,
     isMainFrame: Boolean,
     askBeforeApps: Boolean,
+    inferred: Boolean = false,
 ): BrowserLinkAction {
     val normalizedScheme = scheme?.lowercase()
     if (normalizedScheme == null || normalizedScheme in WEB_SCHEMES) {
-        return BrowserLinkAction.LOAD_IN_WEBVIEW
+        return BrowserLinkAction.LOAD_IN_PAGE
     }
-    if (!hasGesture || !isMainFrame) return BrowserLinkAction.BLOCK
+    if (!isMainFrame) return BrowserLinkAction.BLOCK
+    if (!hasGesture) return if (inferred) BrowserLinkAction.ASK else BrowserLinkAction.BLOCK
     return if (normalizedScheme in DIRECT_APP_SCHEMES || !askBeforeApps) {
         BrowserLinkAction.OPEN_NOW
     } else {
@@ -105,12 +114,12 @@ internal fun webLinkAction(
     askBeforeApps: Boolean,
     hasApp: () -> Boolean,
 ): BrowserLinkAction {
-    if (!hasGesture || !isMainFrame) return BrowserLinkAction.LOAD_IN_WEBVIEW
-    val target = webHost(toUrl) ?: return BrowserLinkAction.LOAD_IN_WEBVIEW
+    if (!hasGesture || !isMainFrame) return BrowserLinkAction.LOAD_IN_PAGE
+    val target = webHost(toUrl) ?: return BrowserLinkAction.LOAD_IN_PAGE
     val current = fromUrl?.let(::webHost)
-    if (current != null && PopupBlocking.isSameSite(current, target)) return BrowserLinkAction.LOAD_IN_WEBVIEW
+    if (current != null && PopupBlocking.isSameSite(current, target)) return BrowserLinkAction.LOAD_IN_PAGE
     if (!askBeforeApps) return BrowserLinkAction.OPEN_NOW
-    return if (hasApp()) BrowserLinkAction.ASK else BrowserLinkAction.LOAD_IN_WEBVIEW
+    return if (hasApp()) BrowserLinkAction.ASK else BrowserLinkAction.LOAD_IN_PAGE
 }
 
 /** The host of an `http`/`https` address, or null; plain Java, so tests run it. */
@@ -222,15 +231,6 @@ internal fun sameTabUrl(raw: String?): String? {
 }
 
 /**
- * The web address of a link under the finger. Only plain links count:
- * for an image link the hit test reports the image, not the link, so the popup finds it.
- */
-internal fun tappedLinkUrl(hitType: Int, extra: String?): String? {
-    if (hitType != WebView.HitTestResult.SRC_ANCHOR_TYPE) return null
-    return sameTabUrl(extra)
-}
-
-/**
  * What a long press found: the link's actions, then the image's below a
  * divider. An image link carries both; a plain image only its own address.
  */
@@ -261,35 +261,17 @@ internal data class BrowserHitMenu(
 }
 
 /**
- * The menu for a press on an image, which may sit inside a link. The hit test
- * reports only the image, so the link comes from the page itself. Both arrive
- * together and make one menu: the link's actions, then the image's below them.
+ * The menu a long press opens, or null when it is left to the page. An image
+ * inside a link brings both: the link's actions, then the image's below them.
  * Null when neither side has an action, so no empty menu opens.
  */
-internal fun imageAnchorMenu(link: String?, image: String?): BrowserHitMenu? {
+internal fun longPressMenu(link: String?, image: String?): BrowserHitMenu? {
     val menu = BrowserHitMenu(
         link = sameTabUrl(link),
         image = image?.trim()?.takeIf { it.isNotEmpty() },
     )
     return menu.takeIf { it.hasLinkActions || it.hasImageActions }
 }
-
-/**
- * The menu a long press opens, or null when the press is left to the page.
- *
- * The hit test names a link's own address, an image's source, and for an image
- * inside a link only the image; that link is read from the page beforehand and
- * passed in as [linkOfImage]. A press that would open no menu at all must not
- * consume the press, or the web view's own long press never runs.
- */
-internal fun longPressMenu(hitType: Int, extra: String?, linkOfImage: String?): BrowserHitMenu? =
-    when (hitType) {
-        WebView.HitTestResult.SRC_ANCHOR_TYPE -> tappedLinkUrl(hitType, extra)?.let { BrowserHitMenu(link = it) }
-        WebView.HitTestResult.IMAGE_TYPE ->
-            BrowserHitMenu(image = extra?.trim().orEmpty()).takeIf { it.hasImageActions }
-        WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> imageAnchorMenu(linkOfImage, extra)
-        else -> null
-    }
 
 /** An address as a menu names it: a data: image's payload is far too long to show. */
 private fun menuTitle(address: String): String =

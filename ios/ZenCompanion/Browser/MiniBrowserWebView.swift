@@ -1,3 +1,4 @@
+import GameController
 import WebKit
 import UIKit
 
@@ -69,8 +70,13 @@ private final class LinkPressRecognizer: UIGestureRecognizer {
     override func canPrevent(_ other: UIGestureRecognizer) -> Bool { false }
     override func canBePrevented(by other: UIGestureRecognizer) -> Bool { false }
 
+    // A hit test may pass through the page while an overlay takes the
+    // touch. Only a touch delivered to this recognizer can offer an app.
+    private(set) var lastPageTouchAt: CFTimeInterval = 0
+
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
         guard let touch = touches.first else { return }
+        lastPageTouchAt = CACurrentMediaTime()
         if numberOfTouches > 1 || touches.count > 1 {
             press?.end()
         } else if touch.type == .indirectPointer {
@@ -129,6 +135,7 @@ final class MiniBrowserWebView: WKWebView {
     /// link's preview grows out of this point, so it reads as that link.
     private(set) var lastTouchPoint: CGPoint?
     private let linkPress = LinkPressRecognizer()
+    var lastPageTouchAt: CFTimeInterval { linkPress.lastPageTouchAt }
 
     /// The pressed link, lifted off the page or grown into its preview.
     private var linkLift: LinkLiftView?
@@ -249,6 +256,7 @@ final class MiniBrowserWebView: WKWebView {
 
     override init(frame: CGRect, configuration: WKWebViewConfiguration) {
         super.init(frame: frame, configuration: configuration)
+        _ = OnScreenKeyboard.shared
         if #available(iOS 26.0, *) {
             NotificationCenter.default.addObserver(
                 self,
@@ -434,6 +442,22 @@ final class MiniBrowserWebView: WKWebView {
 
     private var topEdgeHidden = false
 
+    private var fullscreenObservation: NSKeyValueObservation?
+
+    /// In fullscreen the web view belongs to WebKit; once back, it goes to
+    /// the host that shows it and takes on what changed meanwhile.
+    private func observeFullscreen() {
+        guard fullscreenObservation == nil else { return }
+        fullscreenObservation = observe(\.fullscreenState) { [weak self] _, _ in
+            // WebKit restores its own state in the same turn, so ours follows.
+            DispatchQueue.main.async {
+                guard let self, self.fullscreenState == .notInFullscreen else { return }
+                PageHostView.fullscreenEnded(self)
+                self.applyClearances()
+            }
+        }
+    }
+
     /// iOS 26 no longer adds the keyboard to a scroll view whose
     /// `contentInsetAdjustmentBehavior` is `.never`, so the page does it here.
     private(set) var keyboardOverlap: CGFloat = 0
@@ -450,6 +474,7 @@ final class MiniBrowserWebView: WKWebView {
 
     @available(iOS 26.0, *)
     @objc private func keyboardWillChangeFrame(_ note: Notification) {
+        guard !isRefreshingSuggestions else { return }
         let isOurs = scrollView.subviews.contains(where: \.isFirstResponder)
         keyboardFrame = isOurs ? note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect : nil
         updateKeyboardOverlap()
@@ -475,6 +500,8 @@ final class MiniBrowserWebView: WKWebView {
     }
 
     private func applyClearances() {
+        // A fullscreen player has no chrome over it to stay clear of.
+        guard fullscreenState == .notInFullscreen else { return }
         scrollClearanceIsChanging = true
         if #available(iOS 26.0, *) { applyObscuredInsets() }
         // The keyboard covers the bar, so the two do not add up.
@@ -536,6 +563,7 @@ final class MiniBrowserWebView: WKWebView {
     override func didMoveToWindow() {
         super.didMoveToWindow()
         if linkPress.view == nil { addGestureRecognizer(linkPress) }
+        observeFullscreen()
         configureScrollEdgeEffects()
         installKeyboardAccessory()
         syncRefreshControl()
@@ -561,6 +589,53 @@ final class MiniBrowserWebView: WKWebView {
         syncRefreshControl()
     }
 
+    /// With a hardware keyboard, iOS goes on offering what belongs in the field
+    /// the page has just left. Giving the input away and taking it back makes it
+    /// look again; reloading the input views does not. A field of our own holds
+    /// it in between, so that the bar above the keyboard stays.
+    ///
+    /// Never with the keyboard on screen: iOS gets the new field right there by
+    /// itself, and WebKit would not open that keyboard again.
+    /// Returns whether it did.
+    func refreshSuggestionsForHardwareKeyboard() -> Bool {
+        // VoiceOver would announce the field a second time.
+        guard Self.hasHardwareKeyboard, !showsKeyboardOnScreen, !UIAccessibility.isVoiceOverRunning,
+              let content = scrollView.subviews.first(where: { $0.isFirstResponder }),
+              // Half a Japanese word would be lost.
+              (content as? UITextInput)?.markedTextRange == nil else { return false }
+        let holder = UITextField(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
+        holder.alpha = 0.01
+        holder.isAccessibilityElement = false
+        holder.autocorrectionType = .no
+        holder.inputAccessoryView = content.inputAccessoryView
+        isRefreshingSuggestions = true
+        defer { isRefreshingSuggestions = false }
+        addSubview(holder)
+        UIView.performWithoutAnimation {
+            if holder.becomeFirstResponder() { content.becomeFirstResponder() }
+        }
+        holder.removeFromSuperview()
+        return true
+    }
+
+    private var isRefreshingSuggestions = false
+
+    private static var hasHardwareKeyboard: Bool {
+        #if targetEnvironment(simulator)
+        // The simulator types with one, but does not list it.
+        true
+        #else
+        GCKeyboard.coalesced != nil
+        #endif
+    }
+
+    /// With a hardware keyboard, only the bar above the keyboard is left of it.
+    private var showsKeyboardOnScreen: Bool {
+        guard let screen = window?.screen else { return true }
+        let bar = scrollView.subviews.first { $0.isFirstResponder }?.inputAccessoryView?.frame.height ?? 0
+        return OnScreenKeyboard.shared.frame.intersection(screen.bounds).height > bar + 120
+    }
+
     /// WKContentView (not WKWebView) owns the keyboard accessory. It is given
     /// our own bar, with arrows to move between the page's fields and a
     /// checkmark to finish, so a page field can always be closed.
@@ -575,6 +650,26 @@ final class MiniBrowserWebView: WKWebView {
                 accessory: WebKeyboardAccessory(webView: self)
             )
         }
+    }
+}
+
+/// Where the keyboard is, whoever has it. A page cannot tell by itself: with a
+/// hardware keyboard, iOS reports the frame before the page's field has focus.
+@MainActor
+private final class OnScreenKeyboard {
+    static let shared = OnScreenKeyboard()
+    private(set) var frame = CGRect.zero
+
+    private init() {
+        // Asked early: the system looks for keyboards from the first question on.
+        DispatchQueue.main.async { _ = GCKeyboard.coalesced }
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(changed), name: UIResponder.keyboardWillChangeFrameNotification, object: nil
+        )
+    }
+
+    @objc private func changed(_ note: Notification) {
+        frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect ?? .zero
     }
 }
 

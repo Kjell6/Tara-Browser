@@ -1,6 +1,6 @@
 package de.kjell.zencompanion.ui.browser
 
-import android.webkit.WebView
+import de.kjell.zencompanion.engine.PageView
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 
@@ -12,15 +12,15 @@ import kotlinx.coroutines.suspendCancellableCoroutine
  */
 object ScrollHandover {
     /** The preview's spot as JSON, or null at the top: nothing to carry. */
-    suspend fun anchor(view: WebView): String? =
+    suspend fun anchor(view: PageView): String? =
         evaluate(view, CAPTURE)?.takeUnless { it == "null" || it.isBlank() }
 
     /** Scrolls [view] to [anchor]. */
-    suspend fun apply(view: WebView, anchor: String) {
+    suspend fun apply(view: PageView, anchor: String) {
         evaluate(view, "($APPLY)($anchor)")
     }
 
-    private suspend fun evaluate(view: WebView, script: String): String? =
+    private suspend fun evaluate(view: PageView, script: String): String? =
         suspendCancellableCoroutine { cont ->
             view.evaluateJavascript(script) { result -> if (cont.isActive) cont.resume(result) }
         }

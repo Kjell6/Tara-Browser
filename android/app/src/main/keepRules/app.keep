@@ -1,5 +1,6 @@
-# Firefox accounts page calls AndroidBridge.fxa(json). The method name is
-# the JS contract, so it must survive renaming. The class itself may be renamed.
--keepclassmembers class * {
-    @android.webkit.JavascriptInterface <methods>;
+# ML Kit finds its parts by name and builds them without arguments. Its own rule
+# keeps the classes but not that constructor, and page translation then cannot
+# tell which language a page is in.
+-keep class * implements com.google.firebase.components.ComponentRegistrar {
+    <init>();
 }

@@ -18,10 +18,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import de.kjell.zencompanion.R
+import de.kjell.zencompanion.data.ClosedEntry
 import de.kjell.zencompanion.data.ClosedPage
 import de.kjell.zencompanion.data.KeptPageLifetime
 import de.kjell.zencompanion.ui.sheets.ZenSheet
 import de.kjell.zencompanion.ui.theme.LocalZenColors
+import de.kjell.zencompanion.ui.sheets.ClearDataButton
 import de.kjell.zencompanion.ui.theme.ZenSheetTopBar
 
 /** The sheet's two views: this phone's closed tabs, and its history behind them. */
@@ -48,6 +50,8 @@ internal fun BrowserArchiveSheet(
     onOpenUrl: (String) -> Unit,
     /** A page from "Closed Tabs", reopened as a page of its own. */
     onOpenClosed: (ClosedPage) -> Unit,
+    /** A tab group from there, reopened with all its tabs. */
+    onOpenClosedGroup: (ClosedEntry) -> Unit,
     /** When unused tabs are archived: the archive's top row, as in Settings. */
     keptPageLifetime: KeptPageLifetime,
     onSetKeptPageLifetime: (KeptPageLifetime) -> Unit,
@@ -85,6 +89,8 @@ internal fun BrowserArchiveSheet(
                                 contentDescription = stringResource(R.string.archive_history),
                             )
                         }
+                    } else {
+                        ClearDataButton()
                     }
                 },
             )
@@ -103,6 +109,7 @@ internal fun BrowserArchiveSheet(
                         lifetime = keptPageLifetime,
                         onSetLifetime = onSetKeptPageLifetime,
                         onOpen = onOpenClosed,
+                        onOpenGroup = onOpenClosedGroup,
                     )
                 }
             }

@@ -384,7 +384,7 @@ internal fun MiniBrowserBar(
     onSubmitAddress: (String) -> Unit,
     /**
      * Whether the new page opens private; null where that is no choice (the
-     * page has an address, or the WebView has a single profile).
+     * page has an address).
      */
     isPrivate: Boolean? = null,
     onTogglePrivate: () -> Unit = {},
@@ -435,7 +435,9 @@ internal fun MiniBrowserBar(
     onFind: () -> Unit,
     onShare: () -> Unit,
     /** The browser's downloads list. */
+    onPrint: () -> Unit,
     onOpenDownloads: () -> Unit,
+    onManageExtensions: (() -> Unit)?,
     onPin: () -> Unit,
     /** The site's own switches, on the menu's second page. */
     blockingSettings: ContentBlockingSettings,
@@ -445,7 +447,7 @@ internal fun MiniBrowserBar(
     onAdsTrackersChange: (Boolean) -> Unit,
     /** The page's translation, as the menu shows it. */
     translation: PageTranslationState,
-    /** False when this WebView can't talk to the page script at all. */
+    /** False when this page view can't talk to the page script at all. */
     canTranslatePage: Boolean,
     onTranslateRow: () -> Unit,
     /** The site's new translation rule, for the page that is open. */
@@ -697,7 +699,9 @@ internal fun MiniBrowserBar(
                 onCopyLink = onCopyLink,
                 onFind = onFind,
                 onShare = onShare,
+                onPrint = onPrint,
                 onOpenDownloads = onOpenDownloads,
+                onManageExtensions = onManageExtensions,
                 onPin = onPin,
                 canAddEssential = canAddEssential,
                 isEssential = isEssential,
@@ -706,8 +710,8 @@ internal fun MiniBrowserBar(
                 translation = translation,
                 onTranslateRow = onTranslateRow,
                 onDismiss = viewModel::collapseMenu,
-                onOpenSiteSettings = viewModel::openSiteSettings,
-                onBackToMenu = viewModel::closeSiteSettings,
+                onOpenPage = viewModel::openMenuPage,
+                onBackToMenu = viewModel::backToMenu,
                 splitActive = splitActive,
                 onSplitView = onSplitView,
                 onSwapSplit = { onceMenuIsGone { swapNow() } },
@@ -2707,7 +2711,7 @@ internal fun OverviewDock(
 
 /**
  * The feature this debug build is for, from `test-label.xcconfig`. Across from
- * the overview's Settings button and centred on it; touches go through it.
+ * the overview's Settings button and centred on it.
  */
 @Composable
 internal fun TestLabelPill(label: String, modifier: Modifier = Modifier) {
@@ -2721,7 +2725,8 @@ internal fun TestLabelPill(label: String, modifier: Modifier = Modifier) {
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
-                .background(zen.chrome, CircleShape)
+                .clip(CircleShape)
+                .background(zen.chrome)
                 .padding(horizontal = 14.dp, vertical = 8.dp),
         )
     }

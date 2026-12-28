@@ -5,10 +5,6 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -23,6 +19,9 @@ import de.kjell.zencompanion.data.OnboardingStore
 import de.kjell.zencompanion.data.SearchEssentialsSource
 import de.kjell.zencompanion.data.SearchEssentialsStore
 import de.kjell.zencompanion.data.SnapshotCache
+import de.kjell.zencompanion.engine.PageClient
+import de.kjell.zencompanion.engine.PageView
+import de.kjell.zencompanion.engine.RequestAnswer
 import de.kjell.zencompanion.favicon.FaviconLoader
 import de.kjell.zencompanion.favicon.FaviconResolver
 import de.kjell.zencompanion.share.ShareActivity
@@ -31,9 +30,7 @@ import de.kjell.zencompanion.ui.bookmarks.BookmarksExpansion
 import de.kjell.zencompanion.ui.browser.BrowserPages
 import de.kjell.zencompanion.ui.browser.PageSession
 import de.kjell.zencompanion.widget.WidgetLink
-import java.io.ByteArrayInputStream
 import java.io.File
-import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -203,7 +200,7 @@ internal object StoreScreenshots {
 
     private suspend fun loaded(session: () -> PageSession?): Boolean {
         for (attempt in 0 until 150) {
-            val view = session()?.webView
+            val view = session()?.pageView
             if (view != null && view.progress == 100 && view.url?.startsWith("https") == true) return true
             delay(100)
         }
@@ -217,20 +214,14 @@ internal object StoreScreenshots {
     // The demo pages, which live only on the Mac that takes the pictures
 
     /**
-     * The file behind a demo page's address; null for every other request.
-     * A demo file the Mac cannot serve is an error, never the real site.
+     * Where the file behind a demo page's address is served; null for every
+     * other request. A file the Mac cannot serve is an error, never the real site.
      */
-    fun response(url: Uri): WebResourceResponse? {
+    fun standIn(url: String): String? {
         if (scene == null) return null
-        val host = url.host?.takeIf { it in demoHosts } ?: return null
-        val path = url.path.orEmpty().trimStart('/').ifEmpty { "index.html" }
-        return runCatching {
-            val connection = URL("$SERVER/$host/$path").openConnection() as HttpURLConnection
-            val type = connection.contentType.orEmpty().substringBefore(';')
-            WebResourceResponse(type, "utf-8", connection.inputStream)
-        }.getOrElse {
-            WebResourceResponse("text/plain", "utf-8", 502, "Bad Gateway", emptyMap(), ByteArrayInputStream(ByteArray(0)))
-        }
+        val address = Uri.parse(url)
+        val host = address.host?.takeIf { it in demoHosts } ?: return null
+        return "$SERVER/$host/" + address.path.orEmpty().trimStart('/').ifEmpty { "index.html" }
     }
 
     /** Off the main thread. The icon of a demo page; null for every other address. */
@@ -249,19 +240,15 @@ internal object StoreScreenshots {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { context ->
-                WebView(context).apply {
-                    settings.javaScriptEnabled = true
-                    webViewClient = object : WebViewClient() {
-                        override fun shouldInterceptRequest(
-                            view: WebView?,
-                            request: WebResourceRequest?,
-                        ): WebResourceResponse? = request?.url?.let(::response)
-
-                        override fun onPageFinished(view: WebView, url: String?) {
-                            view.postDelayed({ share(context) }, 1_000)
-                            view.postDelayed({ markReady(context) }, 5_000)
+                PageView(context).apply {
+                    onRequest = { request -> standIn(request.url)?.let(RequestAnswer::StandIn) ?: RequestAnswer.Load }
+                    client = object : PageClient {
+                        override fun onPageFinished(url: String) {
+                            postDelayed({ share(context) }, 1_000)
+                            postDelayed({ markReady(context) }, 5_000)
                         }
                     }
+                    open()
                     loadUrl(PAINT)
                 }
             },

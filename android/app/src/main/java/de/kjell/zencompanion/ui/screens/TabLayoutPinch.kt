@@ -31,7 +31,10 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.ScaleFactor
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.lerp
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
@@ -274,8 +277,9 @@ internal fun MorphingPageCard(
     val zen = LocalZenColors.current
     val density = LocalDensity.current
     val surface = MaterialTheme.colorScheme.surface
-    val page = tab.primary
-    val split = tab.split
+    val face = tab.face
+    val page = face.primary
+    val split = face.split
     val session = remember(page.id) { pages.session(page.id) }
     val deckCorner = rememberDeckCardCornerPx()
     val gridCorner = with(density) { GridCardCorner.toPx() }
@@ -284,8 +288,8 @@ internal fun MorphingPageCard(
     // Never shorter than the cell will show.
     val boxHeight = max(cardSize.height, cardSize.width * slot.height / max(slot.width, 1f))
     val dim = deckCardDim(offset, zen.isDark)
-    LaunchedEffect(tab.id) {
-        for (member in tab.pages) pages.session(member.id)?.let(pages::loadShot)
+    LaunchedEffect(tab.shownPages.map { it.id }) {
+        for (member in tab.shownPages) pages.session(member.id)?.let(pages::loadShot)
     }
 
     fun rect(): Rect {
@@ -312,18 +316,43 @@ internal fun MorphingPageCard(
                     scaleY = scale
                     translationX = r.left
                     translationY = r.top
-                    alpha = shown()
-                },
+                }
+                .fadeWithRing(::shown),
         ) {
+            // A group's narrower picture fills its card's height in the deck
+            // and its cell's width in the grid, and goes from one to the other.
+            val handScale = remember(progress) {
+                object : ContentScale {
+                    override fun computeScaleFactor(srcSize: Size, dstSize: Size): ScaleFactor = lerp(
+                        ContentScale.Crop.computeScaleFactor(srcSize, dstSize),
+                        ContentScale.FillWidth.computeScaleFactor(srcSize, dstSize),
+                        progress().coerceIn(0f, 1f),
+                    )
+                }
+            }
             fun outline(): MorphOutline {
                 val r = rect()
                 val scale = r.width / max(cardSize.width, 1f)
                 val corner = deckCorner + (gridCorner - deckCorner) * progress()
                 return MorphOutline(r.height / scale, corner / scale)
             }
+            if (tab.group != null) {
+                TabGroupFan(
+                    tab = tab,
+                    pages = pages,
+                    splitLayout = splitLayout,
+                    corner = deckCorner / density.density,
+                    outline = ::outline,
+                    foot = { outline().height / max(boxHeight, 1f) },
+                    offset = { offset },
+                    contentScale = handScale,
+                )
+            }
             Box(
                 Modifier
                     .fillMaxSize()
+                    .handWidth(tab, deckCorner / density.density) { outline().height / max(boxHeight, 1f) }
+                    .groupRing(tab.group?.palette?.ring(zen.isDark), ::outline)
                     .graphicsLayer {
                         shape = outline()
                         clip = true
@@ -349,9 +378,10 @@ internal fun MorphingPageCard(
                         }
                         if (zen.isDark) rim(Color.White.copy(alpha = 0.14f * deck), 0.75.dp.toPx())
                         val unscale = size.width / max(rect().width, 1f)
+                        val marked = isCurrent && tab.group?.palette == null
                         rim(
-                            zen.ink.copy(alpha = (if (isCurrent) 0.7f else 0.08f) * grid),
-                            (if (isCurrent) 2.dp else 0.5.dp).toPx() * unscale,
+                            zen.ink.copy(alpha = (if (marked) 0.7f else 0.08f) * grid),
+                            (if (marked) 2.dp else 0.5.dp).toPx() * unscale,
                         )
                     },
             ) {
@@ -366,7 +396,7 @@ internal fun MorphingPageCard(
                         },
                     ) {
                         SplitCardContent(
-                            tab = tab,
+                            tab = face,
                             pages = pages,
                             split = split,
                             layout = splitLayout,
@@ -380,7 +410,10 @@ internal fun MorphingPageCard(
                         PrivatePageCover()
                     }
                 } else {
-                    OpenPageShot(page = page, session = session, surface = surface)
+                    OpenPageShot(
+                        page = page, session = session, surface = surface,
+                        contentScale = if (tab.group == null) ContentScale.FillWidth else handScale,
+                    )
                 }
             }
             // The names change places: the deck's above the card goes in the

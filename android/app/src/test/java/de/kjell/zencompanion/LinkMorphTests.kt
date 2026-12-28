@@ -68,7 +68,7 @@ class LinkMorphTests {
     }
 
     @Test
-    fun `the WebView's tap highlight comes off a link on a plain page`() {
+    fun `the engine's tap highlight comes off a link on a plain page`() {
         // 40 % of #33B5E5 over white, and over black text.
         val white = 0xFFFFFFFF.toInt()
         val strength = tapHighlightStrength(0xFFADE1F5.toInt(), white)!!

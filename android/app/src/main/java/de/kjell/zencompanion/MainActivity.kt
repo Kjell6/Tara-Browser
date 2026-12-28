@@ -9,6 +9,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
+import de.kjell.zencompanion.engine.Engine
+import de.kjell.zencompanion.engine.SiteNotifications
 import android.util.Rational
 import androidx.activity.compose.BackHandler
 import androidx.fragment.app.FragmentActivity
@@ -58,6 +60,7 @@ import de.kjell.zencompanion.ui.AppViewModel
 import de.kjell.zencompanion.ui.browser.AppOffer
 import de.kjell.zencompanion.ui.browser.BrowserDefaults
 import de.kjell.zencompanion.ui.browser.BrowserPages
+import de.kjell.zencompanion.ui.browser.PrivateBrowsing
 import de.kjell.zencompanion.ui.browser.BackgroundPlayback
 import de.kjell.zencompanion.ui.browser.PeekOrigin
 import de.kjell.zencompanion.ui.browser.PictureInPicture
@@ -86,6 +89,8 @@ import de.kjell.zencompanion.ui.screens.incomingWebLink
 import de.kjell.zencompanion.ui.screens.rememberDisplayCornerRadius
 import de.kjell.zencompanion.ui.screens.rememberSpacesDrawerState
 import de.kjell.zencompanion.ui.screens.webLinkAction
+import de.kjell.zencompanion.engine.Extensions
+import de.kjell.zencompanion.ui.sheets.ExtensionOverlays
 import de.kjell.zencompanion.ui.sheets.SettingsSheet
 import de.kjell.zencompanion.ui.sheets.SignInHelpSheet
 import de.kjell.zencompanion.ui.sheets.SyncedActivityContent
@@ -111,6 +116,8 @@ import kotlinx.coroutines.flow.first
 import androidx.compose.ui.unit.dp
 import de.kjell.zencompanion.ui.sheets.WhatsNewSheet
 import de.kjell.zencompanion.ui.sheets.ZenSheet
+import de.kjell.zencompanion.webapp.originOf
+import de.kjell.zencompanion.webapp.sameOrigin
 import de.kjell.zencompanion.ui.theme.ZenTheme
 import de.kjell.zencompanion.ui.theme.ZenLayout
 import de.kjell.zencompanion.widget.WidgetLink
@@ -137,6 +144,9 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         StoreScreenshots.prepare(applicationContext, intent)
+        // It gets ready on threads of its own while the app draws its first
+        // screen, so the first page need not wait for it.
+        Engine.runtime(applicationContext)
         PrivateTabLock.load(applicationContext)
         appViewModel = ViewModelProvider(this, AppViewModel.Factory(applicationContext))
             .get(AppViewModel::class.java)
@@ -197,6 +207,10 @@ class MainActivity : FragmentActivity() {
         val launchedFromHistory = intent != null &&
             (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
         if (launchedFromHistory) return
+        SiteNotifications.opened(this, intent)?.let {
+            appViewModel.showSite(it)
+            return
+        }
         // A tap on one of the home-screen widgets.
         if (intent?.action == Intent.ACTION_VIEW) {
             WidgetLink.parse(intent.dataString)?.let {
@@ -322,6 +336,8 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
     }
 
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    /** Settings open on the extensions: see [SettingsSheet]. */
+    var settingsExtension by rememberSaveable { mutableStateOf<String?>(null) }
     // Saved: choosing Ardia's folder leaves the app, which may be gone after.
     var showArdiaSetup by rememberSaveable { mutableStateOf(false) }
     var showSignIn by remember { mutableStateOf(false) }
@@ -379,6 +395,7 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
         }
     }
     val pages = remember { BrowserPages.shared(context, viewModel.browserRepository) }
+    LaunchedEffect(Unit) { PrivateBrowsing.sweep(context) }
     // The Settings zoom and desktop default for every page opened from now on.
     // Keyed, so they are written only when they change, and in a LaunchedEffect
     // rather than in composition. BrowserPages seeds each new page with the
@@ -401,13 +418,15 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
     val opensWithPages = remember { pages.store.pages.value.isNotEmpty() }
     val incomingLink by viewModel.incomingLink.collectAsState()
     val widgetLink by viewModel.widgetLink.collectAsState()
+    val siteToShow by viewModel.siteToShow.collectAsState()
     // "Open app to" is where the app already is on the first frame, instead of
     // coming in after the start: the spaces open, or the page is showing. A
     // link from another app is the page this launch is for, so it keeps the
     // usual way in. A launch into the onboarding opens nothing until it is
     // done, so no keyboard comes up over it.
     val launchedIntoOnboarding = remember { showOnboarding }
-    val launchDeferred = incomingLink != null || widgetLink != null || showSettings || launchedIntoOnboarding
+    val launchDeferred = incomingLink != null || widgetLink != null || siteToShow != null ||
+        showSettings || launchedIntoOnboarding
     val launchDestination = remember { preferences.launchDestination }
     // A new tab with the field focused.
     val launchIntoSearch = !launchDeferred &&
@@ -476,6 +495,7 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
     fun openPage(url: String?, title: String?, openedFromSpace: Boolean, appOffer: AppOffer? = null) {
         pages.updateSpaces(spaces, currentSpace.id)
         pages.open(url, title, openedFromSpace, appOffer = appOffer)
+        if (drawer.isOpen) pages.closePassing()
         // A sheet would cover the page; close it like tapping a link does.
         showSettings = false
         drawer.showRequestedPage()
@@ -545,12 +565,12 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
         }
     }
 
-    // Showing the spaces leaves the browser, as going home did: the pages that
-    // stay are saved and put to sleep, the others go. A space's preview belongs
+    // The spaces only cover the browser: its pages are saved but go on as they
+    // are, or an upload would end and a form be lost. A space's preview belongs
     // to the spaces: with them gone, its card closes.
     LaunchedEffect(drawer.isOpen) {
         if (drawer.isOpen) {
-            if (pages.active != null) pages.leaveBrowser()
+            pages.spacesOpened()
         } else if (pages.peek != null && pages.peekOrigin !is PeekOrigin.Link) {
             peekCloseRequest += 1
         }
@@ -568,6 +588,7 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
                 Lifecycle.Event.ON_START -> {
                     viewModel.reload()
                     viewModel.appCameToForeground()
+                    Extensions.updateIfDue()
                     pages.closeExpired()
                     pages.appCameBack()
                 }
@@ -581,11 +602,6 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
                         // The browser is never left now: a pin still waiting to
                         // save goes through even if the process ends here.
                         pages.saveStayingPages()
-                        // The system may end the app while it is away. A
-                        // sign-in a page made after it finished loading (a
-                        // cookie set by script) would otherwise wait for the
-                        // web view's own write and could be lost.
-                        android.webkit.CookieManager.getInstance().flush()
                     }
                 else -> Unit
             }
@@ -609,7 +625,7 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
         // Leave the settings or activity sheet where the user left it. A link
         // from another app is the tab this launch is for, and a widget's tap
         // says itself where it leads.
-        if (incomingLink == null && widgetLink == null && !showSettings) {
+        if (incomingLink == null && widgetLink == null && siteToShow == null && !showSettings) {
             when (destination) {
                 // A new tab with the address field focused and the keyboard
                 // up: the browser opened it on its first frame. Only when it
@@ -647,6 +663,27 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
         openBrowser(url, null, fromAnotherApp = true)
     }
 
+    // A website's notification was tapped: the tab it came from, or the site
+    // again when that is gone.
+    LaunchedEffect(siteToShow, showOnboarding) {
+        val address = siteToShow ?: return@LaunchedEffect
+        if (showOnboarding) return@LaunchedEffect
+        viewModel.consumeSiteToShow()
+        viewModel.consumeLaunchDestination()
+        showSettings = false
+        showWhatsNew = false
+        val open = pages.store.pages.value.filter { !it.isPrivate }
+        val page = open.lastOrNull { it.url == address } ?: open.lastOrNull { sameOrigin(it.url.orEmpty(), address) }
+        if (page == null) {
+            // A service worker's address is no page to open.
+            openBrowser(originOf(address), null, fromAnotherApp = true)
+        } else {
+            pages.endPeek()
+            pages.activate(page.id)
+            drawer.showRequestedPage()
+        }
+    }
+
     // A tap on a home-screen widget, acted on once the spaces screen is up.
     // Each lands where the same action in the app leads (iOS `takeWidgetLink`).
     var overviewRequests by remember { mutableIntStateOf(0) }
@@ -679,6 +716,7 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
             }
             // The search essentials live in Settings.
             WidgetLink.Essentials -> {
+                settingsExtension = null
                 showSettings = true
             }
             is WidgetLink.Space -> {
@@ -825,7 +863,14 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
                 essentials = widgetEssentials,
                 overviewRequests = overviewRequests,
                 onDismiss = {},
-                onOpenSettings = { showSettings = true },
+                onOpenSettings = {
+                    settingsExtension = null
+                    showSettings = true
+                },
+                onManageExtensions = {
+                    settingsExtension = ""
+                    showSettings = true
+                },
                 zenArchive = zenArchive,
                 keptPageLifetime = preferences.keptPageLifetime,
                 onSetKeptPageLifetime = { viewModel.setKeptPageLifetime(it) },
@@ -929,7 +974,7 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
                         // The preview becomes a page of its own beside this
                         // one. The page loads the link again, so it takes the
                         // preview's spot along, as Open here does.
-                        val previewView = peek.webView
+                        val previewView = peek.pageView
                         peekScope.launch {
                             val handover = previewView?.let { ScrollHandover.anchor(it) }
                             // Another preview may have come up meanwhile: this
@@ -953,7 +998,10 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
                     if (peekFromSpace) {
                         // The card's tab becomes an open page: the drawer gets
                         // out of the way and the browser shows the page.
-                        if (pages.openPeekAsPage() != null) drawer.showRequestedPage()
+                        if (pages.openPeekAsPage() != null) {
+                            pages.closePassing()
+                            drawer.showRequestedPage()
+                        }
                     } else {
                         // A link opens in the page it was pressed on. If that
                         // page went while the card was up, the link becomes a
@@ -963,7 +1011,7 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
                         // so nothing seems to reload.
                         // Where the reader is in the preview, asked before
                         // anything moves: the page opens there, not at the top.
-                        val previewView = peek.webView
+                        val previewView = peek.pageView
                         val anchor = previewView?.let { view ->
                             peekScope.async { ScrollHandover.anchor(view) }
                         }
@@ -984,10 +1032,10 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
                                 if (pages.peek !== cover) return@launch
                                 // The page takes the preview's spot before the
                                 // card lets go, so the dissolve shows no jump.
-                                val view = opener.webView
+                                val view = opener.pageView
                                 val handOver = handover != null && view != null &&
                                     opener.viewModel.state.value.pageError == null
-                                if (handOver) ScrollHandover.apply(view!!, handover!!)
+                                if (handOver) ScrollHandover.apply(view, handover)
                                 peekCoverFading = true
                                 delay(220)
                                 if (pages.peek === cover) pages.endPeek()
@@ -995,7 +1043,7 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
                                 // Once the page has finished and late content
                                 // laid out, settle once more, unless the reader
                                 // has scrolled on since.
-                                val setY = view!!.scrollY
+                                val setY = view.pageScrollY
                                 val waitStart = android.os.SystemClock.elapsedRealtime()
                                 while (opener.viewModel.state.value.isLoading &&
                                     android.os.SystemClock.elapsedRealtime() - waitStart < 8000
@@ -1003,10 +1051,10 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
                                     delay(50)
                                 }
                                 delay(150)
-                                if (opener.webView === view && view.scrollY == setY &&
+                                if (opener.pageView === view && view.pageScrollY == setY &&
                                     opener.viewModel.state.value.pageError == null
                                 ) {
-                                    ScrollHandover.apply(view, handover!!)
+                                    ScrollHandover.apply(view, handover)
                                 }
                             }
                         }
@@ -1081,7 +1129,6 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
             onSetRequestDesktopSite = { viewModel.setRequestDesktopSite(it) },
             onSetLinkPreviews = { viewModel.setLinkPreviews(it) },
             onSetImageSearch = { viewModel.setImageSearch(it) },
-            onClearWebsiteData = { de.kjell.zencompanion.ui.browser.clearBrowserWebsiteData(context) },
             onSignOut = {
                 showSettings = false
                 // Clears the account's encrypted store and sync cache, and the
@@ -1100,7 +1147,25 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
                 showOnboarding = true
             },
             onDone = { showSettings = false },
+            startsAtExtension = settingsExtension,
         )
+    }
+
+    // After Settings, so that a question stands over it.
+    ExtensionOverlays(
+        onManage = { id ->
+            settingsExtension = id
+            showSettings = true
+        },
+    )
+    // An extension opened a tab, or the reader one of its pages.
+    DisposableEffect(pages) {
+        pages.onBrowserWanted = {
+            showSettings = false
+            pages.endPeek()
+            drawer.showRequestedPage()
+        }
+        onDispose { pages.onBrowserWanted = null }
     }
 
     if (showArdiaSetup) {
@@ -1243,7 +1308,7 @@ private suspend fun carryReadingSpot(
     while (android.os.SystemClock.elapsedRealtime() - start < 8000) {
         val state = page.viewModel.state.value
         if (state.pageError != null) return
-        if (page.webView != null && !state.isLoading && page.viewModel.progress.value > 0.7f) {
+        if (page.pageView != null && !state.isLoading && page.viewModel.progress.value > 0.7f) {
             ready = true
             break
         }
@@ -1252,12 +1317,12 @@ private suspend fun carryReadingSpot(
     // A page that never settled gets no late jump.
     if (!ready) return
     delay(150)
-    val view = page.webView ?: return
+    val view = page.pageView ?: return
     // The reader followed a link meanwhile: the spot belongs to the page
     // before it. A redirect leaves no entry to go back to.
     if (view.canGoBack()) return
     val state = page.viewModel.state.value
-    if (onScreen() && view.scrollY == 0 && state.pageError == null && !state.isLoading) {
+    if (onScreen() && view.pageScrollY == 0 && state.pageError == null && !state.isLoading) {
         ScrollHandover.apply(view, handover)
     }
 }

@@ -636,6 +636,7 @@ struct BrowserActionNotice: Identifiable {
     let id = UUID()
     let message: String
     let actionTitle: String
+    var closesEmptyAppWindow = false
     let action: () -> Void
 }
 
@@ -678,6 +679,11 @@ final class MiniBrowserModel {
     /// The page's own request for the desktop site. A new page starts from the
     /// setting; changing it here never reaches another page.
     var requestsDesktopSite = false
+    /// The Chrome Web Store turns phones away, so it is always the desktop
+    /// site. The page's own choice stays as it is for the next address.
+    private(set) var needsDesktopSite = false
+    /// What the page is asked for as.
+    var showsDesktopSite: Bool { requestsDesktopSite || needsDesktopSite }
     /// 1.0 is 100%. Always inside `MiniBrowserTools` limits.
     private(set) var pageZoom: Double = MiniBrowserTools.defaultZoom
 
@@ -837,8 +843,8 @@ final class MiniBrowserModel {
     private(set) var blockedCount = 0
     /// The page was reloaded once with nothing blocked.
     private(set) var showingOriginal = false
-    /// The site's own blocking switches, as a page inside the open menu.
-    var menuSiteSettings = false
+    enum MenuPage { case main, siteSettings, extensions }
+    var menuPage: MenuPage = .main
     @ObservationIgnored private var originalPage: URL?
     @ObservationIgnored private var countedResources = Set<String>()
     /// Reported addresses of this document, counted or not.
@@ -1078,6 +1084,7 @@ final class MiniBrowserModel {
         guard isPrivate != on, opensWithSearch else { return }
         let previous = privateDataID
         makePrivate(on ? UUID() : nil)
+        host?.pagePrivacyDidChange()
         // Made private by the one holding the phone: it opens without Face ID.
         if let id = privateLockID { PrivateTabLock.shared.didOpenPrivately(id) }
         if webView != nil {
@@ -1106,12 +1113,66 @@ final class MiniBrowserModel {
         siteTranslationRules = id == nil ? savedSiteTranslationRules : SiteTranslationRuleStore.inMemory()
     }
 
+    enum WakeNavigation {
+        case restore
+        case navigate(URL, cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy)
+        case reload(fromOrigin: Bool)
+    }
+
+    @ObservationIgnored private var pendingWake: WakeNavigation?
+
+    // Keep an extension request alive through the gap between load() and
+    // main-frame commit. A cancelled download or a stalled site must not
+    // reserve a live slot indefinitely.
+    @ObservationIgnored private var extensionLoadTimeout: Task<Void, Never>?
+
+    func protectExtensionLoad() {
+        extensionLoadTimeout?.cancel()
+        extensionLoadTimeout = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .seconds(30)) } catch { return }
+            self?.endExtensionLoadProtection()
+        }
+    }
+
+    private func endExtensionLoadProtection() {
+        guard let timeout = extensionLoadTimeout else { return }
+        timeout.cancel()
+        extensionLoadTimeout = nil
+        host?.extensionLoadProtectionEnded()
+    }
+
+    var hasPendingExtensionNavigation: Bool {
+        if extensionLoadTimeout != nil { return true }
+        return switch pendingWake {
+        case .navigate, .reload: true
+        case .restore, nil: false
+        }
+    }
+
+    /// The reader has priority during cookie restoration. A reload changes
+    /// the cache policy of a queued destination without losing its address.
+    func queueDuringWake(_ navigation: WakeNavigation) throws -> Bool {
+        guard let pendingWake else { return false }
+        guard let webView, webView.url == nil, !webView.isLoading else { throw URLError(.cancelled) }
+        if case .navigate(let url, _) = pendingWake, case .reload(let fromOrigin) = navigation {
+            self.pendingWake = .navigate(url, cachePolicy: fromOrigin
+                ? .reloadIgnoringLocalAndRemoteCacheData : .reloadRevalidatingCacheData)
+        } else {
+            self.pendingWake = navigation
+        }
+        return true
+    }
+
     /// Gives the page a web view again: from [history] when there is one, at
     /// its last address otherwise. Nothing happens to a page that is awake.
     /// [onScreen] says whether this is the tab in front: a page woken beside
     /// the one on screen is out of sight from its first document, so an
     /// automatic translation waits for the reader to look at it.
-    func wake(history: Any? = nil, onScreen: Bool = true) {
+    func wake(
+        history: Any? = nil, onScreen: Bool = true, navigation: WakeNavigation = .restore,
+        session: BrowserSessionCookies? = nil,
+        attach: @MainActor (MiniBrowserModel) -> WKWebView = { MiniBrowserWebDriver.attach(to: $0) }
+    ) {
         guard webView == nil else { return }
         // The appearance may have changed while the page slept.
         deviceIsDark = Self.deviceAppearanceIsDark
@@ -1119,7 +1180,7 @@ final class MiniBrowserModel {
         // asks to be translated, and Apple's session belongs to the page in
         // front.
         translation.pageWillLoad(onScreen: onScreen)
-        let view = MiniBrowserWebDriver.attach(to: self)
+        let view = attach(self)
         // A restored page can start without asking the navigation delegate
         // first, so its lists and scripts go on before the state comes back.
         if let url = pageURL { prepareBlocking(for: url) }
@@ -1129,33 +1190,50 @@ final class MiniBrowserModel {
         // site answering a missing session cookie signs the reader out for
         // good. A private page has its own store and is never carried over.
         guard !isPrivate else {
-            startLoading(view, history: history)
+            startLoading(view, history: history, navigation: navigation)
             return
         }
-        let cookies = BrowserSessionCookies.shared
-        guard !cookies.isReady else {
-            startLoading(view, history: history)
+        let cookies = session ?? BrowserSessionCookies.shared
+        guard !cookies.isReady || BrowserExtensions.isStarting else {
+            startLoading(view, history: history, navigation: navigation)
             return
         }
+        pendingWake = navigation
         Task { @MainActor [weak self] in
             await cookies.getReady()
-            // A page put to sleep again in the meantime has its own web view
-            // by now, and this one must not start loading after it.
-            guard let self, self.webView === view else { return }
-            // An address the reader submitted while waiting has already
-            // started; the old page must not replace it.
+            await BrowserExtensions.waitForStart()
+            guard let self, self.webView === view, let pending = self.pendingWake else { return }
+            let wasProtected = self.hasPendingExtensionNavigation
+            self.pendingWake = nil
+            if wasProtected && !self.hasPendingExtensionNavigation { self.host?.extensionLoadProtectionEnded() }
+            // A navigation submitted by the reader takes priority.
             guard view.url == nil, !view.isLoading else { return }
-            self.startLoading(view, history: history)
+            self.startLoading(view, history: history, navigation: pending)
         }
     }
 
-    /// The first navigation of a woken page: its saved history when there is
-    /// one, its address otherwise.
-    private func startLoading(_ view: WKWebView, history: Any?) {
-        if let history {
-            view.interactionState = history
-        } else if let url = pageURL {
-            load(url: url)
+    private func startLoading(_ view: WKWebView, history: Any?, navigation: WakeNavigation) {
+        switch navigation {
+        case .navigate(let url, let cachePolicy):
+            load(url: url, cachePolicy: cachePolicy)
+        case .reload(let fromOrigin):
+            // Restoring history first could reopen the last successful page
+            // and clear the failed address before we retry it.
+            if pageError != nil, failedURL != nil {
+                retryFailedLoad(ignoringCache: fromOrigin)
+                return
+            }
+            if let history {
+                view.interactionState = history
+                let request = fromOrigin ? view.reloadFromOrigin() : view.reload()
+                if request != nil { return }
+            }
+            if let url = pageURL {
+                load(url: url, cachePolicy: fromOrigin ? .reloadIgnoringLocalAndRemoteCacheData : .reloadRevalidatingCacheData)
+            }
+        case .restore:
+            if let history { view.interactionState = history }
+            else if let url = pageURL { load(url: url) }
         }
     }
 
@@ -1164,6 +1242,8 @@ final class MiniBrowserModel {
     @discardableResult
     func sleep() -> Any? {
         guard let webView else { return nil }
+        pendingWake = nil
+        endExtensionLoadProtection()
         let history = webView.interactionState
         webView.stopLoading()
         webView.configuration.userContentController.removeAllScriptMessageHandlers()
@@ -1227,7 +1307,9 @@ final class MiniBrowserModel {
         lastRecordedVisit = BrowserHistoryStore.address(of: pageURL)
     }
 
-    func load(url: URL) {
+    func load(url: URL) { load(url: url, cachePolicy: .useProtocolCachePolicy) }
+
+    private func load(url: URL, cachePolicy: URLRequest.CachePolicy) {
         // A typed or synced mailto:/tel: is an explicit request to leave the
         // browser; the page navigation policy only lets taps through.
         guard BrowserNavigationPolicy.loadsInWebView(url) else {
@@ -1242,7 +1324,7 @@ final class MiniBrowserModel {
         }
         // Another address takes the page: the picture is not sent again.
         imageSearch = nil
-        webView?.load(URLRequest(url: url))
+        webView?.load(URLRequest(url: url, cachePolicy: cachePolicy))
     }
 
     /// The picture to post when the page opens its engine's upload address.
@@ -1260,6 +1342,10 @@ final class MiniBrowserModel {
     /// When the app itself last sent the page somewhere (the address bar, a
     /// synced tab, an allowed redirect): never a redirect to block.
     @ObservationIgnored var appLoadAt: CFTimeInterval = 0
+
+    /// A new window the reader opened: its first load may offer its app once,
+    /// without exempting that page from the redirect rule.
+    @ObservationIgnored var appOfferAt: CFTimeInterval = 0
 
     /// A popup or redirect the page tried without a tap: a notice says so,
     /// with a button to go there after all.
@@ -1342,7 +1428,7 @@ final class MiniBrowserModel {
     /// is nil for a scheme this browser does not recognise.
     func confirmExternalOpen(_ url: URL, appName: String?) {
         let message = appName.map { "Open in \($0)?" } ?? "Open in app?"
-        showActionNotice(BrowserActionNotice(message: message, actionTitle: "Open") { [weak self] in
+        showActionNotice(BrowserActionNotice(message: message, actionTitle: "Open", closesEmptyAppWindow: true) { [weak self] in
             self?.openExternally(url)
         })
     }
@@ -1352,9 +1438,13 @@ final class MiniBrowserModel {
     /// nothing reads like a broken browser.
     func openExternally(_ url: URL) {
         ExternalBrowser.open(url) { [weak self] opened in
-            guard !opened else { return }
             Task { @MainActor in
-                self?.showNotice(String(localized: "browser.link_unavailable"))
+                guard let self else { return }
+                if opened {
+                    self.host?.closeEmptyAppWindow(self)
+                } else {
+                    self.showNotice(String(localized: "browser.link_unavailable"))
+                }
             }
         }
     }
@@ -1395,16 +1485,19 @@ final class MiniBrowserModel {
     /// notice the reader saw runs; one a page put in its place meanwhile does not.
     func runActionNotice(_ shown: BrowserActionNotice) {
         guard let notice = actionNotice, notice.id == shown.id else { return }
-        dismissActionNotice()
+        dismissActionNotice(confirmed: true)
         notice.action()
     }
 
-    func dismissActionNotice() {
+    func dismissActionNotice(confirmed: Bool = false) {
         actionNoticeDismissTask?.cancel()
         actionNoticeDismissTask = nil
-        guard actionNotice != nil else { return }
+        guard let notice = actionNotice else { return }
         withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
             actionNotice = nil
+        }
+        if !confirmed && notice.closesEmptyAppWindow {
+            host?.closeEmptyAppWindow(self)
         }
     }
 
@@ -1768,7 +1861,7 @@ final class MiniBrowserModel {
 
     func collapseMenu() {
         menuExpanded = false
-        menuSiteSettings = false
+        menuPage = .main
     }
 
     /// The minimized bar was tapped: it opens, and the page stops rolling so
@@ -2153,10 +2246,10 @@ final class MiniBrowserModel {
     func applyWebpagePreferences() {
         guard let webView else { return }
         webView.configuration.defaultWebpagePreferences.preferredContentMode =
-            requestsDesktopSite ? .desktop : .mobile
+            showsDesktopSite ? .desktop : .mobile
         // The Safari-style app name carries `Mobile`, so desktop mode sends
         // a whole Mac user agent instead (see `BrowserNavigationPolicy`).
-        webView.customUserAgent = requestsDesktopSite
+        webView.customUserAgent = showsDesktopSite
             ? BrowserNavigationPolicy.desktopUserAgent(systemVersion: UIDevice.current.systemVersion)
             : nil
     }
@@ -2182,7 +2275,7 @@ final class MiniBrowserModel {
         zoomedWebView = webView
         appliedPageZoom = pageZoom
         appliedZoomWidth = width
-        PageZoomScript.apply(pageZoom, to: webView, desktop: requestsDesktopSite)
+        PageZoomScript.apply(pageZoom, to: webView, desktop: showsDesktopSite)
     }
 
     /// The page's own width settled on something new: the phone turned, the
@@ -2397,6 +2490,7 @@ final class MiniBrowserModel {
             ? BrowserPageError.forUpgradedLoadFailure(domain: nsError.domain, code: nsError.code)
             : BrowserPageError.forLoadFailure(domain: nsError.domain, code: nsError.code)
         guard let kind = found else { return }
+        endExtensionLoadProtection()
         pageError = kind
         failedURL = failing ?? webView?.url ?? currentURL
     }
@@ -2454,6 +2548,7 @@ final class MiniBrowserModel {
     /// exception loaded keeps saying its connection is not secure; the next
     /// document's commit says otherwise for itself.
     func pageDidCommit(loadedUnderCertificateException: Bool) {
+        endExtensionLoadProtection()
         self.loadedUnderCertificateException = loadedUnderCertificateException
         upgradedLoad = nil
         imageSearch = nil
@@ -2514,6 +2609,11 @@ final class MiniBrowserModel {
             originalPage = nil
             showingOriginal = false
         }
+        let needsDesktop = BrowserExtensions.isAvailable && ExtensionStore.isStore(url)
+        if needsDesktop != needsDesktopSite {
+            needsDesktopSite = needsDesktop
+            applyWebpagePreferences()
+        }
         applyBlocking(host: url.host)
     }
 
@@ -2556,12 +2656,12 @@ final class MiniBrowserModel {
     func openSiteSettings() {
         menuExpanded = true
         countBlockedResources()
-        menuSiteSettings = true
+        menuPage = .siteSettings
     }
 
     /// Back to the menu's own page. The menu stays open.
-    func closeSiteSettings() {
-        menuSiteSettings = false
+    func closeMenuPage() {
+        menuPage = .main
     }
 
     /// A switch changed in Site Settings: the page reloads with it.
@@ -2599,6 +2699,11 @@ final class MiniBrowserModel {
         webView?.reload()
     }
 
+    func userScriptsDidChange() {
+        appliedBlocking = nil
+        applyBlocking(host: appliedBlockingHost)
+    }
+
     /// The filter lists finished loading after this page began: what it asks
     /// for from now on is blocked, instead of nothing until the next page.
     func blockingListsDidLoad() {
@@ -2614,23 +2719,26 @@ final class MiniBrowserModel {
         // page's privacy, so a change of any of them re-applies every script.
         let forceDarkState: Bool? = forceDark ? forceDarkActive : nil
         guard configuration != appliedBlocking
-            || requestsDesktopSite != appliedDesktopViewport
+            || showsDesktopSite != appliedDesktopViewport
             || forceDarkState != appliedForceDark else { return }
         appliedBlocking = configuration
-        appliedDesktopViewport = requestsDesktopSite
+        appliedDesktopViewport = showsDesktopSite
         appliedForceDark = forceDarkState
         blocker.apply(configuration, to: controller)
         // `apply` clears every user script, these included.
         BrowserGeolocation.addScript(to: controller)
         BrowserPageShow.addScript(to: controller)
+        FormFieldHints.addScript(to: controller)
+        BrowserLinkClicks.addScript(to: controller)
         BackgroundPlayback.addScript(to: controller)
+        UserScriptStore.shared.apply(to: controller, for: self)
         controller.addUserScript(WKUserScript(
             source: BlockedResourceReport.script,
             injectionTime: .atDocumentStart,
             forMainFrameOnly: true,
             in: BlockedResourceReport.world
         ))
-        if requestsDesktopSite, DesktopViewportScript.isNeeded(on: UIDevice.current.userInterfaceIdiom) {
+        if showsDesktopSite, DesktopViewportScript.isNeeded(on: UIDevice.current.userInterfaceIdiom) {
             controller.addUserScript(WKUserScript(
                 source: DesktopViewportScript.source,
                 injectionTime: .atDocumentStart,

@@ -109,6 +109,10 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// A page load (and its server redirects) is under way. Redirects while
     /// a page loads are part of reaching it, never blocked.
     private var navigationInFlight = false
+    private var appOffers = BrowserNavigationPolicy.AppOfferWindow()
+    /// The last trusted click in the main page, so a link activated by the
+    /// keyboard or an assistive technology counts as the reader's action too.
+    private var lastLinkClick: (url: URL?, at: CFTimeInterval)?
     /// The cleaned address this driver loads in place of a link. It is the
     /// link's own navigation, which the redirect rule already let through.
     private var cleanedLoad: URL?
@@ -180,6 +184,7 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
             let store = PrivateBrowsing.dataStore(id)
             if configuration.websiteDataStore !== store { configuration.websiteDataStore = store }
         }
+        BrowserExtensions.prepare(configuration, for: model)
         let driver = MiniBrowserWebDriver(model: model)
         // Cookie banner clicks by the app's own handling, so a confirm() that
         // follows can be answered without a dialog.
@@ -215,8 +220,24 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
             name: BrowserPageShow.handlerName
         )
         BrowserPageShow.addScript(to: configuration.userContentController)
+        let formFields = FormFieldHints.Handler()
+        configuration.userContentController.addScriptMessageHandler(
+            formFields,
+            contentWorld: FormFieldHints.world,
+            name: FormFieldHints.handlerName
+        )
+        FormFieldHints.addScript(to: configuration.userContentController)
+        // A trusted link click in the main page, with no touch needed so the
+        // keyboard and VoiceOver can activate mailto:, tel: and app links.
+        configuration.userContentController.add(
+            BrowserLinkClicks.Handler(driver: driver),
+            contentWorld: BrowserLinkClicks.world,
+            name: BrowserLinkClicks.handlerName
+        )
+        BrowserLinkClicks.addScript(to: configuration.userContentController)
 
         let webView = MiniBrowserWebView(frame: .zero, configuration: configuration)
+        formFields.webView = webView
         webView.navigationDelegate = driver
         webView.uiDelegate = driver
         webView.allowsBackForwardNavigationGestures = true
@@ -254,30 +275,66 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
         return webView
     }
 
+    @MainActor
+    private func takeAppOffer(_ action: WKNavigationAction, in webView: WKWebView, allowLoad: Bool) -> Bool {
+        guard let model, !model.isPreview, model.webView === webView,
+              !PrivateTabLock.shared.isLocked(page: model.privateLockID) else { return false }
+        let visible = webView.window?.windowScene?.activationState == .foregroundActive &&
+            !webView.isHidden && (model.host?.canOfferApp(from: model) ?? true)
+        let now = CACurrentMediaTime()
+        return appOffers.take(
+            now: now, touchAt: (webView as? MiniBrowserWebView)?.lastPageTouchAt ?? 0,
+            actionAt: recentLinkClick(now: now)?.at ?? 0,
+            loadAt: max(model.appLoadAt, model.appOfferAt), loading: allowLoad && navigationInFlight,
+            visible: visible,
+            sourceMain: action.sourceFrame.isMainFrame, targetMain: action.targetFrame?.isMainFrame ?? true
+        )
+    }
+
+    @MainActor
+    private func recentLinkClick(now: CFTimeInterval) -> (url: URL?, at: CFTimeInterval)? {
+        guard let click = lastLinkClick, now - click.at >= 0,
+              now - click.at < PopupBlocking.touchWindow else { return nil }
+        return click
+    }
+
+    /// Whether the page reported a trusted click on the link that [url] names.
+    @MainActor
+    private func isTrustedLinkActivation(of url: URL, now: CFTimeInterval) -> Bool {
+        guard let clicked = recentLinkClick(now: now)?.url else { return false }
+        return clicked == url || clicked.absoluteString == url.absoluteString
+    }
+
+    @MainActor
+    func linkClicked(href: String?) {
+        let trimmed = href?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        lastLinkClick = (URL(string: trimmed), CACurrentMediaTime())
+    }
+
+    @MainActor
+    private func handleAppLink(_ url: URL, action: WKNavigationAction, in webView: WKWebView) {
+        let now = CACurrentMediaTime()
+        let touchAt = (webView as? MiniBrowserWebView)?.lastPageTouchAt ?? 0
+        let settled = max(model?.appLoadAt ?? 0, model?.appOfferAt ?? 0)
+        // Keyboard and assistive activations are trusted link clicks without a
+        // touch; a page script's `.click()` never reaches the trusted report.
+        let tapped = isTrustedLinkActivation(of: url, now: now) ||
+            (action.navigationType == .linkActivated && touchAt > settled)
+        guard takeAppOffer(action, in: webView, allowLoad: true) else { return }
+        switch BrowserNavigationPolicy.externalSchemeAction(
+            url, tapped: tapped, fromReader: true, mainFrame: true
+        ) {
+        case .openNow: model?.openExternally(url)
+        case .ask(let appName): model?.confirmExternalOpen(url, appName: appName)
+        case .block: break
+        }
+    }
+
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         guard navigationAction.targetFrame == nil else { return nil }
         let url = navigationAction.request.url
         if let url, !BrowserNavigationPolicy.loadsInWebView(url) {
-            // A popup aimed at an app: never drop it silently. A tapped one
-            // is handed over or asked about as in the main frame; a popup the
-            // page made on its own asks instead of opening anything.
-            MainActor.assumeIsolated {
-                switch BrowserNavigationPolicy.externalSchemeAction(
-                    url,
-                    tapped: navigationAction.navigationType == .linkActivated,
-                    mainFrame: true
-                ) {
-                case .openNow:
-                    model?.openExternally(url)
-                case .ask(let appName):
-                    model?.confirmExternalOpen(url, appName: appName)
-                case .block:
-                    model?.confirmExternalOpen(
-                        url,
-                        appName: BrowserNavigationPolicy.appName(forScheme: url.scheme)
-                    )
-                }
-            }
+            MainActor.assumeIsolated { handleAppLink(url, action: navigationAction, in: webView) }
             return nil
         }
         if let url, PopupBlocking.blocksPopup(
@@ -293,7 +350,8 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
             if let model, let host = model.host {
                 // A real window: the page keeps its `window.opener`, and a
                 // blank popup can still be given its address afterwards.
-                return host.openPopup(from: model, url: url, configuration: configuration)
+                let userInitiated = takeAppOffer(navigationAction, in: webView, allowLoad: false)
+                return host.openPopup(from: model, url: url, configuration: configuration, userInitiated: userInitiated)
             }
             if let sameTab = BrowserNavigationPolicy.sameTabURL(url) {
                 webView.load(URLRequest(url: sameTab))
@@ -600,7 +658,7 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
         preferences: WKWebpagePreferences,
         decisionHandler: @escaping (WKNavigationActionPolicy, WKWebpagePreferences) -> Void
     ) {
-        preferences.preferredContentMode = (model?.requestsDesktopSite ?? false) ? .desktop : .mobile
+        preferences.preferredContentMode = (model?.showsDesktopSite ?? false) ? .desktop : .mobile
         // `<a download>`, `blob:` files included.
         if navigationAction.shouldPerformDownload {
             decisionHandler(.download, preferences)
@@ -704,26 +762,21 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
             // Before the page starts loading, so its first requests already
             // see the site's lists and the cookie banner script.
             MainActor.assumeIsolated { model?.prepareBlocking(for: url) }
+            // The address may need the desktop site by itself.
+            preferences.preferredContentMode = (model?.showsDesktopSite ?? false) ? .desktop : .mobile
+        }
+        // An extension's own frame inside the page. WebKit only loads what the
+        // extension made available to websites.
+        if navigationAction.targetFrame?.isMainFrame == false,
+           navigationAction.request.url?.scheme?.lowercased() == "webkit-extension" {
+            decisionHandler(.allow, preferences)
+            return
         }
         guard let url = navigationAction.request.url, !BrowserNavigationPolicy.loadsInWebView(url) else {
             decisionHandler(.allow, preferences)
             return
         }
-        // Only a tap in the main frame may leave the app; a page that opens
-        // another app on its own is ignored. A message app goes at once, any
-        // other app is asked about first (see `externalSchemeAction`).
-        switch BrowserNavigationPolicy.externalSchemeAction(
-            url,
-            tapped: navigationAction.navigationType == .linkActivated,
-            mainFrame: navigationAction.targetFrame?.isMainFrame ?? true
-        ) {
-        case .openNow:
-            model?.openExternally(url)
-        case .ask(let appName):
-            model?.confirmExternalOpen(url, appName: appName)
-        case .block:
-            break
-        }
+        MainActor.assumeIsolated { handleAppLink(url, action: navigationAction, in: webView) }
         decisionHandler(.cancel, preferences)
     }
 
@@ -749,6 +802,7 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
             DispatchQueue.main.async {
                 guard let model = self?.model, model.isLoading != wv.isLoading else { return }
                 model.isLoading = wv.isLoading
+                BrowserExtensions.pageDidChange(model, .loading)
             }
         }
 
@@ -764,12 +818,14 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
                 self?.startOver(for: url)
                 self?.model?.updateCurrentURL(url)
                 if sameDocument { self?.routeDidChange(url) }
+                BrowserExtensions.pageDidChange(self?.model, .url)
             }
         }
 
         titleObservation = webView.observe(\.title, options: [.new]) { [weak self] wv, _ in
             DispatchQueue.main.async {
                 self?.model?.adoptPageTitle(wv.title ?? "")
+                BrowserExtensions.pageDidChange(self?.model, .title)
             }
         }
 
@@ -1003,6 +1059,19 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
         }
     }
 
+    /// An extension such as Dark Reader recolours the page after it has
+    /// loaded, without anything the app is told about.
+    private func readPageColorAfterExtensions() {
+        guard MainActor.assumeIsolated({ BrowserExtensions.hasRunning && model?.isPrivate == false }) else { return }
+        let generation = pageGeneration
+        for delay in [0.5, 1.5, 3.5] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self, generation == self.pageGeneration else { return }
+                self.readPageColor()
+            }
+        }
+    }
+
     /// The colour the page shows at its top edge, as Safari tints its bar.
     /// Every answer is checked against the document it was asked of: an older
     /// page answering late must not paint the page the reader is on now.
@@ -1094,6 +1163,7 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
         lastConsentClick = nil
         DispatchQueue.main.async {
             self.model?.isLoading = true
+            if let model = self.model { model.host?.pageDidStartLoading(model) }
         }
         // A new document starts at the top: drop the previous page's
         // scroll history so the bar's first decision is not carried over.
@@ -1180,6 +1250,7 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
         // since a page can set its theme after its first paint.
         startOver(for: webView.url)
         readPageColor()
+        readPageColorAfterExtensions()
         DispatchQueue.main.async {
             self.model?.isLoading = false
             self.finishRefresh()
@@ -1283,6 +1354,67 @@ enum BrowserPageShow {
             let persisted = (message.body as? [String: Any])?["persisted"] as? Bool ?? false
             MainActor.assumeIsolated {
                 driver?.pageShownAgain(persisted: persisted)
+            }
+        }
+    }
+}
+
+/// The main page reports a trusted click on a link, so a keyboard or assistive
+/// activation counts as the reader's own action, while a script's `.click()` or
+/// a forged message never does. Runs in an isolated world the page cannot reach.
+enum BrowserLinkClicks {
+    static let handlerName = "zenLinkClick"
+    static let world = WKContentWorld.world(name: "TaraLinkClicks")
+
+    static func addScript(to controller: WKUserContentController) {
+        controller.addUserScript(WKUserScript(
+            source: script,
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: true,
+            in: world
+        ))
+    }
+
+    static let script = """
+    (function () {
+      if (window.__zenLinkClick) return;
+      window.__zenLinkClick = true;
+      window.addEventListener('click', function (event) {
+        if (!event.isTrusted) return;
+        var href = '';
+        try {
+          var path = event.composedPath();
+          for (var i = 0; i < path.length; i++) {
+            var node = path[i];
+            if (node && node.matches && node.matches('a[href], area[href]')) {
+              var raw = node.href;
+              href = typeof raw === 'string'
+                ? raw
+                : new URL(raw.baseVal, document.baseURI).href;
+              break;
+            }
+          }
+        } catch (e) {}
+        try {
+          window.webkit.messageHandlers.\(handlerName).postMessage({ href: href });
+        } catch (e) {}
+      }, true);
+    })();
+    """
+
+    /// Weak to the driver, which owns the web view holding this handler.
+    final class Handler: NSObject, WKScriptMessageHandler {
+        private weak var driver: MiniBrowserWebDriver?
+
+        init(driver: MiniBrowserWebDriver) {
+            self.driver = driver
+        }
+
+        func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+            guard message.frameInfo.isMainFrame else { return }
+            let href = (message.body as? [String: Any])?["href"] as? String
+            MainActor.assumeIsolated {
+                driver?.linkClicked(href: href)
             }
         }
     }

@@ -33,6 +33,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,6 +67,7 @@ import de.kjell.zencompanion.data.LaunchDestination
 import de.kjell.zencompanion.data.SaveKind
 import de.kjell.zencompanion.data.SearchEngine
 import de.kjell.zencompanion.data.SearchEngineValidation
+import de.kjell.zencompanion.engine.Extensions
 import de.kjell.zencompanion.supporter.SupporterStore
 import de.kjell.zencompanion.sync.ZenSpaces
 import de.kjell.zencompanion.ui.PreferencesState
@@ -127,7 +130,6 @@ fun SettingsSheet(
     onAddSearchEngine: (String, String) -> SearchEngineValidation?,
     onDeleteSearchEngine: (String) -> Unit,
     onSetOpenSpaceLinksExternally: (Boolean) -> Unit,
-    onClearWebsiteData: () -> Unit,
     onSetEssentialsColumns: (EssentialsColumns) -> Unit,
     onSetSaveKind: (SaveKind) -> Unit,
     onSetBookmarkSourceEnabled: (BookmarksSource, Boolean) -> Unit,
@@ -147,6 +149,8 @@ fun SettingsSheet(
     onSignOut: () -> Unit,
     onOpenOnboarding: () -> Unit,
     onDone: () -> Unit,
+    /** Opens on the extensions: one's own page by its id, or their list for an empty one. */
+    startsAtExtension: String? = null,
 ) {
     // No account behind the sync: there is nothing to sign out of.
     val onlyDisconnects = LocalDesktopBrowser.current?.usesMozillaAccount == false
@@ -154,7 +158,23 @@ fun SettingsSheet(
     // Saved: a theme flip or a rotation recreates the activity, and the sheet
     // must come back on the page it was showing, not at its root.
     var page by rememberSaveable(stateSaver = SettingsPageSaver) {
-        mutableStateOf(SettingsPage.MAIN)
+        mutableStateOf(
+            when {
+                startsAtExtension == null -> SettingsPage.MAIN
+                startsAtExtension.isEmpty() -> SettingsPage.EXTENSIONS
+                else -> SettingsPage.EXTENSION
+            },
+        )
+    }
+    var extensionId by rememberSaveable { mutableStateOf(startsAtExtension.orEmpty()) }
+    // Asked for another one while the sheet is up: "Settings" once it was added.
+    var openedFor by rememberSaveable { mutableStateOf(startsAtExtension) }
+    LaunchedEffect(startsAtExtension) {
+        if (startsAtExtension == openedFor) return@LaunchedEffect
+        openedFor = startsAtExtension
+        if (startsAtExtension == null) return@LaunchedEffect
+        extensionId = startsAtExtension
+        page = if (startsAtExtension.isEmpty()) SettingsPage.EXTENSIONS else SettingsPage.EXTENSION
     }
     // Kept here, not inside each page: a page leaves the composition when
     // another opens, and Back must find it where it was left.
@@ -306,7 +326,6 @@ fun SettingsSheet(
                 ) {
                     SettingsGlobalBody(
                         preferences = preferences,
-                        onClearWebsiteData = onClearWebsiteData,
                         onSetForceDark = onSetForceDark,
                         onSetForceDarkSchedule = onSetForceDarkSchedule,
                         onSetRequestDesktopSite = onSetRequestDesktopSite,
@@ -323,6 +342,78 @@ fun SettingsSheet(
                     onDone = onDone,
                 ) {
                     SettingsPrivacyBody(onOpenRegionalFilters = { page = SettingsPage.REGIONAL_FILTERS })
+                }
+                return@ZenSheet
+            }
+            SettingsPage.EXTENSIONS -> {
+                SettingsSubpage(
+                    scrollState = scrollStates.getValue(page),
+                    title = stringResource(R.string.extensions_page_title),
+                    onBack = { page = page.parent },
+                    onDone = onDone,
+                ) {
+                    SettingsExtensionsBody(
+                        onOpen = {
+                            extensionId = it.id
+                            page = SettingsPage.EXTENSION
+                        },
+                        onOpenUserScripts = { page = SettingsPage.USERSCRIPTS },
+                    )
+                }
+                return@ZenSheet
+            }
+            SettingsPage.USERSCRIPTS -> {
+                SettingsSubpage(
+                    scrollState = scrollStates.getValue(page),
+                    title = stringResource(R.string.userscripts_title),
+                    onBack = { page = page.parent },
+                    onDone = onDone,
+                ) {
+                    LaunchedEffect(Unit) { scrollStates.getValue(SettingsPage.USERSCRIPT).scrollTo(0) }
+                    SettingsUserScriptsBody(onEdit = { page = SettingsPage.USERSCRIPT })
+                }
+                return@ZenSheet
+            }
+            SettingsPage.USERSCRIPT, SettingsPage.USERSCRIPT_REVIEW -> {
+                val isNew = !UserScriptDraft.isSaved
+                if (page == SettingsPage.USERSCRIPT_REVIEW) {
+                    LaunchedEffect(Unit) { scrollStates.getValue(SettingsPage.USERSCRIPT_REVIEW).scrollTo(0) }
+                }
+                SettingsSubpage(
+                    scrollState = scrollStates.getValue(page),
+                    title = stringResource(
+                        when {
+                            page == SettingsPage.USERSCRIPT_REVIEW -> R.string.userscript_review_title
+                            isNew -> R.string.userscript_new_title
+                            else -> R.string.userscript_edit_title
+                        },
+                    ),
+                    onBack = { page = page.parent },
+                    onDone = onDone,
+                ) {
+                    if (page == SettingsPage.USERSCRIPT_REVIEW) {
+                        SettingsUserScriptReviewBody(onSaved = { page = SettingsPage.USERSCRIPTS })
+                    } else {
+                        SettingsUserScriptBody(
+                            onReview = { page = SettingsPage.USERSCRIPT_REVIEW },
+                            onGone = { page = SettingsPage.USERSCRIPTS },
+                        )
+                    }
+                }
+                return@ZenSheet
+            }
+            SettingsPage.EXTENSION -> {
+                val installed by Extensions.installed.collectAsState()
+                // The place on the page of the one before says nothing about this one.
+                LaunchedEffect(extensionId) { scrollStates.getValue(SettingsPage.EXTENSION).scrollTo(0) }
+                SettingsSubpage(
+                    scrollState = scrollStates.getValue(page),
+                    title = installed?.firstOrNull { it.id == extensionId }?.name
+                        ?: stringResource(R.string.extensions_title),
+                    onBack = { page = page.parent },
+                    onDone = onDone,
+                ) {
+                    SettingsExtensionBody(id = extensionId, onGone = { page = SettingsPage.EXTENSIONS })
                 }
                 return@ZenSheet
             }
@@ -445,6 +536,7 @@ fun SettingsSheet(
                 onOpenSearch = { page = SettingsPage.SEARCH },
                 onOpenPrivacy = { page = SettingsPage.PRIVACY },
                 onOpenGlobal = { page = SettingsPage.GLOBAL },
+                onOpenExtensions = { page = SettingsPage.EXTENSIONS },
             )
 
             SettingsSupportSection(onOpenSupport = { page = SettingsPage.SUPPORT })
@@ -864,7 +956,8 @@ private fun SettingsLaunchDestinationRow(
 
 /** Which screen the sheet shows; [parent] is where Back leads. */
 private enum class SettingsPage {
-    MAIN, SEARCH, ESSENTIALS, BOOKMARKS, TABS, GLOBAL, PRIVACY, REGIONAL_FILTERS, ADD_ENGINE, DESKTOP_SYNC, LICENSES, SUPPORT,
+    MAIN, SEARCH, ESSENTIALS, BOOKMARKS, TABS, GLOBAL, PRIVACY, REGIONAL_FILTERS, ADD_ENGINE, DESKTOP_SYNC, LICENSES,
+    EXTENSIONS, EXTENSION, USERSCRIPTS, USERSCRIPT, USERSCRIPT_REVIEW, SUPPORT,
 
     /** The Essentials page opened from Desktop Sync. */
     ZEN_ESSENTIALS;
@@ -874,6 +967,9 @@ private enum class SettingsPage {
             ADD_ENGINE -> SEARCH
             REGIONAL_FILTERS -> PRIVACY
             ZEN_ESSENTIALS -> DESKTOP_SYNC
+            EXTENSION, USERSCRIPTS -> EXTENSIONS
+            USERSCRIPT -> USERSCRIPTS
+            USERSCRIPT_REVIEW -> USERSCRIPT
             else -> MAIN
         }
 }

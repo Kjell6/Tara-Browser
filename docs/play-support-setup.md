@@ -1,6 +1,6 @@
 # Play Store setup for the Support tips (Android)
 
-**Status, 26 December 2026:** the payments profile is linked, version code 19
+**Status, 28 December 2026:** the payments profile is linked, version code 19
 is on the internal test track (nowhere else), and the six products below exist
 and are active. Still open: a real test purchase (sections 3 to 5).
 
@@ -103,8 +103,9 @@ Orders.
    has the Play Store: **Galaxy_S25_API_34** (`google_apis_playstore` image,
    `PlayStore.enabled=true`). It can run the real Play purchase flow with a
    license tester account signed in to the Play Store — no phone and no new AVD
-   needed. `PB_Test_Pixel8` has `PlayStore.enabled=no`, so it is fine for UI
-   checks but not for purchases. Install the internal test build from the Play
+   needed. `PB_Test_Pixel8` runs the same image: although its config says
+   `PlayStore.enabled=no`, the Play Store opens there and offers the sign-in
+   (tried on 27 December 2026). Install the internal test build from the Play
    Store on the emulator (same license tester account), or sideload the debug
    APK with the license tester account signed in for the quicker local check.
    Google's guide speaks of hardware devices, so whether Play accepts a
@@ -113,7 +114,7 @@ Orders.
    purchase dialog before confirming.
 5. For the quick debug-build check, sideload
    `android/app/build/outputs/apk/debug/app-debug.apk` on a device or the
-   Galaxy emulator signed in to the Play Store as a license tester instead.
+   emulator signed in to the Play Store as a license tester instead.
    After creating/activating products, if they do not appear yet, close/reopen
    the app or clear the Play Store cache; activation can take a moment to reach
    the device.

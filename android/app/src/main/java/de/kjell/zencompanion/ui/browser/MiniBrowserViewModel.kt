@@ -234,8 +234,6 @@ class MiniBrowserViewModel(
         val requestsDesktopSite: Boolean = false,
         /** 1.0 = 100%. Always inside [MiniBrowserZoom] limits. */
         val pageZoom: Float = MiniBrowserZoom.default,
-        /** Transient "Copied" confirmation on the copy row. */
-        val copyConfirmed: Boolean = false,
         /** In-page find bar. */
         val findVisible: Boolean = false,
         val findQuery: String = "",
@@ -248,9 +246,12 @@ class MiniBrowserViewModel(
         val suggestionRows: List<AddressSuggestion> = emptyList(),
         /** The page was reloaded once with nothing blocked. */
         val showingOriginal: Boolean = false,
-        /** The site's own blocking switches, as a page inside the open menu. */
-        val menuSiteSettings: Boolean = false,
+        /** What the open menu shows. */
+        val menuPage: MenuPage = MenuPage.MAIN,
     ) {
+        /** The menu's own rows, and the pages that push in from the side. */
+        enum class MenuPage { MAIN, SITE_SETTINGS, EXTENSIONS }
+
         /** Normal saves always target the space root, so folder rows are hidden. */
         val hideFolders: Boolean get() = saveKind == SaveKind.NORMAL
     }
@@ -289,7 +290,6 @@ class MiniBrowserViewModel(
     private var pinBannerJob: Job? = null
     private var noticeJob: Job? = null
     private var actionNoticeJob: Job? = null
-    private var copyJob: Job? = null
     private var suggestionJob: Job? = null
     private var hasPendingPinSave = false
     /** Set after a pick or submit so the following text write does not suggest. */
@@ -301,8 +301,8 @@ class MiniBrowserViewModel(
     private var readerRequest = 0
 
     /**
-     * Live `document.title` from the WebView. The screen installs this.
-     * WebView's own title callback is often the URL.
+     * Live `document.title` from the page view. The screen installs this.
+     * The page's own title callback is often the URL.
      */
     var documentTitle: suspend () -> String? = { null }
 
@@ -584,8 +584,8 @@ class MiniBrowserViewModel(
     }
 
     /**
-     * A link the WebView must not load and nobody else can take. The page stays
-     * as it is: the WebView's own error page would leave nothing to go back to.
+     * A link the page view must not load and nobody else can take. The page stays
+     * as it is: an empty page would leave nothing to go back to.
      */
     fun onLinkUnavailable() {
         clearLoading()
@@ -594,7 +594,7 @@ class MiniBrowserViewModel(
 
     /**
      * A load that never finishes must not leave the bar in its "stop" state:
-     * a failed navigation gets no `onPageFinished` on some WebView versions.
+     * a failed navigation does not always get an `onPageFinished`.
      */
     private fun clearLoading() {
         _state.update { it.copy(isLoading = false) }
@@ -643,7 +643,7 @@ class MiniBrowserViewModel(
     }
 
     fun onCurrentTitleChange(title: String) {
-        // WebView's own error page has a title of its own.
+        // A failed page has a title of its own.
         if (_state.value.pageError != null) return
         val usable = PageTitle.usable(title, effectiveUrl()) ?: return
         _state.update { it.copy(currentTitle = usable) }
@@ -812,7 +812,7 @@ class MiniBrowserViewModel(
     }
 
     /** Back precedence: menus → address focus → web history → dismiss. */
-    fun onBackPressed(webViewCanGoBack: Boolean): BackAction = when {
+    fun onBackPressed(pageCanGoBack: Boolean): BackAction = when {
         _state.value.isFolderMenuOpen -> {
             _state.update { it.copy(isFolderMenuOpen = false) }
             startBannerDismissTimer(1000L)
@@ -835,7 +835,7 @@ class MiniBrowserViewModel(
             }
             BackAction.ClearAddressFocus
         }
-        webViewCanGoBack -> BackAction.GoBack
+        pageCanGoBack -> BackAction.GoBack
         else -> {
             commitPendingPinSave()
             BackAction.Dismiss
@@ -1067,7 +1067,7 @@ class MiniBrowserViewModel(
     }
 
     fun collapseMenu() {
-        _state.update { it.copy(menuExpanded = false, menuSiteSettings = false) }
+        _state.update { it.copy(menuExpanded = false, menuPage = State.MenuPage.MAIN) }
     }
 
     private val _bookmarkDraft = MutableStateFlow<BookmarkDraft?>(null)
@@ -1100,22 +1100,22 @@ class MiniBrowserViewModel(
             it.copy(
                 showingOriginal = showing,
                 menuExpanded = if (showing) false else it.menuExpanded,
-                menuSiteSettings = if (showing) false else it.menuSiteSettings,
+                menuPage = if (showing) State.MenuPage.MAIN else it.menuPage,
             )
         }
     }
 
     /**
-     * Opens the site's switches as a page inside the menu. The panel stays one
-     * surface instead of stacking a sheet on top of it.
+     * Opens the site's switches or the extensions as a page inside the menu.
+     * The panel stays one surface instead of stacking a sheet on top of it.
      */
-    fun openSiteSettings() {
-        _state.update { it.copy(menuExpanded = true, menuSiteSettings = true) }
+    fun openMenuPage(page: State.MenuPage) {
+        _state.update { it.copy(menuExpanded = true, menuPage = page) }
     }
 
     /** Back to the menu's own page. The menu stays open. */
-    fun closeSiteSettings() {
-        _state.update { it.copy(menuSiteSettings = false) }
+    fun backToMenu() {
+        _state.update { it.copy(menuPage = State.MenuPage.MAIN) }
     }
 
     // MARK: - Page tools
@@ -1150,16 +1150,6 @@ class MiniBrowserViewModel(
         if (_state.value.pageZoom == zoom) return
         _state.update { it.copy(pageZoom = zoom) }
         onPageZoomChange(zoom)
-    }
-
-    /** Transient confirmation on the copy row; the screen does the clipboard. */
-    fun confirmCopied() {
-        copyJob?.cancel()
-        _state.update { it.copy(copyConfirmed = true) }
-        copyJob = viewModelScope.launch {
-            delay(1_600L)
-            _state.update { it.copy(copyConfirmed = false) }
-        }
     }
 
     // MARK: - Find on page
