@@ -88,7 +88,11 @@ final class ExtensionTab: NSObject, WKWebExtensionTab {
     }
 
     func activate(for context: WKWebExtensionContext, completionHandler: @escaping ((any Error)?) -> Void) {
-        if let page { pages?.activate(page.id) }
+        if let page, let pages {
+            // A tab brought to the front shows: the sheet makes way.
+            if !pages.isLinkSheet { LinkSheet.shared.close() }
+            pages.activate(page.id)
+        }
         completionHandler(nil)
     }
 

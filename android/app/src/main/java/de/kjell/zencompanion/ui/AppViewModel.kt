@@ -1261,8 +1261,15 @@ class AppViewModel(
     fun takeLink(url: String, fromAnotherApp: Boolean) {
         val address = sameTabUrl(url) ?: return
         launchHasLink = true
-        if (waitingIncomingLinks.any { it.url == address }) return
         val link = IncomingLink(address, fromAnotherApp)
+        if (waitingIncomingLinks.any { it.url == address }) {
+            // The same page once more: asked for as a tab, it is one.
+            if (!fromAnotherApp) {
+                if (_incomingLink.value?.url == address) _incomingLink.value = link
+                laterIncomingLinks.replaceAll { if (it.url == address) link else it }
+            }
+            return
+        }
         if (_incomingLink.value == null) _incomingLink.value = link else laterIncomingLinks.add(link)
     }
 

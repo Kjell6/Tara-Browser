@@ -956,7 +956,8 @@ internal fun MiniBrowserPageView(
                         // app offers stay limited to the main frame.
                         val linkTapped = userGesture && anchor != null &&
                             PopupBlocking.tapOpens(report?.url, anchor)
-                        window.isTappedLink = linkTapped
+                        // A sized window is a script's own, a sign-in say, even at the link's address.
+                        window.isTappedLink = linkTapped && report?.sized != true
                         val appTapped = userGesture && mainAnchor != null && report?.mainFrame != false
                         val appLinkTapped = appTapped && PopupBlocking.tapOpens(report?.url, mainAnchor)
                         // A popup aimed at another app's scheme goes to that app,

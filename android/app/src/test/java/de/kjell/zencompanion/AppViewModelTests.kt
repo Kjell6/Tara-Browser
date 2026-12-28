@@ -623,6 +623,18 @@ class AppViewModelTests {
     }
 
     @Test
+    fun aWaitingLinkAskedForAsATabOpensAsOne() = runTest(mainDispatcherRule.testDispatcher) {
+        val vm = newViewModel(browser = FakeBrowserRepository())
+        val page = "https://example.com/1"
+
+        vm.openLinkFromAnotherApp(page)
+        vm.takeLink(page, fromAnotherApp = false)
+        vm.openLinkFromAnotherApp(page)
+
+        assertEquals(listOf(IncomingLink(page, fromAnotherApp = false)), vm.waitingIncomingLinks)
+    }
+
+    @Test
     fun aWidgetsPageIsNoLinkFromAnotherApp() = runTest(mainDispatcherRule.testDispatcher) {
         val vm = newViewModel()
         vm.openWidgetLink(WidgetLink.Open("https://example.com/essential"))

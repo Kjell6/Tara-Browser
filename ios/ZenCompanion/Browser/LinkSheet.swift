@@ -94,14 +94,14 @@ final class LinkSheet: NSObject {
     }
 
     /// Takes the sheet down. Its page goes to the archive.
-    func close(animated: Bool = true) {
+    func close(animated: Bool = true, as reason: ClosedPageReason = .manual) {
         guard isShown else { return }
         guard let controller, let presenter = controller.presentingViewController else {
-            finish()
+            finish(as: reason)
             return
         }
         guard !controller.isBeingDismissed else { return }
-        presenter.dismiss(animated: animated) { [weak self] in self?.finish(controller) }
+        presenter.dismiss(animated: animated) { [weak self] in self?.finish(controller, as: reason) }
     }
 
     func appLeft() {
@@ -111,7 +111,7 @@ final class LinkSheet: NSObject {
     func appReturned() {
         defer { leftAt = nil }
         guard let leftAt, now().timeIntervalSince(leftAt) >= Self.lifetime else { return }
-        close(animated: false)
+        close(animated: false, as: .automatic)
     }
 
     // MARK: - Presenting
@@ -166,12 +166,12 @@ final class LinkSheet: NSObject {
     // MARK: - Ending
 
     /// The sheet is gone, by the finger or by its button.
-    private func finish(_ gone: UIViewController? = nil) {
+    private func finish(_ gone: UIViewController? = nil, as reason: ClosedPageReason = .manual) {
         guard gone == nil || gone === controller else { return }
         controller = nil
         isShown = false
         leftAt = nil
-        pages.closeEverything(as: .manual)
+        pages.closeEverything(as: reason)
     }
 
     /// The page moves into the browser with its live web view, below a picture
@@ -250,7 +250,8 @@ private final class LinkSheetMorph: UIView {
         bar = picture(CGRect(x: sheet.minX, y: barTop, width: sheet.width, height: sheet.maxY - barTop))
         whole = window.snapshotView(afterScreenUpdates: false)
         super.init(frame: window.bounds)
-        isUserInteractionEnabled = false
+        // It takes the touches: "New tab" lies where "Keep tab" was, and a
+        // second tap would land there.
         accessibilityElementsHidden = true
         ground?.frame = CGRect(x: sheet.minX, y: sheet.minY, width: sheet.width, height: pageTop - sheet.minY + Self.corner)
         for part in [ground, page, grabber, bar].compactMap({ $0 }) { addSubview(part) }

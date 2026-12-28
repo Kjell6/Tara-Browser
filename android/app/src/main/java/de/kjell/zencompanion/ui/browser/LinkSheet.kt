@@ -85,12 +85,12 @@ class LinkSheet internal constructor(
     }
 
     /** The sheet is off the screen, by the finger or by its button. */
-    internal fun finish() {
+    internal fun finish(reason: ClosedPageReason = ClosedPageReason.MANUAL) {
         if (!isShown) return
         isShown = false
         isWanted = false
         leftAt = null
-        pages.closeEverything(ClosedPageReason.MANUAL)
+        pages.closeEverything(reason)
     }
 
     /** The page moves into [browser] just as it is. [picture] covers the change. */
@@ -114,7 +114,7 @@ class LinkSheet internal constructor(
         val left = leftAt
         leftAt = null
         pages.appCameBack()
-        if (left != null && now() - left >= LIFETIME_MS) finish()
+        if (left != null && now() - left >= LIFETIME_MS) finish(ClosedPageReason.AUTOMATIC)
     }
 
     companion object {

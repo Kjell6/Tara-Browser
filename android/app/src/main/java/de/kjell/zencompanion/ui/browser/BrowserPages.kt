@@ -1320,11 +1320,15 @@ class BrowserPages(
             session.isActive = { active?.id == page.id }
             connectToStore(session.viewModel, page)
             sessions[page.id] = session
+            // Its picture's file was the other store's.
+            session.shotStored = false
+            session.shot?.let { shotBitmaps[page.id] = it.asAndroidBitmap() }
             if (session.pageView != null && session !in live) {
                 live.add(session)
                 recent.add(session)
             }
         }
+        keptShotsToDisk()
         activate(front)
         // One still loading says so itself once it is done.
         moved.map { it.second }

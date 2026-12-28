@@ -112,7 +112,8 @@ class LinkSheetTests {
         clock += LinkSheet.LIFETIME_MS
         sheet.appReturned()
         assertFalse(sheet.isShown)
-        assertEquals(listOf<String?>(a), closed.map { it.first })
+        // Nobody closed it: the archive says so.
+        assertEquals(listOf(a to ClosedPageReason.AUTOMATIC), closed)
     }
 
     @Test

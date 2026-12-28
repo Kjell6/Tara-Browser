@@ -4688,8 +4688,9 @@ private fun PageStack(
     val currentActive by rememberUpdatedState(active)
     val splitTouchCallback = rememberUpdatedState(onSplitPaneTouched)
     val displayCornerPx = rememberDisplayCornerPx()
-    // A locked page's questions wait until it is open again.
-    BrowserPromptDialogs(active.takeUnless { lock.isLocked(it.privateLockId) }, requests)
+    // A locked page's questions wait until it is open again, and all of them
+    // while the link sheet is up: they would lie over it.
+    if (!pages.isCovered) BrowserPromptDialogs(active.takeUnless { lock.isLocked(it.privateLockId) }, requests)
     // A video on the whole display takes Back first. Composed here, inside the
     // screen's later part, so it outranks the browser's own back handling.
     // While the spaces are open, Back is theirs.

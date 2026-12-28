@@ -415,6 +415,7 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
                 // Only a link: a window a script opens (a sign-in) still needs
                 // the page behind it.
                 if host.keepsLinksInPage, navigationAction.navigationType == .linkActivated,
+                   windowFeatures.width == nil, windowFeatures.height == nil,
                    let sameTab = BrowserNavigationPolicy.sameTabURL(url) {
                     model.load(url: sameTab)
                     return nil

@@ -136,13 +136,17 @@ final class SessionModel {
         // matching a later link; the URL goes to the in-app browser and is
         // never handed out again from this path.
         let ownHandOff = ExternalBrowser.consumeOwnHandOff(address)
-        arrived(IncomingLink(url: address, fromAnotherApp: !ownHandOff))
+        // The app's own link form (a shortcut, say) is always a tab.
+        let isWebLink = ["http", "https"].contains(url.scheme?.lowercased())
+        arrived(IncomingLink(url: address, fromAnotherApp: isWebLink && !ownHandOff))
     }
 
     /// Kept for a screen that is not up yet or still covered, and handed at
     /// once to one that is.
     private func arrived(_ link: IncomingLink) {
-        if !pendingLinks.contains(link) { pendingLinks.append(link) }
+        // The same page once more: asked for as a tab, it is one.
+        if !link.fromAnotherApp { pendingLinks.removeAll { $0.url == link.url } }
+        if !pendingLinks.contains(where: { $0.url == link.url }) { pendingLinks.append(link) }
         LinkArrival.arrived.send(.page(link))
     }
 
@@ -153,7 +157,7 @@ final class SessionModel {
 
     /// The spaces screen opened this pending link: it happens exactly once.
     func consumePendingLink(_ link: IncomingLink) {
-        pendingLinks.removeAll { $0 == link }
+        pendingLinks.removeAll { $0.url == link.url }
     }
 
     /// The home screen acted on the widget's tap: it happens exactly once.

@@ -422,6 +422,29 @@ final class SessionModelTests: XCTestCase {
         XCTAssertNil(model.pendingLink)
     }
 
+    func testOnlyAnotherAppsWebLinkMayOpenInTheSheet() {
+        let model = SessionModel(
+            accounts: FakeAccountSession(),
+            spaces: FakeSessionSpaces(),
+            preferences: FakePreferences(),
+            haptics: FakeSessionHaptics(),
+            defaultBrowser: .forTests
+        )
+        let page = URL(string: "https://example.com/1")!
+
+        // A shortcut's link is always a tab, and so is the same page then
+        // asked for once more.
+        model.openLinkFromAnotherApp(page)
+        XCTAssertEqual(model.pendingLink, IncomingLink(url: page, fromAnotherApp: true))
+        model.openLinkFromAnotherApp(URL(string: "tara://open?url=https%3A%2F%2Fexample.com%2F1")!)
+        XCTAssertEqual(model.pendingLink, IncomingLink(url: page))
+        model.openLinkFromAnotherApp(page)
+        XCTAssertEqual(model.pendingLink, IncomingLink(url: page))
+
+        model.consumePendingLink(IncomingLink(url: page, fromAnotherApp: true))
+        XCTAssertNil(model.pendingLink)
+    }
+
     func testIncomingWebLinkStaysReadyThroughSignIn() {
         let model = SessionModel(
             accounts: FakeAccountSession(),

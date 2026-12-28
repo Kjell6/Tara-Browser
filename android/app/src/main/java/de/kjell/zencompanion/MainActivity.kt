@@ -813,6 +813,7 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
             sendHint = SendTabHints.forTabs(tabs)
             tabs.lastOrNull()?.let { newest ->
                 showSettings = false
+                linkSheet.close()
                 openBrowser(newest.url, newest.title)
             }
         }

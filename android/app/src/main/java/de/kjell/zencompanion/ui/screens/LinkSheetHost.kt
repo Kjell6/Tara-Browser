@@ -91,6 +91,7 @@ import de.kjell.zencompanion.util.Haptics
 import kotlin.coroutines.resume
 import kotlin.math.roundToInt
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 
@@ -164,13 +165,15 @@ internal fun LinkSheetHost(
                             // view shows nothing for a moment on the way.
                             if (sheet.isWanted) {
                                 sheet.kept = cover
-                                repeat(2) { withFrameNanos { } }
+                                try {
+                                    repeat(2) { withFrameNanos { } }
+                                } finally {
+                                    // The sheet went meanwhile, or the whole window.
+                                    if (!isActive || !sheet.isWanted) sheet.kept = null
+                                }
                             }
                             keeping = false
-                            if (!sheet.isWanted) {
-                                sheet.kept = null
-                                return@launch
-                            }
+                            if (!sheet.isWanted) return@launch
                             Haptics.perform(context, Haptics.Kind.SELECTION)
                             sheet.keep(browser, cover)
                             keptNow()
@@ -223,7 +226,7 @@ internal fun LinkSheetHost(
                     .padding(top = SheetTopGap)
                     .padding(horizontal = if (maxWidth > WideWindow) WideWindowMargin else 0.dp),
                 state = state,
-                onDismissRequest = sheet::finish,
+                onDismissRequest = { sheet.finish() },
                 maxWidth = Dp.Unspecified,
                 // Back goes through the page's own history first.
                 backHandlerEnabled = false,
@@ -348,7 +351,12 @@ private fun KeptCover(kept: LinkSheet.Kept, onGone: () -> Unit) {
     val statusBar = WindowInsets.statusBars.getTop(LocalDensity.current).toFloat()
     val shape = remember { Path() }
     val rounded = remember { Path() }
-    Canvas(Modifier.fillMaxSize().clearAndSetSemantics { }) {
+    // It takes the touches: "New tab" lies where "Keep tab" was, and a second
+    // tap would land there.
+    val touches = Modifier.pointerInput(kept) {
+        awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
+    }
+    Canvas(Modifier.fillMaxSize().then(touches).clearAndSetSemantics { }) {
         if (still) {
             drawImage(picture, alpha = pageAlpha.value)
             return@Canvas

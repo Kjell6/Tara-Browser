@@ -1054,10 +1054,10 @@ class OpenPagesStore(
         return taken
     }
 
-    /** Pages taken out of another store join at the end. Their files were that store's: here they are written anew. */
+    /** Pages taken out of another store join at the end. One that stayed there stays here. */
     fun adopt(taken: List<OpenPage>) {
         val at = now()
-        change { pages -> pages + taken.map { it.copy(keptAt = null, lastUsedAt = at) } }
+        change { pages -> pages + taken.map { it.copy(keptAt = if (it.isKept) at else null, lastUsedAt = at) } }
     }
 
     /**

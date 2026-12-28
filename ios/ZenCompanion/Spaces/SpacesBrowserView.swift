@@ -800,6 +800,7 @@ struct SpacesBrowserView: View {
         prepareOpenPages()
         let opened = await SendTabInbox.shared.receive(pages: openPages, provider: provider)
         guard opened > 0, openPages.active != nil else { return }
+        closeLinkSheet()
         // A sheet would cover the page, like every other way into the browser.
         // What's New comes only once and stays: the page waits under it.
         if activeSheet != .whatsNew { activeSheet = nil }
