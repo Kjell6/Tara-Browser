@@ -408,7 +408,14 @@ final class OpenPagesStore: MiniBrowserPageHost {
     /// The tab switcher covers the page: nothing behind it can offer an app.
     @ObservationIgnored var isShowingOverview = false
 
-    /// Whether this account can write normal tabs. Follows the synced browser.
+    /// Groups and Split Views whose save failed: another try writes the same records.
+    @ObservationIgnored var failedSaves = FailedSaves()
+
+    /// Whether this account can write normal tabs, and the spaces that still
+    /// take pinned ones only. Follows the synced browser.
+    @ObservationIgnored var pinnedOnlySpaces: Set<String> = [] {
+        didSet { pages.forEach { $0.model.pinnedOnlySpaces = pinnedOnlySpaces } }
+    }
     @ObservationIgnored var allowsNormalTabs = false {
         didSet { pages.forEach { $0.model.allowsNormalTabs = allowsNormalTabs } }
     }
@@ -760,6 +767,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
         if let title { model.restore(title: title) }
         model.host = self
         model.allowsNormalTabs = allowsNormalTabs
+        model.pinnedOnlySpaces = pinnedOnlySpaces
         model.canSave = canSave
         // Looked at, not opened: a preview writes no browser history.
         model.isPreview = true
@@ -1202,6 +1210,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
     private func insert(_ page: OpenPage, after opener: OpenPage?, activates: Bool = true) -> OpenPage {
         page.model.host = self
         page.model.allowsNormalTabs = allowsNormalTabs
+        page.model.pinnedOnlySpaces = pinnedOnlySpaces
         page.model.canSave = canSave
         // What a page opens belongs with it.
         if page.groupID == nil { page.groupID = opener?.groupID }

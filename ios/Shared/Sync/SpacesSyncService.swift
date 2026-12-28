@@ -401,6 +401,7 @@ enum SpacesSyncService {
     ) -> ZenFolder {
         var tabs: [ZenTab] = []
         var subfolders: [ZenFolder] = []
+        var folderSplits: [ZenFolder.Split] = []
         var placed = Set<String>()
 
         if depth < 4 {
@@ -410,12 +411,16 @@ enum SpacesSyncService {
                     tabs.append(tab)
                     placed.insert(childId)
                 } else if let split = splits[childId] {
-                    // Folders have no split rows: keep the members in the
-                    // split's place instead of dropping them to the end.
+                    // The members stand in the split's place.
+                    var members: [String] = []
                     for memberId in split.tabs ?? [] where !placed.contains(memberId) {
                         guard let member = allTabs[memberId].flatMap(makeTab) else { continue }
                         tabs.append(member)
+                        members.append(memberId)
                         placed.insert(memberId)
+                    }
+                    if members.count >= 2 {
+                        folderSplits.append(.init(id: split.splitId, gridType: split.gridType, tabIDs: members))
                     }
                 } else if let childFolder = folders[childId], childFolder.folderId != folder.folderId {
                     subfolders.append(makeFolderTree(
@@ -455,6 +460,7 @@ enum SpacesSyncService {
             icon: folder.icon.flatMap { $0.isEmpty ? nil : $0 },
             tabs: tabs,
             subfolders: subfolders.isEmpty ? nil : subfolders,
+            splits: folderSplits.isEmpty ? nil : folderSplits,
             live: folder.live
         )
     }
@@ -551,6 +557,88 @@ enum SpacesSyncService {
         return AddTabOutcome(recordId: recordId, kind: kind, fellBackToPinned: fellBack)
     }
 
+    /// Saves a tab group as a new folder at the end of the space's pinned
+    /// tabs, or a Split View into a space or folder (SPEC §7.7). A folder's
+    /// tabs are always pinned in Zen.
+    static func saveTabs(
+        _ save: TabsToSave,
+        to spaceId: String,
+        folderId: String?,
+        kind requestedKind: SaveKind
+    ) async throws -> AddTabOutcome {
+        let kind = save.folder == nil ? requestedKind : .pinned
+        if AccountStore.isDemo {
+            var cached = cachedSnapshot() ?? DemoCatalog.snapshot
+            cached.normalTabsCapability = normalizedDemoCapability(in: cached)
+            let allowed: SaveKind = cached.normalTabsCapability == .enabled ? kind : .pinned
+            cache(SpacesSyncEdits.saving(save, to: spaceId, folderId: folderId, kind: allowed, in: cached))
+            NotificationCenter.default.post(name: .zenCompanionSnapshotStale, object: nil)
+            return AddTabOutcome(recordId: save.recordID, kind: allowed, fellBackToPinned: allowed != kind)
+        }
+        return try await AccountStore.withClient {
+            try await saveTabs(client: $0, save, to: spaceId, folderId: folderId, kind: kind)
+        }
+    }
+
+    /// Always one conditional POST, whatever `safeSyncEnabled` says: written
+    /// one by one, a folder could reach the desktop without its tabs.
+    static func saveTabs(
+        client: SyncClient,
+        _ save: TabsToSave,
+        to spaceId: String,
+        folderId: String?,
+        kind requestedKind: SaveKind
+    ) async throws -> AddTabOutcome {
+        try await ensureWritable(client: client)
+        var kind = requestedKind
+        if kind == .normal, await syncedPrefs(client: client).normalTabsCapability != .enabled {
+            kind = .pinned
+        }
+        // The server takes at most 100 records in one request. Of a larger
+        // save the first tabs go ahead, before the read the rest builds on.
+        let most = 90
+        var hasSentFirst = false
+        var attempt = 0
+        while attempt < 2 {
+            let (records, lastModified) = try await client.getCollectionWithMetadata(collection: collection)
+            let target = try await resolveAddTarget(
+                client: client,
+                records: records,
+                spaceId: spaceId,
+                folderId: save.folder == nil ? folderId : nil,
+                kind: kind
+            )
+            let writes = target.writes(for: save, kind: kind, pinnedIds: cachedPinnedIds(in: spaceId))
+            if writes.count > most, !hasSentFirst {
+                let first = writes.dropLast(most)
+                for start in stride(from: first.startIndex, to: first.endIndex, by: most) {
+                    let outcome = try await client.postRecords(
+                        collection: collection,
+                        records: Array(first[start..<min(start + most, first.endIndex)]),
+                        ifUnmodifiedSince: nil
+                    )
+                    guard case .applied = outcome else { throw SyncError.conflict }
+                }
+                hasSentFirst = true
+                continue
+            }
+            let outcome = try await client.postRecords(
+                collection: collection, records: Array(writes.suffix(most)), ifUnmodifiedSince: lastModified
+            )
+            if case .applied = outcome {
+                if let cached = cachedSnapshot() {
+                    cache(SpacesSyncEdits.saving(
+                        save, to: spaceId, folderId: target.folder == nil ? nil : folderId, kind: kind, in: cached
+                    ))
+                }
+                NotificationCenter.default.post(name: .zenCompanionSnapshotStale, object: nil)
+                return AddTabOutcome(recordId: save.recordID, kind: kind, fellBackToPinned: kind != requestedKind)
+            }
+            attempt += 1
+        }
+        throw SyncError.conflict
+    }
+
     /// Highest Zen Spaces engine version this contract describes (SPEC §7.5).
     static let supportedSpacesEngineVersion = 3
 
@@ -590,7 +678,7 @@ enum SpacesSyncService {
 
     /// A decrypted record with new `data`, keeping every other top-level
     /// field it carried (SPEC §7.5).
-    private static func rewritten(_ cleartext: [String: Any], id: String, data: [String: Any]) -> [String: Any] {
+    fileprivate static func rewritten(_ cleartext: [String: Any], id: String, data: [String: Any]) -> [String: Any] {
         var out = cleartext
         out["id"] = id
         out["data"] = data
@@ -717,7 +805,7 @@ enum SpacesSyncService {
 
     /// The space (and optional folder) a new tab attaches to, as full
     /// decrypted cleartexts so a rewrite keeps every field it doesn't edit.
-    private struct AddTarget {
+    struct AddTarget {
         let spaceId: String
         let space: [String: Any]
         let folderRecordId: String?
@@ -751,6 +839,58 @@ enum SpacesSyncService {
                 pinnedIds: pinnedIds
             )
             return SyncWriteRecord(id: spaceId, cleartext: SpacesSyncService.rewritten(space, id: spaceId, data: data))
+        }
+
+        /// The records of tabs saved together, their parent last (SPEC §7.7).
+        func writes(for save: TabsToSave, kind: SaveKind, pinnedIds: Set<String>) -> [SyncWriteRecord] {
+            let parentFolderId = save.folder?.id
+                ?? (folder?["data"] as? [String: Any])?["folderId"] as? String
+            var writes = save.tabs.map { tab in
+                SyncWriteRecord(id: tab.id, cleartext: SpacesSyncService.makeTabCleartext(
+                    recordId: tab.id,
+                    url: tab.url,
+                    title: tab.title,
+                    spaceId: spaceId,
+                    containerGuid: containerGuid,
+                    folderId: parentFolderId,
+                    kind: kind
+                ))
+            }
+            for entry in save.entries where entry.isSplit {
+                writes.append(SyncWriteRecord(id: entry.id, cleartext: [
+                    "id": entry.id,
+                    "kind": "split",
+                    "data": [
+                        "splitId": entry.id,
+                        "gridType": "vsep",
+                        "pinned": kind == .pinned,
+                        "tabs": entry.tabs.map(\.id),
+                        "workspaceUuid": spaceId,
+                        "folderId": (kind == .pinned ? parentFolderId : nil) ?? NSNull()
+                    ] as [String: Any]
+                ]))
+            }
+            guard let new = save.folder else {
+                // One Split View: its parent names it like a single tab.
+                return writes + save.entries.map {
+                    parentWrite(attaching: $0.childID, kind: kind, pinnedIds: pinnedIds)
+                }
+            }
+            writes.append(SyncWriteRecord(id: new.id, cleartext: [
+                "id": new.id,
+                "kind": "folder",
+                "data": [
+                    "folderId": new.id,
+                    "name": new.name,
+                    "icon": NSNull(),
+                    "workspaceUuid": spaceId,
+                    "parentFolderId": NSNull(),
+                    "live": NSNull(),
+                    "children": save.entries.map(\.childID)
+                ] as [String: Any]
+            ]))
+            writes.append(parentWrite(attaching: new.id, kind: .pinned, pinnedIds: pinnedIds))
+            return writes
         }
     }
 
@@ -808,7 +948,7 @@ enum SpacesSyncService {
         return AddTarget(spaceId: spaceId, space: space, folderRecordId: folderRecordId, folder: folder)
     }
 
-    private static func makeTabCleartext(
+    fileprivate static func makeTabCleartext(
         recordId: String,
         url: URL,
         title: String,
@@ -1774,6 +1914,62 @@ enum SpacesSyncService {
             return next
         }
 
+        /// Local cache after tabs were saved together. Saving the same ids
+        /// again replaces what is there.
+        static func saving(
+            _ save: TabsToSave,
+            to spaceId: String,
+            folderId: String?,
+            kind: SaveKind,
+            in snapshot: ZenSnapshot
+        ) -> ZenSnapshot {
+            var next = snapshot
+            guard let index = next.spaces.firstIndex(where: { $0.id == spaceId }) else { return snapshot }
+            var space = next.spaces[index]
+            // The members of a split too: a try that failed can have left them on their own.
+            let ids = Set(save.entries.map(\.childID) + save.tabs.map(\.id) + [save.folder?.id].compactMap { $0 })
+            space.pinned.removeAll { ids.contains($0.id) }
+            space.tabs.removeAll { ids.contains($0.id) }
+            let tabs = save.tabs.map { ZenTab(id: $0.id, url: $0.url.absoluteString, title: $0.title, hasStaticIcon: false) }
+            let splits = save.entries.filter(\.isSplit).map {
+                ZenFolder.Split(id: $0.id, gridType: "vsep", tabIDs: $0.tabs.map(\.id))
+            }
+            let content = ZenFolder(id: save.folder?.id ?? "", name: save.folder?.name ?? "", tabs: tabs, splits: splits)
+            if kind == .normal {
+                space.tabs.insert(contentsOf: save.folder == nil ? content.rows : [.folder(content)], at: 0)
+            } else if save.folder != nil {
+                space.pinned.append(.folder(content))
+            } else if !append(content, toFolder: folderId, in: &space.pinned) {
+                space.pinned.append(contentsOf: content.rows)
+            }
+            next.spaces[index] = space
+            next.fetchedAt = Date()
+            return next
+        }
+
+        private static func append(_ content: ZenFolder, toFolder id: String?, in items: inout [ZenItem]) -> Bool {
+            func fill(_ folder: inout ZenFolder) -> Bool {
+                if folder.id == id {
+                    let new = Set(content.tabs.map(\.id))
+                    folder.tabs = folder.tabs.filter { !new.contains($0.id) } + content.tabs
+                    let splits = content.splits ?? []
+                    folder.splits = (folder.splits ?? []).filter { old in !splits.contains { $0.id == old.id } } + splits
+                    return true
+                }
+                for index in (folder.subfolders ?? []).indices {
+                    if fill(&folder.subfolders![index]) { return true }
+                }
+                return false
+            }
+            guard let id, !id.isEmpty else { return false }
+            for index in items.indices {
+                guard case .folder(var folder) = items[index], fill(&folder) else { continue }
+                items[index] = .folder(folder)
+                return true
+            }
+            return false
+        }
+
         private static func insertRecursively(
             _ tab: ZenTab,
             folderId: String,
@@ -1897,11 +2093,22 @@ enum SpacesSyncService {
 
     private static func expandingSplit(splitId: String, in items: [ZenItem]) -> [ZenItem] {
         items.flatMap { item in
-            if case .split(let split) = item, split.id == splitId {
+            switch item {
+            case .split(let split) where split.id == splitId:
                 return split.tabs.map { ZenItem.tab($0) }
+            case .folder(let folder):
+                return [.folder(expandingSplit(splitId: splitId, in: folder))]
+            default:
+                return [item]
             }
-            return [item]
         }
+    }
+
+    private static func expandingSplit(splitId: String, in folder: ZenFolder) -> ZenFolder {
+        var next = folder
+        next.splits?.removeAll { $0.id == splitId }
+        next.subfolders = next.subfolders?.map { expandingSplit(splitId: splitId, in: $0) }
+        return next
     }
 
     /// Local cache after renaming a tab: `staticLabel` is updated everywhere
@@ -2115,6 +2322,7 @@ enum SpacesSyncService {
     private static func removing(_ id: String, from folder: ZenFolder) -> ZenFolder {
         var next = folder
         next.tabs.removeAll { $0.id == id }
+        next.splits?.removeAll { $0.id == id }
         next.subfolders = next.subfolders?.map { removing(id, from: $0) }
         return next
     }

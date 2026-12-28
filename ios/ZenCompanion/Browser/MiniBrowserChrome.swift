@@ -1515,7 +1515,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
     /// Sits under the quick actions so the open sheet grows upward.
     private var pinSavedSection: some View {
         HStack(spacing: 10) {
-            if model.allowsNormalTabs {
+            if model.offersNormalSave {
                 // Same choice as the share sheet, in the row's own scale:
                 // small enough to belong, raised enough to read as a button.
                 SaveKindMenuButton(

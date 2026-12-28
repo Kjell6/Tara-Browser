@@ -21,6 +21,7 @@ import de.kjell.zencompanion.sync.SendTabDevice
 import de.kjell.zencompanion.sync.SendTabException
 import de.kjell.zencompanion.sync.SendTabProvider
 import de.kjell.zencompanion.sync.SpacesSyncService
+import de.kjell.zencompanion.sync.TabsToSave
 import de.kjell.zencompanion.sync.SyncError
 import de.kjell.zencompanion.sync.SyncedActivityService
 import de.kjell.zencompanion.sync.ZenSpaces
@@ -125,6 +126,22 @@ class ArdiaSyncProvider(private val context: Context) : DesktopSyncProvider {
         val isNormal = edit { it.addTab(key, url, title, spaceId, folderId, wantsNormal) }
         return SpacesSyncService.AddTabOutcome(
             recordId = key,
+            kind = if (isNormal) SaveKind.NORMAL else SaveKind.PINNED,
+            fellBackToPinned = wantsNormal && !isNormal,
+        )
+    }
+
+    /** Only the app saves groups and splits, the share sheet never does. */
+    override suspend fun saveTabs(
+        save: TabsToSave,
+        spaceId: String,
+        folderId: String?,
+        kind: SaveKind,
+    ): SpacesSyncService.AddTabOutcome {
+        val wantsNormal = kind == SaveKind.NORMAL
+        val isNormal = edit { it.saveTabs(save, spaceId, folderId, wantsNormal) }
+        return SpacesSyncService.AddTabOutcome(
+            recordId = save.recordId,
             kind = if (isNormal) SaveKind.NORMAL else SaveKind.PINNED,
             fellBackToPinned = wantsNormal && !isNormal,
         )

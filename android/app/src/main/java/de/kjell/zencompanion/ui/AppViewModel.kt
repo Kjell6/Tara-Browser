@@ -37,6 +37,7 @@ import de.kjell.zencompanion.sync.BookmarksSyncService
 import de.kjell.zencompanion.sync.SendTabProvider
 import de.kjell.zencompanion.sync.SendTabProviders
 import de.kjell.zencompanion.sync.SpacesSyncService
+import de.kjell.zencompanion.sync.TabsToSave
 import de.kjell.zencompanion.sync.SyncError
 import de.kjell.zencompanion.sync.SyncedActivityService
 import de.kjell.zencompanion.sync.ZenSpaces
@@ -139,6 +140,14 @@ interface BrowserRepository {
         folderId: String?,
         kind: SaveKind = SaveKind.PINNED,
     ): SpacesSyncService.AddTabOutcome
+
+    /** A tab group as a new folder, or a Split View into a space or folder. */
+    suspend fun saveTabs(
+        save: TabsToSave,
+        spaceId: String,
+        folderId: String?,
+        kind: SaveKind,
+    ): SpacesSyncService.AddTabOutcome
     suspend fun deleteTab(id: String)
     suspend fun renameTab(id: String, label: String)
     suspend fun moveTab(id: String, spaceId: String, folderId: String?)
@@ -176,6 +185,9 @@ internal class AndroidBrowserRepository(private val context: Context) : BrowserR
         withContext(Dispatchers.IO) {
             sync.addTab(url, title, spaceId, folderId, kind)
         }
+
+    override suspend fun saveTabs(save: TabsToSave, spaceId: String, folderId: String?, kind: SaveKind) =
+        withContext(Dispatchers.IO) { sync.saveTabs(save, spaceId, folderId, kind) }
 
     override suspend fun deleteTab(id: String) = withContext(Dispatchers.IO) {
         sync.deleteTab(id)

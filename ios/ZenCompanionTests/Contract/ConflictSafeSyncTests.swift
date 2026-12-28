@@ -1804,6 +1804,132 @@ final class ConflictSafeSyncTests: XCTestCase {
         XCTAssertTrue(cached.pinned.isEmpty)
     }
 
+    // MARK: - Saving tabs together
+
+    /// SPEC §7.7: one conditional POST with exactly the fixture's records.
+    func testSaveTabsWritesTheContractsRecords() async throws {
+        for item in ContractFixtures.cases("wire-save-tabs") {
+            let label = item["id"] as! String
+            let input = item["input"] as! [String: Any]
+            let server = MutableSyncServer()
+            for record in [input["space"], input["folder"]].compactMap({ $0 as? [String: Any] }) {
+                try seed(server, id: record["id"] as! String, kind: record["kind"] as! String, data: record["data"] as! [String: Any])
+            }
+            let isNormal = input["kind"] as! String == "normal"
+            if isNormal { try seedPrefs(server, values: [SpacesSyncService.normalTabsPrefKey: true]) }
+            let pinned = (input["pinnedIds"] as! [String]).map { ZenItem.tab(ZenTab(id: $0, url: "https://p.example", title: $0)) }
+            SpacesSyncService.cache(ZenSnapshot(
+                spaces: [ZenSpace(id: "space-1", name: "Space", pinned: pinned)], fetchedAt: Date(timeIntervalSince1970: 0)
+            ))
+
+            let outcome = try await SpacesSyncService.saveTabs(
+                client: makeClient(transport: server),
+                TabsToSave(fixture: input["save"] as! [String: Any]),
+                to: "space-1",
+                folderId: (input["folder"] as? [String: Any])?["id"] as? String,
+                kind: isNormal ? .normal : .pinned
+            )
+
+            XCTAssertEqual(outcome.kind, isNormal ? .normal : .pinned, label)
+            let posts = postRequests(server)
+            XCTAssertEqual(posts.count, 1, label)
+            XCTAssertNotNil(posts[0].headers["X-If-Unmodified-Since"], label)
+            let written = try postRecords(posts[0]).map { try decryptedRecord($0) }
+            let expected = (item["expect"] as! [String: Any])["records"] as! [[String: Any]]
+            XCTAssertEqual(written.map { $0["id"] as? String }, expected.map { $0["id"] as? String }, label)
+            for (record, wanted) in zip(written, expected) {
+                XCTAssertEqual(record as NSDictionary, wanted as NSDictionary, "\(label) \(wanted["id"]!)")
+            }
+        }
+    }
+
+    /// What was just saved shows at once: the split is one row of the folder.
+    func testSavedGroupIsCachedWithItsSplit() async throws {
+        let server = MutableSyncServer()
+        try seed(server, id: "space-1", kind: "space", data: ["uuid": "space-1", "children": []])
+        SpacesSyncService.cache(ZenSnapshot(
+            spaces: [ZenSpace(id: "space-1", name: "Space")], fetchedAt: Date(timeIntervalSince1970: 0)
+        ))
+        let save = TabsToSave(folder: .init(id: "folder-new", name: "Trip"), entries: [entry("a"), entry("b", "c")])
+
+        // A group is pinned in Zen whatever the caller asks for, and saving it
+        // again completes the same folder.
+        for _ in 1...2 {
+            let outcome = try await SpacesSyncService.saveTabs(
+                client: makeClient(transport: server), save, to: "space-1", folderId: nil, kind: .pinned
+            )
+            XCTAssertEqual(outcome.recordId, "folder-new")
+        }
+
+        let space = try XCTUnwrap(SpacesSyncService.cachedSnapshot()?.space(id: "space-1"))
+        XCTAssertEqual(space.pinned.map(\.id), ["folder-new"])
+        guard case .folder(let folder) = space.pinned.first else { return XCTFail("no folder") }
+        XCTAssertEqual(folder.rows.map(\.id), ["tab-a", "split-b"])
+        let written = try XCTUnwrap(server.cleartext(collection: "spaces", id: "space-1", keys: defaultKeys))
+        XCTAssertEqual((written["data"] as? [String: Any])?["children"] as? [String], ["folder-new"])
+
+        // A fresh read builds the same.
+        let read = try await SpacesSyncService.loadSnapshot(client: makeClient(transport: server))
+        guard case .folder(let readFolder) = read.space(id: "space-1")?.pinned.first else { return XCTFail("no folder") }
+        XCTAssertEqual(readFolder.rows.map(\.id), ["tab-a", "split-b"])
+    }
+
+    func testSaveTabsRetriesOnceKeepingAConcurrentChild() async throws {
+        let server = MutableSyncServer()
+        try seed(server, id: "space-1", kind: "space", data: ["uuid": "space-1", "children": ["t1"]])
+        let keys = defaultKeys
+        var injected = false
+        server.beforeWrite = { request in
+            guard !injected, request.method == "POST" else { return }
+            injected = true
+            try? server.mutateCleartext(collection: "spaces", id: "space-1", keys: keys) { obj in
+                var data = obj["data"] as? [String: Any] ?? [:]
+                data["children"] = ["t1", "external"]
+                obj["data"] = data
+            }
+        }
+        let save = TabsToSave(folder: .init(id: "folder-new", name: "Trip"), entries: [entry("a")])
+        _ = try await SpacesSyncService.saveTabs(
+            client: makeClient(transport: server), save, to: "space-1", folderId: nil, kind: .pinned
+        )
+        XCTAssertEqual(postRequests(server).count, 2)
+        let space = try XCTUnwrap(server.cleartext(collection: "spaces", id: "space-1", keys: defaultKeys))
+        XCTAssertEqual((space["data"] as? [String: Any])?["children"] as? [String], ["t1", "external", "folder-new"])
+    }
+
+    /// More records than one request takes: tabs first, the folder at the end.
+    func testSavingALargeGroupSendsTheFolderLast() async throws {
+        let server = MutableSyncServer()
+        try seed(server, id: "space-1", kind: "space", data: ["uuid": "space-1", "children": []])
+        let save = TabsToSave(folder: .init(id: "folder-new", name: "Trip"), entries: (0..<200).map { entry("\($0)") })
+        _ = try await SpacesSyncService.saveTabs(
+            client: makeClient(transport: server), save, to: "space-1", folderId: nil, kind: .pinned
+        )
+        let ids = try postRequests(server).map { try postRecords($0).compactMap { $0["id"] as? String } }
+        XCTAssertEqual(ids.map(\.count), [90, 22, 90])
+        XCTAssertEqual(Array(ids[2].suffix(2)), ["folder-new", "space-1"])
+        XCTAssertEqual(ids.flatMap { $0 }, save.tabs.map(\.id) + ["folder-new", "space-1"])
+        XCTAssertNotNil(postRequests(server)[2].headers["X-If-Unmodified-Since"])
+    }
+
+    func testNormalSplitIsPinnedWhereNormalTabsAreNotSynced() async throws {
+        let server = MutableSyncServer()
+        try seed(server, id: "space-1", kind: "space", data: ["uuid": "space-1", "children": []])
+        let outcome = try await SpacesSyncService.saveTabs(
+            client: makeClient(transport: server), TabsToSave(folder: nil, entries: [entry("b", "c")]),
+            to: "space-1", folderId: nil, kind: .normal
+        )
+        XCTAssertTrue(outcome.fellBackToPinned)
+        let split = try XCTUnwrap(server.cleartext(collection: "spaces", id: "split-b", keys: defaultKeys))
+        XCTAssertEqual((split["data"] as? [String: Any])?["pinned"] as? Bool, true)
+    }
+
+    private func entry(_ names: String...) -> TabsToSave.Entry {
+        TabsToSave.Entry(id: "split-\(names[0])", tabs: names.map {
+            TabsToSave.Tab(id: "tab-\($0)", url: URL(string: "https://\($0).example/")!, title: $0)
+        })
+    }
+
     // MARK: - Helpers
 
     private func makeCreds() -> TokenServerCreds {

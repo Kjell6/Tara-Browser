@@ -1,5 +1,6 @@
 package de.kjell.zencompanion
 
+import de.kjell.zencompanion.sync.TabsToSave
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -10,11 +11,26 @@ import org.json.JSONObject
  * fails loudly instead of silently testing the wrong vector.
  */
 internal object FixtureLoader {
+    /** `save` in the fixtures `wire-save-tabs` and `ardia-save-tabs`. */
+    fun tabsToSave(save: JSONObject): TabsToSave {
+        fun list(from: JSONObject, key: String) = from.getJSONArray(key).let { arr -> List(arr.length()) { arr.getJSONObject(it) } }
+        return TabsToSave(
+            folder = save.optJSONObject("folder")?.let { TabsToSave.Folder(it.getString("id"), it.getString("name")) },
+            entries = list(save, "entries").map { entry ->
+                TabsToSave.Entry(
+                    entry.getString("id"),
+                    list(entry, "tabs").map { TabsToSave.Tab(it.getString("id"), it.getString("url"), it.getString("title")) },
+                )
+            },
+        )
+    }
+
     /** All fixture basenames; kept static so drift detection can enumerate them. */
     val allFixtureNames = listOf(
         "ardia-edits",
         "ardia-keys",
         "ardia-positions",
+        "ardia-save-tabs",
         "ardia-sync-1",
         "ardia-sync-2",
         "ardia-sync-3",
@@ -59,6 +75,7 @@ internal object FixtureLoader {
         "wire-prefs-normal-tabs",
         "wire-prefs-normal-tabs-capability",
         "wire-prefs-separate-essentials",
+        "wire-save-tabs",
         "wire-space-basic",
         "wire-space-numeric-uuid",
         "wire-space-object-dots",

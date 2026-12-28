@@ -556,7 +556,7 @@ internal fun OpenPagesOverview(
     /** The strip under the page, behind the bar: no part of a card. */
     bottomBandPx: Float,
     onOpen: (OpenPage) -> Unit,
-    onPin: (OpenPage, PinDestination) -> Unit,
+    onPin: (OpenTab, PinDestination) -> Unit,
     onShare: (OpenPage) -> Unit,
     /** Opens the bookmark sheet for a card's page. */
     onBookmark: (OpenPage) -> Unit,
@@ -769,6 +769,9 @@ internal fun OpenPagesOverview(
         },
         onAddTabs = { card -> fillingGroupId = card.id },
         onRename = { card -> renamedGroup = card.group },
+        pinSpaces = if (signedIn) spaces else emptyList(),
+        pinsGroups = saveKind == SaveKind.PINNED || LocalDesktopBrowser.current?.savesNormalGroups != true,
+        onPin = onPin,
         // The group's tabs take its card's place in the deck.
         onUngroup = { card ->
             val index = ordered.indexOfFirst { it.id == card.id }
@@ -806,6 +809,9 @@ internal fun OpenPagesOverview(
         onRemove = {},
         onAddTabs = groupActions.onAddTabs,
         onRename = groupActions.onRename,
+        pinSpaces = groupActions.pinSpaces,
+        pinsGroups = groupActions.pinsGroups,
+        onPin = groupActions.onPin,
         onColor = groupActions.onColor,
         // The deck stays on the tab that was in front.
         onUngroup = { card ->
@@ -1153,7 +1159,7 @@ private fun OpenPagesDeck(
     bottomBandPx: Float,
     splitLayout: SplitCardLayout,
     onOpen: (OpenTab) -> Unit,
-    onPin: (OpenPage, PinDestination) -> Unit,
+    onPin: (OpenTab, PinDestination) -> Unit,
     onShare: (OpenPage) -> Unit,
     onBookmark: (OpenPage) -> Unit,
     onSendToDevice: (OpenPage) -> Unit,
@@ -1348,6 +1354,9 @@ private fun OpenPagesDeck(
             onRemove = { tab -> leaveDeck(tab) { groupActions.onRemove(tab) } },
             onAddTabs = groupActions.onAddTabs,
             onRename = groupActions.onRename,
+            pinSpaces = groupActions.pinSpaces,
+            pinsGroups = groupActions.pinsGroups,
+            onPin = groupActions.onPin,
             onColor = groupActions.onColor,
             onUngroup = groupActions.onUngroup,
         )
@@ -1717,9 +1726,7 @@ private fun OpenPagesDeck(
                             Haptics.perform(context, Haptics.Kind.IMPACT)
                             throwAway(tab)
                         },
-                        onPin = { destination ->
-                            menuPage?.let { onPin(it, destination) }
-                        },
+                        onPin = { destination -> onPin(tab, destination) },
                         onShare = { menuPage?.let(onShare) },
                         onBookmark = { menuPage?.let(onBookmark) },
                         onSendToDevice = menuPage?.let { page -> sendToDevice(page, signedIn) { onSendToDevice(page) } },
@@ -1830,7 +1837,7 @@ private fun OpenPagesGrid(
     signedIn: Boolean,
     pinsIntoFolders: Boolean,
     onOpen: (OpenTab) -> Unit,
-    onPin: (OpenPage, PinDestination) -> Unit,
+    onPin: (OpenTab, PinDestination) -> Unit,
     onShare: (OpenPage) -> Unit,
     /** Opens the bookmark sheet for a card's page. */
     onBookmark: (OpenPage) -> Unit,
@@ -1980,9 +1987,7 @@ private fun OpenPagesGrid(
                             menuCardId = null
                             onOpen(tab)
                         },
-                        onPin = { destination ->
-                            menuPage?.let { onPin(it, destination) }
-                        },
+                        onPin = { destination -> onPin(tab, destination) },
                         onShare = { menuPage?.let(onShare) },
                         onBookmark = { menuPage?.let(onBookmark) },
                         onSendToDevice = menuPage?.let { page -> sendToDevice(page, signedIn) { onSendToDevice(page) } },
@@ -3003,7 +3008,7 @@ private fun PageCardMenu(
     groupActions: TabGroupActions,
     /** Where the finger was: the menu opens there. */
     touch: MenuTouch,
-    /** Null for a split: only the rows for the whole tab are left. */
+    /** Null for a split: Pin and the rows for the whole tab are left. */
     page: OpenPage?,
     spaces: List<ZenSpaces.ZenSpace>,
     canPin: Boolean,
@@ -3045,64 +3050,22 @@ private fun PageCardMenu(
             return@ZenMenu
         }
         if (pinning) {
-            // One card per space: the space first, then its folders. The
-            // indent sits in the label, so every row's highlight spans the card.
-            spaces.forEachIndexed { spaceIndex, space ->
-                val folders = if (pinsIntoFolders) PinDestinationModel.folderEntries(space) else emptyList()
-                if (spaceIndex > 0) ZenMenuGroupGap()
-                ZenMenuGroup(index = spaceIndex, count = spaces.size) {
-                    ZenMenuItem(
-                        text = { Text(space.name.ifEmpty { stringResource(R.string.share_workspace) }) },
-                        onClick = { onPin(PinDestination(spaceId = space.id)) },
-                        index = 0,
-                        count = folders.size + 1,
-                        leadingIcon = space.icon?.takeIf { it.isNotEmpty() }?.let { icon ->
-                            { ZenIconView(icon = icon, size = 18.dp) }
-                        },
-                    )
-                    folders.forEachIndexed { index, folder ->
-                        ZenMenuItem(
-                            text = {
-                                Text(
-                                    text = "\u2003".repeat(folder.depth) +
-                                        folder.name.ifEmpty { stringResource(R.string.tabs_folder) },
-                                )
-                            },
-                            onClick = {
-                                onPin(PinDestination(spaceId = space.id, folderId = folder.folderId))
-                            },
-                            index = index + 1,
-                            count = folders.size + 1,
-                            leadingIcon = {
-                                Image(
-                                    painter = painterResource(R.drawable.ic_folder),
-                                    contentDescription = null,
-                                    colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurface),
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            },
-                        )
-                    }
+            PinSpaceRows(spaces, onPin, foldersOf = { space ->
+                // Folders only for a pin: otherwise the save lands as a normal tab.
+                if (pinsIntoFolders || space.takesNormalTabs == false) {
+                    PinDestinationModel.folderEntries(space)
+                } else {
+                    emptyList()
                 }
-            }
+            })
             return@ZenMenu
         }
         val hasUrl = !page?.url.isNullOrEmpty()
-        val showsPin = hasUrl && canPin
+        val showsPin = canPin && if (tab.isSplit) splitToSave(tab) != null else hasUrl
         // Each action only where it can act, and no group without one.
         val tiles = buildList {
             if (showsPin) {
-                add(
-                    ZenTile(
-                        icon = Icons.Outlined.PushPin,
-                        // Folders only for a pin: otherwise the save lands as a normal tab.
-                        label = stringResource(
-                            if (pinsIntoFolders) R.string.browser_pin_short else R.string.browser_save_short,
-                        ),
-                        onClick = { pinning = true },
-                        enabled = spaces.isNotEmpty(),
-                    ),
-                )
+                add(ZenTile(Icons.Outlined.PushPin, pinLabel(pinsIntoFolders), onClick = { pinning = true }))
             }
             if (hasUrl && showsBookmark) {
                 add(ZenTile(Icons.Outlined.BookmarkBorder, stringResource(R.string.bookmark_short), onBookmark))
@@ -3180,6 +3143,61 @@ private fun PageCardMenu(
     }
 }
 
+/**
+ * What Pin opens: one card per space, the space first, then its folders. The
+ * indent sits in the label, so every row's highlight spans the card.
+ */
+@Composable
+private fun PinSpaceRows(
+    spaces: List<ZenSpaces.ZenSpace>,
+    onPin: (PinDestination) -> Unit,
+    foldersOf: (ZenSpaces.ZenSpace) -> List<PinDestinationModel.FolderEntry> = { emptyList() },
+) {
+    spaces.forEachIndexed { spaceIndex, space ->
+        val folders = foldersOf(space)
+        if (spaceIndex > 0) ZenMenuGroupGap()
+        ZenMenuGroup(index = spaceIndex, count = spaces.size) {
+            ZenMenuItem(
+                text = { Text(space.name.ifEmpty { stringResource(R.string.share_workspace) }) },
+                onClick = { onPin(PinDestination(spaceId = space.id)) },
+                index = 0,
+                count = folders.size + 1,
+                leadingIcon = space.icon?.takeIf { it.isNotEmpty() }?.let { icon ->
+                    { ZenIconView(icon = icon, size = 18.dp) }
+                },
+            )
+            folders.forEachIndexed { index, folder ->
+                ZenMenuItem(
+                    text = {
+                        Text(
+                            text = "\u2003".repeat(folder.depth) +
+                                folder.name.ifEmpty { stringResource(R.string.tabs_folder) },
+                        )
+                    },
+                    onClick = {
+                        onPin(PinDestination(spaceId = space.id, folderId = folder.folderId))
+                    },
+                    index = index + 1,
+                    count = folders.size + 1,
+                    leadingIcon = {
+                        Image(
+                            painter = painterResource(R.drawable.ic_folder),
+                            contentDescription = null,
+                            colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurface),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    },
+                )
+            }
+        }
+    }
+}
+
+/** Pin's title, which reads as a save where the page lands as a normal tab. */
+@Composable
+private fun pinLabel(pins: Boolean): String =
+    stringResource(if (pins) R.string.browser_pin_short else R.string.browser_save_short)
+
 /** A group card's own menu. */
 @Composable
 internal fun GroupMenuRows(
@@ -3189,6 +3207,16 @@ internal fun GroupMenuRows(
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
+    var pinning by remember { mutableStateOf(false) }
+    if (pinning) {
+        // No folders: the group becomes one itself.
+        PinSpaceRows(groupActions.pinSpaces, onPin = { destination ->
+            onDismiss()
+            groupActions.onPin(tab, destination)
+        })
+        return
+    }
+    val showsPin = groupActions.pinSpaces.isNotEmpty() && groupToSave(tab) != null
     // What fills or names the group sits side by side on top, as in a tab's
     // menu; the rest is a list below.
     ZenMenuGroup(index = 0, count = 4) {
@@ -3207,6 +3235,21 @@ internal fun GroupMenuRows(
     }
     ZenMenuGroupGap()
     ZenMenuGroup(index = 1, count = 4) {
+        if (showsPin) {
+            ZenMenuItem(
+                text = { Text(pinLabel(groupActions.pinsGroups)) },
+                onClick = { pinning = true },
+                index = 0,
+                count = 2,
+                leadingIcon = { Icon(Icons.Outlined.PushPin, contentDescription = null) },
+                trailingContent = {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                        contentDescription = null,
+                    )
+                },
+            )
+        }
         GroupColorPicker(tab.group?.palette) {
             groupActions.onColor(tab.id, it?.name?.lowercase())
             onDismiss()

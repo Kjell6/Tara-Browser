@@ -71,7 +71,8 @@ class ArdiaView(val replica: ArdiaReplica) {
             val pinned = ArdiaSidebar.pinned(scope)
             essentials[profile.id] = pinned.tiles.mapNotNull { pinnedTab(it, pinned.tabs[it]) }
             var tabs = emptyList<ZenSpaces.ZenItem>()
-            if (syncsOpenTabs(profile.id)) {
+            val takesNormalTabs = syncsOpenTabs(profile.id)
+            if (takesNormalTabs) {
                 capability = ZenSpaces.NormalTabsCapability.ENABLED
                 val open = ArdiaSidebar.open(scope)
                 tabs = items(open.nodes, open, ::openTab)
@@ -84,6 +85,7 @@ class ArdiaView(val replica: ArdiaReplica) {
                 theme = theme(profile.id),
                 pinned = items(pinned.nodes, pinned, ::pinnedTab),
                 tabs = tabs,
+                takesNormalTabs = takesNormalTabs,
             )
         }
         return ZenSpaces.ZenSnapshot(

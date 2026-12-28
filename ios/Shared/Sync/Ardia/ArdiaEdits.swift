@@ -55,21 +55,7 @@ struct ArdiaEditor {
     ) throws -> Bool {
         try requireProfile(profile)
         if normal, view.syncsOpenTabs(profile) {
-            let sidebar = ArdiaSidebar.open(in: scope(profile))
-            let order = sidebar.ordered(Array(sidebar.tabs.keys))
-            let positions = ArdiaOrder.assignPositions([nil] + order.map(\.position))
-            put(.object([
-                "u": .string(url),
-                "t": .string(title),
-                "pos": .string(positions[0]),
-                "g": .null,
-                "a": .number((now / 60_000).rounded(.down) * 60_000)
-            ]), "otab:t:\(key)", profile)
-            for (entry, position) in zip(order, positions.dropFirst()) where entry.position != position {
-                if let value = sidebar.tabs[entry.key] {
-                    put(value.setting("pos", .string(position)), "otab:t:\(entry.key)", profile)
-                }
-            }
+            putOpenTabs([(key, url, title)], group: nil, profile: profile)
             return true
         }
         place(
@@ -83,29 +69,103 @@ struct ArdiaEditor {
         return false
     }
 
+    /// Writes open tabs before all others, in their order.
+    private mutating func putOpenTabs(
+        _ tabs: [(key: String, url: String, title: String)],
+        group: String?,
+        profile: String
+    ) {
+        let new = Set(tabs.map(\.key))
+        let sidebar = ArdiaSidebar.open(in: scope(profile))
+        let order = sidebar.ordered(sidebar.tabs.keys.filter { !new.contains($0) })
+        let positions = ArdiaOrder.assignPositions(tabs.map { _ in nil } + order.map(\.position))
+        for (tab, position) in zip(tabs, positions) {
+            put(.object([
+                "u": .string(tab.url),
+                "t": .string(tab.title),
+                "pos": .string(position),
+                "g": group.map(ArdiaJSON.string) ?? .null,
+                "a": .number((now / 60_000).rounded(.down) * 60_000)
+            ]), "otab:t:\(tab.key)", profile)
+        }
+        for (entry, position) in zip(order, positions.dropFirst(tabs.count)) where entry.position != position {
+            if let value = sidebar.tabs[entry.key] {
+                put(value.setting("pos", .string(position)), "otab:t:\(entry.key)", profile)
+            }
+        }
+    }
+
+    /// Saves a tab group as a new folder after all others, or before all open
+    /// tabs when it is a normal one; or tabs without a new folder. Ardia keeps
+    /// splits on the computer they were made on, so a Split View becomes tabs
+    /// side by side in the list. What an earlier try wrote stays where it is.
+    /// Returns whether the tabs are normal ones.
+    mutating func saveTabs(_ save: TabsToSave, profile: String, folder: String?, normal: Bool) throws -> Bool {
+        try requireProfile(profile)
+        let tabs = save.tabs.map { (key: Self.key($0.id, "tab-"), url: $0.url.absoluteString, title: $0.title) }
+        let group = save.folder.map { Self.key($0.id, "g-") }
+        let name = ArdiaJSON.string(save.folder?.name ?? "")
+        if normal, view.syncsOpenTabs(profile) {
+            if let group {
+                let look = scope(profile).value("otab:g:\(group)") ?? .object(["i": .null, "c": .null, "p": .null])
+                put(look.setting("n", name), "otab:g:\(group)", profile)
+            }
+            let new = tabs.filter { scope(profile).value("otab:t:\($0.key)") == nil }
+            putOpenTabs(new, group: group, profile: profile)
+            return true
+        }
+        if let group {
+            let look = scope(profile).value("pin:g:\(group)") ?? .object([
+                "i": .null, "c": .null,
+                "pos": .string(rootPosition(for: group, afterGroups: true, profile: profile))
+            ])
+            put(look.setting("n", name), "pin:g:\(group)", profile)
+        }
+        for tab in tabs where scope(profile).value("pin:t:\(tab.key)") == nil {
+            _ = try addTab(
+                key: tab.key, url: tab.url, title: tab.title, profile: profile, folder: group ?? folder, normal: false
+            )
+        }
+        return false
+    }
+
+    private static func key(_ id: String, _ prefix: String) -> String {
+        prefix + id.replacingOccurrences(of: "-", with: "")
+    }
+
+    /// A place at the end of the rows, or after every folder. Tiles and rows
+    /// come before the folders in the shared row of positions; a neighbour is
+    /// renumbered only where there is no room.
+    private mutating func rootPosition(for key: String, afterGroups: Bool, profile: String) -> String {
+        let sidebar = ArdiaSidebar.pinned(in: scope(profile))
+        let tabs = sidebar.ordered(sidebar.tabs.keys.filter { sidebar.groupOf[$0] == nil && $0 != key })
+        let groups = sidebar.rootGroups.filter { $0 != key }
+        let slot = afterGroups ? tabs.count + groups.count : tabs.count
+        var existing = tabs.map { Optional($0.position) } + groups.map { Optional(sidebar.position(ofGroup: $0)) }
+        existing.insert(nil, at: slot)
+        var positions = ArdiaOrder.assignPositions(existing)
+        let position = positions.remove(at: slot)
+        for (entry, position) in zip(tabs, positions) where entry.position != position {
+            if let tab = sidebar.tabs[entry.key] {
+                put(tab.setting("pos", .string(position)), "pin:t:\(entry.key)", profile)
+            }
+        }
+        for (group, position) in zip(groups, positions.dropFirst(tabs.count))
+        where sidebar.position(ofGroup: group) != position {
+            if let record = scope(profile).value("pin:g:\(group)") {
+                put(record.setting("pos", .string(position)), "pin:g:\(group)", profile)
+            }
+        }
+        return position
+    }
+
     /// Writes a pinned tab as the last row of the space, or as the last tab of
     /// a folder. A folder that is gone means the space.
     private mutating func place(_ value: ArdiaJSON, key: String, in folder: String?, profile: String) {
         let sidebar = ArdiaSidebar.pinned(in: scope(profile))
         guard let folder, sidebar.groups[folder] != nil else {
-            // Tiles and rows come before the groups in the shared row of positions.
-            let tabs = sidebar.ordered(sidebar.tabs.keys.filter { sidebar.groupOf[$0] == nil && $0 != key })
-            let groups = sidebar.rootGroups
-            let positions = ArdiaOrder.assignPositions(
-                tabs.map { Optional($0.position) } + [nil] + groups.map { Optional(sidebar.position(ofGroup: $0)) }
-            )
-            for (entry, position) in zip(tabs, positions) where entry.position != position {
-                if let tab = sidebar.tabs[entry.key] {
-                    put(tab.setting("pos", .string(position)), "pin:t:\(entry.key)", profile)
-                }
-            }
-            for (group, position) in zip(groups, positions.dropFirst(tabs.count + 1))
-            where sidebar.position(ofGroup: group) != position {
-                if let record = scope(profile).value("pin:g:\(group)") {
-                    put(record.setting("pos", .string(position)), "pin:g:\(group)", profile)
-                }
-            }
-            put(value.setting("g", .null).setting("pos", .string(positions[tabs.count])), "pin:t:\(key)", profile)
+            let position = rootPosition(for: key, afterGroups: false, profile: profile)
+            put(value.setting("g", .null).setting("pos", .string(position)), "pin:t:\(key)", profile)
             put(.number(1), "pinrow:\(key)", profile)
             remove(["pinn:t:\(key)", "tilefold:\(key)", "pgh:\(key)"], profile)
             return

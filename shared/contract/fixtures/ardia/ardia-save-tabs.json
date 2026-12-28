@@ -1,0 +1,446 @@
+{
+  "contract": 1,
+  "id": "ardia-save-tabs",
+  "purpose": "Tabs saved together, each case from the same files. records are the ones the save leaves changed; positions and rows come from Ardia's own code.",
+  "now": 1780000000000,
+  "files": {
+    "app": [
+      {
+        "id": "f0",
+        "payload": "{\"v\":1,\"kind\":\"log\",\"device\":\"devA\",\"seq\":1,\"at\":1779999940000,\"ops\":[{\"k\":\"dev:devA\",\"h\":\"0mpirisev.0000.devA\",\"v\":{\"n\":\"Dev devA\",\"k\":\"mac\",\"f\":[],\"s\":\"20261201\",\"o\":[\"P1\",\"P2\"]}},{\"k\":\"prof:P1\",\"h\":\"0mpirisev.0001.devA\",\"v\":{\"n\":\"Home\",\"c\":\"blue\",\"i\":null,\"d\":true}},{\"k\":\"prof:P2\",\"h\":\"0mpirisev.0002.devA\",\"v\":{\"n\":\"Work\",\"c\":\"red\",\"i\":null}},{\"k\":\"ptab:P1\",\"h\":\"0mpirisev.0003.devA\",\"v\":{\"on\":true}}]}"
+      }
+    ],
+    "p:P1": [
+      {
+        "id": "f1",
+        "payload": "{\"v\":1,\"kind\":\"log\",\"device\":\"devA\",\"seq\":1,\"at\":1779999940000,\"ops\":[{\"k\":\"pin:t:tile\",\"h\":\"0mpirisev.0004.devA\",\"v\":{\"g\":null,\"u\":\"https://x.example/tile\",\"t\":null,\"i\":null,\"ti\":\"Title tile\",\"pos\":\"F\"}},{\"k\":\"pin:t:row\",\"h\":\"0mpirisev.0005.devA\",\"v\":{\"g\":null,\"u\":\"https://x.example/row\",\"t\":null,\"i\":null,\"ti\":\"Title row\",\"pos\":\"V\"}},{\"k\":\"pinrow:row\",\"h\":\"0mpirisev.0006.devA\",\"v\":1},{\"k\":\"pin:g:g1\",\"h\":\"0mpirisev.0007.devA\",\"v\":{\"n\":\"Old\",\"i\":null,\"c\":\"blue\",\"pos\":\"k\"}},{\"k\":\"pin:t:in\",\"h\":\"0mpirisev.0008.devA\",\"v\":{\"g\":\"g1\",\"u\":\"https://x.example/in\",\"t\":null,\"i\":null,\"ti\":\"Title in\",\"pos\":\"V\"}},{\"k\":\"otab:t:open\",\"h\":\"0mpirisev.0009.devA\",\"v\":{\"u\":\"https://x.example/open\",\"t\":\"Title open\",\"pos\":\"V\",\"g\":null,\"a\":1779999960000}}]}"
+      }
+    ],
+    "p:P2": [
+      {
+        "id": "f2",
+        "payload": "{\"v\":1,\"kind\":\"log\",\"device\":\"devA\",\"seq\":1,\"at\":1779999940000,\"ops\":[{\"k\":\"pin:t:row\",\"h\":\"0mpirisev.0010.devA\",\"v\":{\"g\":null,\"u\":\"https://x.example/row\",\"t\":null,\"i\":null,\"ti\":\"Title row\",\"pos\":\"V\"}},{\"k\":\"pinrow:row\",\"h\":\"0mpirisev.0011.devA\",\"v\":1}]}"
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "group",
+      "input": {
+        "space": "P1",
+        "folder": null,
+        "normal": false,
+        "save": {
+          "folder": {
+            "id": "aaaaaaaa-0000-4000-8000-000000000009",
+            "name": "Trip"
+          },
+          "entries": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000004",
+              "tabs": [
+                {
+                  "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "url": "https://n.example/1",
+                  "title": "New 1"
+                }
+              ]
+            },
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000005",
+              "tabs": [
+                {
+                  "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "url": "https://n.example/2",
+                  "title": "New 2"
+                },
+                {
+                  "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                  "url": "https://n.example/3",
+                  "title": "New 3"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "isNormal": false,
+        "records": {
+          "pin:g:g-aaaaaaaa000040008000000000000009": {
+            "n": "Trip",
+            "i": null,
+            "c": null,
+            "pos": "s"
+          },
+          "pin:t:tab-aaaaaaaa000040008000000000000001": {
+            "g": "g-aaaaaaaa000040008000000000000009",
+            "u": "https://n.example/1",
+            "t": null,
+            "i": null,
+            "ti": "New 1",
+            "pos": "V"
+          },
+          "pin:t:tab-aaaaaaaa000040008000000000000002": {
+            "g": "g-aaaaaaaa000040008000000000000009",
+            "u": "https://n.example/2",
+            "t": null,
+            "i": null,
+            "ti": "New 2",
+            "pos": "l"
+          },
+          "pin:t:tab-aaaaaaaa000040008000000000000003": {
+            "g": "g-aaaaaaaa000040008000000000000009",
+            "u": "https://n.example/3",
+            "t": null,
+            "i": null,
+            "ti": "New 3",
+            "pos": "t"
+          }
+        },
+        "rows": [
+          "row|Title row|https://x.example/row|-",
+          "g1[Old:in|Title in|https://x.example/in|-]",
+          "g-aaaaaaaa000040008000000000000009[Trip:tab-aaaaaaaa000040008000000000000001|New 1|https://n.example/1|-,tab-aaaaaaaa000040008000000000000002|New 2|https://n.example/2|-,tab-aaaaaaaa000040008000000000000003|New 3|https://n.example/3|-]"
+        ],
+        "open": [
+          "open|Title open|https://x.example/open|-"
+        ]
+      }
+    },
+    {
+      "id": "group-normal",
+      "input": {
+        "space": "P1",
+        "folder": null,
+        "normal": true,
+        "save": {
+          "folder": {
+            "id": "aaaaaaaa-0000-4000-8000-000000000009",
+            "name": "Trip"
+          },
+          "entries": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000004",
+              "tabs": [
+                {
+                  "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "url": "https://n.example/1",
+                  "title": "New 1"
+                }
+              ]
+            },
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000005",
+              "tabs": [
+                {
+                  "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "url": "https://n.example/2",
+                  "title": "New 2"
+                },
+                {
+                  "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                  "url": "https://n.example/3",
+                  "title": "New 3"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "isNormal": true,
+        "records": {
+          "otab:g:g-aaaaaaaa000040008000000000000009": {
+            "n": "Trip",
+            "i": null,
+            "c": null,
+            "p": null
+          },
+          "otab:t:tab-aaaaaaaa000040008000000000000001": {
+            "u": "https://n.example/1",
+            "t": "New 1",
+            "pos": "G",
+            "g": "g-aaaaaaaa000040008000000000000009",
+            "a": 1779999960000
+          },
+          "otab:t:tab-aaaaaaaa000040008000000000000002": {
+            "u": "https://n.example/2",
+            "t": "New 2",
+            "pos": "O",
+            "g": "g-aaaaaaaa000040008000000000000009",
+            "a": 1779999960000
+          },
+          "otab:t:tab-aaaaaaaa000040008000000000000003": {
+            "u": "https://n.example/3",
+            "t": "New 3",
+            "pos": "S",
+            "g": "g-aaaaaaaa000040008000000000000009",
+            "a": 1779999960000
+          }
+        },
+        "rows": [
+          "row|Title row|https://x.example/row|-",
+          "g1[Old:in|Title in|https://x.example/in|-]"
+        ],
+        "open": [
+          "g-aaaaaaaa000040008000000000000009[Trip:tab-aaaaaaaa000040008000000000000001|New 1|https://n.example/1|-,tab-aaaaaaaa000040008000000000000002|New 2|https://n.example/2|-,tab-aaaaaaaa000040008000000000000003|New 3|https://n.example/3|-]",
+          "open|Title open|https://x.example/open|-"
+        ]
+      }
+    },
+    {
+      "id": "group-normal-not-synced",
+      "input": {
+        "space": "P2",
+        "folder": null,
+        "normal": true,
+        "save": {
+          "folder": {
+            "id": "aaaaaaaa-0000-4000-8000-000000000009",
+            "name": "Trip"
+          },
+          "entries": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000004",
+              "tabs": [
+                {
+                  "id": "aaaaaaaa-0000-4000-8000-000000000001",
+                  "url": "https://n.example/1",
+                  "title": "New 1"
+                }
+              ]
+            },
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000005",
+              "tabs": [
+                {
+                  "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "url": "https://n.example/2",
+                  "title": "New 2"
+                },
+                {
+                  "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                  "url": "https://n.example/3",
+                  "title": "New 3"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "isNormal": false,
+        "records": {
+          "pin:g:g-aaaaaaaa000040008000000000000009": {
+            "n": "Trip",
+            "i": null,
+            "c": null,
+            "pos": "l"
+          },
+          "pin:t:tab-aaaaaaaa000040008000000000000001": {
+            "g": "g-aaaaaaaa000040008000000000000009",
+            "u": "https://n.example/1",
+            "t": null,
+            "i": null,
+            "ti": "New 1",
+            "pos": "V"
+          },
+          "pin:t:tab-aaaaaaaa000040008000000000000002": {
+            "g": "g-aaaaaaaa000040008000000000000009",
+            "u": "https://n.example/2",
+            "t": null,
+            "i": null,
+            "ti": "New 2",
+            "pos": "l"
+          },
+          "pin:t:tab-aaaaaaaa000040008000000000000003": {
+            "g": "g-aaaaaaaa000040008000000000000009",
+            "u": "https://n.example/3",
+            "t": null,
+            "i": null,
+            "ti": "New 3",
+            "pos": "t"
+          }
+        },
+        "rows": [
+          "row|Title row|https://x.example/row|-",
+          "g-aaaaaaaa000040008000000000000009[Trip:tab-aaaaaaaa000040008000000000000001|New 1|https://n.example/1|-,tab-aaaaaaaa000040008000000000000002|New 2|https://n.example/2|-,tab-aaaaaaaa000040008000000000000003|New 3|https://n.example/3|-]"
+        ],
+        "open": []
+      }
+    },
+    {
+      "id": "split",
+      "input": {
+        "space": "P1",
+        "folder": null,
+        "normal": false,
+        "save": {
+          "folder": null,
+          "entries": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000005",
+              "tabs": [
+                {
+                  "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "url": "https://n.example/2",
+                  "title": "New 2"
+                },
+                {
+                  "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                  "url": "https://n.example/3",
+                  "title": "New 3"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "isNormal": false,
+        "records": {
+          "pin:t:tab-aaaaaaaa000040008000000000000002": {
+            "g": null,
+            "u": "https://n.example/2",
+            "t": null,
+            "i": null,
+            "ti": "New 2",
+            "pos": "d"
+          },
+          "pinrow:tab-aaaaaaaa000040008000000000000002": 1,
+          "pin:t:tab-aaaaaaaa000040008000000000000003": {
+            "g": null,
+            "u": "https://n.example/3",
+            "t": null,
+            "i": null,
+            "ti": "New 3",
+            "pos": "h"
+          },
+          "pinrow:tab-aaaaaaaa000040008000000000000003": 1
+        },
+        "rows": [
+          "row|Title row|https://x.example/row|-",
+          "tab-aaaaaaaa000040008000000000000002|New 2|https://n.example/2|-",
+          "tab-aaaaaaaa000040008000000000000003|New 3|https://n.example/3|-",
+          "g1[Old:in|Title in|https://x.example/in|-]"
+        ],
+        "open": [
+          "open|Title open|https://x.example/open|-"
+        ]
+      }
+    },
+    {
+      "id": "split-in-folder",
+      "input": {
+        "space": "P1",
+        "folder": "g1",
+        "normal": false,
+        "save": {
+          "folder": null,
+          "entries": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000005",
+              "tabs": [
+                {
+                  "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "url": "https://n.example/2",
+                  "title": "New 2"
+                },
+                {
+                  "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                  "url": "https://n.example/3",
+                  "title": "New 3"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "isNormal": false,
+        "records": {
+          "pin:t:tab-aaaaaaaa000040008000000000000002": {
+            "g": "g1",
+            "u": "https://n.example/2",
+            "t": null,
+            "i": null,
+            "ti": "New 2",
+            "pos": "l"
+          },
+          "pin:t:tab-aaaaaaaa000040008000000000000003": {
+            "g": "g1",
+            "u": "https://n.example/3",
+            "t": null,
+            "i": null,
+            "ti": "New 3",
+            "pos": "t"
+          }
+        },
+        "rows": [
+          "row|Title row|https://x.example/row|-",
+          "g1[Old:in|Title in|https://x.example/in|-,tab-aaaaaaaa000040008000000000000002|New 2|https://n.example/2|-,tab-aaaaaaaa000040008000000000000003|New 3|https://n.example/3|-]"
+        ],
+        "open": [
+          "open|Title open|https://x.example/open|-"
+        ]
+      }
+    },
+    {
+      "id": "split-normal",
+      "input": {
+        "space": "P1",
+        "folder": null,
+        "normal": true,
+        "save": {
+          "folder": null,
+          "entries": [
+            {
+              "id": "aaaaaaaa-0000-4000-8000-000000000005",
+              "tabs": [
+                {
+                  "id": "aaaaaaaa-0000-4000-8000-000000000002",
+                  "url": "https://n.example/2",
+                  "title": "New 2"
+                },
+                {
+                  "id": "aaaaaaaa-0000-4000-8000-000000000003",
+                  "url": "https://n.example/3",
+                  "title": "New 3"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "isNormal": true,
+        "records": {
+          "otab:t:tab-aaaaaaaa000040008000000000000002": {
+            "u": "https://n.example/2",
+            "t": "New 2",
+            "pos": "G",
+            "g": null,
+            "a": 1779999960000
+          },
+          "otab:t:tab-aaaaaaaa000040008000000000000003": {
+            "u": "https://n.example/3",
+            "t": "New 3",
+            "pos": "O",
+            "g": null,
+            "a": 1779999960000
+          }
+        },
+        "rows": [
+          "row|Title row|https://x.example/row|-",
+          "g1[Old:in|Title in|https://x.example/in|-]"
+        ],
+        "open": [
+          "tab-aaaaaaaa000040008000000000000002|New 2|https://n.example/2|-",
+          "tab-aaaaaaaa000040008000000000000003|New 3|https://n.example/3|-",
+          "open|Title open|https://x.example/open|-"
+        ]
+      }
+    }
+  ]
+}

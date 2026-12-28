@@ -1,0 +1,495 @@
+{
+  "contract": 1,
+  "id": "wire-save-tabs",
+  "purpose": "Tabs saved together: the records of one POST, the parent last.",
+  "cases": [
+    {
+      "id": "group-with-split",
+      "input": {
+        "space": {
+          "id": "space-1",
+          "kind": "space",
+          "data": {
+            "uuid": "space-1",
+            "name": "Space",
+            "containerGuid": "guid-1",
+            "children": [
+              "old-1"
+            ]
+          }
+        },
+        "folder": null,
+        "kind": "pinned",
+        "pinnedIds": [
+          "old-1"
+        ],
+        "save": {
+          "folder": {
+            "id": "folder-new",
+            "name": "Trip"
+          },
+          "entries": [
+            {
+              "id": "entry-a",
+              "tabs": [
+                {
+                  "id": "tab-a",
+                  "url": "https://a.example/",
+                  "title": "Tab A"
+                }
+              ]
+            },
+            {
+              "id": "split-1",
+              "tabs": [
+                {
+                  "id": "tab-b",
+                  "url": "https://b.example/",
+                  "title": "Tab B"
+                },
+                {
+                  "id": "tab-c",
+                  "url": "https://c.example/",
+                  "title": "Tab C"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "records": [
+          {
+            "id": "tab-a",
+            "kind": "tab",
+            "data": {
+              "tabId": "tab-a",
+              "url": "https://a.example/",
+              "title": "Tab A",
+              "icon": null,
+              "essential": false,
+              "pinned": true,
+              "workspaceUuid": "space-1",
+              "hasStaticIcon": false,
+              "folderId": "folder-new",
+              "staticLabel": null,
+              "containerGuid": "guid-1",
+              "defaultContainer": false
+            }
+          },
+          {
+            "id": "tab-b",
+            "kind": "tab",
+            "data": {
+              "tabId": "tab-b",
+              "url": "https://b.example/",
+              "title": "Tab B",
+              "icon": null,
+              "essential": false,
+              "pinned": true,
+              "workspaceUuid": "space-1",
+              "hasStaticIcon": false,
+              "folderId": "folder-new",
+              "staticLabel": null,
+              "containerGuid": "guid-1",
+              "defaultContainer": false
+            }
+          },
+          {
+            "id": "tab-c",
+            "kind": "tab",
+            "data": {
+              "tabId": "tab-c",
+              "url": "https://c.example/",
+              "title": "Tab C",
+              "icon": null,
+              "essential": false,
+              "pinned": true,
+              "workspaceUuid": "space-1",
+              "hasStaticIcon": false,
+              "folderId": "folder-new",
+              "staticLabel": null,
+              "containerGuid": "guid-1",
+              "defaultContainer": false
+            }
+          },
+          {
+            "id": "split-1",
+            "kind": "split",
+            "data": {
+              "splitId": "split-1",
+              "gridType": "vsep",
+              "pinned": true,
+              "tabs": [
+                "tab-b",
+                "tab-c"
+              ],
+              "workspaceUuid": "space-1",
+              "folderId": "folder-new"
+            }
+          },
+          {
+            "id": "folder-new",
+            "kind": "folder",
+            "data": {
+              "folderId": "folder-new",
+              "name": "Trip",
+              "icon": null,
+              "workspaceUuid": "space-1",
+              "parentFolderId": null,
+              "live": null,
+              "children": [
+                "tab-a",
+                "split-1"
+              ]
+            }
+          },
+          {
+            "id": "space-1",
+            "kind": "space",
+            "data": {
+              "uuid": "space-1",
+              "name": "Space",
+              "containerGuid": "guid-1",
+              "children": [
+                "old-1",
+                "folder-new"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "group-before-normal-tabs",
+      "input": {
+        "space": {
+          "id": "space-1",
+          "kind": "space",
+          "data": {
+            "uuid": "space-1",
+            "name": "Space",
+            "containerGuid": null,
+            "children": [
+              "old-1",
+              "open-1"
+            ]
+          }
+        },
+        "folder": null,
+        "kind": "pinned",
+        "pinnedIds": [
+          "old-1"
+        ],
+        "save": {
+          "folder": {
+            "id": "folder-new",
+            "name": "Trip"
+          },
+          "entries": [
+            {
+              "id": "entry-a",
+              "tabs": [
+                {
+                  "id": "tab-a",
+                  "url": "https://a.example/",
+                  "title": "Tab A"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "records": [
+          {
+            "id": "tab-a",
+            "kind": "tab",
+            "data": {
+              "tabId": "tab-a",
+              "url": "https://a.example/",
+              "title": "Tab A",
+              "icon": null,
+              "essential": false,
+              "pinned": true,
+              "workspaceUuid": "space-1",
+              "hasStaticIcon": false,
+              "folderId": "folder-new",
+              "staticLabel": null,
+              "containerGuid": null,
+              "defaultContainer": true
+            }
+          },
+          {
+            "id": "folder-new",
+            "kind": "folder",
+            "data": {
+              "folderId": "folder-new",
+              "name": "Trip",
+              "icon": null,
+              "workspaceUuid": "space-1",
+              "parentFolderId": null,
+              "live": null,
+              "children": [
+                "tab-a"
+              ]
+            }
+          },
+          {
+            "id": "space-1",
+            "kind": "space",
+            "data": {
+              "uuid": "space-1",
+              "name": "Space",
+              "containerGuid": null,
+              "children": [
+                "old-1",
+                "open-1",
+                "folder-new"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "split-in-folder",
+      "input": {
+        "space": {
+          "id": "space-1",
+          "kind": "space",
+          "data": {
+            "uuid": "space-1",
+            "name": "Space",
+            "containerGuid": null,
+            "children": [
+              "folder-1"
+            ]
+          }
+        },
+        "folder": {
+          "id": "folder-1",
+          "kind": "folder",
+          "data": {
+            "folderId": "folder-1",
+            "name": "Old",
+            "icon": null,
+            "workspaceUuid": "space-1",
+            "parentFolderId": null,
+            "live": null,
+            "children": [
+              "old-1"
+            ]
+          }
+        },
+        "kind": "pinned",
+        "pinnedIds": [
+          "folder-1"
+        ],
+        "save": {
+          "folder": null,
+          "entries": [
+            {
+              "id": "split-1",
+              "tabs": [
+                {
+                  "id": "tab-b",
+                  "url": "https://b.example/",
+                  "title": "Tab B"
+                },
+                {
+                  "id": "tab-c",
+                  "url": "https://c.example/",
+                  "title": "Tab C"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "records": [
+          {
+            "id": "tab-b",
+            "kind": "tab",
+            "data": {
+              "tabId": "tab-b",
+              "url": "https://b.example/",
+              "title": "Tab B",
+              "icon": null,
+              "essential": false,
+              "pinned": true,
+              "workspaceUuid": "space-1",
+              "hasStaticIcon": false,
+              "folderId": "folder-1",
+              "staticLabel": null,
+              "containerGuid": null,
+              "defaultContainer": true
+            }
+          },
+          {
+            "id": "tab-c",
+            "kind": "tab",
+            "data": {
+              "tabId": "tab-c",
+              "url": "https://c.example/",
+              "title": "Tab C",
+              "icon": null,
+              "essential": false,
+              "pinned": true,
+              "workspaceUuid": "space-1",
+              "hasStaticIcon": false,
+              "folderId": "folder-1",
+              "staticLabel": null,
+              "containerGuid": null,
+              "defaultContainer": true
+            }
+          },
+          {
+            "id": "split-1",
+            "kind": "split",
+            "data": {
+              "splitId": "split-1",
+              "gridType": "vsep",
+              "pinned": true,
+              "tabs": [
+                "tab-b",
+                "tab-c"
+              ],
+              "workspaceUuid": "space-1",
+              "folderId": "folder-1"
+            }
+          },
+          {
+            "id": "folder-1",
+            "kind": "folder",
+            "data": {
+              "folderId": "folder-1",
+              "name": "Old",
+              "icon": null,
+              "workspaceUuid": "space-1",
+              "parentFolderId": null,
+              "live": null,
+              "children": [
+                "old-1",
+                "split-1"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "split-normal",
+      "input": {
+        "space": {
+          "id": "space-1",
+          "kind": "space",
+          "data": {
+            "uuid": "space-1",
+            "name": "Space",
+            "containerGuid": null,
+            "children": [
+              "old-1",
+              "open-1"
+            ]
+          }
+        },
+        "folder": null,
+        "kind": "normal",
+        "pinnedIds": [
+          "old-1"
+        ],
+        "save": {
+          "folder": null,
+          "entries": [
+            {
+              "id": "split-1",
+              "tabs": [
+                {
+                  "id": "tab-b",
+                  "url": "https://b.example/",
+                  "title": "Tab B"
+                },
+                {
+                  "id": "tab-c",
+                  "url": "https://c.example/",
+                  "title": "Tab C"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "records": [
+          {
+            "id": "tab-b",
+            "kind": "tab",
+            "data": {
+              "tabId": "tab-b",
+              "url": "https://b.example/",
+              "title": "Tab B",
+              "icon": null,
+              "essential": false,
+              "pinned": false,
+              "workspaceUuid": "space-1",
+              "hasStaticIcon": false,
+              "folderId": null,
+              "staticLabel": null,
+              "containerGuid": null,
+              "defaultContainer": true
+            }
+          },
+          {
+            "id": "tab-c",
+            "kind": "tab",
+            "data": {
+              "tabId": "tab-c",
+              "url": "https://c.example/",
+              "title": "Tab C",
+              "icon": null,
+              "essential": false,
+              "pinned": false,
+              "workspaceUuid": "space-1",
+              "hasStaticIcon": false,
+              "folderId": null,
+              "staticLabel": null,
+              "containerGuid": null,
+              "defaultContainer": true
+            }
+          },
+          {
+            "id": "split-1",
+            "kind": "split",
+            "data": {
+              "splitId": "split-1",
+              "gridType": "vsep",
+              "pinned": false,
+              "tabs": [
+                "tab-b",
+                "tab-c"
+              ],
+              "workspaceUuid": "space-1",
+              "folderId": null
+            }
+          },
+          {
+            "id": "space-1",
+            "kind": "space",
+            "data": {
+              "uuid": "space-1",
+              "name": "Space",
+              "containerGuid": null,
+              "children": [
+                "old-1",
+                "split-1",
+                "open-1"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

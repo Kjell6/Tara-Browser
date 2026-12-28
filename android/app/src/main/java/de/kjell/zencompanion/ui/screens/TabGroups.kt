@@ -94,7 +94,10 @@ import de.kjell.zencompanion.R
 import de.kjell.zencompanion.data.OpenPage
 import de.kjell.zencompanion.data.OpenTab
 import de.kjell.zencompanion.data.OpenTabGroup
+import de.kjell.zencompanion.sync.TabsToSave
+import de.kjell.zencompanion.sync.ZenSpaces
 import de.kjell.zencompanion.ui.browser.BrowserPages
+import de.kjell.zencompanion.ui.components.PinDestination
 import de.kjell.zencompanion.ui.sheets.ZenSheet
 import de.kjell.zencompanion.ui.theme.LocalZenColors
 import de.kjell.zencompanion.ui.theme.Nebelwald
@@ -102,6 +105,7 @@ import de.kjell.zencompanion.ui.theme.NebelwaldBackground
 import de.kjell.zencompanion.ui.theme.ZenMenu
 import de.kjell.zencompanion.ui.theme.ZenSheetTopBar
 import de.kjell.zencompanion.util.Haptics
+import de.kjell.zencompanion.util.PageTitle
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -326,6 +330,11 @@ internal class TabGroupActions(
     val onAddTabs: (OpenTab) -> Unit,
     val onRename: (OpenTab) -> Unit,
     val onUngroup: (OpenTab) -> Unit,
+    /** The spaces a group can be pinned to; without one there is no Pin. */
+    val pinSpaces: List<ZenSpaces.ZenSpace> = emptyList(),
+    /** Whether a group lands as a pinned one, the setting and the browser considered. */
+    val pinsGroups: Boolean = true,
+    val onPin: (OpenTab, PinDestination) -> Unit = { _, _ -> },
     val onColor: (String, String?) -> Unit = { _, _ -> },
     /** The open group's fog, clear outside of one. Read in the draw phase. */
     val fog: () -> Color = { Color.Transparent },
@@ -334,6 +343,33 @@ internal class TabGroupActions(
         val None = TabGroupActions(emptyList(), {}, { _, _ -> }, {}, {}, {}, {})
     }
 }
+
+/**
+ * A group as it can go to the desktop: private tabs and those without a web
+ * address stay behind. Null when nothing is left.
+ */
+internal fun groupToSave(tab: OpenTab): TabsToSave? {
+    val group = tab.group ?: return null
+    val entries = tab.members.mapNotNull { entryToSave(it.pages) }
+    if (entries.isEmpty()) return null
+    return TabsToSave(TabsToSave.Folder(name = group.name), entries)
+}
+
+/** A Split View on its own; null unless both halves can be saved. */
+internal fun splitToSave(tab: OpenTab): TabsToSave? {
+    if (!tab.isSplit) return null
+    val entry = entryToSave(tab.pages)?.takeIf { it.tabs.size == tab.pages.size } ?: return null
+    return TabsToSave(folder = null, entries = listOf(entry))
+}
+
+private fun entryToSave(pages: List<OpenPage>): TabsToSave.Entry? = pages
+    .filter { page ->
+        page.privateProfile == null &&
+            (page.url.startsWith("http://", ignoreCase = true) || page.url.startsWith("https://", ignoreCase = true))
+    }
+    .map { TabsToSave.Tab(url = it.url, title = PageTitle.headline(it.title, it.url)) }
+    .takeIf { it.isNotEmpty() }
+    ?.let { TabsToSave.Entry(tabs = it) }
 
 /** The cards on their way into a group or out of it. [progress] 0 is the hand, 1 the group's deck. */
 @Composable

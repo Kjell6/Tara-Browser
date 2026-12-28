@@ -270,6 +270,27 @@ final class ShareModelTests: XCTestCase {
 
     /// The common older-browser case: no readable prefs record at all still
     /// writes pinned, even when the stored default says normal.
+    func testNormalChoiceComesBackAfterASpaceThatTakesPinnedTabsOnly() async {
+        var pinnedOnly = space("s2")
+        pinnedOnly.takesNormalTabs = false
+        let spaces = snapshot([space("s1"), pinnedOnly], capability: .enabled)
+        let model = makeModel(session: FakeShareSession(signedIn: true, cached: spaces, fresh: spaces))
+        await model.bootstrap()
+        model.selectSaveKind(.normal)
+
+        model.selectDestination(ZenCompanion.PinDestination(spaceId: "s2"))
+        XCTAssertEqual(model.saveKind, .pinned)
+        XCTAssertFalse(model.allowsNormalTabs)
+        model.selectDestination(ZenCompanion.PinDestination(spaceId: "s1"))
+        XCTAssertEqual(model.saveKind, .normal)
+
+        // A folder chosen from there is a choice for a pinned tab.
+        model.selectDestination(ZenCompanion.PinDestination(spaceId: "s2"))
+        model.selectDestination(ZenCompanion.PinDestination(spaceId: "s1", folderId: "f"))
+        XCTAssertEqual(model.saveKind, .pinned)
+        XCTAssertEqual(model.destination.folderId, "f")
+    }
+
     func testAbsentCapabilitySavesPinnedEvenWhenTheSavedDefaultIsNormal() async {
         let space = space("s1")
         let session = FakeShareSession(

@@ -172,6 +172,36 @@ final class ArdiaContractTests: XCTestCase {
         check(other, against: expected, "written files")
     }
 
+    func testTabsSavedTogetherReadLikeInArdia() throws {
+        let fixture = ContractFixtures.json("ardia-save-tabs")
+        let now = (fixture["now"] as! NSNumber).doubleValue
+        for item in fixture["cases"] as! [[String: Any]] {
+            let label = item["id"] as! String
+            let input = item["input"] as! [String: Any], expected = item["expect"] as! [String: Any]
+            let space = input["space"] as! String
+            var replica = ArdiaReplica(device: "me")
+            ArdiaFixtureEdits.merge(fixture["files"] as! [String: [[String: String]]], into: &replica, now: now)
+            let before = replica.scopes["p:\(space)"]?.live("") ?? [:]
+            var editor = ArdiaEditor(replica: replica, now: now)
+            let save = TabsToSave(fixture: input["save"] as! [String: Any])
+
+            // The second try after a lost answer changes nothing.
+            for attempt in 1...2 {
+                let isNormal = try editor.saveTabs(
+                    save, profile: space, folder: input["folder"] as? String, normal: input["normal"] as! Bool
+                )
+                XCTAssertEqual(isNormal, expected["isNormal"] as? Bool, "\(label) \(attempt)")
+                let changed = (editor.replica.scopes["p:\(space)"]?.live("") ?? [:]).filter { before[$0.key] != $0.value }
+                XCTAssertEqual(
+                    changed, (expected["records"] as! [String: Any]).mapValues { ArdiaJSON($0) }, "\(label) \(attempt)"
+                )
+                let shown = try XCTUnwrap(ArdiaView(replica: editor.replica).snapshot(now: Date()).space(id: space))
+                XCTAssertEqual(shown.pinned.map(Self.text), expected["rows"] as? [String], "\(label) \(attempt)")
+                XCTAssertEqual(shown.tabs.map(Self.text), expected["open"] as? [String], "\(label) \(attempt)")
+            }
+        }
+    }
+
     // MARK: The fixtures' text form
 
     private func check(_ replica: ArdiaReplica, against expected: [String: Any], _ label: String) {
@@ -226,5 +256,20 @@ final class ArdiaContractTests: XCTestCase {
             "\(node.id.dropFirst(prefix.count))=\(node.title)"
                 + (node.kind == .folder ? "{\(text(node.children, prefix))}" : ":\(node.url ?? "")")
         }.joined(separator: ",")
+    }
+}
+
+extension TabsToSave {
+    /// `save` in the fixtures `wire-save-tabs` and `ardia-save-tabs`.
+    init(fixture: [String: Any]) {
+        let folder = fixture["folder"] as? [String: String]
+        self.init(
+            folder: folder.map { Folder(id: $0["id"]!, name: $0["name"]!) },
+            entries: (fixture["entries"] as! [[String: Any]]).map { entry in
+                Entry(id: entry["id"] as! String, tabs: (entry["tabs"] as! [[String: String]]).map {
+                    Tab(id: $0["id"]!, url: URL(string: $0["url"]!)!, title: $0["title"]!)
+                })
+            }
+        )
     }
 }

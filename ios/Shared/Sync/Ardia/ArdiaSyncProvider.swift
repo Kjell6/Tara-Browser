@@ -123,6 +123,18 @@ struct ArdiaSyncProvider: DesktopSyncProvider {
         return wantsNormal ? .fallback(recordId: key) : .pinned(recordId: key)
     }
 
+    /// Only the app saves groups and splits, the share sheet never does.
+    func saveTabs(_ save: TabsToSave, to spaceId: String, folderId: String?, kind: SaveKind) async throws -> AddTabOutcome {
+        let isNormal = try await edit {
+            try $0.saveTabs(save, profile: spaceId, folder: folderId, normal: kind == .normal)
+        }
+        return AddTabOutcome(
+            recordId: save.recordID,
+            kind: isNormal ? .normal : .pinned,
+            fellBackToPinned: kind == .normal && !isNormal
+        )
+    }
+
     func deleteTab(id: String) async throws {
         try await edit { $0.deleteTab(id) }
     }
