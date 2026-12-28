@@ -2,7 +2,9 @@
 
 **Status, 28 December 2026:** the payments profile is linked, version code 19
 is on the internal test track (nowhere else), and the six products below exist
-and are active. Still open: a real test purchase (sections 3 to 5).
+and are active. The purchase flow was tested with version code 19 and Play's
+test cards on an emulator (section 5): prices, approved, declined, cancelled
+and pending tips, icon change, reinstall and refund all behaved as described.
 
 Everything here happens in Google Play Console, and only after the maintainer's
 go. The app never creates, uploads or publishes products. Without active
@@ -61,10 +63,11 @@ Rules that matter:
 
 In Play Console go to **Manage account → Play apps settings → Monetization
 settings → License testing** and add the Google account used on the test device
-(email list or Google Group), then save. Google: "your own publishing account is
-always considered a licensed tester", so the account that owns the Play Console
-needs no entry. It must be the account signed in to the Play Store on the test
-device.
+(email list or Google Group), then save. The list "interne Tester" is ticked
+there since 28 December 2026. The account that owns the Play Console needs the
+entry too: without it, the purchase dialog offered the real card. **Only buy
+when the dialog says "This is a test order, you will not be charged."** The
+account must be the one signed in to the Play Store on the test device.
 
 A license tester account:
 
@@ -108,8 +111,11 @@ Orders.
    (tried on 27 December 2026). Install the internal test build from the Play
    Store on the emulator (same license tester account), or sideload the debug
    APK with the license tester account signed in for the quicker local check.
-   Google's guide speaks of hardware devices, so whether Play accepts a
-   purchase on the emulator shows only when it is tried. A license tester is
+   Google's guide speaks of hardware devices, but Play accepts test purchases
+   on `PB_Test_Pixel8` too. If the store page stays at "Removing your account
+   from the beta test program" without an Install button, download the "signed,
+   universal APK" of the version from Play Console → App bundle explorer →
+   Downloads and install it with `adb install`; it is the same build. A license tester is
    not charged with the test instruments; look for the test notice in the
    purchase dialog before confirming.
 5. For the quick debug-build check, sideload
@@ -166,7 +172,9 @@ that declines; the one that approves unlocks the icons.
    To exercise the **Restore** button itself: start once offline so the launch
    query cannot run, then go online and tap "Restore" – it queries the same
    owned purchases and unlocks them. With no owned tip it shows "No earlier tip
-   was found on this Google account."
+   was found on this Google account." Do not clear the Play Store's own
+   storage for this: Play then reports no purchases until it has synced again
+   (opening Budget & history in the Play Store does that).
 8. **Refund / chargeback:** refund and revoke a test purchase in **Play Console
    → Order management** (or use the "approves then charges back" test card).
    Expected, by design: the device that already unlocked the icons keeps them
