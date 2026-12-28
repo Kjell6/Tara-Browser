@@ -2571,7 +2571,8 @@ private fun HistoryMenu(history: NavHistory, expanded: Boolean, onDismiss: () ->
                     }
                 },
                 leadingIcon = {
-                    if (history.isPrivate) {
+                    // Only a private opener comes without an address.
+                    if (history.isPrivate || entry.url.isEmpty()) {
                         Icon(
                             painter = painterResource(R.drawable.ic_incognito),
                             contentDescription = null,

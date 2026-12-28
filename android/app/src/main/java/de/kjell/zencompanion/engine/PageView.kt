@@ -90,6 +90,9 @@ open class PageView(
     var state: String? by mutableStateOf(null)
         private set
 
+    /** Where the page was as [state] came in: it has moved on when [url] is another. */
+    private var stateUrl: String? = null
+
     /** Told each time [state] is renewed, also once more after [destroy]. */
     var onStateChanged: ((String) -> Unit)? = null
 
@@ -305,13 +308,19 @@ open class PageView(
     /** The tab's whole list, the oldest first, and where in it the page is. */
     class Places(val all: List<Place>, val current: Int)
 
-    /** The back and forward list as [state] has it; [renewState] brings it up to date. */
-    fun places(): Places? = state?.let(::readState)?.let { list ->
-        Places(list.map { Place(it.uri, it.title) }, list.currentIndex)
+    /**
+     * The back and forward list as [state] has it; [renewState] brings it up to
+     * date. Null while the page has moved on since: the engine's own list may
+     * then have another page at the same place.
+     */
+    fun places(): Places? {
+        val list = state?.let(::readState) ?: return null
+        if (url != stateUrl && url != list[list.currentIndex].uri) return null
+        return Places(list.map { Place(it.uri, it.title) }, list.currentIndex)
     }
 
     /** To the document at [index] of [places]. */
-    fun goTo(index: Int) = onceOpen { page.gotoHistoryIndex(index) }
+    fun goTo(index: Int) = onceOpen { if (places() != null) page.gotoHistoryIndex(index) }
 
     /** Posts a finished form, as if its own site had: [body] is what the browser would send. */
     fun post(url: String, contentType: String, body: ByteArray) = onceOpen {
@@ -331,6 +340,7 @@ open class PageView(
         state = saved
         val current = list.getOrNull(list.currentIndex)
         url = current?.uri
+        stateUrl = url
         title = current?.title
         backwards = list.currentIndex > 0
         forwards = list.currentIndex < list.size - 1
@@ -738,6 +748,7 @@ open class PageView(
             // The empty document a page starts on is no place to come back to.
             if (isBlank(sessionState)) return
             val saved = sessionState.toString() ?: return
+            stateUrl = url
             state = saved
             onStateChanged?.invoke(saved)
         }

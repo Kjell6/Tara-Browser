@@ -4307,7 +4307,10 @@ private fun BrowserPageScreen(
                         canPin = signedIn && allSpaces.isNotEmpty() && state.pageError == null,
                         pinAvailable = signedIn && allSpaces.isNotEmpty(),
                         onBack = { goBackPastError(pageView, state, viewModel) },
-                        onForward = { pageView?.goForward() },
+                        onForward = {
+                            uncoverPage(pageView, state, viewModel)
+                            pageView?.goForward()
+                        },
                         onReload = { reloadPage() },
                         onStop = { pageView?.stopLoading() },
                         onHardReload = { reloadPage(bypassCache = true) },
@@ -6240,8 +6243,11 @@ private fun navHistory(
     onPick = { entry ->
         when (val target = entry.target) {
             PageHistoryEntry.Target.Reveal -> goBackPastError(session.pageView, state, session.viewModel)
-            is PageHistoryEntry.Target.Place -> session.pageView?.goTo(target.index)
-            PageHistoryEntry.Target.Opener -> pages.close(session.id)
+            is PageHistoryEntry.Target.Place -> {
+                uncoverPage(session.pageView, state, session.viewModel)
+                session.pageView?.goTo(target.index)
+            }
+            PageHistoryEntry.Target.Opener -> pages.closeToOpener(session.id)
         }
     },
 )
@@ -6253,9 +6259,11 @@ private fun openerEntry(
     lock: PrivateTabLock.State,
     privateTitle: String,
 ): PageHistoryEntry? {
-    val opener = pages.store.page(id)?.openerId?.let(pages.store::page) ?: return null
-    // A locked private page keeps its title and address to itself.
-    if (lock.isLocked(opener.privateProfile?.let { opener.id })) {
+    val page = pages.store.page(id) ?: return null
+    val opener = page.openerId?.let(pages.store::page) ?: return null
+    // A private page keeps its title and address to itself while it is locked,
+    // and always in a normal tab: a blank private one can be turned into that.
+    if (lock.isLocked(opener.privateProfile?.let { opener.id }) || (opener.isPrivate && !page.isPrivate)) {
         return PageHistoryEntry(PageHistoryEntry.Target.Opener, privateTitle, url = "")
     }
     return PageHistoryEntry(PageHistoryEntry.Target.Opener, opener.title, opener.url)
@@ -6272,11 +6280,17 @@ private fun revealsPage(pageView: PageView?, state: MiniBrowserViewModel.State):
  * stepping history behind a panel that stays painted.
  */
 private fun goBackPastError(pageView: PageView?, state: MiniBrowserViewModel.State, viewModel: MiniBrowserViewModel) {
-    if (revealsPage(pageView, state)) {
-        viewModel.revealPage(pageView?.url.orEmpty())
-        return
-    }
-    pageView?.goBack()
+    if (!uncoverPage(pageView, state, viewModel)) pageView?.goBack()
+}
+
+/**
+ * Takes the error panel off a page that is still underneath; true when it did.
+ * A step within the same document would not: no new document arrives.
+ */
+private fun uncoverPage(pageView: PageView?, state: MiniBrowserViewModel.State, viewModel: MiniBrowserViewModel): Boolean {
+    if (!revealsPage(pageView, state)) return false
+    viewModel.revealPage(pageView?.url.orEmpty())
+    return true
 }
 
 /**

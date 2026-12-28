@@ -1254,7 +1254,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
                 withAnimation(motion) { model.collapseMenu() }
             },
             history: .menu(for: pages.active, model: model, in: pages) { entry in
-                if entry.target == .opener { onReturnToOpener() } else { model.go(to: entry) }
+                if entry.target == .opener, let page = pages.active { pages.closeToOpener(page.id) } else { model.go(to: entry) }
                 withAnimation(motion) { model.collapseMenu() }
             },
             onAddress: {
@@ -2864,7 +2864,7 @@ struct MiniBrowserTopBar: View {
                 },
                 onForward: { model.goForward() },
                 history: .menu(for: page, model: model, in: pages, locked: privateLocked) { entry in
-                    if entry.target == .opener { onReturnToOpener() } else { model.go(to: entry) }
+                    if entry.target == .opener, let page { pages.closeToOpener(page.id) } else { model.go(to: entry) }
                 },
                 onAddress: {
                     guard !swiping, !pulling else { return }

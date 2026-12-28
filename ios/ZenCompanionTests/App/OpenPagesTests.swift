@@ -172,6 +172,34 @@ final class OpenPagesTests: XCTestCase {
         )
     }
 
+    /// A blank private tab can be turned into a normal one and keeps its opener.
+    func testAPrivateOpenerStaysUnnamedInANormalTab() throws {
+        let pages = store()
+        let opener = pages.open(url: nil)
+        opener.model.setPrivate(true)
+        opener.model.restore(title: "Secret")
+        let linked = pages.open(url: b, title: "Linked")
+        linked.openerID = opener.id
+
+        let entry = try XCTUnwrap(PageHistoryEntry.opener(of: linked, in: pages))
+        XCTAssertNil(entry.url)
+        XCTAssertFalse(entry.title.contains("Secret"))
+    }
+
+    func testPickingTheOpenerLeavesASplitForIt() {
+        let pages = store()
+        let opener = pages.open(url: a)
+        let other = pages.open(url: c)
+        let linked = pages.open(url: b)
+        linked.openerID = opener.id
+        XCTAssertNotNil(pages.makeSplit(firstID: other.id, secondID: linked.id))
+
+        pages.closeToOpener(linked.id)
+
+        XCTAssertEqual(pages.activeID, opener.id)
+        XCTAssertEqual(Set(pages.pages.map(\.id)), [opener.id, other.id])
+    }
+
     // MARK: - Like any browser
 
     func testKeptPageLosesItsWayBackWhenItsOpenerGoesWithTheBrowser() {

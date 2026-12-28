@@ -15,7 +15,7 @@ struct PageHistoryEntry: Equatable {
 
     var target: Target
     var title: String
-    /// Nil for a locked private page, which keeps its address to itself.
+    /// Nil for a private page that is locked or behind a normal tab, which keeps its address to itself.
     var url: URL?
 
     /// Nil for the empty document a tab can start on.
@@ -37,8 +37,12 @@ struct PageHistoryEntry: Equatable {
     /// The tab a link opened `page` from, as one more page behind it.
     @MainActor
     static func opener(of page: OpenPage?, in pages: OpenPagesStore) -> PageHistoryEntry? {
-        guard let opener = page?.openerID.flatMap(pages.page) else { return nil }
-        if PrivateTabLock.shared.isLocked(page: opener.model.privateLockID) {
+        guard let page, let opener = page.openerID.flatMap(pages.page) else { return nil }
+        // A private page keeps its title and address to itself while it is
+        // locked, and always in a normal tab: a blank private one can be
+        // turned into that.
+        if PrivateTabLock.shared.isLocked(page: opener.model.privateLockID)
+            || (opener.model.isPrivate && !page.model.isPrivate) {
             return PageHistoryEntry(target: .opener, title: String(localized: "kept.private_tab"), url: nil)
         }
         return PageHistoryEntry(target: .opener, title: opener.title, url: opener.url)
@@ -89,7 +93,8 @@ struct PageHistoryRows: View {
                 if let url = entry.url {
                     Text(verbatim: MenuText.fitted(MiniBrowserTopBar.domain(of: url), style: .subheadline))
                 }
-                if isPrivate {
+                // Only a private opener comes without an address.
+                if isPrivate || entry.url == nil {
                     Image("incognito")
                 } else if let icon = icons.icon(for: entry.url) {
                     Image(uiImage: icon)
@@ -104,8 +109,9 @@ struct PageHistoryRows: View {
 /// The system's menu breaks a long title into several lines. These keep to one
 /// and end in "…".
 enum MenuText {
-    /// The room a row leaves beside its icon, at the default text size.
-    static let width: CGFloat = 200
+    /// The room a row leaves beside its icon: the system's menu is 250 wide,
+    /// whatever it holds.
+    static let width: CGFloat = 156
 
     static func fitted(_ text: String, style: UIFont.TextStyle, width: CGFloat = width) -> String {
         let font = UIFont.preferredFont(forTextStyle: style)

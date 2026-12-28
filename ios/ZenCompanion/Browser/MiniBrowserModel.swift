@@ -1704,6 +1704,7 @@ final class MiniBrowserModel {
     }
 
     func goForward() {
+        if backReveals { clearPageError() }
         webView?.goForward()
     }
 
@@ -1743,7 +1744,11 @@ final class MiniBrowserModel {
     func go(to entry: PageHistoryEntry) {
         switch entry.target {
         case .reveal: goBack()
-        case .item(let item): webView?.go(to: item)
+        case .item(let item):
+            // A step within the same document brings no new one to take the
+            // error panel away.
+            if backReveals { clearPageError() }
+            webView?.go(to: item)
         case .opener: break
         }
     }
