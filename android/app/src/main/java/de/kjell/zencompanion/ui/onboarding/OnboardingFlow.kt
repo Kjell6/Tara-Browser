@@ -107,7 +107,7 @@ fun OnboardingFlow(
     /** The reader's own engines; the one in use is offered beside the built-in ones. */
     customEngines: List<SearchEngine>,
     isSignedIn: Boolean,
-    signInSheet: @Composable (browser: DesktopBrowser, onDismiss: () -> Unit, onLater: () -> Unit) -> Unit,
+    signInSheet: @Composable (browser: DesktopBrowser, onDismiss: () -> Unit, onSkip: () -> Unit) -> Unit,
     onSignInHelp: () -> Unit,
     onOpenChangelog: () -> Unit,
     onFinish: (OnboardingChoices) -> Unit,
@@ -293,7 +293,7 @@ fun OnboardingFlow(
                     else -> R.string.onboarding_continue
                 }
                 val secondary = when (step) {
-                    OnboardingStep.FORK -> if (isSignedIn) null else R.string.onboarding_later
+                    OnboardingStep.FORK -> if (isSignedIn) null else R.string.onboarding_skip
                     OnboardingStep.DEFAULT_BROWSER -> R.string.onboarding_default_not_now
                     else -> null
                 }

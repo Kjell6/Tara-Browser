@@ -881,8 +881,8 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
                 initial = onboardingStart,
                 customEngines = preferences.customSearchEngines,
                 isSignedIn = signedIn,
-                signInSheet = { browser, dismiss, later ->
-                    DesktopSyncSheet(browser, viewModel, dismiss, later)
+                signInSheet = { browser, dismiss, skip ->
+                    DesktopSyncSheet(browser, viewModel, dismiss, skip)
                 },
                 onSignInHelp = { showSignInHelp = true },
                 onOpenChangelog = { openURLExternally(context, Legal.changelogURL) },
@@ -1284,13 +1284,13 @@ private fun DesktopSyncSheet(
     browser: DesktopBrowser,
     viewModel: AppViewModel,
     onDismiss: () -> Unit,
-    onLater: (() -> Unit)? = null,
+    onSkip: (() -> Unit)? = null,
 ) {
     when (browser) {
         DesktopBrowser.ARDIA -> ArdiaSetupSheet(
             onConnected = viewModel::completeSignIn,
             onDismiss = onDismiss,
-            onLater = onLater,
+            onSkip = onSkip,
         )
         // Modal sheet with #FBFBFC background matching the Mozilla sign-in page
         DesktopBrowser.ZEN -> ZenSheet(
@@ -1306,7 +1306,7 @@ private fun DesktopSyncSheet(
                     onDismiss()
                 },
                 onCancel = onDismiss,
-                onLater = onLater,
+                onSkip = onSkip,
             )
         }
     }

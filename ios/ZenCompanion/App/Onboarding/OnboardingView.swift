@@ -140,7 +140,7 @@ struct OnboardingView: View {
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .sheet(item: $connectingBrowser, onDismiss: onSyncDismiss) { browser in
             if let saveAccount {
-                DesktopSyncSheet(browser: browser, onLater: {
+                DesktopSyncSheet(browser: browser, onSkip: {
                     connectingBrowser = nil
                     next()
                 }, onSuccess: saveAccount)
@@ -250,7 +250,7 @@ struct OnboardingView: View {
 
     private var secondaryTitle: LocalizedStringKey? {
         switch page {
-        case .fork where !hasSpaces: "onboarding.later"
+        case .fork where !hasSpaces: "onboarding.skip"
         // Before iOS 18.2, or asked too often, the system does not tell
         // whether the choice was made: after the trip it simply goes on.
         case .defaultBrowser: returnedFromSettings ? "onboarding.continue" : "onboarding.default.not_now"

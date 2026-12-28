@@ -613,7 +613,6 @@
     <!-- Onboarding -->
     <string name="onboarding_back">Back</string>
     <string name="onboarding_continue">Continue</string>
-    <string name="onboarding_later">Later</string>
     <string name="onboarding_skip">Skip</string>
     <string name="onboarding_welcome_title">Welcome to Tara Browser</string>
     <string name="onboarding_welcome_start">Let’s go</string>

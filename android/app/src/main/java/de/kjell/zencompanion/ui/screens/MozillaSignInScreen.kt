@@ -396,7 +396,7 @@ internal fun parseBridgeMessage(json: String): FxAWebLogin? {
 fun MozillaSignInScreen(
     onFinishLogin: suspend (FxAWebLogin) -> Unit,
     onCancel: () -> Unit,
-    onLater: (() -> Unit)? = null,
+    onSkip: (() -> Unit)? = null,
 ) {
     val colors = LocalZenColors.current
     var pending by remember { mutableStateOf<FxAWebLogin?>(null) }
@@ -457,9 +457,9 @@ fun MozillaSignInScreen(
                 )
             }
 
-            if (onLater != null && !finishing) {
-                TextButton(onClick = onLater) {
-                    Text(stringResource(R.string.onboarding_later), color = androidx.compose.ui.graphics.Color(0xFF2B2A33))
+            if (onSkip != null && !finishing) {
+                TextButton(onClick = onSkip) {
+                    Text(stringResource(R.string.onboarding_skip), color = androidx.compose.ui.graphics.Color(0xFF2B2A33))
                 }
             }
             if (pending != null && !finishing) {
