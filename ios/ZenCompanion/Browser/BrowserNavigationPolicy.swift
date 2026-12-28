@@ -71,7 +71,7 @@ enum BrowserNavigationPolicy {
 
     /// What a link to another app does.
     enum ExternalSchemeAction: Equatable {
-        /// The app opens at once: a message the reader certainly meant.
+        /// The app opens at once. iOS itself asks the first time.
         case openNow
         /// The reader is asked first, named after the app when it is known.
         /// Nil names an app this browser does not recognise.
@@ -84,8 +84,8 @@ enum BrowserNavigationPolicy {
     /// so no question comes between the tap and the app.
     private static let directSchemes: Set<String> = ["mailto", "tel", "sms", "facetime", "facetime-audio"]
 
-    /// The apps a tapped link most often points at. A scheme not listed here
-    /// still gets the question, just without the app's name.
+    /// The apps a page most often points at. A scheme not listed here still
+    /// gets the question, just without the app's name.
     private static let appNames: [String: String] = [
         "instagram": "Instagram",
         "whatsapp": "WhatsApp",
@@ -108,30 +108,46 @@ enum BrowserNavigationPolicy {
         return appNames[scheme]
     }
 
-    /// A non-web link, as Safari treats it: `mailto:`, `tel:` and their kind
-    /// open at once; every other app is asked about first. [fromReader] is a
-    /// script or redirect that follows from what the reader did. That is a
-    /// guess, so it always asks.
+    /// A non-web link. One the reader certainly activated ([trusted]: the page
+    /// reported a real click on this very link) opens its app at once: iOS asks
+    /// the first time an app is opened from here and remembers the answer, so
+    /// a question of our own would only repeat it. A likely tap ([tapped]) is
+    /// enough for `mailto:`, `tel:` and their kind. [fromReader] is a script or
+    /// redirect that follows from what the reader did. That is a guess, so it
+    /// always asks.
     ///
     /// Android deliberately differs in having an "Ask before opening apps"
     /// switch: it can see which installed app claims a link. iOS can't, so
-    /// there is no switch here and links behave as in Safari.
+    /// there is no switch here.
     ///
     /// http(s) is never handed off here: `loadsInWebView` keeps it in the web
     /// view. A tapped web link to another site whose app is installed (a
     /// universal link) goes to that app all the same: WebKit and iOS do that
-    /// themselves when the tap is allowed.
+    /// themselves when the tap is allowed (see `offersUniversalLink` for the
+    /// taps this browser answers with a load of its own).
     static func externalSchemeAction(
         _ url: URL,
         tapped: Bool,
+        trusted: Bool = false,
         fromReader: Bool = false,
         mainFrame: Bool
     ) -> ExternalSchemeAction {
         guard !loadsInWebView(url) else { return .block }
-        guard opensExternally(userTapped: tapped || fromReader, isMainFrame: mainFrame),
+        guard opensExternally(userTapped: tapped || trusted || fromReader, isMainFrame: mainFrame),
               let scheme = url.scheme?.lowercased() else { return .block }
-        if tapped, directSchemes.contains(scheme) { return .openNow }
+        if trusted || (tapped && directSchemes.contains(scheme)) { return .openNow }
         return .ask(appName: appNames[scheme])
+    }
+
+    /// Whether a tapped web link that this browser loads under another address
+    /// (tracking parameters off, or over HTTPS) is offered to its app first.
+    /// WebKit does that only for the tap itself, which is cancelled here, never
+    /// for a load the browser starts. As in WebKit, a link within the site the
+    /// reader is on stays.
+    static func offersUniversalLink(trusted: Bool, from page: URL?, to target: URL) -> Bool {
+        guard trusted, let host = target.host, !host.isEmpty else { return false }
+        guard let pageHost = page?.host, !pageHost.isEmpty else { return true }
+        return !BlockList.isSameSite(pageHost, host)
     }
 }
 
