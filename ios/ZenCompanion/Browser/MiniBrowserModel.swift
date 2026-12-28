@@ -1346,6 +1346,10 @@ final class MiniBrowserModel {
     /// synced tab, an allowed redirect): never a redirect to block.
     @ObservationIgnored var appLoadAt: CFTimeInterval = 0
 
+    /// A new window the reader opened: its first load may offer its app once,
+    /// without exempting that page from the redirect rule.
+    @ObservationIgnored var appOfferAt: CFTimeInterval = 0
+
     /// A popup or redirect the page tried without a tap: a notice says so,
     /// with a button to go there after all.
     func showBlockedNavigation(to url: URL, popup: Bool) {
@@ -2727,6 +2731,8 @@ final class MiniBrowserModel {
         // `apply` clears every user script, these included.
         BrowserGeolocation.addScript(to: controller)
         BrowserPageShow.addScript(to: controller)
+        FormFieldHints.addScript(to: controller)
+        BrowserLinkClicks.addScript(to: controller)
         BackgroundPlayback.addScript(to: controller)
         UserScriptStore.shared.apply(to: controller, for: self)
         controller.addUserScript(WKUserScript(
