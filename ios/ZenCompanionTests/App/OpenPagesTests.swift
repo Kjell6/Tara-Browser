@@ -175,15 +175,14 @@ final class OpenPagesTests: XCTestCase {
     /// A blank private tab can be turned into a normal one and keeps its opener.
     func testAPrivateOpenerStaysUnnamedInANormalTab() throws {
         let pages = store()
-        let opener = pages.open(url: nil)
-        opener.model.setPrivate(true)
-        opener.model.restore(title: "Secret")
+        let opener = pages.open(url: a, title: "Secret")
+        opener.model.makePrivate(UUID())
         let linked = pages.open(url: b, title: "Linked")
         linked.openerID = opener.id
 
         let entry = try XCTUnwrap(PageHistoryEntry.opener(of: linked, in: pages))
         XCTAssertNil(entry.url)
-        XCTAssertFalse(entry.title.contains("Secret"))
+        XCTAssertEqual(entry.title, String(localized: "kept.private_tab"))
     }
 
     func testPickingTheOpenerLeavesASplitForIt() {

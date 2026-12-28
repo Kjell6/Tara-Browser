@@ -6280,17 +6280,17 @@ private fun revealsPage(pageView: PageView?, state: MiniBrowserViewModel.State):
  * stepping history behind a panel that stays painted.
  */
 private fun goBackPastError(pageView: PageView?, state: MiniBrowserViewModel.State, viewModel: MiniBrowserViewModel) {
-    if (!uncoverPage(pageView, state, viewModel)) pageView?.goBack()
+    val reveals = revealsPage(pageView, state)
+    if (reveals || pageView?.canGoBack() == true) uncoverPage(pageView, state, viewModel)
+    if (!reveals) pageView?.goBack()
 }
 
 /**
- * Takes the error panel off a page that is still underneath; true when it did.
- * A step within the same document would not: no new document arrives.
+ * Takes the error panel off before a step in history. A step within the same
+ * document would not: no new document arrives.
  */
-private fun uncoverPage(pageView: PageView?, state: MiniBrowserViewModel.State, viewModel: MiniBrowserViewModel): Boolean {
-    if (!revealsPage(pageView, state)) return false
-    viewModel.revealPage(pageView?.url.orEmpty())
-    return true
+private fun uncoverPage(pageView: PageView?, state: MiniBrowserViewModel.State, viewModel: MiniBrowserViewModel) {
+    if (state.pageError != null) viewModel.revealPage(pageView?.url.orEmpty())
 }
 
 /**

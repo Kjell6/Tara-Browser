@@ -1700,12 +1700,19 @@ final class MiniBrowserModel {
             clearPageError()
             return
         }
+        if webView?.canGoBack == true { uncoverPage() }
         webView?.goBack()
     }
 
     func goForward() {
-        if backReveals { clearPageError() }
+        uncoverPage()
         webView?.goForward()
+    }
+
+    /// Takes the error panel off before a step in history. A step within the
+    /// same document would not: no new document arrives.
+    private func uncoverPage() {
+        if pageError != nil { clearPageError() }
     }
 
     /// A failed load leaves the last good page current under the error
@@ -1745,9 +1752,7 @@ final class MiniBrowserModel {
         switch entry.target {
         case .reveal: goBack()
         case .item(let item):
-            // A step within the same document brings no new one to take the
-            // error panel away.
-            if backReveals { clearPageError() }
+            uncoverPage()
             webView?.go(to: item)
         case .opener: break
         }

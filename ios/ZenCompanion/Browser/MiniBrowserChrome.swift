@@ -2405,7 +2405,9 @@ struct BrowserNavigationControls: View {
         .menuOrder(.priority)
         .menuStyle(.button)
         .buttonStyle(GlyphPressStyle { pressed in
-            if pressed, !history.isPrivate { historyIcons.load(entries) }
+            guard pressed else { return }
+            history.onPress()
+            if !history.isPrivate { historyIcons.load(entries) }
         })
         .accessibilityLabel(Text(label))
     }

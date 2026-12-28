@@ -56,6 +56,10 @@ struct PageHistoryMenu {
     var forward: [PageHistoryEntry] = []
     /// A private page asks no site for its icon, and no icon stays behind.
     var isPrivate = false
+    /// The finger is down, the menu not open yet. WebKit's list follows the
+    /// address a moment later on a step within one document, and nothing tells
+    /// of that: this reads it once more.
+    var onPress: () -> Void = {}
     var onPick: (PageHistoryEntry) -> Void = { _ in }
 
     /// The lists for `page`. Empty while it is locked: its titles are private.
@@ -72,6 +76,7 @@ struct PageHistoryMenu {
             back: model.entriesBehind + [PageHistoryEntry.opener(of: page, in: pages)].compactMap { $0 },
             forward: model.entriesAhead,
             isPrivate: model.isPrivate,
+            onPress: { model.historyDidChange() },
             onPick: onPick
         )
     }

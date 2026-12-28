@@ -70,6 +70,66 @@ final class PageHistoryMenuTests: XCTestCase {
         XCTAssertEqual(webView.title, "C")
     }
 
+    /// A step within one document brings no new one to take the panel away.
+    func testAStepAfterAFailedReloadTakesTheErrorAway() async throws {
+        let (model, webView) = try await modelAtThirdOfThree()
+        let start = try XCTUnwrap(webView.url)
+        _ = try await webView.evaluateJavaScript("location.hash = 'two'; 1")
+        try await settle(webView, atFragment: "two")
+
+        func failReload() {
+            model.historyDidChange()
+            model.loadDidFail(NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut, userInfo: [
+                NSURLErrorFailingURLErrorKey: webView.url ?? start,
+            ]))
+            XCTAssertNotNil(model.pageError)
+        }
+
+        failReload()
+        model.go(to: try XCTUnwrap(model.entriesBehind.first))
+        XCTAssertNil(model.pageError)
+        try await settle(webView, atFragment: nil)
+        XCTAssertEqual(webView.url, start)
+
+        failReload()
+        model.go(to: try XCTUnwrap(model.entriesAhead.first))
+        XCTAssertNil(model.pageError)
+        try await settle(webView, atFragment: "two")
+
+        // WebKit's own Back and Forward skip a step a script added without a
+        // tap, so only the panel counts here.
+        failReload()
+        model.goBack()
+        XCTAssertNil(model.pageError)
+        failReload()
+        model.goForward()
+        XCTAssertNil(model.pageError)
+    }
+
+    private func settle(_ webView: WKWebView, atFragment fragment: String?) async throws {
+        for _ in 0..<200 {
+            // The list follows the address a moment later.
+            if let url = webView.url, url.fragment == fragment,
+               webView.backForwardList.currentItem?.url == url { return }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTFail("Never reached #\(fragment ?? "")")
+    }
+
+    /// Nothing tells when WebKit's list has caught up with a step within one
+    /// document, so the menu reads it as the finger comes down.
+    func testThePressBringsTheListUpToDate() async throws {
+        let (model, webView) = try await modelAtThirdOfThree()
+        _ = try await webView.evaluateJavaScript("location.hash = 'two'; 1")
+        try await settle(webView, atFragment: "two")
+        let pages = OpenPagesStore(directory: directory)
+        func menu() -> PageHistoryMenu { .menu(for: nil, model: model, in: pages, onPick: { _ in }) }
+        XCTAssertEqual(menu().back.map(\.title), ["B", "A"])
+
+        menu().onPress()
+        XCTAssertEqual(menu().back.map(\.title), ["C", "B", "A"])
+    }
+
     func testASleepingPageListsNothing() async throws {
         let (model, _) = try await modelAtThirdOfThree()
         model.sleep()
