@@ -31,8 +31,6 @@ data class OpenPage(
     val openedFromSpace: Boolean = false,
     /** The page a link opened this one from. Back returns there. */
     val openerId: String? = null,
-    /** The address saved from this page into a space. */
-    val pinnedUrl: String? = null,
     /**
      * The cookie jar of a private page: no history, and website data of
      * its own that no other page sees. Null for a normal page. A private page
@@ -228,21 +226,20 @@ enum class LeaveAction { UPDATE, KEEP, DISCARD }
 object KeptPagesPolicy {
     /**
      * A page that stays takes its latest address. A page is not kept when there
-     * is nothing worth reopening (no web address, a failed load), when it was
-     * just pinned into a space, or when it is a space's tab that was opened and
-     * left without browsing away from it.
+     * is nothing worth reopening (no web address, a failed load), or when it is
+     * a space's tab that was opened and left without browsing away from it.
+     * Pinning a page never closes it.
      */
     fun onLeave(
         isKept: Boolean,
         url: String,
         failed: Boolean,
-        pinnedHere: Boolean,
         openedFromSpace: Boolean,
         browsedAway: Boolean,
     ): LeaveAction {
         if (isKept) return LeaveAction.UPDATE
         if (!isWebAddress(url)) return LeaveAction.DISCARD
-        if (failed || pinnedHere) return LeaveAction.DISCARD
+        if (failed) return LeaveAction.DISCARD
         if (openedFromSpace && !browsedAway) return LeaveAction.DISCARD
         return LeaveAction.KEEP
     }
@@ -931,18 +928,6 @@ class OpenPagesStore(
         }
     }
 
-    /** A page pinned into a space stops staying on its own, here. */
-    private fun release(id: String) {
-        change { pages -> pages.map { if (it.id == id) it.copy(keptAt = null) else it } }
-        removeFiles(id)
-    }
-
-    /** A save from this page started: it does not stay as an open page too. */
-    /** The write failed: the page never reached the space and stays its own. */
-    fun unmarkPinned(id: String) {
-        _pages.value = _pages.value.map { if (it.id == id) it.copy(pinnedUrl = null) else it }
-    }
-
     /** The app is leaving with this page on screen: it counts as used now. */
     fun markActiveUsed() {
         val id = _activeId.value ?: return
@@ -950,16 +935,9 @@ class OpenPagesStore(
         change { pages -> pages.map { if (it.id == id) it.copy(lastUsedAt = at) else it } }
     }
 
-    fun markPinned(id: String, url: String) {
-        _pages.value = _pages.value.map { if (it.id == id) it.copy(pinnedUrl = url) else it }
-    }
-
-    /** Pinned, the page belongs to the space. A page that moved on stays what it was. */
-    fun pinned(id: String, url: String, sameDocument: (String, String) -> Boolean) {
-        val page = page(id) ?: return
-        if (!page.isKept || page.staysOpen || !sameDocument(url, page.url)) return
-        // Still on screen, it stays if the user browses on from here.
-        if (isOnScreen(id)) release(id) else discard(id)
+    /** A space's own tab the user pins from here stays like any other page. */
+    fun pinStarted(id: String) {
+        _pages.value = _pages.value.map { if (it.id == id) it.copy(openedFromSpace = false) else it }
     }
 
     /**
@@ -970,8 +948,8 @@ class OpenPagesStore(
     fun close(id: String): String? = end(id, ClosedPageReason.MANUAL)
 
     /**
-     * Ends a page that did not close: one that moved into a space, or a new
-     * tab nothing was ever loaded in. Neither belongs in the archive.
+     * Ends a new tab nothing was ever loaded in. It does not belong in the
+     * archive.
      */
     fun discard(id: String): String? = end(id, reason = null)
 
@@ -1081,7 +1059,6 @@ class OpenPagesStore(
             isKept = page.isKept,
             url = page.url,
             failed = exit.failed,
-            pinnedHere = exit.pinnedHere,
             openedFromSpace = page.openedFromSpace,
             browsedAway = exit.browsedAway,
         )
@@ -1223,11 +1200,10 @@ class OpenPagesStore(
 
     /**
      * A page the browser does not carry into its next session: there was
-     * nothing worth reopening. A page that moved into a space has not closed,
+     * nothing worth reopening. A space's untouched tab is still in its space,
      * so it is left out.
      */
     private fun recordDiscarded(page: OpenPage, exit: PageExit) {
-        if (exit.pinnedHere) return
         if (page.openedFromSpace && !exit.browsedAway) return
         if (exit.failed) return
         recordClosed(page, ClosedPageReason.AUTOMATIC)
@@ -1291,7 +1267,7 @@ class OpenPagesStore(
     }
 
     /** What the store cannot know about a page that is being left. */
-    data class PageExit(val failed: Boolean, val pinnedHere: Boolean, val browsedAway: Boolean)
+    data class PageExit(val failed: Boolean, val browsedAway: Boolean)
 
     companion object {
         private const val FILE_NAME = "pages.json"

@@ -782,14 +782,15 @@ final class MiniBrowserModel {
     /// The page the user pinned, captured when the banner opened, so a later
     /// navigation can't swap in another page before the save commits.
     private var pendingPin: (url: URL, title: String)?
-    /// The address saved from this page, which does not stay as an open page too.
-    private(set) var pinnedURL: URL?
     /// `canGoBack` starts over with the next web view; a sleeping page still
     /// remembers having been browsed.
     private(set) var sleptWithBackHistory = false
     /// How the pending save will be written (pinned vs normal). Captured when
     /// the banner is triggered and kept honest against the capability.
     private(set) var pinSaveKind: SaveKind = .pinned
+    /// What was asked for; `pinSaveKind` is pinned all the same where the
+    /// space takes nothing else.
+    @ObservationIgnored private var wantedPinSaveKind: SaveKind = .pinned
     /// Short-lived message for a refusal or a dead end (no spaces to pin to,
     /// no article to read). Rendered in the same bottom toast as the banner.
     var pinNotice: String?
@@ -890,6 +891,8 @@ final class MiniBrowserModel {
     /// Whether this account can write normal tabs at all. Without it the save
     /// row offers pinned only, like the share sheet.
     var allowsNormalTabs: Bool
+    /// Spaces that take pinned tabs only, though the browser syncs normal ones.
+    var pinnedOnlySpaces: Set<String> = []
     /// Whether saving into a space is offered at all. Signed out there is no
     /// space to save to, so the pin control and every pin path stay off.
     var canSave = true {
@@ -2893,8 +2896,6 @@ final class MiniBrowserModel {
         }
         pinNoticeDismissTask?.cancel()
         pinNotice = nil
-        // The saved setting is the default for this save; the row can change it.
-        pinSaveKind = allowsNormalTabs ? saveKind : .pinned
         if pinnedDestination.spaceId.isEmpty
             || !spaces.contains(where: { $0.id == pinnedDestination.spaceId }) {
             pinnedDestination = PinDestination(
@@ -2903,6 +2904,9 @@ final class MiniBrowserModel {
                     ?? fallbackSpace.id
             )
         }
+        // The saved setting is the default for this save; the row can change it.
+        wantedPinSaveKind = saveKind
+        pinSaveKind = offersNormalSave ? wantedPinSaveKind : .pinned
         // A normal save ignores folders; never leave a stale folder selected.
         if pinSaveKind == .normal {
             pinnedDestination = PinDestination(spaceId: pinnedDestination.spaceId)
@@ -3018,11 +3022,15 @@ final class MiniBrowserModel {
         }
     }
 
+    /// Whether the space chosen for this save takes a normal tab.
+    var offersNormalSave: Bool { allowsNormalTabs && !pinnedOnlySpaces.contains(pinnedDestination.spaceId) }
+
     /// Per-save pinned/normal choice. Nothing is persisted: the next save
     /// starts from the setting again, as in the share sheet.
     func selectPinSaveKind(_ kind: SaveKind) {
         guard kind != pinSaveKind else { return }
-        guard kind == .pinned || allowsNormalTabs else { return }
+        guard kind == .pinned || offersNormalSave else { return }
+        wantedPinSaveKind = kind
         pinSaveKind = kind
         // A normal save always lands at the space root.
         if kind == .normal {
@@ -3033,9 +3041,11 @@ final class MiniBrowserModel {
     }
 
     func selectPinDestination(_ destination: PinDestination) {
-        pinnedDestination = pinSaveKind == .normal
-            ? PinDestination(spaceId: destination.spaceId)
-            : destination
+        // Only a pinned tab goes into a folder.
+        if pinSaveKind == .pinned, destination.folderId != nil { wantedPinSaveKind = .pinned }
+        pinnedDestination = destination
+        pinSaveKind = offersNormalSave ? wantedPinSaveKind : .pinned
+        if pinSaveKind == .normal { pinnedDestination = PinDestination(spaceId: destination.spaceId) }
         hasPendingPinSave = true
 
         haptics.selectionChanged()
@@ -3068,7 +3078,7 @@ final class MiniBrowserModel {
         let fallbackTitle = stillOnPage && !pageTitle.isEmpty ? pageTitle : pin.title
         let target = pinnedDestination
         let kind = pinSaveKind
-        pinnedURL = pin.url
+        host?.pageWillBePinned(self)
 
         pinSaveTask = Task(priority: .userInitiated) {
             // document.title is the browser tab name. WebKit's `title` is often
@@ -3087,11 +3097,7 @@ final class MiniBrowserModel {
                 if outcome.fellBackToPinned {
                     showPinNotice(DesktopSyncText.savedPinnedInstead, duration: 6.0)
                 }
-                // Pinned, the page belongs to the space.
-                host?.pageWasPinned(self, url: pin.url)
             } catch {
-                // It never reached the space, so the page is not its to give up.
-                pinnedURL = nil
                 showPinNotice("\(String(localized: "browser.pin_failed")) \(error.zenUserMessage)", duration: 6.0)
             }
         }

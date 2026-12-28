@@ -585,6 +585,7 @@ struct OpenPagesOverview: View {
                     onAddTabs: { fillingGroup = group },
                     onRename: { beginRename(group) },
                     onColor: { setColor($0, of: group) },
+                    pin: groupPin(group, members: pages.cards(in: group.id)),
                     onUngroup: { ungroupFromInside(group) },
                     onClose: { closeFromInside(group) }
                 )
@@ -1663,7 +1664,7 @@ struct OpenPagesOverview: View {
             title: String(localized: "group.rename_short"),
             image: UIImage(systemName: "pencil")
         ) { _ in beginRename(group) }
-        let ungroup = UIAction(
+        let ungroupAll = UIAction(
             title: String(localized: "group.ungroup"),
             image: UIImage(systemName: "rectangle.stack.badge.minus")
         ) { _ in ungroup(tab) }
@@ -1672,10 +1673,26 @@ struct OpenPagesOverview: View {
             image: UIImage(systemName: "xmark"),
             attributes: .destructive
         ) { _ in closeByHand(tab) }
+        // No folders: the group becomes one itself.
+        let pin = groupPin(group, members: tab.members).map { pin in
+            pinMenu(as: pin.kind, folders: { _ in [] }, pin.action)
+        }
         let topRow = UIMenu(options: .displayInline, children: [addTabs, rename])
         topRow.preferredElementSize = .medium
-        let list = [[colorMenu(for: group), ungroup], [close]].map { UIMenu(options: .displayInline, children: $0) }
+        let list = [[pin, colorMenu(for: group), ungroupAll].compactMap { $0 }, [close]].map { UIMenu(options: .displayInline, children: $0) }
         return UIMenu(children: [topRow] + list)
+    }
+
+    /// Nil without a space to save to, or without a tab that can go there.
+    private func groupPin(_ group: OpenTabGroup, members: [OpenTab]) -> TabGroupPin? {
+        guard !spaces.isEmpty, let save = TabsToSave(group: group, members: members) else { return nil }
+        let takesNormal = DesktopSync.browser.savesNormalGroups
+        return TabGroupPin(kind: takesNormal ? saveKind : .pinned, spaces: spaces) { destination in
+            pin(
+                save, of: members.flatMap(\.pages), to: destination,
+                kind: takesNormal ? saveKind(in: destination.spaceId) : .pinned
+            )
+        }
     }
 
     private func colorMenu(for group: OpenTabGroup) -> UIMenu {
@@ -1734,10 +1751,16 @@ struct OpenPagesOverview: View {
         var top: [UIMenuElement] = []
         var rows: [UIMenuElement] = []
 
-        // These act on one page, and a split is two: its menu goes without them.
+        // A split is pinned as one. The rest acts on one page, so its menu goes
+        // without them.
+        if !spaces.isEmpty, let save = TabsToSave(split: tab) {
+            top.append(pinMenu(as: saveKind, folders: foldersToPinInto) {
+                pin(save, of: tab.pages, to: $0, kind: saveKind(in: $0.spaceId))
+            })
+        }
         if !tab.isSplit, let url = page.url {
             if !spaces.isEmpty {
-                top.append(pinMenu(for: tab, page: page, url: url))
+                top.append(pinMenu(as: saveKind, folders: foldersToPinInto) { pin(page, url: url, to: $0) })
             }
             if page.model.canBookmarkPage, !BookmarksSaving.effectiveSources().isEmpty, !isLocked {
                 top.append(UIAction(
@@ -1785,19 +1808,25 @@ struct OpenPagesOverview: View {
         return UIMenu(children: ([topRow] + list).filter { !$0.children.isEmpty })
     }
 
-    private func pinMenu(for tab: OpenTab, page: OpenPage, url: URL) -> UIMenu {
+    /// Normal tabs are never placed in a folder.
+    private func foldersToPinInto(in space: ZenSpace) -> [PinDestinationModel.FolderEntry] {
+        saveKind(in: space.id) == .pinned ? PinDestinationModel.folderEntries(in: space) : []
+    }
+
+    private func pinMenu(
+        as kind: SaveKind,
+        folders foldersOf: (ZenSpace) -> [PinDestinationModel.FolderEntry],
+        _ pin: @escaping (PinDestination) -> Void
+    ) -> UIMenu {
         func row(_ title: String, _ destination: PinDestination) -> UIAction {
-            UIAction(title: title) { _ in pin(tab, page: page, url: url, to: destination) }
+            UIAction(title: title) { _ in pin(destination) }
         }
         return UIMenu(
-            // A save as a normal tab reads as one, as the browser's own Save does.
-            title: saveKind == .normal
-                ? String(localized: "browser.save_short")
-                : String(localized: "browser.pin_short"),
+            title: kind.pinTitle,
             image: UIImage(systemName: "pin"),
             children: spaces.map { space in
                 let whole = row(space.name, PinDestination(spaceId: space.id))
-                let folders = saveKind == .pinned ? PinDestinationModel.folderEntries(in: space) : []
+                let folders = foldersOf(space)
                 guard !folders.isEmpty else { return whole }
                 return UIMenu(title: space.name, children: [whole] + folders.map { folder in
                     row(
@@ -2121,10 +2150,33 @@ struct OpenPagesOverview: View {
         }
     }
 
-    /// Once the page belongs to a space it leaves the list; a failed write
-    /// leaves it where it was.
-    private func pin(_ tab: OpenTab, page: OpenPage, url: URL, to destination: PinDestination) {
-        let kind = saveKind
+    /// The setting, unless this space takes pinned tabs only.
+    private func saveKind(in spaceId: String) -> SaveKind {
+        spaces.first { $0.id == spaceId }?.takesNormalTabs == false ? .pinned : saveKind
+    }
+
+    /// A group or a Split View, whose tabs stay open beside their pins.
+    private func pin(_ save: TabsToSave, of tabs: [OpenPage], to destination: PinDestination, kind: SaveKind) {
+        let folderId = kind == .normal ? nil : destination.folderId
+        let place = FailedSaves.Destination(spaceId: destination.spaceId, folderId: folderId, kind: kind)
+        let save = pages.failedSaves.resuming(save, to: place)
+        tabs.forEach { pages.pageWillBePinned($0.model) }
+        Task { @MainActor in
+            do {
+                try await AppServices.pinWriter.saveTabs(save, to: destination.spaceId, folderId: folderId, kind: kind)
+                pages.failedSaves.remove(save)
+                AppServices.haptics.pinSucceeded()
+            } catch {
+                pages.failedSaves.add(save, to: place)
+                pinError = error.zenUserMessage
+            }
+        }
+    }
+
+    /// The tab stays open beside its pin.
+    private func pin(_ page: OpenPage, url: URL, to destination: PinDestination) {
+        let kind = saveKind(in: destination.spaceId)
+        pages.pageWillBePinned(page.model)
         Task { @MainActor in
             do {
                 try await AppServices.pinWriter.addTab(
@@ -2136,15 +2188,6 @@ struct OpenPagesOverview: View {
                     kind: kind
                 )
                 AppServices.haptics.pinSucceeded()
-                // The tab as it is now: a split may have come apart meanwhile.
-                // One that is kept open stays beside its pin.
-                guard let current = pages.tab(containing: page.id), !current.staysOpen else { return }
-                if current.isSplit {
-                    // Only the saved half goes; the other stays as a tab.
-                    withAnimation(.spring(duration: 0.34, bounce: 0)) { _ = pages.close(page.id) }
-                } else {
-                    close(current)
-                }
             } catch {
                 pinError = error.zenUserMessage
             }

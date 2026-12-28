@@ -23,6 +23,7 @@ import de.kjell.zencompanion.data.SnapshotCache
 import de.kjell.zencompanion.data.TabLayout
 import de.kjell.zencompanion.data.TabSortOrder
 import de.kjell.zencompanion.sync.SpacesSyncService
+import de.kjell.zencompanion.sync.TabsToSave
 import de.kjell.zencompanion.sync.ReceivedTab
 import de.kjell.zencompanion.sync.SendTabDevice
 import de.kjell.zencompanion.sync.SendTabProvider
@@ -1179,6 +1180,9 @@ private class FakeBrowserRepository(
         return snapshot ?: ZenSpaces.ZenSnapshot(emptyList())
     }
 
+    override suspend fun saveTabs(save: TabsToSave, spaceId: String, folderId: String?, kind: SaveKind) =
+        SpacesSyncService.AddTabOutcome(save.recordId, kind)
+
     override suspend fun addTab(
         url: String,
         title: String,
@@ -1582,7 +1586,7 @@ class PageDesktopLifetimeTests {
             val store = OpenPagesStore(dir)
             val pages = BrowserPages(FakeAppContext(), store, FakeBrowserRepository())
             val page = pages.open("https://a.example/")
-            pages.store.promote(page.id) { OpenPagesStore.PageExit(failed = false, pinnedHere = false, browsedAway = false) }
+            pages.store.promote(page.id) { OpenPagesStore.PageExit(failed = false, browsedAway = false) }
 
             // The next launch reads the Settings default as on, but the page
             // comes back mobile: the default only starts a page.

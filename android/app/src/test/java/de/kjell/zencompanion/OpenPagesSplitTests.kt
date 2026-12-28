@@ -27,7 +27,7 @@ class OpenPagesSplitTests {
     @get:Rule val folder = TemporaryFolder()
 
     private var clock = 1_000L
-    private val exit = OpenPagesStore.PageExit(failed = false, pinnedHere = false, browsedAway = false)
+    private val exit = OpenPagesStore.PageExit(failed = false, browsedAway = false)
 
     private val a = "https://a.example/"
     private val b = "https://b.example/"
@@ -528,20 +528,6 @@ class OpenPagesSplitTests {
 
         pages.separateSplit(split.id)
         assertFalse(pages.isOnScreen(first.id))
-    }
-
-    @Test
-    fun testAPinInTheOtherHalfDoesNotCloseIt() {
-        val pages = store()
-        val first = pages.open(a)
-        val second = pages.open(b)
-        keep(pages, first.id, second.id)
-        pages.makeSplit(first.id, second.id)
-
-        pages.pinned(first.id, a) { one, two -> one == two }
-
-        assertNotNull("It is still on screen", pages.page(first.id))
-        assertEquals(1, pages.splits.value.size)
     }
 
     @Test

@@ -14,6 +14,7 @@ import de.kjell.zencompanion.sync.BookmarkSaveResult
 import de.kjell.zencompanion.sync.BookmarksReadOnlyException
 import de.kjell.zencompanion.sync.ZEN_BOOKMARKS_READ_ONLY_MESSAGE
 import de.kjell.zencompanion.sync.SpacesSyncService
+import de.kjell.zencompanion.sync.TabsToSave
 import de.kjell.zencompanion.sync.SyncError
 import de.kjell.zencompanion.sync.ZenSpaces
 import de.kjell.zencompanion.ui.BrowserRepository
@@ -764,21 +765,18 @@ class MiniBrowserViewModelTests {
     }
 
     @Test
-    fun aSavedPinReportsItsAddress() = runTest(mainDispatcherRule.testDispatcher) {
+    fun aSavedPinIsReportedToTheOpenPages() = runTest(mainDispatcherRule.testDispatcher) {
         val repository = FakeMiniBrowserRepository()
         val vm = newViewModel(repository)
-        val started = mutableListOf<String>()
-        val pinned = mutableListOf<String>()
-        vm.onPinStarted = { started += it }
-        vm.onPinned = { pinned += it }
+        var started = 0
+        vm.onPinStarted = { started++ }
 
         vm.triggerPinBanner()
         vm.commitPendingPinSave()
         advanceTimeBy(5_000)
         runCurrent()
 
-        assertEquals(1, started.size)
-        assertEquals(started, pinned)
+        assertEquals(1, started)
     }
 
     @Test
@@ -1091,6 +1089,9 @@ private class FakeMiniBrowserRepository(
     override fun setLastSpaceId(id: String?) = Unit
 
     override suspend fun refresh(): ZenSpaces.ZenSnapshot = ZenSpaces.ZenSnapshot(emptyList())
+
+    override suspend fun saveTabs(save: TabsToSave, spaceId: String, folderId: String?, kind: SaveKind) =
+        SpacesSyncService.AddTabOutcome(save.recordId, kind)
 
     override suspend fun addTab(
         url: String,

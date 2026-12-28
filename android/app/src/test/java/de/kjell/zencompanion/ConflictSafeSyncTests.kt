@@ -14,8 +14,10 @@ import de.kjell.zencompanion.sync.SyncHttpRequest
 import de.kjell.zencompanion.sync.SyncHttpResponse
 import de.kjell.zencompanion.sync.SyncHttpTransport
 import de.kjell.zencompanion.sync.SyncSafety
+import de.kjell.zencompanion.sync.TabsToSave
 import de.kjell.zencompanion.sync.TokenServerCreds
 import de.kjell.zencompanion.sync.ZenSpaces
+import de.kjell.zencompanion.sync.ardia.ArdiaJson
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -62,6 +64,138 @@ class ConflictSafeSyncTests {
 
     private fun client(server: ConflictServer): SyncClient =
         SyncClient(creds, keys, emptyMap(), server)
+
+    // MARK: Saving tabs together
+
+    private fun entry(vararg names: String) = TabsToSave.Entry(
+        "split-${names[0]}", names.map { TabsToSave.Tab("tab-$it", "https://$it.example/", it) },
+    )
+
+    private fun saveTabs(server: ConflictServer, save: TabsToSave, kind: SaveKind = SaveKind.PINNED) =
+        runBlocking { SpacesSyncService.saveTabs(client(server), save, "space-1", null, kind) }
+
+    /** SPEC §7.7: one conditional POST with exactly the fixture's records. */
+    @Test
+    fun saveTabsWritesTheContractsRecords() {
+        val cases = FixtureLoader.cases("wire-save-tabs")
+        for (case in List(cases.length()) { cases.getJSONObject(it) }) {
+            val label = case.getString("id")
+            val input = case.getJSONObject("input")
+            val server = ConflictServer(keys, syncKeys)
+            val folder = input.optJSONObject("folder")
+            listOfNotNull(input.getJSONObject("space"), folder).forEach { server.putRecord(it.getString("id"), it) }
+            val kind = SaveKind.valueOf(input.getString("kind").uppercase())
+            if (kind == SaveKind.NORMAL) server.seedPrefs(JSONObject().put(SpacesSyncService.NORMAL_TABS_PREF_KEY, true))
+            val pinned = strings(input.getJSONArray("pinnedIds"))
+                .map { ZenSpaces.ZenItem.Tab(ZenSpaces.ZenTab(it, "https://p.example", it)) }
+            SnapshotCache.cache(
+                ZenSpaces.ZenSnapshot(listOf(ZenSpaces.ZenSpace("space-1", "Space", null, null, null, pinned))),
+            )
+
+            val outcome = runBlocking {
+                SpacesSyncService.saveTabs(
+                    client(server), FixtureLoader.tabsToSave(input.getJSONObject("save")), "space-1",
+                    folder?.getString("id"), kind,
+                )
+            }
+
+            assertEquals(label, kind, outcome.kind)
+            val post = server.requests.single { it.method == "POST" }
+            assertTrue(label, post.header("X-If-Unmodified-Since") != null)
+            val written = server.batch(post)
+            val records = case.getJSONObject("expect").getJSONArray("records")
+            val expected = List(records.length()) { records.getJSONObject(it) }
+            assertEquals(label, expected.map { it.getString("id") }, written.map { it.getString("id") })
+            written.zip(expected).forEach { (record, wanted) ->
+                assertEquals("$label ${wanted.getString("id")}", ArdiaJson.read(wanted), ArdiaJson.read(record))
+            }
+        }
+    }
+
+    /** What was just saved shows at once: the split is one row of the folder. */
+    @Test
+    fun savedGroupIsCachedWithItsSplit() {
+        val server = ConflictServer(keys, syncKeys)
+        server.seedSpace("space-1", children = emptyList())
+        SnapshotCache.cache(
+            ZenSpaces.ZenSnapshot(listOf(ZenSpaces.ZenSpace("space-1", "Space", null, null, null, emptyList()))),
+        )
+        val save = TabsToSave(TabsToSave.Folder("folder-new", "Trip"), listOf(entry("a"), entry("b", "c")))
+
+        // Saving it again completes the same folder.
+        repeat(2) { assertEquals("folder-new", saveTabs(server, save).recordId) }
+
+        fun rows(snapshot: ZenSpaces.ZenSnapshot): List<String> =
+            (snapshot.space("space-1")!!.pinned.single() as ZenSpaces.ZenItem.Folder).folder.rows.map { it.id }
+        val cached = SnapshotCache.cachedSnapshotShared!!
+        assertEquals(listOf("tab-a", "split-b"), rows(cached))
+        assertEquals(listOf("tab-a", "split-b"), rows(ZenSpaces.decodeSnapshot(ZenSpaces.encodeSnapshot(cached))!!))
+        assertEquals(listOf("folder-new"), server.children("space-1"))
+        // A fresh read builds the same.
+        assertEquals(listOf("tab-a", "split-b"), rows(runBlocking { SpacesSyncService.loadSnapshot(client(server)) }))
+    }
+
+    @Test
+    fun saveTabsRetriesOnceKeepingAConcurrentChild() {
+        val server = ConflictServer(keys, syncKeys)
+        server.seedSpace("space-1", children = emptyList())
+        var desktopWrote = false
+        server.onBeforeRequest = { request ->
+            if (!desktopWrote && request.method == "POST") {
+                desktopWrote = true
+                server.desktopAppendTab("space-1", "desktop-1")
+            }
+        }
+        saveTabs(server, TabsToSave(TabsToSave.Folder("folder-new", "Trip"), listOf(entry("a"))))
+        assertEquals(2, server.requests.count { it.method == "POST" })
+        assertEquals(listOf("desktop-1", "folder-new"), server.children("space-1"))
+    }
+
+    /** More records than one request takes: tabs first, the folder at the end. */
+    @Test
+    fun savingALargeGroupSendsTheFolderLast() {
+        val server = ConflictServer(keys, syncKeys)
+        server.seedSpace("space-1", children = emptyList())
+        val save = TabsToSave(TabsToSave.Folder("folder-new", "Trip"), List(200) { entry("$it") })
+        saveTabs(server, save)
+        val posts = server.requests.filter { it.method == "POST" }
+        val ids = posts.map { post -> server.batch(post).map { it.getString("id") } }
+        assertEquals(listOf(90, 22, 90), ids.map { it.size })
+        assertEquals(save.tabs.map { it.id } + listOf("folder-new", "space-1"), ids.flatten())
+        assertTrue(posts.last().header("X-If-Unmodified-Since") != null)
+    }
+
+    @Test
+    fun normalSplitIsPinnedWhereNormalTabsAreNotSynced() {
+        val server = ConflictServer(keys, syncKeys)
+        server.seedSpace("space-1", children = emptyList())
+        val outcome = saveTabs(server, TabsToSave(null, listOf(entry("b", "c"))), SaveKind.NORMAL)
+        assertTrue(outcome.fellBackToPinned)
+        assertTrue(server.cleartext("split-b")!!.getJSONObject("data").getBoolean("pinned"))
+    }
+
+    /** As on iPhone: after the pinned items, before the tabs that are open. */
+    @Test
+    fun addTabNormalGoesBeforeTheOpenTabs() {
+        val server = ConflictServer(keys, syncKeys)
+        server.seedPrefs(JSONObject().put(SpacesSyncService.NORMAL_TABS_PREF_KEY, true))
+        server.seedSpace("space-1", children = listOf("pinned-1", "open-1"))
+        fun tab(id: String) = ZenSpaces.ZenItem.Tab(ZenSpaces.ZenTab(id, "https://$id.example", id))
+        SnapshotCache.cache(
+            ZenSpaces.ZenSnapshot(
+                listOf(
+                    ZenSpaces.ZenSpace(
+                        "space-1", "Space", null, null, null, listOf(tab("pinned-1")), listOf(tab("open-1")),
+                    ),
+                ),
+            ),
+        )
+        val id = runBlocking {
+            SpacesSyncService.addTab(client(server), "https://n.example", "N", "space-1", kind = SaveKind.NORMAL)
+        }.recordId
+        assertEquals(listOf("pinned-1", id, "open-1"), server.children("space-1"))
+        assertEquals(listOf(id, "open-1"), SnapshotCache.cachedSnapshotShared!!.space("space-1")!!.tabs.map { it.id })
+    }
 
     // MARK: addTab
 

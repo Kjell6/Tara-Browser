@@ -318,12 +318,8 @@ class MiniBrowserViewModel(
     /** The page's own desktop choice changed, so the open pages can keep it. */
     var onPageDesktopChange: (Boolean) -> Unit = {}
 
-    /** A save started: this address goes into a space. */
-    var onPinStarted: (url: String) -> Unit = {}
-    var onPinFailed: () -> Unit = {}
-
-    /** The save went through. */
-    var onPinned: (url: String) -> Unit = {}
+    /** A save into a space started. */
+    var onPinStarted: () -> Unit = {}
 
     /**
      * The page the user pinned (url to title), captured when the banner
@@ -331,12 +327,20 @@ class MiniBrowserViewModel(
      */
     private var pendingPin: Pair<String, String>? = null
 
+    /** What was asked for; the state says pinned all the same where the space takes nothing else. */
+    private var wantedSaveKind = SaveKind.PINNED
+
     /** Whether this account can write normal tabs at all. Without it the save
      *  banner offers pinned only, like the share sheet. Signed out there is no
      *  account data to read at all. */
     val allowsNormalTabs: Boolean
         get() = isSignedIn() &&
             repository.cachedSnapshot?.normalTabsCapability == ZenSpaces.NormalTabsCapability.ENABLED
+
+    /** Whether the space chosen for this save takes a normal tab. */
+    val offersNormalSave: Boolean
+        get() = allowsNormalTabs &&
+            spaces.firstOrNull { it.id == _state.value.pinnedDestination.spaceId }?.takesNormalTabs != false
 
     /** The spaces a pin can go to changed while the page was asleep. */
     fun updateSpaces(spaces: List<ZenSpaces.ZenSpace>, currentSpaceId: String) {
@@ -858,17 +862,24 @@ class MiniBrowserViewModel(
             spaces.none { it.id == _state.value.pinnedDestination.spaceId }
         ) {
             _state.update { it.copy(pinnedDestination = PinDestination(spaceId = currentSpaceId)) }
-        } else if (_state.value.hideFolders) {
-            // Normal saves always target the space root.
-            _state.update {
-                it.copy(pinnedDestination = it.pinnedDestination.copy(folderId = null))
-            }
         }
         hasPendingPinSave = true
         pendingPin = urlToPin to _state.value.currentTitle
         // The saved setting is the default for this save; the banner can change it.
-        val pendingKind = repository.saveKind().takeIf { allowsNormalTabs } ?: SaveKind.PINNED
-        _state.update { it.copy(saveKind = pendingKind, showPinBanner = true) }
+        wantedSaveKind = repository.saveKind()
+        val pendingKind = wantedSaveKind.takeIf { offersNormalSave } ?: SaveKind.PINNED
+        _state.update {
+            it.copy(
+                saveKind = pendingKind,
+                // Normal saves always target the space root.
+                pinnedDestination = if (pendingKind == SaveKind.NORMAL) {
+                    it.pinnedDestination.copy(folderId = null)
+                } else {
+                    it.pinnedDestination
+                },
+                showPinBanner = true,
+            )
+        }
         startBannerDismissTimer(5000L) // 5.0 seconds initial time so user can interact
     }
 
@@ -878,7 +889,8 @@ class MiniBrowserViewModel(
      */
     fun selectPinSaveKind(kind: SaveKind) {
         if (kind == _state.value.saveKind) return
-        if (kind == SaveKind.NORMAL && !allowsNormalTabs) return
+        if (kind == SaveKind.NORMAL && !offersNormalSave) return
+        wantedSaveKind = kind
         _state.update {
             it.copy(
                 saveKind = kind,
@@ -897,6 +909,11 @@ class MiniBrowserViewModel(
     fun changePinDestination(newDestination: PinDestination) {
         val forced = if (_state.value.hideFolders) newDestination.copy(folderId = null) else newDestination
         _state.update { it.copy(pinnedDestination = forced) }
+        // Only a pinned tab goes into a folder.
+        if (forced.folderId != null) wantedSaveKind = SaveKind.PINNED
+        // Another space may take pinned tabs only, or normal ones again.
+        val kind = wantedSaveKind.takeIf { offersNormalSave } ?: SaveKind.PINNED
+        _state.update { it.copy(saveKind = kind) }
         hasPendingPinSave = true
         startBannerDismissTimer(1200L) // 1.2s confirmation after explicit choice
     }
@@ -949,7 +966,7 @@ class MiniBrowserViewModel(
         val (urlToPin, capturedTitle) = pendingPin ?: (effectiveUrl() to _state.value.currentTitle)
         pendingPin = null
         if (urlToPin.isEmpty()) return
-        onPinStarted(urlToPin)
+        onPinStarted()
         // Still on the pinned page: the live title, or one that loaded after
         // the tap, wins over the one captured when the banner opened.
         val stillOnPage = PageTitle.sameDocument(urlToPin, effectiveUrl())
@@ -974,11 +991,9 @@ class MiniBrowserViewModel(
                     kind = kind,
                 )
                 if (outcome.fellBackToPinned) showNotice(Notice(DesktopSyncText.savedPinnedInstead(repository.browser())))
-                onPinned(urlToPin)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                onPinFailed()
                 showNotice(Notice(R.string.browser_pin_failed, FriendlyError.messageRes(e)))
             }
         }

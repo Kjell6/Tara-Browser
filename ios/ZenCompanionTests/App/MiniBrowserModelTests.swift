@@ -1118,6 +1118,21 @@ final class MiniBrowserModelTests: XCTestCase {
         XCTAssertEqual(writer.saved.first?.kind, .normal, "the per-save choice is what gets written")
     }
 
+    func testNormalChoiceComesBackAfterASpaceThatTakesPinnedTabsOnly() {
+        let (model, _) = makeModel(
+            initialURL: URL(string: "https://pin.example/page")!,
+            preferences: preferences(saveKind: .normal),
+            allowsNormalTabs: true
+        )
+        model.pinnedOnlySpaces = ["b"]
+        model.triggerPinBanner(spaces: [space("a"), space("b")], fallbackSpace: space("a"))
+        XCTAssertEqual(model.pinSaveKind, .normal)
+        model.selectPinDestination(ZenCompanion.PinDestination(spaceId: "b"))
+        XCTAssertEqual(model.pinSaveKind, .pinned)
+        model.selectPinDestination(ZenCompanion.PinDestination(spaceId: "a"))
+        XCTAssertEqual(model.pinSaveKind, .normal)
+    }
+
     func testNormalKindNeedsTheCapability() async {
         let (model, _) = makeModel(
             initialURL: URL(string: "https://pin.example/page")!,
@@ -2019,7 +2034,7 @@ private final class FakeBookmarks: ZenCompanion.BrowserBookmarksProviding {
 }
 
 @MainActor
-private final class FakePinWriter: PinWriting {
+final class FakePinWriter: PinWriting {
     nonisolated init() {}
 
     struct Saved {
@@ -2045,6 +2060,17 @@ private final class FakePinWriter: PinWriting {
         kind: ZenCompanion.SaveKind
     ) async throws -> ZenCompanion.AddTabOutcome {
         saved.append(Saved(url: url, title: title, spaceId: spaceId, folderId: folderId, kind: kind))
+        if let error { throw error }
+        return result
+    }
+
+    private(set) var savedTogether: [ZenCompanion.TabsToSave] = []
+
+    @discardableResult
+    func saveTabs(
+        _ save: ZenCompanion.TabsToSave, to spaceId: String, folderId: String?, kind: ZenCompanion.SaveKind
+    ) async throws -> ZenCompanion.AddTabOutcome {
+        savedTogether.append(save)
         if let error { throw error }
         return result
     }

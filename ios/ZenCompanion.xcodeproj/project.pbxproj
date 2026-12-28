@@ -130,6 +130,7 @@
 		2E39BC1E82A6B1551198579C /* ArdiaSetupModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 633DC6B28E472C779FFEBF8F /* ArdiaSetupModelTests.swift */; };
 		2F2017FDF2D99A85DF0FCF23 /* BookmarksPageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1BBBCC4DD9DBDEC2FC0B7887 /* BookmarksPageView.swift */; };
 		2FD9DE2DA5867333034F989A /* DesktopSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7125F593DAA33BD88D04C56F /* DesktopSync.swift */; };
+		FA4B7CDE165806563C192BD5 /* TabsToSave.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CF872501162B61E96504B68 /* TabsToSave.swift */; };
 		31ABCC06C83CBF3B8BB215DB /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 735001951819B5FAF5C17D4A /* Assets.xcassets */; };
 		320F97DDCD9ADFCDBCBDD0E9 /* PageTitleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BFFA07EAB8BF501529A487C9 /* PageTitleTests.swift */; };
 		3297AC534DF772C5D364968C /* SplitViewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89AC3FD3713AD251FC7A655C /* SplitViewTests.swift */; };
@@ -157,6 +158,7 @@
 		3BFE4EC82C46EB31C0D33200 /* wire-tab-normal-pinned-false.json in Resources */ = {isa = PBXBuildFile; fileRef = BBCB312EFD5B240893F9F0FD /* wire-tab-normal-pinned-false.json */; };
 		3DDBF0EAB3BFDF5F84C460CA /* PageTitle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 827188806D099B9F7AF2BEDB /* PageTitle.swift */; };
 		3DED988AAFE8013B7D227D5E /* DesktopSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7125F593DAA33BD88D04C56F /* DesktopSync.swift */; };
+		249DA4911F6221C61483BE8E /* TabsToSave.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CF872501162B61E96504B68 /* TabsToSave.swift */; };
 		3E5DED947C378656FDE0782A /* BrowserErrorPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D92EA7707307871E9728FD7 /* BrowserErrorPanel.swift */; };
 		3F63F1DC8A257023ADEE0E42 /* OpenPages.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55952BAF53B8CBCF9FA71385 /* OpenPages.swift */; };
 		3FBDCBAFDD7DB34770B7F7EC /* ArdiaJSON.swift in Sources */ = {isa = PBXBuildFile; fileRef = E62A5E3856DB33CE56478395 /* ArdiaJSON.swift */; };
@@ -326,6 +328,7 @@
 		8C1273C706DBEEBBEF6DA5E0 /* BrowserPageErrorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1491DD9BAC67998EE6A6C56 /* BrowserPageErrorTests.swift */; };
 		8CFDA820B91B8510B04F2E6E /* ArdiaFolder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C21792930139EBE1B012C14 /* ArdiaFolder.swift */; };
 		8D75C3F197525AA732BC2D2B /* DesktopSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7125F593DAA33BD88D04C56F /* DesktopSync.swift */; };
+		1EEC1F9F40C6F00029418C73 /* TabsToSave.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CF872501162B61E96504B68 /* TabsToSave.swift */; };
 		8DEFFE49DADD0DD6973A6AFD /* SettingsModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 281D2EC999256353D723B96D /* SettingsModelTests.swift */; };
 		8DF4C4FD1FEB032A624A80C6 /* BrowserModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63D3F179AA4CFC003509DDEB /* BrowserModelTests.swift */; };
 		8E3225270BA32644A919904E /* BookmarkSaveSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = D030A1E6FDF4E79FEC70F703 /* BookmarkSaveSheet.swift */; };
@@ -419,6 +422,7 @@
 		B332B5F9161027D76C6DA2DB /* BrowserModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A006678CAB750D920916FD35 /* BrowserModel.swift */; };
 		B3A4E82EC7B0096DE9255D19 /* SvgRasterizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3AE3917F44AF18FA05EBC614 /* SvgRasterizer.swift */; };
 		B4F9BCC9C617E7105450DA57 /* wire-split-basic.json in Resources */ = {isa = PBXBuildFile; fileRef = 1A51888B95743D846EB4E1EC /* wire-split-basic.json */; };
+		C9D1C9FACDF0B29F58488781 /* wire-save-tabs.json in Resources */ = {isa = PBXBuildFile; fileRef = 8A2ADA82701BE9914D0C29DE /* wire-save-tabs.json */; };
 		B561B946FEFBBBB963BCAA52 /* BrowserPageError.swift in Sources */ = {isa = PBXBuildFile; fileRef = 849B07E6AEEFC701AA430558 /* BrowserPageError.swift */; };
 		B752559CA78CD82397D1E8ED /* PageTranslationScriptRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4763FEC1EE54A144544EF6E8 /* PageTranslationScriptRunner.swift */; };
 		B753055B22185BAF1D3E7AEF /* DesktopSyncText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23A2CC8FA5D19ACB06CDDB97 /* DesktopSyncText.swift */; };
@@ -426,6 +430,7 @@
 		BAD7EBBBBD8ED30DF537AC85 /* LocalBookmarks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A53674C20C2BB511EF81F40 /* LocalBookmarks.swift */; };
 		BB4D436C5A2E4BA2E3ADA920 /* SyncTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3552D5DA41C1C1B82D696E6 /* SyncTransport.swift */; };
 		BBC2CCA41D8432EEE53332B6 /* ardia-positions.json in Resources */ = {isa = PBXBuildFile; fileRef = 598B80FDCAC0315DFB9EED05 /* ardia-positions.json */; };
+		BF7F2E635876FADADB7DCAB5 /* ardia-save-tabs.json in Resources */ = {isa = PBXBuildFile; fileRef = F966FC51B2FC3F85D7A7DA46 /* ardia-save-tabs.json */; };
 		BD05258A54AA7DAA7E518418 /* OnboardingPrivacyPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = C640B3243DED4CBE8C99C4D9 /* OnboardingPrivacyPage.swift */; };
 		BD774DC3CB5E297C69B0788E /* ClosedPagesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99226E43F0C000AD4B24352A /* ClosedPagesView.swift */; };
 		BDFE7E7A834961295EC359F2 /* BookmarksSaving.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94DA43C4C440D4110C232EA9 /* BookmarksSaving.swift */; };
@@ -461,6 +466,7 @@
 		D128B34C055D9E3AE3F17D3A /* FaviconDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4457DD7508DE68B268E278B7 /* FaviconDiscovery.swift */; };
 		D1F5711DFFF9FD128B2B6BE9 /* ArdiaEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A53634489FBCB21075D1D9B /* ArdiaEngineTests.swift */; };
 		D21FD363B7213C4066AF7B7C /* DesktopSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7125F593DAA33BD88D04C56F /* DesktopSync.swift */; };
+		E1A111DF67BCA523957A0914 /* TabsToSave.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CF872501162B61E96504B68 /* TabsToSave.swift */; };
 		D291DCD8FE289C3FDA065A4B /* AppIconASCII.icon in Resources */ = {isa = PBXBuildFile; fileRef = 5C6FB6BA90BAB168BDBAC56A /* AppIconASCII.icon */; };
 		D2DC89C16A3C077C385A3AB5 /* SaveKindMenuButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17C9B38551008690BCAFA16F /* SaveKindMenuButton.swift */; };
 		D307E8CECE11766F025FF751 /* BookmarkDestinationNames.swift in Sources */ = {isa = PBXBuildFile; fileRef = 804B1C37E06FE288720E2FC7 /* BookmarkDestinationNames.swift */; };
@@ -638,6 +644,7 @@
 		17C9B38551008690BCAFA16F /* SaveKindMenuButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SaveKindMenuButton.swift; sourceTree = "<group>"; };
 		1A0ACBE9A3AC25E6E8B2DF0A /* AccountStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountStore.swift; sourceTree = "<group>"; };
 		1A51888B95743D846EB4E1EC /* wire-split-basic.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "wire-split-basic.json"; sourceTree = "<group>"; };
+		8A2ADA82701BE9914D0C29DE /* wire-save-tabs.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "wire-save-tabs.json"; sourceTree = "<group>"; };
 		1A53634489FBCB21075D1D9B /* ArdiaEngineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArdiaEngineTests.swift; sourceTree = "<group>"; };
 		1A65B95D2DACB3F1F280524C /* bookmarks-write-delete-parent-only.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "bookmarks-write-delete-parent-only.json"; sourceTree = "<group>"; };
 		1AD0D24BA7A85522A3F2A03E /* http-get-stuck-offset.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "http-get-stuck-offset.json"; sourceTree = "<group>"; };
@@ -735,6 +742,7 @@
 		56885ABE226FF5D9C5CF2D3D /* BlockList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BlockList.swift; sourceTree = "<group>"; };
 		577FD018BCB75D5CA4F40D94 /* ContractFixtureTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContractFixtureTests.swift; sourceTree = "<group>"; };
 		598B80FDCAC0315DFB9EED05 /* ardia-positions.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "ardia-positions.json"; sourceTree = "<group>"; };
+		F966FC51B2FC3F85D7A7DA46 /* ardia-save-tabs.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "ardia-save-tabs.json"; sourceTree = "<group>"; };
 		5C6FB6BA90BAB168BDBAC56A /* AppIconASCII.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = AppIconASCII.icon; sourceTree = "<group>"; };
 		5CB41EB0649AC4CE4CB09B89 /* bookmarks-write-delete.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "bookmarks-write-delete.json"; sourceTree = "<group>"; };
 		5DE9BECA1EE5226AB886EA70 /* EssentialsViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EssentialsViews.swift; sourceTree = "<group>"; };
@@ -759,6 +767,7 @@
 		6FD392FB6DCF28C11F813246 /* bookmarks-tree.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "bookmarks-tree.json"; sourceTree = "<group>"; };
 		7010EFB613D814CEE8A3F51A /* DemoCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoCatalog.swift; sourceTree = "<group>"; };
 		7125F593DAA33BD88D04C56F /* DesktopSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesktopSync.swift; sourceTree = "<group>"; };
+		4CF872501162B61E96504B68 /* TabsToSave.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TabsToSave.swift; sourceTree = "<group>"; };
 		71BAF7821C1DA6B9D475C58B /* ardia-keys.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "ardia-keys.json"; sourceTree = "<group>"; };
 		724C9111CB45411F806B06D6 /* easylist.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = easylist.txt; sourceTree = "<group>"; };
 		724CD2CF934DD94ADDEB9FE0 /* bookmarks-write-move.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "bookmarks-write-move.json"; sourceTree = "<group>"; };
@@ -1125,6 +1134,7 @@
 				FA7895DDC3E778EF73924887 /* wire-space-object-dots.json */,
 				15C92485BDE0F06CF5A78286 /* wire-space-rgb-dots.json */,
 				1A51888B95743D846EB4E1EC /* wire-split-basic.json */,
+				8A2ADA82701BE9914D0C29DE /* wire-save-tabs.json */,
 				F198ABB628B21D534A7684EB /* wire-split-normal-pinned-false.json */,
 				BBCB312EFD5B240893F9F0FD /* wire-tab-normal-pinned-false.json */,
 				6437F53AE51A95E66688A722 /* wire-tab-pinned-default.json */,
@@ -1154,6 +1164,7 @@
 				4EE4305BE4423E27E4D6C971 /* ardia-edits.json */,
 				71BAF7821C1DA6B9D475C58B /* ardia-keys.json */,
 				598B80FDCAC0315DFB9EED05 /* ardia-positions.json */,
+				F966FC51B2FC3F85D7A7DA46 /* ardia-save-tabs.json */,
 				34284D107FE0C2F53DAB5733 /* ardia-sync-1.json */,
 				A9D4C76264E8837741EC3E67 /* ardia-sync-2.json */,
 				4FB83DAFBA2CA52334F23EE1 /* ardia-sync-3.json */,
@@ -1439,6 +1450,7 @@
 				866E7E93F822DEFEAB05F3E1 /* BookmarksSyncService.swift */,
 				30A46946A6F84FB65978E528 /* DemoSendTabProvider.swift */,
 				7125F593DAA33BD88D04C56F /* DesktopSync.swift */,
+				4CF872501162B61E96504B68 /* TabsToSave.swift */,
 				8F1C4B3602A1AFDB918B54C4 /* FxAClient.swift */,
 				763B5462ECF65032DC123576 /* FxACrypto.swift */,
 				FDF1BEF432DF5CE8C0BA6155 /* FxASocialAuth.swift */,
@@ -1897,6 +1909,7 @@
 				8E70FAD31D25065747749378 /* ardia-edits.json in Resources */,
 				5AC6037A48626CCE889810CF /* ardia-keys.json in Resources */,
 				BBC2CCA41D8432EEE53332B6 /* ardia-positions.json in Resources */,
+				BF7F2E635876FADADB7DCAB5 /* ardia-save-tabs.json in Resources */,
 				4F44FB3CDAAC2D3043479ACE /* ardia-sync-1.json in Resources */,
 				A2D9A48001518567AB4A8AA0 /* ardia-sync-2.json in Resources */,
 				21839D7DA8DDE0E6666B1364 /* ardia-sync-3.json in Resources */,
@@ -1958,6 +1971,7 @@
 				3316A045A9D239BA744C8E33 /* wire-space-object-dots.json in Resources */,
 				DDC9734AA022AAE37FC9729F /* wire-space-rgb-dots.json in Resources */,
 				B4F9BCC9C617E7105450DA57 /* wire-split-basic.json in Resources */,
+				C9D1C9FACDF0B29F58488781 /* wire-save-tabs.json in Resources */,
 				763124B81CA2E0A2C9237C41 /* wire-split-normal-pinned-false.json in Resources */,
 				3BFE4EC82C46EB31C0D33200 /* wire-tab-normal-pinned-false.json in Resources */,
 				0666582EADB9FE83360632C7 /* wire-tab-pinned-default.json in Resources */,
@@ -2032,6 +2046,7 @@
 				E230A22AA435D3F2C959DE2D /* DemoCatalog.swift in Sources */,
 				1A6FE60DF50F236D8B46DF0B /* DemoSendTabProvider.swift in Sources */,
 				8D75C3F197525AA732BC2D2B /* DesktopSync.swift in Sources */,
+				1EEC1F9F40C6F00029418C73 /* TabsToSave.swift in Sources */,
 				23A94413756A2E913F9675AE /* DesktopSyncSheet.swift in Sources */,
 				B753055B22185BAF1D3E7AEF /* DesktopSyncText.swift in Sources */,
 				1A80CB1EED400085BCD9994B /* DesktopViewportScript.swift in Sources */,
@@ -2219,6 +2234,7 @@
 				DC82D052BCB1EB0E4D948862 /* DemoCatalogTests.swift in Sources */,
 				B00C3258B9EAB198D67124A4 /* DemoSendTabProvider.swift in Sources */,
 				2FD9DE2DA5867333034F989A /* DesktopSync.swift in Sources */,
+				FA4B7CDE165806563C192BD5 /* TabsToSave.swift in Sources */,
 				7425B161A761D791E1E6B9E1 /* DesktopSyncText.swift in Sources */,
 				A84622FDFD88571C07979244 /* DesktopViewportTests.swift in Sources */,
 				A84622FDFD88571C0797F5C1 /* PageHostFullscreenTests.swift in Sources */,
@@ -2326,6 +2342,7 @@
 				6052BC574AD72235EA56782F /* DemoCatalog.swift in Sources */,
 				9C6E10B7A628EDFA094DE978 /* DemoSendTabProvider.swift in Sources */,
 				D21FD363B7213C4066AF7B7C /* DesktopSync.swift in Sources */,
+				E1A111DF67BCA523957A0914 /* TabsToSave.swift in Sources */,
 				8589D51AA582CC31118DB8D7 /* DesktopSyncText.swift in Sources */,
 				23889486C976EE85C78F4110 /* DeviceHistory.swift in Sources */,
 				50B3A871E288FF962A3341D7 /* FaviconDiscovery.swift in Sources */,
@@ -2394,6 +2411,7 @@
 				68F953D93ED0C805F12552A8 /* DemoCatalog.swift in Sources */,
 				17B5267CAC29BD98522DAC8A /* DemoSendTabProvider.swift in Sources */,
 				3DED988AAFE8013B7D227D5E /* DesktopSync.swift in Sources */,
+				249DA4911F6221C61483BE8E /* TabsToSave.swift in Sources */,
 				ABDF8FE8C75023134DFD6A69 /* DesktopSyncText.swift in Sources */,
 				94C2342653FCDF5509E1F9EF /* DeviceHistory.swift in Sources */,
 				BE7FEBFC198EBE355107F18F /* FaviconDiscovery.swift in Sources */,

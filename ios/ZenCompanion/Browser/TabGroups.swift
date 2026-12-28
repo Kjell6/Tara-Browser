@@ -336,6 +336,21 @@ struct TabGroupFlightPlacement: ViewModifier, Animatable {
     }
 }
 
+/// A group's Pin: the spaces it offers, and what a tap on one does.
+struct TabGroupPin {
+    /// The setting, pinned where the browser has no normal groups.
+    let kind: SaveKind
+    let spaces: [ZenSpace]
+    let action: (PinDestination) -> Void
+}
+
+extension SaveKind {
+    /// Pin's title: a save as a normal tab reads as one, as the browser's own Save does.
+    var pinTitle: String {
+        self == .normal ? String(localized: "browser.save_short") : String(localized: "browser.pin_short")
+    }
+}
+
 /// The way back out of a group, and its name, which opens the group's menu.
 struct TabGroupBar: View {
     let name: String
@@ -344,6 +359,8 @@ struct TabGroupBar: View {
     var onAddTabs: () -> Void
     var onRename: () -> Void
     var onColor: (TabGroupColor?) -> Void
+    /// Nil without a space to save to, or without a tab that can go there.
+    var pin: TabGroupPin?
     var onUngroup: () -> Void
     var onClose: () -> Void
 
@@ -359,6 +376,15 @@ struct TabGroupBar: View {
                 Button(action: onRename) { Label("group.rename_short", systemImage: "pencil") }
             }
             .controlGroupStyle(.menu)
+            if let pin {
+                Menu {
+                    ForEach(pin.spaces) { space in
+                        Button { pin.action(PinDestination(spaceId: space.id)) } label: { Text(verbatim: space.name) }
+                    }
+                } label: {
+                    Label { Text(verbatim: pin.kind.pinTitle) } icon: { Image(systemName: "pin") }
+                }
+            }
             Menu {
                 Picker("group.color", selection: Binding(get: { color }, set: onColor)) {
                     Label("group.color.none", systemImage: "circle.slash").tag(TabGroupColor?.none)
@@ -601,5 +627,37 @@ private struct PickableTabCard: View {
             }
         }
         .frame(width: 28, height: 28)
+    }
+}
+
+extension TabsToSave {
+    /// A group as it can go to the desktop: private tabs and those without a
+    /// web address stay behind. Nil when nothing is left.
+    @MainActor
+    init?(group: OpenTabGroup, members: [OpenTab]) {
+        let entries = members.compactMap { Entry(pages: $0.pages) }
+        guard !entries.isEmpty else { return nil }
+        self.init(folder: Folder(name: group.name), entries: entries)
+    }
+
+    /// A Split View on its own; nil unless both halves can be saved.
+    @MainActor
+    init?(split tab: OpenTab) {
+        guard tab.isSplit, let entry = Entry(pages: tab.pages), entry.tabs.count == tab.pages.count else { return nil }
+        self.init(folder: nil, entries: [entry])
+    }
+}
+
+private extension TabsToSave.Entry {
+    @MainActor
+    init?(pages: [OpenPage]) {
+        let tabs = pages.compactMap { page -> TabsToSave.Tab? in
+            guard !page.model.isPrivate, let url = page.url,
+                  let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https"
+            else { return nil }
+            return TabsToSave.Tab(url: url, title: PageTitle.headline(page.title, url: url))
+        }
+        guard !tabs.isEmpty else { return nil }
+        self.init(tabs: tabs)
     }
 }

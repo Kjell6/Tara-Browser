@@ -350,7 +350,35 @@ object ZenSpaces {
         val subfolders: List<ZenFolder>? = null,
         /** Live-folder provider metadata (SPEC §3.5.1). Null for a plain folder. */
         val live: ZenLiveFolder? = null,
-    )
+        /** The Split Views among [tabs], by their members' ids. Null = none. */
+        val splits: List<FolderSplit>? = null,
+    ) {
+        data class FolderSplit(val id: String, val gridType: String?, val tabIds: List<String>)
+
+        /**
+         * The tabs as the folder shows them: a Split View is one row, where its
+         * first member stands. One that lost a member is no split any more.
+         */
+        val rows: List<ZenItem>
+            get() {
+                val splits = splits.orEmpty()
+                if (splits.isEmpty()) return tabs.map { ZenItem.Tab(it) }
+                val byId = tabs.associateBy { it.id }
+                val shown = mutableSetOf<String>()
+                return tabs.mapNotNull { tab ->
+                    if (tab.id in shown) return@mapNotNull null
+                    val split = splits.firstOrNull { tab.id in it.tabIds }
+                    val members = split?.tabIds.orEmpty().filter { it !in shown }.mapNotNull { byId[it] }
+                    if (split != null && members.size >= 2) {
+                        shown.addAll(members.map { it.id })
+                        ZenItem.Split(ZenSplit(split.id, split.gridType, members))
+                    } else {
+                        shown.add(tab.id)
+                        ZenItem.Tab(tab)
+                    }
+                }
+            }
+    }
 
     data class ZenSplit(
         val id: String,
@@ -383,6 +411,11 @@ object ZenSpaces {
         val pinned: List<ZenItem>,
         /** Normal (unpinned) tabs synced via `zen.spaces-sync.normal-tabs`. */
         val tabs: List<ZenItem> = emptyList(),
+        /**
+         * False where the browser has normal tabs in its sync, but not for this
+         * space. Null leaves the answer to the snapshot's capability.
+         */
+        val takesNormalTabs: Boolean? = null,
     ) {
         val themeColors: List<String> get() = theme?.gradientColors ?: emptyList()
         val themeOpacity: Double? get() = theme?.opacity
@@ -714,6 +747,7 @@ object ZenSpaces {
             space.themeOpacity?.let { s.put("themeOpacity", it) }
             s.put("pinned", encodeItems(space.pinned))
             s.put("tabs", encodeItems(space.tabs))
+            space.takesNormalTabs?.let { s.put("takesNormalTabs", it) }
             spaces.put(s)
         }
         root.put("spaces", spaces)
@@ -779,6 +813,15 @@ object ZenSpaces {
             subs.forEach { arr.put(encodeFolder(it)) }
             f.put("subfolders", arr)
         }
+        folder.splits?.takeIf { it.isNotEmpty() }?.let { splits ->
+            val arr = JSONArray()
+            splits.forEach { split ->
+                val s = JSONObject().put("id", split.id).put("tabIds", JSONArray(split.tabIds))
+                split.gridType?.let { s.put("gridType", it) }
+                arr.put(s)
+            }
+            f.put("splits", arr)
+        }
         return f
     }
 
@@ -824,6 +867,7 @@ object ZenSpaces {
                         theme = theme,
                         pinned = pinned,
                         tabs = tabs,
+                        takesNormalTabs = s.opt("takesNormalTabs") as? Boolean,
                     )
                 )
             }
@@ -922,6 +966,13 @@ object ZenSpaces {
                     type = optStringOrNull(l, "type"),
                     sourceURL = optStringOrNull(l, "sourceURL"),
                 )
+            },
+            splits = folderObj.optJSONArray("splits")?.let { arr ->
+                (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.map { s ->
+                    ZenFolder.FolderSplit(
+                        s.optString("id"), optStringOrNull(s, "gridType"), optStringList(s, "tabIds").orEmpty(),
+                    )
+                }
             },
         )
     }

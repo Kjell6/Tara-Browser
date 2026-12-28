@@ -86,7 +86,8 @@ struct ArdiaView {
             let pinned = ArdiaSidebar.pinned(in: scope)
             essentials[profile.id] = pinned.tiles.compactMap { Self.pinnedTab($0, pinned.tabs[$0]) }
             var tabs: [ZenItem] = []
-            if syncsOpenTabs(profile.id) {
+            let takesNormalTabs = syncsOpenTabs(profile.id)
+            if takesNormalTabs {
                 capability = .enabled
                 let open = ArdiaSidebar.open(in: scope)
                 tabs = Self.items(open.nodes, in: open, tab: Self.openTab)
@@ -98,7 +99,8 @@ struct ArdiaView {
                 containerGuid: profile.id,
                 theme: theme(of: profile.id),
                 pinned: Self.items(pinned.nodes, in: pinned, tab: Self.pinnedTab),
-                tabs: tabs
+                tabs: tabs,
+                takesNormalTabs: takesNormalTabs
             )
         }
         return ZenSnapshot(

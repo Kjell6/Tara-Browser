@@ -14,6 +14,7 @@ satisfy them:
 | `ardia-positions` | §6: new positions |
 | `ardia-sync-1` … `-3` | §4 to §8: files of several devices, and what Ardia's reader shows for them |
 | `ardia-edits` | §10: a list of edits, and what Ardia's reader makes of the files they write |
+| `ardia-save-tabs` | §10: tab groups and splits saved together, and the records that leaves |
 
 In the fixtures' text form a tab is `key|name|address|icon`, a folder
 `key[name:tabs,folders]` and a bookmark `key=title:address` or `key=title{…}`.
@@ -153,6 +154,13 @@ Every edit starts from the record as it is and writes only what changes.
   renumbered only where there is no room.
 - **Add a normal tab**: first open tab, if the profile syncs them. Otherwise it
   is pinned, and the app says so.
+- **Save a group**: a new folder after all others (`pin:g:` with a position, no
+  `pord:g:`) and its tabs as pinned ones. A normal group is an `otab:g:` record
+  whose tabs come before all other open tabs; it needs the profile to sync them,
+  or the group is pinned. `c` and `i` are `null`. Keys are `g-` and `tab-` plus the
+  app's id without dashes, so a second try changes nothing twice.
+- **Save a split**: its tabs one after the other. Ardia keeps splits on the
+  computer they were made on.
 - **Pin** keeps the key, so the desktop pins the tab it has open.
 - **Move** out of a folder makes a row. **Rename** sets `t`; `null` shows the
   page's title again. An open tab has no name of its own.

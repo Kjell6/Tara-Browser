@@ -460,6 +460,7 @@ object SpacesSyncService {
     ): ZenSpaces.ZenFolder {
         val tabs = mutableListOf<ZenSpaces.ZenTab>()
         val subfolders = mutableListOf<ZenSpaces.ZenFolder>()
+        val folderSplits = mutableListOf<ZenSpaces.ZenFolder.FolderSplit>()
         val placed = mutableSetOf<String>()
 
         if (depth < 4) {
@@ -472,13 +473,19 @@ object SpacesSyncService {
                         placed.add(childId)
                     }
                 } else if (splitRecord != null) {
-                    // Folders have no split rows: keep the members in the
-                    // split's place instead of dropping them to the end.
+                    // The members stand in the split's place.
+                    val members = mutableListOf<String>()
                     for (memberId in splitRecord.tabs ?: emptyList()) {
                         if (placed.contains(memberId)) continue
                         val member = allTabs[memberId]?.let { makeTab(it) } ?: continue
                         tabs.add(member)
+                        members.add(memberId)
                         placed.add(memberId)
+                    }
+                    if (members.size >= 2) {
+                        folderSplits.add(
+                            ZenSpaces.ZenFolder.FolderSplit(splitRecord.splitId, splitRecord.gridType, members),
+                        )
                     }
                 } else {
                     val childFolder = folders[childId]
@@ -508,6 +515,7 @@ object SpacesSyncService {
             tabs = tabs,
             subfolders = subfolders.takeIf { it.isNotEmpty() },
             live = folder.live,
+            splits = folderSplits.takeIf { it.isNotEmpty() },
         )
     }
 
@@ -649,6 +657,126 @@ object SpacesSyncService {
             AddTabOutcome(recordId = recordId, kind = effectiveKind, fellBackToPinned = fellBackToPinned)
         }
 
+    /**
+     * Saves a tab group as a new folder at the end of the space's pinned tabs,
+     * or a Split View into a space or folder (SPEC §7.7). A folder's tabs are
+     * always pinned in Zen.
+     */
+    suspend fun saveTabs(
+        context: Context,
+        save: TabsToSave,
+        spaceId: String,
+        folderId: String?,
+        kind: SaveKind,
+    ): AddTabOutcome {
+        val effective = if (save.folder == null) kind else SaveKind.PINNED
+        if (AccountStore.isDemo(context)) {
+            if (SnapshotCache.cachedSnapshotShared == null) SnapshotCache.cache(DemoCatalog.snapshot)
+            SnapshotCache.saveCachedTabs(save, spaceId, folderId, effective, System.currentTimeMillis())
+            AppEvents.emitSnapshotStale()
+            return AddTabOutcome(recordId = save.recordId, kind = effective)
+        }
+        return AccountStore.withClient(context) { saveTabs(it, save, spaceId, folderId, effective) }
+    }
+
+    /**
+     * Always one conditional POST, whatever [SyncSafety] says: written one by
+     * one, a folder could reach the desktop without its tabs.
+     */
+    suspend fun saveTabs(
+        client: SyncClient,
+        save: TabsToSave,
+        spaceId: String,
+        folderId: String?,
+        kind: SaveKind,
+    ): AddTabOutcome = withContext(Dispatchers.IO) {
+        ensureWritable(client)
+        val syncsNormalTabs = kind == SaveKind.NORMAL && runCatching { syncedPrefs(client).normalTabsCapability }
+            .getOrNull() == ZenSpaces.NormalTabsCapability.ENABLED
+        val effective = if (syncsNormalTabs) SaveKind.NORMAL else SaveKind.PINNED
+        var hasSentFirst = false
+        var lastFailure: PostOutcome = PostOutcome.Applied
+        var attempt = 0
+        while (attempt < 2) {
+            val read = client.getCollectionWithMetadata(collection)
+            val target = resolveAddTarget(
+                client, read.records, spaceId, folderId.takeIf { save.folder == null }, effective,
+            )
+            val writes = saveWrites(save, target, effective, cachedPinnedIds(spaceId))
+            // The server takes at most 100 records in one request. Of a larger
+            // save the first tabs go ahead, before the read the rest builds on.
+            if (writes.size > MOST_RECORDS && !hasSentFirst) {
+                for (chunk in writes.dropLast(MOST_RECORDS).chunked(MOST_RECORDS)) {
+                    val outcome = client.postRecords(collection, chunk, null)
+                    if (outcome !is PostOutcome.Applied) {
+                        throw SyncError.Conflict("save tabs '${save.recordId}': ${failureSummary(outcome)}")
+                    }
+                }
+                hasSentFirst = true
+                continue
+            }
+            when (val outcome = client.postRecords(collection, writes.takeLast(MOST_RECORDS), read.lastModified)) {
+                is PostOutcome.Applied -> {
+                    SnapshotCache.saveCachedTabs(
+                        save, spaceId, folderId.takeIf { target.folder != null }, effective, System.currentTimeMillis(),
+                    )
+                    AppEvents.emitSnapshotStale()
+                    return@withContext AddTabOutcome(save.recordId, effective, fellBackToPinned = effective != kind)
+                }
+                else -> lastFailure = outcome
+            }
+            attempt++
+        }
+        throw SyncError.Conflict("save tabs '${save.recordId}': ${failureSummary(lastFailure)}")
+    }
+
+    private const val MOST_RECORDS = 90
+
+    /** Known pinned items of a space, to put a normal one after them. */
+    private fun cachedPinnedIds(spaceId: String): Set<String> =
+        SnapshotCache.cachedSnapshotShared?.space(spaceId)?.pinned.orEmpty().map { it.id }.toSet()
+
+    /** The records of tabs saved together, their parent last (SPEC §7.7). */
+    private fun saveWrites(
+        save: TabsToSave,
+        target: AddTarget,
+        kind: SaveKind,
+        pinnedIds: Set<String>,
+    ): List<JSONObject> {
+        val isPinned = kind == SaveKind.PINNED
+        val parentFolderId = save.folder?.id ?: target.folder?.optJSONObject("data")?.optString("folderId")
+        val writes = save.tabs.mapTo(mutableListOf()) {
+            tabCleartext(it.id, it.url, it.title, target.spaceId, target.containerGuid, parentFolderId, kind)
+        }
+        save.entries.filter { it.isSplit }.mapTo(writes) { entry ->
+            JSONObject().put("id", entry.id).put("kind", "split").put(
+                "data",
+                JSONObject()
+                    .put("splitId", entry.id)
+                    .put("gridType", "vsep")
+                    .put("pinned", isPinned)
+                    .put("tabs", jsonArray(entry.tabs.map { it.id }))
+                    .put("workspaceUuid", target.spaceId)
+                    .put("folderId", parentFolderId?.takeIf { isPinned } ?: JSONObject.NULL),
+            )
+        }
+        // One Split View: its parent names it like a single tab.
+        val new = save.folder ?: return writes + save.entries.map { target.parentWrite(it.childId, kind, pinnedIds) }
+        writes += JSONObject().put("id", new.id).put("kind", "folder").put(
+            "data",
+            JSONObject()
+                .put("folderId", new.id)
+                .put("name", new.name)
+                .put("icon", JSONObject.NULL)
+                .put("workspaceUuid", target.spaceId)
+                .put("parentFolderId", JSONObject.NULL)
+                .put("live", JSONObject.NULL)
+                .put("children", jsonArray(save.entries.map { it.childId })),
+        )
+        writes += target.parentWrite(new.id)
+        return writes
+    }
+
     /** Highest Zen Spaces engine version this contract describes (SPEC §7.5). */
     const val SUPPORTED_SPACES_ENGINE_VERSION = 3
 
@@ -699,17 +827,31 @@ object SpacesSyncService {
                 return data.optString("containerGuid").ifEmpty { null }
             }
 
-        /** The folder (when resolved) or the space, with [recordId] unioned into `children`. */
-        fun parentWrite(recordId: String): JSONObject {
+        /**
+         * The folder (when resolved) or the space, with [recordId] in its
+         * `children`: at the end, or for a normal tab before the open ones.
+         */
+        fun parentWrite(
+            recordId: String,
+            kind: SaveKind = SaveKind.PINNED,
+            pinnedIds: Set<String> = emptySet(),
+        ): JSONObject {
             val (id, record) = if (folder != null && folderRecordId != null) {
                 folderRecordId to folder
             } else {
                 spaceId to space
             }
             val data = JSONObject((record.optJSONObject("data") ?: JSONObject()).toString())
+            val children = stringList(data.optJSONArray("children"))
             data.put(
                 "children",
-                jsonArray(SpacesSyncEdits.union(stringList(data.optJSONArray("children")), listOf(recordId))),
+                jsonArray(
+                    if (kind == SaveKind.NORMAL) {
+                        SpacesSyncEdits.insertingAtFrontOfUnpinned(recordId, children, pinnedIds)
+                    } else {
+                        SpacesSyncEdits.union(children, listOf(recordId))
+                    },
+                ),
             )
             return rewritten(record, id, data)
         }
@@ -768,7 +910,7 @@ object SpacesSyncService {
         url: String,
         title: String,
         spaceId: String,
-        target: AddTarget,
+        containerGuid: String?,
         folderId: String?,
         kind: SaveKind,
     ): JSONObject {
@@ -783,14 +925,9 @@ object SpacesSyncService {
             .put("hasStaticIcon", false)
             .put(
                 "folderId",
-                if (kind == SaveKind.PINNED && target.folder != null && !folderId.isNullOrEmpty()) {
-                    folderId
-                } else {
-                    JSONObject.NULL
-                },
+                folderId?.takeIf { kind == SaveKind.PINNED && it.isNotEmpty() } ?: JSONObject.NULL,
             )
             .put("staticLabel", JSONObject.NULL)
-        val containerGuid = target.containerGuid
         if (containerGuid != null) {
             tabData.put("containerGuid", containerGuid)
             tabData.put("defaultContainer", false)
@@ -845,13 +982,15 @@ object SpacesSyncService {
         client.putRecord(
             collection = collection,
             id = recordId,
-            obj = tabCleartext(recordId, url, title, spaceId, target, folderId, kind),
+            obj = tabCleartext(
+                recordId, url, title, spaceId, target.containerGuid, folderId.takeIf { target.folder != null }, kind,
+            ),
         )
 
         // 2. Update the parent record's children so Zen Desktop places the
         //    tab: the folder record when a folder was chosen, otherwise the
         //    space record itself.
-        val parent = target.parentWrite(recordId)
+        val parent = target.parentWrite(recordId, kind, cachedPinnedIds(spaceId))
         client.putRecord(collection = collection, id = parent.getString("id"), obj = parent)
 
         // 3. Update the local cache immediately.
@@ -1357,8 +1496,10 @@ object SpacesSyncService {
             val read = client.getCollectionWithMetadata(collection)
             val target = resolveAddTarget(client, read.records, spaceId, folderId, kind)
             val batch = listOf(
-                tabCleartext(recordId, url, title, spaceId, target, folderId, kind),
-                target.parentWrite(recordId),
+                tabCleartext(
+                    recordId, url, title, spaceId, target.containerGuid, folderId.takeIf { target.folder != null }, kind,
+                ),
+                target.parentWrite(recordId, kind, cachedPinnedIds(spaceId)),
             )
             when (val outcome = client.postRecords(collection, batch, read.lastModified)) {
                 is PostOutcome.Applied -> {
@@ -1618,6 +1759,16 @@ internal object SpacesSyncEdits {
             if (addition.isNotEmpty() && seen.add(addition)) out.add(addition)
         }
         return out
+    }
+
+    /**
+     * Puts a normal tab before the first child that is not a known pinned
+     * item, so it shows at the top of the open tabs. Port of the Swift one.
+     */
+    fun insertingAtFrontOfUnpinned(id: String, children: List<String>, pinnedIds: Set<String>): List<String> {
+        if (id in children) return children
+        val index = children.indexOfFirst { it !in pinnedIds }.takeIf { it >= 0 } ?: children.size
+        return children.take(index) + id + children.drop(index)
     }
 
     fun replacing(oldId: String, replacements: List<String>, children: List<String>): List<String> {

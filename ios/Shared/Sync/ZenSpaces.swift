@@ -642,6 +642,8 @@ struct ZenFolder: Identifiable, Hashable, Codable {
     var tabs: [ZenTab]
     /// Folders nested inside this one, in sidebar order. Nil = none.
     var subfolders: [ZenFolder]?
+    /// The Split Views among `tabs`, by their members' ids. Nil = none.
+    var splits: [Split]?
     /// Live-folder provider metadata (SPEC §3.5.1). Nil for a plain folder.
     var live: ZenLiveFolder?
 
@@ -651,6 +653,7 @@ struct ZenFolder: Identifiable, Hashable, Codable {
         icon: String? = nil,
         tabs: [ZenTab] = [],
         subfolders: [ZenFolder]? = nil,
+        splits: [Split]? = nil,
         live: ZenLiveFolder? = nil
     ) {
         self.id = id
@@ -658,7 +661,34 @@ struct ZenFolder: Identifiable, Hashable, Codable {
         self.icon = icon
         self.tabs = tabs
         self.subfolders = subfolders
+        self.splits = splits
         self.live = live
+    }
+
+    struct Split: Hashable, Codable {
+        let id: String
+        var gridType: String?
+        var tabIDs: [String]
+    }
+
+    /// The tabs as the folder shows them: a Split View is one row, where its
+    /// first member stands. One that lost a member is no split any more.
+    var rows: [ZenItem] {
+        guard let splits, !splits.isEmpty else { return tabs.map(ZenItem.tab) }
+        let byID = Dictionary(tabs.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var shown = Set<String>()
+        return tabs.compactMap { tab in
+            guard !shown.contains(tab.id) else { return nil }
+            if let split = splits.first(where: { $0.tabIDs.contains(tab.id) }) {
+                let members = split.tabIDs.filter { !shown.contains($0) }.compactMap { byID[$0] }
+                if members.count >= 2 {
+                    shown.formUnion(members.map(\.id))
+                    return .split(ZenSplit(id: split.id, gridType: split.gridType, tabs: members))
+                }
+            }
+            shown.insert(tab.id)
+            return .tab(tab)
+        }
     }
 }
 
@@ -707,6 +737,9 @@ struct ZenSpace: Identifiable, Hashable, Codable {
     /// Normal (unpinned) tabs synced via `zen.spaces-sync.normal-tabs`, in
     /// sidebar order. Empty when the option is off or unsupported.
     var tabs: [ZenItem]
+    /// False where the browser has normal tabs in its sync, but not for this
+    /// space. Nil leaves the answer to the snapshot's capability.
+    var takesNormalTabs: Bool?
 
     init(
         id: String,
@@ -715,11 +748,13 @@ struct ZenSpace: Identifiable, Hashable, Codable {
         containerGuid: String? = nil,
         theme: ZenSpaceTheme? = nil,
         pinned: [ZenItem] = [],
-        tabs: [ZenItem] = []
+        tabs: [ZenItem] = [],
+        takesNormalTabs: Bool? = nil
     ) {
         self.id = id
         self.name = name
         self.icon = icon
+        self.takesNormalTabs = takesNormalTabs
         self.containerGuid = containerGuid
         self.theme = theme
         self.pinned = pinned
@@ -729,7 +764,7 @@ struct ZenSpace: Identifiable, Hashable, Codable {
     static let fallback = ZenSpace(id: "default", name: "Space", icon: nil, pinned: [], tabs: [])
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, icon, containerGuid, theme, themeColors, themeOpacity, pinned, tabs
+        case id, name, icon, containerGuid, theme, themeColors, themeOpacity, pinned, tabs, takesNormalTabs
     }
 
     init(from decoder: Decoder) throws {
@@ -749,6 +784,7 @@ struct ZenSpace: Identifiable, Hashable, Codable {
         }
         pinned = (try? c.decodeIfPresent([ZenItem].self, forKey: .pinned)) ?? []
         tabs = (try? c.decodeIfPresent([ZenItem].self, forKey: .tabs)) ?? []
+        takesNormalTabs = try? c.decodeIfPresent(Bool.self, forKey: .takesNormalTabs)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -762,6 +798,7 @@ struct ZenSpace: Identifiable, Hashable, Codable {
         try c.encodeIfPresent(themeOpacity, forKey: .themeOpacity)
         try c.encode(pinned, forKey: .pinned)
         try c.encode(tabs, forKey: .tabs)
+        try c.encodeIfPresent(takesNormalTabs, forKey: .takesNormalTabs)
     }
 }
 

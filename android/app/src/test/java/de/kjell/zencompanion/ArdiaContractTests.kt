@@ -8,6 +8,7 @@ import de.kjell.zencompanion.sync.ardia.ArdiaEditException
 import de.kjell.zencompanion.sync.ardia.ArdiaEditor
 import de.kjell.zencompanion.sync.ardia.ArdiaFile
 import de.kjell.zencompanion.sync.ardia.ArdiaFileException
+import de.kjell.zencompanion.sync.ardia.ArdiaJson
 import de.kjell.zencompanion.sync.ardia.ArdiaKeys
 import de.kjell.zencompanion.sync.ardia.ArdiaOrder
 import de.kjell.zencompanion.sync.ardia.ArdiaPhrase
@@ -170,6 +171,36 @@ class ArdiaContractTests {
             else -> error("unknown edit $edit")
         }
         return null
+    }
+
+    @Test
+    fun tabsSavedTogetherReadLikeInArdia() {
+        val fixture = FixtureLoader.json("ardia-save-tabs")
+        val now = fixture.getDouble("now")
+        for (case in fixture.getJSONArray("cases").objects()) {
+            val input = case.getJSONObject("input")
+            val expected = case.getJSONObject("expect")
+            val space = input.getString("space")
+            val replica = ArdiaReplica("me")
+            files(fixture).forEach { (scope, list) -> replica.merge(list, scope, now) }
+            val before = replica.scopes["p:$space"]?.live("").orEmpty()
+            val editor = ArdiaEditor(replica, now)
+            val save = FixtureLoader.tabsToSave(input.getJSONObject("save"))
+            val folder = if (input.isNull("folder")) null else input.getString("folder")
+
+            // The second try after a lost answer changes nothing.
+            for (attempt in 1..2) {
+                val label = "${case.getString("id")} $attempt"
+                assertEquals(
+                    label, expected.getBoolean("isNormal"), editor.saveTabs(save, space, folder, input.getBoolean("normal")),
+                )
+                val changed = replica.scopes["p:$space"]?.live("").orEmpty().filter { before[it.key] != it.value }
+                assertEquals(label, ArdiaJson.read(expected.getJSONObject("records")), changed)
+                val shown = ArdiaView(replica).snapshot(0).spaces.first { it.id == space }
+                assertEquals(label, expected.getJSONArray("rows").strings(), shown.pinned.map(::text))
+                assertEquals(label, expected.getJSONArray("open").strings(), shown.tabs.map(::text))
+            }
+        }
     }
 
     // MARK: The fixtures' text form

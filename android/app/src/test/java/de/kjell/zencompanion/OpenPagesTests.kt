@@ -18,13 +18,11 @@ class OpenPagesTests {
     @get:Rule val folder = TemporaryFolder()
 
     private var clock = 1_000_000L
-    private val exit = OpenPagesStore.PageExit(failed = false, pinnedHere = false, browsedAway = false)
+    private val exit = OpenPagesStore.PageExit(failed = false, browsedAway = false)
 
     private fun store(dir: java.io.File = folder.root) =
         // Recording is tested on its own: these pages never touch the archive.
         OpenPagesStore(dir, now = { clock }, recordClosedPage = { _, _, _, _ -> })
-
-    private fun sameDocument(a: String, b: String) = a == b
 
     private val a = "https://a.example/"
     private val b = "https://b.example/"
@@ -209,17 +207,15 @@ class OpenPagesTests {
             isKept: Boolean = false,
             url: String = a,
             failed: Boolean = false,
-            pinned: Boolean = false,
             fromSpace: Boolean = false,
             browsedAway: Boolean = false,
-        ) = KeptPagesPolicy.onLeave(isKept, url, failed, pinned, fromSpace, browsedAway)
+        ) = KeptPagesPolicy.onLeave(isKept, url, failed, fromSpace, browsedAway)
 
         assertEquals(LeaveAction.UPDATE, action(isKept = true))
         assertEquals(LeaveAction.KEEP, action())
         assertEquals(LeaveAction.DISCARD, action(url = "about:blank"))
         assertEquals(LeaveAction.DISCARD, action(url = ""))
         assertEquals(LeaveAction.DISCARD, action(failed = true))
-        assertEquals(LeaveAction.DISCARD, action(pinned = true))
         assertEquals(LeaveAction.DISCARD, action(fromSpace = true))
         assertEquals(LeaveAction.KEEP, action(fromSpace = true, browsedAway = true))
     }
@@ -427,30 +423,6 @@ class OpenPagesTests {
     }
 
     @Test
-    fun pinningAPageTakesItOutOfTheList() {
-        val pages = store()
-        val page = pages.open(a)
-        pages.promote(page.id) { exit }
-
-        pages.pinned(page.id, a, ::sameDocument)
-
-        assertFalse(pages.page(page.id)!!.isKept)
-        assertTrue(store().pages.value.isEmpty())
-    }
-
-    @Test
-    fun aPinOfAnEarlierAddressLeavesAMovedPageKept() {
-        val pages = store()
-        val page = pages.open(a)
-        pages.promote(page.id) { exit }
-        pages.update(page.id, b, "")
-
-        pages.pinned(page.id, a, ::sameDocument)
-
-        assertTrue(pages.page(page.id)!!.isKept)
-    }
-
-    @Test
     fun aPagesWayBackEndsWhenItsOpenerGoesWithTheBrowser() {
         val pages = store()
         // A space's untouched tab: it is the one that does not stay.
@@ -487,17 +459,6 @@ class OpenPagesTests {
         pages.promote(blank.id) { exit }
 
         assertEquals(listOf(loaded.id), store().pages.value.map { it.id })
-    }
-
-    @Test
-    fun aFailedPinLeavesThePageItsOwn() {
-        val pages = store()
-        val page = pages.open(a)
-        pages.markPinned(page.id, a)
-
-        pages.unmarkPinned(page.id)
-
-        assertEquals(null, pages.page(page.id)!!.pinnedUrl)
     }
 
     @Test
@@ -625,16 +586,26 @@ class OpenPagesTests {
     }
 
     @Test
-    fun aPageThatWasPinnedStaysOnceTheUserBrowsesOn() {
+    fun aPinnedPageStaysOpen() {
         val pages = store()
         val page = pages.open(a)
         pages.promote(page.id) { exit }
 
-        pages.pinned(page.id, a, ::sameDocument)
-        assertFalse(pages.page(page.id)!!.isKept)
-
-        pages.update(page.id, b, "")
+        pages.pinStarted(page.id)
         pages.endSession { exit }
+
+        assertEquals(listOf(page.id), pages.pages.value.map { it.id })
+        assertEquals(listOf(page.id), store().pages.value.map { it.id })
+    }
+
+    @Test
+    fun aSpacesTabStaysOnceItIsPinnedFromHere() {
+        val pages = store()
+        val page = pages.open(a, openedFromSpace = true)
+
+        pages.pinStarted(page.id)
+        pages.endSession { exit }
+
         assertEquals(listOf(page.id), pages.pages.value.map { it.id })
     }
 
@@ -700,18 +671,6 @@ class OpenPagesTests {
         pages.close(page.id)
 
         assertTrue(pages.pages.value.isEmpty())
-    }
-
-    @Test
-    fun pinningATabKeptOpenLeavesItOpen() {
-        val pages = store()
-        val page = pages.open(a)
-        pages.setStaysOpen(pages.tabs().single(), true)
-
-        pages.pinned(page.id, a, ::sameDocument)
-        pages.endSession { exit }
-
-        assertTrue(pages.page(page.id)!!.isKept)
     }
 
     @Test

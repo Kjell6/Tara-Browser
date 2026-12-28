@@ -163,20 +163,28 @@ fun FolderBlock(
                 }
                 // Keyed, so an open menu or rename dialog stays with its tab when a
                 // refresh changes the list.
-                for (tab in folder.tabs) {
-                    key(tab.id) {
-                        TabRow(
-                            tab = tab,
-                            deletable = true,
-                            modifier = Modifier.fillMaxWidth(),
-                            currentFolderId = folder.id,
-                            spaceName = spaceName,
-                            moveFolders = moveFolders,
-                            onDelete = { onDeleteTab(tab.id) },
-                            onRename = { label -> onRenameTab(tab.id, label) },
-                            onMove = { folderId -> onMoveTab(tab.id, folderId) },
-                            onOpenUrl = onOpenUrl,
-                        )
+                for (row in folder.rows) {
+                    key(row.id) {
+                        when (row) {
+                            is ZenSpaces.ZenItem.Tab -> TabRow(
+                                tab = row.tab,
+                                deletable = true,
+                                modifier = Modifier.fillMaxWidth(),
+                                currentFolderId = folder.id,
+                                spaceName = spaceName,
+                                moveFolders = moveFolders,
+                                onDelete = { onDeleteTab(row.id) },
+                                onRename = { label -> onRenameTab(row.id, label) },
+                                onMove = { folderId -> onMoveTab(row.id, folderId) },
+                                onOpenUrl = onOpenUrl,
+                            )
+                            is ZenSpaces.ZenItem.Split -> SplitRow(
+                                split = row.split,
+                                onDelete = { onDeleteTab(row.id) },
+                                onOpenUrl = onOpenUrl,
+                            )
+                            is ZenSpaces.ZenItem.Folder -> Unit
+                        }
                     }
                 }
                 for (subfolder in folder.subfolders ?: emptyList()) {

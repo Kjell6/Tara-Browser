@@ -300,7 +300,10 @@ final class ShareModel {
     /// Set when the auto-close delay elapses after a successful save.
     var didFinish = false
 
-    var allowsNormalTabs: Bool { normalTabsCapability.allowsNormalTabs }
+    /// For the space this link goes to.
+    var allowsNormalTabs: Bool {
+        normalTabsCapability.allowsNormalTabs && selectedSpace?.takesNormalTabs != false
+    }
 
     var hideFolders: Bool { saveKind == .normal }
 
@@ -368,8 +371,9 @@ final class ShareModel {
     private let sleep: (Duration) async -> Void
     private let titleResolver: @Sendable (String, URL) async -> String?
     /// The saved setting, applied until the user overrides this share.
-    private let preferredSaveKind: SaveKind
-    @ObservationIgnored private var hasChosenSaveKind = false
+    /// The setting, or what was chosen in this sheet; `saveKind` is pinned
+    /// all the same where the space takes nothing else.
+    @ObservationIgnored private var wantedSaveKind: SaveKind
     @ObservationIgnored private var resolveTask: Task<Void, Never>?
     /// A spaces request that failed while the bookmark picker was up: the
     /// Pin view shows it when the picker is left.
@@ -394,7 +398,8 @@ final class ShareModel {
         self.url = url
         self.sleep = sleep
         self.titleResolver = titleResolver
-        self.preferredSaveKind = session.saveKind()
+        let preferredSaveKind = session.saveKind()
+        self.wantedSaveKind = preferredSaveKind
         self.normalTabsCapability = cachedCapability
         self.saveKind = cachedCapability.allowsNormalTabs ? preferredSaveKind : .pinned
     }
@@ -421,9 +426,18 @@ final class ShareModel {
     }
 
     func selectDestination(_ chosen: PinDestination) {
+        // Only a pinned tab goes into a folder.
+        if !hideFolders, chosen.folderId != nil { wantedSaveKind = .pinned }
         destination = hideFolders
             ? PinDestination(spaceId: chosen.spaceId)
             : chosen
+        followSpace()
+    }
+
+    /// Another space may take pinned tabs only, or normal ones again.
+    private func followSpace() {
+        saveKind = allowsNormalTabs ? wantedSaveKind : .pinned
+        if hideFolders { destination = PinDestination(spaceId: destination.spaceId) }
     }
 
     /// Per-share override from the sheet's save-kind control. Deliberately
@@ -431,7 +445,7 @@ final class ShareModel {
     /// saved default again.
     func selectSaveKind(_ kind: SaveKind) {
         guard kind == .pinned || allowsNormalTabs else { return }
-        hasChosenSaveKind = true
+        wantedSaveKind = kind
         guard kind != saveKind else { return }
         saveKind = kind
         // A normal tab always lands at the space root, so drop a folder that
@@ -445,13 +459,7 @@ final class ShareModel {
     /// already made in this sheet.
     private func applyCapability(_ capability: NormalTabsCapability) {
         normalTabsCapability = capability
-        guard capability.allowsNormalTabs else {
-            saveKind = .pinned
-            return
-        }
-        if !hasChosenSaveKind {
-            saveKind = preferredSaveKind
-        }
+        saveKind = allowsNormalTabs ? wantedSaveKind : .pinned
     }
 
     func bootstrap() async {
@@ -468,6 +476,7 @@ final class ShareModel {
             snapshot = cached
             updateSavedPlaces()
             destination = lastDestination(fallback: cached.spaces)
+            followSpace()
             phase = .pick
         }
 
@@ -497,6 +506,7 @@ final class ShareModel {
                       PinDestinationModel.folderName(folderId: folderId, in: currentSpace) == nil {
                 destination = PinDestination(spaceId: destination.spaceId)
             }
+            followSpace()
             // A refresh that lands mid-save must not re-enable the button,
             // and one that lands after a failed write must not hide the error.
             if phase != .saved && phase != .saving && phase != .bookmarkSaving && phase != .failed {
