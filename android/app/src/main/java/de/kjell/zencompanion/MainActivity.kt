@@ -881,7 +881,9 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
                 initial = onboardingStart,
                 customEngines = preferences.customSearchEngines,
                 isSignedIn = signedIn,
-                onSignIn = connectBrowser,
+                signInSheet = { browser, dismiss, later ->
+                    DesktopSyncSheet(browser, viewModel, dismiss, later)
+                },
                 onSignInHelp = { showSignInHelp = true },
                 onOpenChangelog = { openURLExternally(context, Legal.changelogURL) },
                 onFinish = { choices ->
@@ -1138,29 +1140,10 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
     }
 
     if (showArdiaSetup) {
-        ArdiaSetupSheet(
-            onConnected = viewModel::completeSignIn,
-            onDismiss = { showArdiaSetup = false },
-        )
+        DesktopSyncSheet(DesktopBrowser.ARDIA, viewModel, onDismiss = { showArdiaSetup = false })
     }
-
     if (showSignIn) {
-        // Modal sheet with #FBFBFC background matching the Mozilla sign-in page
-        ZenSheet(
-            onDismiss = { showSignIn = false },
-            skipPartiallyExpanded = true,
-            containerColor = Color(0xFFFBFBFC),
-        ) {
-            MozillaSignInScreen(
-                onFinishLogin = { login ->
-                    // Completes FxA + persists the session; failures rethrow so
-                    // the sign-in sheet keeps its error bubble and stays open.
-                    viewModel.completeWebLogin(login)
-                    showSignIn = false
-                },
-                onCancel = { showSignIn = false },
-            )
-        }
+        DesktopSyncSheet(DesktopBrowser.ZEN, viewModel, onDismiss = { showSignIn = false })
     }
 
     if (showSignInHelp) {
@@ -1293,5 +1276,38 @@ private suspend fun carryReadingSpot(
     val state = page.viewModel.state.value
     if (onScreen() && view.pageScrollY == 0 && state.pageError == null && !state.isLoading) {
         ScrollHandover.apply(view, handover)
+    }
+}
+
+@Composable
+private fun DesktopSyncSheet(
+    browser: DesktopBrowser,
+    viewModel: AppViewModel,
+    onDismiss: () -> Unit,
+    onLater: (() -> Unit)? = null,
+) {
+    when (browser) {
+        DesktopBrowser.ARDIA -> ArdiaSetupSheet(
+            onConnected = viewModel::completeSignIn,
+            onDismiss = onDismiss,
+            onLater = onLater,
+        )
+        // Modal sheet with #FBFBFC background matching the Mozilla sign-in page
+        DesktopBrowser.ZEN -> ZenSheet(
+            onDismiss = onDismiss,
+            skipPartiallyExpanded = true,
+            containerColor = Color(0xFFFBFBFC),
+        ) {
+            MozillaSignInScreen(
+                onFinishLogin = { login ->
+                    // Completes FxA + persists the session; failures rethrow so
+                    // the sign-in sheet keeps its error bubble and stays open.
+                    viewModel.completeWebLogin(login)
+                    onDismiss()
+                },
+                onCancel = onDismiss,
+                onLater = onLater,
+            )
+        }
     }
 }

@@ -11,6 +11,7 @@ struct MozillaSignInView: View {
     var onDone: () -> Void
     /// Set where this is the first page of its sheet, with nothing to go back to.
     var onClose: (() -> Void)?
+    var onLater: (() -> Void)? = nil
     @Environment(\.colorScheme) private var scheme
     @State private var model = SignInModel()
     @State private var handoff: LoginHandoff?
@@ -77,6 +78,11 @@ struct MozillaSignInView: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            if let onLater, !model.finishing {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("onboarding.later", action: onLater)
+                }
+            }
             if let onClose, !model.finishing {
                 ToolbarItem(placement: .cancellationAction) {
                     ToolbarIconButton(systemName: "xmark", accessibilityKey: "common.cancel", action: onClose)

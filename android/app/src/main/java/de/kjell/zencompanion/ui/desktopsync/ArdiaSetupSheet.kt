@@ -73,6 +73,7 @@ fun ArdiaSetupSheet(
     /** Stores the finished Ardia account; throws when that fails. */
     onConnected: (AccountStore.AccountSnapshot) -> Unit,
     onDismiss: () -> Unit,
+    onLater: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val model: ArdiaSetupViewModel = viewModel(
@@ -99,7 +100,16 @@ fun ArdiaSetupSheet(
     ) {
         BackHandler(onBack = ::back)
         Column(Modifier.settingsSheetPage()) {
-            ZenSheetTopBar(title = DesktopBrowser.ARDIA.displayName, onClose = ::back)
+            ZenSheetTopBar(title = DesktopBrowser.ARDIA.displayName, onClose = ::back) {
+                if (onLater != null && !state.isConnecting) {
+                    TextButton(onClick = {
+                        model.close()
+                        onLater()
+                    }) {
+                        Text(stringResource(R.string.onboarding_later))
+                    }
+                }
+            }
             ArdiaSetupPage(
                 state = state,
                 model = model,

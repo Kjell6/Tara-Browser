@@ -9,6 +9,7 @@ struct ArdiaSetupView: View {
     var onDone: () -> Void
     /// Set where this is the first page of its sheet, with nothing to go back to.
     var onClose: (() -> Void)?
+    var onLater: (() -> Void)? = nil
 
     @Environment(\.colorScheme) private var scheme
     @State private var model = ArdiaSetupModel()
@@ -64,6 +65,11 @@ struct ArdiaSetupView: View {
         .navigationBarBackButtonHidden(model.isConnecting)
         .interactiveDismissDisabled(model.isConnecting)
         .toolbar {
+            if let onLater, !model.isConnecting {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("onboarding.later", action: onLater)
+                }
+            }
             if model.isConnecting {
                 ToolbarItem(placement: .cancellationAction) {
                     ToolbarIconButton(systemName: "xmark", accessibilityKey: "common.cancel") { connecting?.cancel() }

@@ -3152,6 +3152,16 @@
         }
       }
     },
+    "onboarding.later": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Later"
+          }
+        }
+      }
+    },
     "onboarding.more.bookmarks": {
       "localizations": {
         "en": {

@@ -20,9 +20,9 @@ struct OnboardingView: View {
     let ownEngine: SearchEngine?
     /// Signed in to a desktop browser (the app's session).
     let isSignedIn: Bool
-    /// Opens the way in to a desktop browser; nil in previews, where the
-    /// sign-in is played along.
-    let onSignIn: ((DesktopBrowser) -> Void)?
+    /// Previews simulate a connection without storing an account.
+    let saveAccount: ((AccountSnapshot) -> String?)?
+    let onSyncDismiss: () -> Void
     /// Opens the app's sign-in help.
     let onSignInHelp: () -> Void
     let onFinish: (OnboardingChoices) -> Void
@@ -32,7 +32,8 @@ struct OnboardingView: View {
         choices: OnboardingChoices,
         customEngines: [SearchEngine] = [],
         isSignedIn: Bool,
-        onSignIn: ((DesktopBrowser) -> Void)? = nil,
+        saveAccount: ((AccountSnapshot) -> String?)? = nil,
+        onSyncDismiss: @escaping () -> Void = {},
         onSignInHelp: @escaping () -> Void = {},
         onFinish: @escaping (OnboardingChoices) -> Void
     ) {
@@ -40,7 +41,8 @@ struct OnboardingView: View {
         self.ownEngine = customEngines.first { $0.id == choices.searchEngineID }
         _choices = State(initialValue: choices)
         self.isSignedIn = isSignedIn
-        self.onSignIn = onSignIn
+        self.saveAccount = saveAccount
+        self.onSyncDismiss = onSyncDismiss
         self.onSignInHelp = onSignInHelp
         self.onFinish = onFinish
         // The essentials' icons come from the bundle, ready before the first
@@ -72,6 +74,7 @@ struct OnboardingView: View {
     @State private var welcomeReady = false
     /// Played along in a preview, where there is no account to sign in to.
     @State private var playedSignIn = false
+    @State private var connectingBrowser: DesktopBrowser?
     /// Sign-in was opened once: the help link shows from then on.
     @State private var signInTried = false
     @State private var feature: OnboardingFeature = .peek
@@ -94,11 +97,6 @@ struct OnboardingView: View {
     private var index: Int { path.firstIndex(of: page) ?? 0 }
     private var compact: Bool { verticalSizeClass == .compact }
 
-    /// Pages that talk about Desktop Sync carry the disclaimer under their text.
-    private var showsDisclaimer: Bool {
-        [.fork, .spaces].contains(page)
-    }
-
     var body: some View {
         ZStack {
             OnboardingBackdrop().ignoresSafeArea()
@@ -113,7 +111,7 @@ struct OnboardingView: View {
                 topBar
                 ZStack {
                     pageView(page)
-                        .environment(\.onboardingDisclaimer, showsDisclaimer)
+                        .environment(\.onboardingDisclaimer, page == .spaces)
                         // Whatever had the keyboard under the onboarding lets it go.
                         .onAppear {
                             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
@@ -140,6 +138,15 @@ struct OnboardingView: View {
         }
         // Beyond this the choices no longer stand side by side with their names.
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        .sheet(item: $connectingBrowser, onDismiss: onSyncDismiss) { browser in
+            if let saveAccount {
+                DesktopSyncSheet(browser: browser, onLater: {
+                    connectingBrowser = nil
+                    next()
+                }, onSuccess: saveAccount)
+                .presentationBackground(Palette.sheet(scheme))
+            }
+        }
         // The sheet signed in: on to what the sync brings.
         .onChange(of: isSignedIn) { _, signed in
             if signed && page == .fork { next() }
@@ -181,13 +188,10 @@ struct OnboardingView: View {
         if index > 0 { go(path[index - 1]) }
     }
 
-    /// On to the next question: the desktop question first, then the page after
-    /// it, and the last page from everywhere else.
+    /// Skip ahead to the desktop question or, after it, to the last page.
     private func skip() {
         if let fork = path.firstIndex(of: .fork), index < fork {
             go(.fork)
-        } else if page == .fork {
-            next()
         } else {
             go(.more)
         }
@@ -210,17 +214,7 @@ struct OnboardingView: View {
                 .accessibilityLabel(Text("onboarding.back"))
             }
             Spacer(minLength: 8)
-            if page == .fork, !hasSpaces {
-                // The word here: it is the "no" to the button below.
-                Button(action: skip) {
-                    Text("onboarding.skip")
-                        .zenFont(17, weight: .medium, design: .rounded)
-                        .foregroundStyle(ink.opacity(0.65))
-                        .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(PressedButtonStyle())
-            } else if ![Page.welcome, .fork, .spaces, .defaultBrowser, .more].contains(page) {
+            if ![Page.welcome, .fork, .spaces, .defaultBrowser, .more].contains(page) {
                 // Just two chevrons: "skip ahead" without the word.
                 Button(action: skip) {
                     Image(systemName: "chevron.forward.2")
@@ -256,6 +250,7 @@ struct OnboardingView: View {
 
     private var secondaryTitle: LocalizedStringKey? {
         switch page {
+        case .fork where !hasSpaces: "onboarding.later"
         // Before iOS 18.2, or asked too often, the system does not tell
         // whether the choice was made: after the trip it simply goes on.
         case .defaultBrowser: returnedFromSettings ? "onboarding.continue" : "onboarding.default.not_now"
@@ -275,9 +270,9 @@ struct OnboardingView: View {
     }
 
     private func connect(_ browser: DesktopBrowser) {
-        if let onSignIn {
+        if saveAccount != nil {
             signInTried = true
-            onSignIn(browser)
+            connectingBrowser = browser
         } else {
             // No app around it (previews): play along.
             playedSignIn = true
