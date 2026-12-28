@@ -156,6 +156,49 @@ final class OpenPagesTests: XCTestCase {
         XCTAssertEqual(pages.active?.id, opener.id)
     }
 
+    func testTheOpenerIsTheLastPageBehindALinkedTab() throws {
+        let pages = store()
+        let opener = pages.open(url: a, title: "Opener")
+        let linked = pages.open(url: b, title: "Linked")
+        let back = { PageHistoryMenu.menu(for: linked, model: linked.model, in: pages, onPick: { _ in }).back }
+        XCTAssertTrue(back().isEmpty)
+
+        linked.openerID = opener.id
+        let entry = try XCTUnwrap(back().last)
+        XCTAssertEqual(entry, PageHistoryEntry(target: .opener, title: "Opener", url: a))
+        XCTAssertTrue(
+            PageHistoryMenu.menu(for: linked, model: linked.model, in: pages, locked: true, onPick: { _ in }).back.isEmpty,
+            "A locked page keeps its history to itself"
+        )
+    }
+
+    /// A blank private tab can be turned into a normal one and keeps its opener.
+    func testAPrivateOpenerStaysUnnamedInANormalTab() throws {
+        let pages = store()
+        let opener = pages.open(url: a, title: "Secret")
+        opener.model.makePrivate(UUID())
+        let linked = pages.open(url: b, title: "Linked")
+        linked.openerID = opener.id
+
+        let entry = try XCTUnwrap(PageHistoryEntry.opener(of: linked, in: pages))
+        XCTAssertNil(entry.url)
+        XCTAssertEqual(entry.title, String(localized: "kept.private_tab"))
+    }
+
+    func testPickingTheOpenerLeavesASplitForIt() {
+        let pages = store()
+        let opener = pages.open(url: a)
+        let other = pages.open(url: c)
+        let linked = pages.open(url: b)
+        linked.openerID = opener.id
+        XCTAssertNotNil(pages.makeSplit(firstID: other.id, secondID: linked.id))
+
+        pages.closeToOpener(linked.id)
+
+        XCTAssertEqual(pages.activeID, opener.id)
+        XCTAssertEqual(Set(pages.pages.map(\.id)), [opener.id, other.id])
+    }
+
     // MARK: - Like any browser
 
     func testKeptPageLosesItsWayBackWhenItsOpenerGoesWithTheBrowser() {

@@ -63,6 +63,20 @@ class BrowserPagesSplitTests {
     }
 
     @Test
+    fun pickingTheOpenerLeavesASplitForIt() {
+        val (pages, store) = browser()
+        val opener = pages.open(a, title = "A")
+        val other = pages.open(c, title = "C")
+        val linked = pages.open(b, title = "B", openerId = opener.id)
+        assertNotNull(pages.makeSplit(other.id, linked.id))
+
+        pages.closeToOpener(linked.id)
+
+        assertEquals(opener.id, store.activeId.value)
+        assertEquals(setOf(opener.id, other.id), store.pages.value.map { it.id }.toSet())
+    }
+
+    @Test
     fun aRendererLostInTheBackgroundIsNeverThePagesFault() {
         var now = 0L
         val recovery = RendererRecovery { now }
