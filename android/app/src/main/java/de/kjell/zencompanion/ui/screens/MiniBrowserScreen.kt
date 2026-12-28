@@ -3044,8 +3044,6 @@ private fun BrowserPageScreen(
     } else {
         collapsedBarHeight(singleHidesTopBar) + barBottomGap(navigationBarInset)
     }
-    // Told as the change starts, so the page knows before its height moves.
-    LaunchedEffect(chromeShown, reservedHeight) { session.pageView?.pauseScrollAnchoring() }
     val reservedBottom by animateDpAsState(
         targetValue = if (chromeShown) reservedHeight else 0.dp,
         // When the bar tucks away the page must take the space in one step.

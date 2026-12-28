@@ -336,19 +336,6 @@ open class PageView(
 
     // Look
 
-    /**
-     * The bar is about to change size, and the page's height with it.
-     *
-     * The engine keeps the first element it finds on screen in place when the
-     * layout changes, by scrolling the page along. An element that is centred
-     * in the viewport (often an invisible loading spinner) moves with the new
-     * height, and the whole page would jump after it. So the page goes without
-     * that correction for a moment.
-     *
-     * iOS port: `MiniBrowserWebView.pauseScrollAnchoring`.
-     */
-    fun pauseScrollAnchoring() = evaluateJavascript(PAUSE_SCROLL_ANCHORING)
-
     /** Grows the page the way a browser's zoom does: text wraps, pictures scale. 1 = 100 %. */
     fun setPageZoom(zoom: Float) {
         if (this.zoom == zoom) return
@@ -1151,20 +1138,3 @@ internal fun coveredByKeyboard(top: Int, height: Int, window: Int, keyboard: Int
     if (keyboard <= 0) return 0
     return (top + height - (window - keyboard)).coerceIn(0, (height - least).coerceAtLeast(0))
 }
-
-/**
- * A style sheet of its own, so the page's elements stay untouched. Each call
- * starts the wait over; the page is then as it was. On every element: Gecko
- * keeps an anchor it has already chosen when only the root says no.
- */
-private val PAUSE_SCROLL_ANCHORING = """
-    (() => {
-      const state = window.__taraScrollAnchoring ??= { sheet: new CSSStyleSheet(), timer: 0 };
-      if (!state.sheet.cssRules.length) state.sheet.replaceSync("* { overflow-anchor: none !important; }");
-      if (!document.adoptedStyleSheets.includes(state.sheet)) document.adoptedStyleSheets.push(state.sheet);
-      clearTimeout(state.timer);
-      state.timer = setTimeout(() => {
-        document.adoptedStyleSheets = document.adoptedStyleSheets.filter((sheet) => sheet !== state.sheet);
-      }, 1000);
-    })()
-""".trimIndent()
