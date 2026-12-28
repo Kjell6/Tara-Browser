@@ -451,6 +451,9 @@ internal object BackgroundPlayback {
     /** Whether a frame of this page plays right now. Main thread. */
     fun isPlaying(view: PageView): Boolean = frames.ownerPlays(view)
 
+    /** Whether any page plays right now. Main thread. */
+    val isPlayingAnything: Boolean get() = frames.anyPlaying()
+
     /** A page's title changed: the notification follows while it plays. */
     fun titleChanged(view: PageView) {
         main.post { if (frames.ownerPlays(view)) refresh() }
