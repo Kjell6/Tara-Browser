@@ -3,6 +3,8 @@ package de.kjell.zencompanion.ui.onboarding
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -264,10 +266,15 @@ fun OnboardingFlow(
                 AnimatedContent(
                     targetState = step,
                     transitionSpec = {
-                        // Material's shared X axis: a short slide with a crossfade.
-                        val dir = if (forward) 1 else -1
-                        (slideInHorizontally(tween(420, delayMillis = 60)) { it / 6 * dir } + fadeIn(tween(260, delayMillis = 110)))
-                            .togetherWith(slideOutHorizontally(tween(420)) { -it / 6 * dir } + fadeOut(tween(110)))
+                        // Sign-in replaces the current step behind the sheet, even after Back.
+                        if (initialState == OnboardingStep.FORK && targetState == OnboardingStep.SPACES) {
+                            EnterTransition.None togetherWith ExitTransition.None
+                        } else {
+                            // Material's shared X axis: a short slide with a crossfade.
+                            val dir = if (forward) 1 else -1
+                            (slideInHorizontally(tween(420, delayMillis = 60)) { it / 6 * dir } + fadeIn(tween(260, delayMillis = 110)))
+                                .togetherWith(slideOutHorizontally(tween(420)) { -it / 6 * dir } + fadeOut(tween(110)))
+                        }
                     },
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     label = "step",
