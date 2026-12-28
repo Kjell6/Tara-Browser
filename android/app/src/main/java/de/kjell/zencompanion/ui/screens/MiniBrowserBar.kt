@@ -662,7 +662,6 @@ internal fun MiniBrowserBar(
         val menuScope = rememberCoroutineScope()
         val swapNow by rememberUpdatedState(onSwapSplit)
         val separateNow by rememberUpdatedState(onSeparateSplit)
-        val toggleKeepOpenNow by rememberUpdatedState(onToggleKeepOpen)
         fun onceMenuIsGone(action: () -> Unit) {
             menuScope.launch {
                 snapshotFlow { menuShown.isIdle && !menuShown.currentState }.first { it }
@@ -719,7 +718,7 @@ internal fun MiniBrowserBar(
                 onBackToMenu = viewModel::backToMenu,
                 splitActive = splitActive,
                 keepOpen = keepOpen,
-                onToggleKeepOpen = { onceMenuIsGone { toggleKeepOpenNow() } },
+                onToggleKeepOpen = onToggleKeepOpen,
                 onSplitView = onSplitView,
                 onSwapSplit = { onceMenuIsGone { swapNow() } },
                 onSeparateSplit = { onceMenuIsGone { separateNow() } },
