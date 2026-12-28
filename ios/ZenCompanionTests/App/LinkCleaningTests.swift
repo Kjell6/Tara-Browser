@@ -105,15 +105,18 @@ final class LinkCleaningTests: XCTestCase {
         XCTAssertEqual(cleaner.cleaned(tracked, now: start) { _ in true }, clean)
     }
 
-    /// Its app took the cleaned link, or another page came first. A link
-    /// cleaned since then keeps its own record.
-    func testACleanedLinkThatDidNotLoadIsForgottenOnlyWhileItIsTheLatest() {
+    /// While an app is offered the cleaned link, nothing of it is remembered;
+    /// when no app takes it, the page it loads knows its link again.
+    func testACleaningIsTakenOutForAnAppOfferAndComesBackWithTheLoad() {
         var cleaner = LinkCleaner()
         XCTAssertEqual(cleaner.cleaned(tracked, now: start) { _ in true }, clean)
-        cleaner.forget(cleaned: "https://other.example/")
-        XCTAssertNil(cleaner.cleaned(tracked, now: start) { _ in true })
-        cleaner.forget(cleaned: clean)
+        let taken = cleaner.take()
+        XCTAssertNil(cleaner.original(of: clean) { _ in false })
         XCTAssertEqual(cleaner.cleaned(tracked, now: start) { _ in true }, clean)
+        _ = cleaner.take()
+        cleaner.restore(taken)
+        XCTAssertNil(cleaner.cleaned(tracked, now: start) { _ in true })
+        XCTAssertEqual(cleaner.original(of: clean) { _ in false }, tracked)
     }
 
     func testAnIPv6HostIsReadAsURLGivesIt() {

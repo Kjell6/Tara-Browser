@@ -212,11 +212,11 @@ struct LinkCleaner {
     /// How soon a site's way back to the tracked address counts as one.
     static let returnWindow: TimeInterval = 10
 
-    private struct Cleaned {
-        let original: String
-        let cleaned: String
-        let at: Date
-        let unwrapped: Bool
+    struct Cleaned {
+        fileprivate let original: String
+        fileprivate let cleaned: String
+        fileprivate let at: Date
+        fileprivate let unwrapped: Bool
     }
 
     private var last: Cleaned?
@@ -271,9 +271,16 @@ struct LinkCleaner {
     /// The cleaning just decided was not loaded: forget it, so a repeat is judged anew.
     mutating func forget() { last = nil }
 
-    /// As `forget`, but only while `url` is still the latest cleaned address.
-    mutating func forget(cleaned url: String) {
-        if let last, Self.sameAddress(last.cleaned, url) { self.last = nil }
+    /// Takes the cleaning just decided out while an app is offered the link.
+    /// It comes back with `restore` only when the link loads here after all.
+    mutating func take() -> Cleaned? {
+        defer { last = nil }
+        return last
+    }
+
+    mutating func restore(_ cleaned: Cleaned?) {
+        last = cleaned
+        leftCleanedPage = false
     }
 
     /// The same page: HTTPS-only may load an http:// address over https://,

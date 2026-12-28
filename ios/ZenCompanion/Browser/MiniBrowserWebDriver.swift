@@ -113,8 +113,8 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// The last trusted click in the main page, so a link activated by the
     /// keyboard or an assistive technology counts as the reader's action too.
     private var lastLinkClick: (url: URL?, at: CFTimeInterval)?
-    /// The cleaned address this driver loads in place of a link. It is the
-    /// link's own navigation, which the redirect rule already let through.
+    /// The cleaned or HTTPS address this driver loads in place of a link. It is
+    /// the link's own navigation, which the redirect rule already let through.
     private var cleanedLoad: URL?
     /// Counts the main page's loads and app offers, so a link whose app turned
     /// it down does not load over one that came later. A navigation that was
@@ -319,9 +319,18 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
         return click
     }
 
+    /// Whether [action] is the reader's own click on a link of the main page.
+    /// A script that goes to the clicked address itself is not.
+    @MainActor
+    private func isTrustedLinkActivation(_ action: WKNavigationAction, now: CFTimeInterval) -> Bool {
+        guard action.navigationType == .linkActivated, action.sourceFrame.isMainFrame,
+              let url = action.request.url else { return false }
+        return wasClicked(url, now: now)
+    }
+
     /// Whether the page reported a trusted click on the link that [url] names.
     @MainActor
-    private func isTrustedLinkActivation(of url: URL, now: CFTimeInterval) -> Bool {
+    private func wasClicked(_ url: URL, now: CFTimeInterval) -> Bool {
         guard let clicked = recentLinkClick(now: now)?.url else { return false }
         return clicked == url || clicked.absoluteString == url.absoluteString
     }
@@ -342,9 +351,8 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
         in webView: WKWebView,
         load: @MainActor @escaping () -> Void
     ) {
-        let trusted = action.navigationType == .linkActivated && action.sourceFrame.isMainFrame
-            && action.request.url.map { isTrustedLinkActivation(of: $0, now: CACurrentMediaTime()) } == true
-        guard ownsUnlockedPage(webView), isVisible(webView),
+        let trusted = isTrustedLinkActivation(action, now: CACurrentMediaTime())
+        guard let model, ownsUnlockedPage(webView), isVisible(webView),
               BrowserNavigationPolicy.offersUniversalLink(trusted: trusted, from: webView.url, to: target) else {
             load()
             return
@@ -353,14 +361,13 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
         let navigation = mainNavigations
         // A cleaned link may still move to HTTPS: the app gets the address
         // that would load in the end.
-        ExternalBrowser.openUniversalLink(model?.httpsUpgrade(for: target) ?? target) { [weak self] opened in
+        let offered = model.httpsUpgrade(for: target) ?? target
+        let replaced = model.takeReplacedLink()
+        ExternalBrowser.openUniversalLink(offered) { [weak self] opened in
             DispatchQueue.main.async {
-                guard let self else { return }
-                if !opened, self.mainNavigations == navigation {
-                    load()
-                } else {
-                    self.model?.replacedLinkNotLoaded(target)
-                }
+                guard let self, !opened, self.mainNavigations == navigation else { return }
+                self.model?.restoreReplacedLink(replaced)
+                load()
             }
         }
     }
@@ -372,8 +379,8 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
         let settled = max(model?.appLoadAt ?? 0, model?.appOfferAt ?? 0)
         // Keyboard and assistive activations are trusted link clicks without a
         // touch; a page script's `.click()` never reaches the trusted report.
-        let trusted = isTrustedLinkActivation(of: url, now: now)
-        let tapped = trusted || (action.navigationType == .linkActivated && touchAt > settled)
+        let trusted = isTrustedLinkActivation(action, now: now)
+        let tapped = wasClicked(url, now: now) || (action.navigationType == .linkActivated && touchAt > settled)
         guard takeAppOffer(action, in: webView, allowLoad: true) else { return }
         switch BrowserNavigationPolicy.externalSchemeAction(
             url, tapped: tapped, trusted: trusted, fromReader: true, mainFrame: true
@@ -807,10 +814,10 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
            let url = navigationAction.request.url,
            let secure = MainActor.assumeIsolated({ model?.httpsUpgrade(for: url) }) {
             decisionHandler(.cancel, preferences)
-            // The cleaned link's own load keeps its standing over HTTPS.
+            // The link's own load keeps its standing over HTTPS.
             MainActor.assumeIsolated {
                 loadInPlace(secure, of: navigationAction, in: webView) { [weak self, weak webView] in
-                    if ownCleanedLoad { self?.cleanedLoad = secure }
+                    self?.cleanedLoad = secure
                     webView?.load(URLRequest(url: secure))
                 }
             }
