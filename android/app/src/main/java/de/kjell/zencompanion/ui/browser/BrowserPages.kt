@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import de.kjell.zencompanion.data.BrowserHistory
+import de.kjell.zencompanion.data.ClosedPage
 import de.kjell.zencompanion.data.ClosedPages
 import de.kjell.zencompanion.data.ClosedAddress
 import de.kjell.zencompanion.data.BrowserSettings
@@ -53,6 +54,7 @@ import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -170,6 +172,8 @@ class PageSession(
     var shotDropWanted = false
     /** True when [shot] is the picture on disk, so letting go of it loses nothing. */
     var shotStored = false
+    /** The pictures still to be taken after a load. */
+    var laterShots: Job? = null
     /** Bumped each time the page view first draws a new page. */
     var paintCount by mutableIntStateOf(0)
     /** Bumped to reload after a blocking change. */
@@ -191,6 +195,7 @@ class PageSession(
     var historyHandovers = 0
     /** `window.open` waiting for this page's view. */
     var pendingPopup: PendingWindow? = null
+    var allowPopupAppRedirect = false
     /**
      * A link chosen while the page slept. It is newer than what the page was
      * showing, so it loads on top of the restored back/forward list (Back then
@@ -258,11 +263,17 @@ class PageSession(
 
     /**
      * A popup (`target=_blank`, `window.open`) opened inside a preview loads
-     * into the preview itself: it has no second page to become.
+     * into the preview itself: it has no second page to become. A real web
+     * app may pass on the tap's one app-offer window; the preview never does.
      */
-    fun openPopupInPlace(popup: PendingWindow) {
+    fun openPopupInPlace(popup: PendingWindow, allowAppRedirect: Boolean = false) {
         val view = pageView
-        if (view == null) popup.drop() else popup.address(view::loadUrl)
+        if (view == null) {
+            popup.drop()
+            return
+        }
+        if (allowAppRedirect) AppLoadClock.markOffer(view)
+        popup.address(view::loadUrl)
     }
 
     init {
@@ -554,9 +565,15 @@ class BrowserPages(
         return session
     }
 
+    fun restoreTab(tab: ClosedPage): OpenPage? {
+        val id = store.restoreTab(tab)
+        activate(id)
+        return store.page(id)
+    }
+
     /** Brings a group back from the archive, the tab used last on screen. The others load once looked at. */
-    fun openGroup(name: String, addresses: List<ClosedAddress>): OpenPage? {
-        val last = store.addGroup(name, addresses) ?: return null
+    fun openGroup(name: String, addresses: List<ClosedAddress>, color: String? = null): OpenPage? {
+        val last = store.addGroup(name, addresses, color) ?: return null
         activate(last)
         return store.page(last)
     }
@@ -1193,7 +1210,8 @@ class BrowserPages(
      * is only there to be turned off again.
      */
     fun offersKeepOpen(tab: OpenTab): Boolean =
-        tab.primary.url.isNotEmpty() && (tab.staysOpen || lifetime() != KeptPageLifetime.NEVER)
+        tab.primary.url.isNotEmpty() && (tab.staysOpen || (lifetime() != KeptPageLifetime.NEVER &&
+            (tab.primary.groupId == null || BrowserSettings.getArchiveTabsInGroups(context))))
 
     fun closeAll() {
         if (store.tabs().any { it.staysOpen }) {
@@ -1385,7 +1403,7 @@ class BrowserPages(
     }
 
     fun closeExpired() {
-        store.closeExpired(BrowserSettings.getKeptPageLifetime(context))
+        store.closeExpired(lifetime(), BrowserSettings.getArchiveTabsInGroups(context))
     }
 
     fun lifetime(): KeptPageLifetime = BrowserSettings.getKeptPageLifetime(context)
@@ -1458,6 +1476,26 @@ class BrowserPages(
      */
     fun capture(session: PageSession) {
         drawShot(session)
+    }
+
+    /**
+     * Pictures a page that has just loaded, and again while it stays on
+     * screen: loaded comes before its text and photos are drawn, and a page
+     * left by a link from another app is not pictured on the way out.
+     */
+    fun captureLoaded(session: PageSession) {
+        session.laterShots?.cancel()
+        val shots = CoroutineScope(Dispatchers.Main.immediate).launch {
+            for (wait in LATER_SHOTS_MS) {
+                delay(wait)
+                if (!store.isOnScreen(session.id)) return@launch
+                capture(session)
+            }
+        }
+        session.laterShots = shots
+        session.pageView?.onceDrawn {
+            if (shots.isActive && store.isOnScreen(session.id)) capture(session)
+        }
     }
 
     /**
@@ -1719,6 +1757,8 @@ class BrowserPages(
         private const val TURN_LAYOUT_MS = 500L
 
         /** For a page to lay out at its new size after a split came apart. */
+        /** The waits between the pictures of a page that has loaded. */
+        private val LATER_SHOTS_MS = listOf(500L, 1_000L, 1_500L)
         private const val SEPARATED_SHOT_MS = 400L
         private const val SEPARATED_SHOT_TRIES = 4
 

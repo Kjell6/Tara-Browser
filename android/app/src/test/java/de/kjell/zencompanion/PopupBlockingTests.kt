@@ -2,9 +2,11 @@ package de.kjell.zencompanion
 
 import de.kjell.zencompanion.ui.browser.POPUP_WINDOW_SCRIPT
 import de.kjell.zencompanion.ui.browser.PopupBlocking
+import de.kjell.zencompanion.ui.browser.PopupWindowBridge
 import de.kjell.zencompanion.ui.browser.PopupWindowDecision
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -12,6 +14,31 @@ class PopupBlockingTests {
     private val page = "https://news.example/article"
 
     // MARK: - Popups
+
+    @Test
+    fun popupReportsKeepTheOriginatingFrameForOneWindowOnly() {
+        val bridge = PopupWindowBridge()
+        bridge.opening("market://details?id=example", null, now = 100, mainFrame = false)
+        assertEquals(false, bridge.take(101)?.mainFrame)
+        assertEquals(null, bridge.take(102))
+        bridge.opening("mailto:test@example.com", null, now = 110, mainFrame = true)
+        assertEquals(true, bridge.take(111)?.mainFrame)
+    }
+
+    @Test
+    fun onlyATrustedMainFrameClickStartsAnAppOfferWindow() {
+        val bridge = PopupWindowBridge()
+        assertEquals(null, bridge.mainFrameTapAt(100))
+        bridge.tapped("mailto:test@example.com", now = 100)
+        assertEquals(100L, bridge.mainFrameTapAt(101))
+        assertEquals("mailto:test@example.com", bridge.mainFrameTappedLink(101))
+        assertNull(bridge.mainFrameTapAt(1_200))
+        // A frame's own click stays useful for a web popup, never for an app offer.
+        bridge.tapped("https://news.example/a", now = 2_000, mainFrame = false)
+        assertNull(bridge.mainFrameTapAt(2_001))
+        assertNull(bridge.mainFrameTappedLink(2_001))
+        assertEquals("https://news.example/a", bridge.tappedLink(2_001))
+    }
 
     @Test
     fun opensATappedLinkToAnotherSite() {

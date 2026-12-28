@@ -356,7 +356,48 @@ fun SettingsSheet(
                             extensionId = it.id
                             page = SettingsPage.EXTENSION
                         },
+                        onOpenUserScripts = { page = SettingsPage.USERSCRIPTS },
                     )
+                }
+                return@ZenSheet
+            }
+            SettingsPage.USERSCRIPTS -> {
+                SettingsSubpage(
+                    scrollState = scrollStates.getValue(page),
+                    title = stringResource(R.string.userscripts_title),
+                    onBack = { page = page.parent },
+                    onDone = onDone,
+                ) {
+                    LaunchedEffect(Unit) { scrollStates.getValue(SettingsPage.USERSCRIPT).scrollTo(0) }
+                    SettingsUserScriptsBody(onEdit = { page = SettingsPage.USERSCRIPT })
+                }
+                return@ZenSheet
+            }
+            SettingsPage.USERSCRIPT, SettingsPage.USERSCRIPT_REVIEW -> {
+                val isNew = !UserScriptDraft.isSaved
+                if (page == SettingsPage.USERSCRIPT_REVIEW) {
+                    LaunchedEffect(Unit) { scrollStates.getValue(SettingsPage.USERSCRIPT_REVIEW).scrollTo(0) }
+                }
+                SettingsSubpage(
+                    scrollState = scrollStates.getValue(page),
+                    title = stringResource(
+                        when {
+                            page == SettingsPage.USERSCRIPT_REVIEW -> R.string.userscript_review_title
+                            isNew -> R.string.userscript_new_title
+                            else -> R.string.userscript_edit_title
+                        },
+                    ),
+                    onBack = { page = page.parent },
+                    onDone = onDone,
+                ) {
+                    if (page == SettingsPage.USERSCRIPT_REVIEW) {
+                        SettingsUserScriptReviewBody(onSaved = { page = SettingsPage.USERSCRIPTS })
+                    } else {
+                        SettingsUserScriptBody(
+                            onReview = { page = SettingsPage.USERSCRIPT_REVIEW },
+                            onGone = { page = SettingsPage.USERSCRIPTS },
+                        )
+                    }
                 }
                 return@ZenSheet
             }
@@ -902,7 +943,7 @@ private fun SettingsLaunchDestinationRow(
 /** Which screen the sheet shows; [parent] is where Back leads. */
 private enum class SettingsPage {
     MAIN, SEARCH, ESSENTIALS, BOOKMARKS, TABS, GLOBAL, PRIVACY, REGIONAL_FILTERS, ADD_ENGINE, DESKTOP_SYNC, LICENSES,
-    EXTENSIONS, EXTENSION,
+    EXTENSIONS, EXTENSION, USERSCRIPTS, USERSCRIPT, USERSCRIPT_REVIEW,
 
     /** The Essentials page opened from Desktop Sync. */
     ZEN_ESSENTIALS;
@@ -912,7 +953,9 @@ private enum class SettingsPage {
             ADD_ENGINE -> SEARCH
             REGIONAL_FILTERS -> PRIVACY
             ZEN_ESSENTIALS -> DESKTOP_SYNC
-            EXTENSION -> EXTENSIONS
+            EXTENSION, USERSCRIPTS -> EXTENSIONS
+            USERSCRIPT -> USERSCRIPTS
+            USERSCRIPT_REVIEW -> USERSCRIPT
             else -> MAIN
         }
 }

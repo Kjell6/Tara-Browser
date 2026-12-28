@@ -284,15 +284,20 @@ struct MorphingPageCard: View, Animatable {
         let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
         let deckShare = Double(min(1, max(0, 1 - t)))
         let gridShare = Double(min(1, max(0, t)))
+        let place = CGSize(width: max(1, rect.width), height: max(1, rect.height))
+        let width = tab.group == nil
+            ? place.width : TabGroupHand(size: place, corner: corner, count: tab.members.count).width
         return TabPicture(tab: face, store: store, splitLayout: splitLayout, corner: corner)
-        .frame(width: max(1, rect.width), height: max(1, pictureHeight))
-        .frame(width: max(1, rect.width), height: max(1, rect.height), alignment: .top)
+        .frame(width: face.fitsHand ? width : place.width, height: max(1, pictureHeight))
+        .frame(height: place.height, alignment: .top)
+        .frame(width: width, alignment: .leading)
         .overlay {
             Color.black
                 .modifier(DeckCardDim(offset: offset, isDark: scheme == .dark))
                 .opacity(deckShare)
         }
         .clipShape(shape)
+        .overlay { TabGroupRing(color: tab.group?.color, shape: shape) }
         .overlay {
             if scheme == .dark {
                 shape.strokeBorder(Color.white.opacity(0.14 * deckShare), lineWidth: 0.75)
@@ -301,12 +306,12 @@ struct MorphingPageCard: View, Animatable {
         }
         .compositingGroup()
         .shadow(color: .black.opacity(0.26 * deckShare), radius: 14, x: -3, y: 0)
+        .frame(width: place.width, height: place.height, alignment: .trailing)
         .background {
             if tab.group != nil {
-                let inDeck = TabGroupFan.spread(at: offset)
                 TabGroupFan(
-                    tab: tab, store: store, splitLayout: splitLayout, corner: corner, offset: offset * (1 - t),
-                    spread: inDeck + (OpenPagesOverview.gridFanSpread - inDeck) * t
+                    tab: tab, store: store, splitLayout: splitLayout, size: place, corner: corner,
+                    offset: offset * (1 - t)
                 )
             }
         }
@@ -315,8 +320,7 @@ struct MorphingPageCard: View, Animatable {
         .overlay(alignment: .topLeading) {
             if inDeck {
                 OpenPageHeader(
-                    tab: tab, cardWidth: cardSize.width, isFrontCard: isFrontCard, offset: offset, reveal: 1,
-                    rise: TabGroupLook.current.rise(of: tab) * cardSize.height
+                    tab: tab, cardWidth: cardSize.width, isFrontCard: isFrontCard, offset: offset, reveal: 1
                 )
                     .scaleEffect(rect.width / max(cardSize.width, 1), anchor: .topLeading)
                     .opacity(max(0, 1 - Double(t) * 2.5))

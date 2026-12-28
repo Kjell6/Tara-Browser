@@ -18,7 +18,8 @@ app brings along. iOS uses the system's WKWebView.
 
 `assets/gecko` is a built-in extension whose privileged API loads
 `TaraEngine.sys.mjs` (requests, popups, cookies, a page's scripts) and the
-`TaraPage` actor (runs those scripts in the page and carries their messages).
+`TaraPage` actor (runs those scripts in the page and carries their messages; the
+reader's own ones with `TaraUserScripts.sys.mjs`).
 
 ## Where the engine needs help
 

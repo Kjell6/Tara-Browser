@@ -112,8 +112,9 @@ internal class BarGlow {
         wake.trySend(Unit)
     }
 
-    /** Eases the shown colours towards the reading, one step per frame, and
-     *  sleeps while they are there. Runs for as long as the bar is composed. */
+    /** Eases the shown colours towards the reading and sleeps while they are
+     *  there. Runs for as long as the bar is composed. Every step draws the whole
+     *  window, the page too, so there are no more than [StepMs] allows. */
     suspend fun run(frameClock: suspend () -> Long) {
         while (true) {
             wake.receive()
@@ -121,6 +122,7 @@ internal class BarGlow {
             while (true) {
                 val now = frameClock()
                 val dt = (now - last) / 1_000_000f
+                if (dt < StepMs) continue
                 last = now
                 val k = 1f - exp(-dt / EaseMs)
                 var settled = true
@@ -178,7 +180,8 @@ internal class BarGlow {
         const val Bins = 12
         /** Stops per gradient: enough for a wide pane to show the run of colours. */
         private const val SpanStops = 6
-        private const val EaseMs = 90f
+        private const val EaseMs = 160f
+        private const val StepMs = 32f
         private const val SettleEpsilon = 0.002f
         private const val ChangeEpsilon = 1.5f / 255f
     }
@@ -460,8 +463,11 @@ internal class BarGlowSampler(private val glow: BarGlow) {
     companion object {
         const val SampleWidth = 48
         const val SampleRows = 2
-        /** At most ~12 readings a second; the colours ease between them. */
-        const val GapMs = 80L
+        /**
+         * At most 4 readings a second; the colours ease between them. Each one
+         * holds the render thread up while a page scrolls.
+         */
+        const val GapMs = 250L
         private const val RetryMs = 250L
         private const val MaxRetries = 8
     }

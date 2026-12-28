@@ -34,10 +34,17 @@ data class ClosedTabGroup(
     /** One per close, so the same name twice is two groups. */
     val id: String,
     val name: String,
+    val color: String? = null,
 )
 
+/**
+ * The split a page of a closed group was half of. Its two halves are next to
+ * each other in the group, the first one first.
+ */
+data class ClosedSplit(val id: String, val ratio: Float)
+
 /** One page of a group on its way into the archive or out of it. */
-data class ClosedAddress(val url: String, val title: String?)
+data class ClosedAddress(val url: String, val title: String?, val split: ClosedSplit? = null)
 
 /**
  * One page the reader closed, kept so it can be opened again. A page closed
@@ -53,7 +60,14 @@ data class ClosedPage(
     val reason: ClosedPageReason,
     /** The group it closed with; null for a page that closed on its own. */
     val group: ClosedTabGroup? = null,
+    val split: ClosedSplit? = null,
+    /** Live group to return to. A split has one archive row for both panes. */
+    val originGroupId: String? = null,
+    val secondUrl: String? = null,
+    val secondTitle: String? = null,
 ) {
+    val address: ClosedAddress get() = ClosedAddress(url, title, split)
+
     /** The site's name as the history rows print it: no `www`, no scheme. */
     val host: String get() = hostOf(url)
 }
@@ -75,7 +89,8 @@ internal const val CLOSED_PAGE_DUPLICATE_MS = 2_000L
 /** [pages] without what is not a web page, and with every login taken out of the address. */
 internal fun cleanedClosedPages(pages: List<ClosedPage>): List<ClosedPage> = pages.mapNotNull { page ->
     val address = historyAddress(page.url) ?: return@mapNotNull null
-    if (address == page.url) page else page.copy(url = address)
+    val second = page.secondUrl?.let { historyAddress(it) }
+    page.copy(url = address, secondUrl = second, secondTitle = page.secondTitle?.takeIf { second != null })
 }
 
 /**
@@ -106,7 +121,7 @@ internal fun withClosedPage(
     val top = pages.firstOrNull()
     val gap = top?.let { page.closedAt - it.closedAt }
     // A page in a group closed with it: another tab with its address is no second telling.
-    val updated = if (top != null && top.group == null && top.url == page.url && gap != null && gap in 0..CLOSED_PAGE_DUPLICATE_MS) {
+    val updated = if (top != null && top.group == null && top.originGroupId == null && page.originGroupId == null && top.url == page.url && gap != null && gap in 0..CLOSED_PAGE_DUPLICATE_MS) {
         // The page's own close, told twice: it stays one entry, under the id
         // it already has.
         listOf(page.copy(id = top.id, title = page.title ?: top.title)) + pages.drop(1)
@@ -173,6 +188,10 @@ object ClosedPages {
             closedAt = at,
             reason = reason,
         )
+        recordTab(page)
+    }
+
+    internal fun recordTab(page: ClosedPage) {
         synchronized(lock) { _entries.update { withClosedPage(it, page) } }
         scheduleSave()
     }
@@ -186,11 +205,12 @@ object ClosedPages {
         pages: List<ClosedAddress>,
         reason: ClosedPageReason,
         at: Long = System.currentTimeMillis(),
+        color: String? = null,
     ) {
-        val group = ClosedTabGroup(UUID.randomUUID().toString(), name)
+        val group = ClosedTabGroup(UUID.randomUUID().toString(), name, color)
         val closed = pages.mapNotNull { page ->
             val address = historyAddress(page.url) ?: return@mapNotNull null
-            ClosedPage(UUID.randomUUID().toString(), address, page.title?.ifEmpty { null }, at, reason, group)
+            ClosedPage(UUID.randomUUID().toString(), address, page.title?.ifEmpty { null }, at, reason, group, page.split)
         }
         if (closed.size < 2) {
             pages.forEach { record(it.url, it.title, reason, at) }
@@ -295,8 +315,14 @@ object ClosedPages {
                     .put("closedAt", page.closedAt)
                     .put("reason", page.reason.wire)
                     // A null value leaves the key out.
+                    .put("originGroupID", page.originGroupId)
+                    .put("secondURL", page.secondUrl)
+                    .put("secondTitle", page.secondTitle)
                     .put("groupID", page.group?.id)
-                    .put("groupName", page.group?.name),
+                    .put("groupName", page.group?.name)
+                    .put("groupColor", page.group?.color)
+                    .put("splitID", page.split?.id)
+                    .put("splitRatio", page.split?.ratio?.toDouble()),
             )
         }
     }.toString()
@@ -320,8 +346,13 @@ object ClosedPages {
                         title = if (item.isNull("title")) null else item.optString("title").ifEmpty { null },
                         closedAt = item.optLong("closedAt"),
                         reason = ClosedPageReason.fromWire(item.optString("reason")),
+                        originGroupId = item.optString("originGroupID").ifBlank { null },
+                        secondUrl = item.optString("secondURL").ifBlank { null },
+                        secondTitle = item.optString("secondTitle").ifBlank { null },
                         group = item.optString("groupID").ifEmpty { null }
-                            ?.let { ClosedTabGroup(it, item.optString("groupName")) },
+                            ?.let { ClosedTabGroup(it, item.optString("groupName"), item.optString("groupColor").ifBlank { null }) },
+                        split = item.optString("splitID").ifEmpty { null }
+                            ?.let { ClosedSplit(it, item.optDouble("splitRatio", 0.5).toFloat()) },
                     ),
                 )
             }

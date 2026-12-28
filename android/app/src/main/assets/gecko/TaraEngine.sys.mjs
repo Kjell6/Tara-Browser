@@ -10,6 +10,7 @@ import { EventDispatcher } from "resource://gre/modules/Messaging.sys.mjs";
 import { gAutofillManager } from "resource://gre/modules/GeckoViewAutofill.sys.mjs";
 import { GeckoViewAutoFillParent } from "resource:///actors/GeckoViewAutoFillParent.sys.mjs";
 import { GeckoViewPermissionProcessParent } from "resource:///actors/GeckoViewPermissionProcessParent.sys.mjs";
+import { userScriptCode } from "resource://android/assets/gecko/TaraUserScripts.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -1014,9 +1015,19 @@ const COMMANDS = {
   },
   /** A script's text, once for all pages; a page's list names it by its key. */
   "Tara:Code"({ key, code }) {
-    shared().set(`tara:code:${key}`, code);
+    if (code === undefined) {
+      shared().delete(`tara:code:${key}`);
+    } else {
+      shared().set(`tara:code:${key}`, code);
+    }
     shared().flush();
   },
+  /** Whether a userscript can be read as JavaScript. Nothing of it runs. */
+  "Tara:CheckUserScript": ({ code }) =>
+    Promise.all([code, userScriptCode(code)].map(source => ChromeUtils.compileScript(
+      "data:text/javascript;charset=utf-8," + encodeURIComponent(source.toWellFormed()),
+      { hasReturnValue: true, filename: "userscript" }
+    ))).then(() => "true", () => "false"),
   "Tara:AllowHttp": ({ host }) => void plainHosts.add(plainHost(host)),
   "Tara:Notifications": setNotifications,
   "Tara:SharedCookies": setSharedCookies,
