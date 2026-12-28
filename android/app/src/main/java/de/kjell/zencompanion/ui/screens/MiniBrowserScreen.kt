@@ -209,7 +209,7 @@ import de.kjell.zencompanion.sync.DesktopSync
 import de.kjell.zencompanion.sync.BookmarksReadOnlyException
 import de.kjell.zencompanion.sync.BookmarksSyncService
 import de.kjell.zencompanion.sync.BookmarkNode
-import de.kjell.zencompanion.sync.TabsToSave
+import de.kjell.zencompanion.sync.FailedSaves
 import de.kjell.zencompanion.sync.ZenSpaces
 import de.kjell.zencompanion.sync.SendTabProvider
 import de.kjell.zencompanion.ui.BrowserRepository
@@ -567,8 +567,8 @@ fun MiniBrowserScreen(
     var cardBookmarkSession by remember { mutableStateOf<PageSession?>(null) }
     /** A card's page being sent to another device, address and title. */
     var cardSendTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
-    /** A group or Split View whose save failed: another try writes the same records. */
-    var failedSave by remember { mutableStateOf<TabsToSave?>(null) }
+    /** Groups and Split Views whose save failed: another try writes the same records. */
+    val failedSaves = remember { FailedSaves() }
     var confirmCloseAll by remember { mutableStateOf(false) }
     var archiveMenuOpen by remember { mutableStateOf(false) }
     /** The card the page stands in for; it shows once the page lands. */
@@ -1453,7 +1453,8 @@ fun MiniBrowserScreen(
                             }
                             val folderId = destination.folderId.takeIf { kind == SaveKind.PINNED }
                             val page = tab.primary
-                            val save = (groupToSave(tab) ?: splitToSave(tab))?.retrying(failedSave)
+                            val place = FailedSaves.Destination(destination.spaceId, folderId, kind)
+                            val save = (groupToSave(tab) ?: splitToSave(tab))?.let { failedSaves.resuming(it, place) }
                             scope.launch {
                                 try {
                                     // Leaving the browser must not cut the write off.
@@ -1470,12 +1471,12 @@ fun MiniBrowserScreen(
                                             )
                                         }
                                     }
-                                    if (save != null) failedSave = null
+                                    if (save != null) failedSaves.remove(save)
                                     Haptics.perform(context, Haptics.Kind.CONFIRM)
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (e: Exception) {
-                                    if (save != null) failedSave = save
+                                    if (save != null) failedSaves.add(save, place)
                                     pinErrorRes = FriendlyError.messageRes(e)
                                 }
                             }

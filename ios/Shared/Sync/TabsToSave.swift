@@ -35,15 +35,37 @@ struct TabsToSave: Equatable, Sendable {
     /// What a caller can find the save by.
     var recordID: String { folder?.id ?? entries.first?.childID ?? "" }
 
-    /// The same tabs again, after a save that failed: with the ids of that
-    /// try, under the name the folder has now.
-    func retrying(_ failed: TabsToSave?) -> TabsToSave {
-        guard var failed, (failed.folder == nil) == (folder == nil),
-              failed.entries.map({ $0.tabs.map(\.url) }) == entries.map({ $0.tabs.map(\.url) })
-        else { return self }
-        if let folder { failed.folder?.name = folder.name }
+    static func newID() -> String { UUID().uuidString.lowercased() }
+}
+
+/// Saves that failed. The same tabs going to the same place again take the ids
+/// of the first try, which may have arrived in part; anywhere else they are a
+/// new save.
+struct FailedSaves {
+    struct Destination: Equatable {
+        let spaceId: String
+        let folderId: String?
+        let kind: SaveKind
+    }
+
+    private var tries: [(save: TabsToSave, destination: Destination)] = []
+
+    /// The save to send: under the name its folder has now.
+    func resuming(_ save: TabsToSave, to destination: Destination) -> TabsToSave {
+        func urls(_ save: TabsToSave) -> [[URL]] { save.entries.map { $0.tabs.map(\.url) } }
+        guard var failed = tries.last(where: {
+            $0.destination == destination && ($0.save.folder == nil) == (save.folder == nil) && urls($0.save) == urls(save)
+        })?.save else { return save }
+        if let folder = save.folder { failed.folder?.name = folder.name }
         return failed
     }
 
-    static func newID() -> String { UUID().uuidString.lowercased() }
+    mutating func add(_ save: TabsToSave, to destination: Destination) {
+        remove(save)
+        tries.append((save, destination))
+    }
+
+    mutating func remove(_ save: TabsToSave) {
+        tries.removeAll { $0.save.recordID == save.recordID }
+    }
 }

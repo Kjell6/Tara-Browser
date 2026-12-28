@@ -2157,17 +2157,17 @@ struct OpenPagesOverview: View {
 
     /// A group or a Split View, whose tabs stay open beside their pins.
     private func pin(_ save: TabsToSave, of tabs: [OpenPage], to destination: PinDestination, kind: SaveKind) {
-        let save = save.retrying(pages.failedSave)
+        let folderId = kind == .normal ? nil : destination.folderId
+        let place = FailedSaves.Destination(spaceId: destination.spaceId, folderId: folderId, kind: kind)
+        let save = pages.failedSaves.resuming(save, to: place)
         tabs.forEach { pages.pageWillBePinned($0.model) }
         Task { @MainActor in
             do {
-                try await AppServices.pinWriter.saveTabs(
-                    save, to: destination.spaceId, folderId: kind == .normal ? nil : destination.folderId, kind: kind
-                )
-                pages.failedSave = nil
+                try await AppServices.pinWriter.saveTabs(save, to: destination.spaceId, folderId: folderId, kind: kind)
+                pages.failedSaves.remove(save)
                 AppServices.haptics.pinSucceeded()
             } catch {
-                pages.failedSave = save
+                pages.failedSaves.add(save, to: place)
                 pinError = error.zenUserMessage
             }
         }

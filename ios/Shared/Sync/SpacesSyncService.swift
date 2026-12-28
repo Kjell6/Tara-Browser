@@ -1926,7 +1926,8 @@ enum SpacesSyncService {
             var next = snapshot
             guard let index = next.spaces.firstIndex(where: { $0.id == spaceId }) else { return snapshot }
             var space = next.spaces[index]
-            let ids = Set(save.entries.map(\.childID) + [save.folder?.id].compactMap { $0 })
+            // The members of a split too: a try that failed can have left them on their own.
+            let ids = Set(save.entries.map(\.childID) + save.tabs.map(\.id) + [save.folder?.id].compactMap { $0 })
             space.pinned.removeAll { ids.contains($0.id) }
             space.tabs.removeAll { ids.contains($0.id) }
             let tabs = save.tabs.map { ZenTab(id: $0.id, url: $0.url.absoluteString, title: $0.title, hasStaticIcon: false) }

@@ -229,7 +229,8 @@ internal object SpacesSyncCacheOps {
         kind: SaveKind,
         fetchedAtMillis: Long,
     ): ZenSpaces.ZenSnapshot {
-        val ids = save.entries.map { it.childId }.toSet() + setOfNotNull(save.folder?.id)
+        // The members of a split too: a try that failed can have left them on their own.
+        val ids = save.entries.map { it.childId }.toSet() + save.tabs.map { it.id } + setOfNotNull(save.folder?.id)
         val content = ZenSpaces.ZenFolder(
             id = save.folder?.id.orEmpty(),
             name = save.folder?.name.orEmpty(),
@@ -246,22 +247,27 @@ internal object SpacesSyncCacheOps {
                 val pinned = space.pinned.filterNot { it.id in ids }
                 val tabs = space.tabs.filterNot { it.id in ids }
                 if (kind == SaveKind.NORMAL) return@map space.copy(pinned = pinned, tabs = items + tabs)
-                val filled = if (save.folder == null && !folderId.isNullOrEmpty()) {
-                    pinned.map { item ->
+                val folders = pinned.filterIsInstance<ZenSpaces.ZenItem.Folder>().map { it.folder }
+                if (save.folder != null || folderId.isNullOrEmpty() || !holds(folders, folderId)) {
+                    return@map space.copy(pinned = pinned + items, tabs = tabs)
+                }
+                space.copy(
+                    pinned = pinned.map { item ->
                         if (item is ZenSpaces.ZenItem.Folder) {
                             ZenSpaces.ZenItem.Folder(fill(item.folder, folderId, content))
                         } else {
                             item
                         }
-                    }
-                } else {
-                    pinned
-                }
-                space.copy(pinned = if (filled == pinned) pinned + items else filled, tabs = tabs)
+                    },
+                    tabs = tabs,
+                )
             },
             fetchedAtMillis = fetchedAtMillis,
         )
     }
+
+    private fun holds(folders: List<ZenSpaces.ZenFolder>, id: String): Boolean =
+        folders.any { it.id == id || holds(it.subfolders.orEmpty(), id) }
 
     private fun fill(folder: ZenSpaces.ZenFolder, id: String, content: ZenSpaces.ZenFolder): ZenSpaces.ZenFolder {
         if (folder.id != id) return folder.copy(subfolders = folder.subfolders?.map { fill(it, id, content) })

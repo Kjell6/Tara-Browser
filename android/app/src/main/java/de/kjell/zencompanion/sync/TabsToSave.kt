@@ -1,5 +1,6 @@
 package de.kjell.zencompanion.sync
 
+import de.kjell.zencompanion.data.SaveKind
 import java.util.UUID
 
 /**
@@ -30,17 +31,36 @@ data class TabsToSave(
     /** What a caller can find the save by. */
     val recordId: String get() = folder?.id ?: entries.firstOrNull()?.childId.orEmpty()
 
-    /**
-     * The same tabs again, after a save that failed: with the ids of that try,
-     * under the name the folder has now.
-     */
-    fun retrying(failed: TabsToSave?): TabsToSave {
-        fun urls(save: TabsToSave) = save.entries.map { entry -> entry.tabs.map { it.url } }
-        if (failed == null || (failed.folder == null) != (folder == null) || urls(failed) != urls(this)) return this
-        return failed.copy(folder = folder?.let { failed.folder?.copy(name = it.name) })
-    }
-
     companion object {
         fun newId(): String = UUID.randomUUID().toString()
+    }
+}
+
+/**
+ * Saves that failed. The same tabs going to the same place again take the ids
+ * of the first try, which may have arrived in part; anywhere else they are a
+ * new save.
+ */
+class FailedSaves {
+    data class Destination(val spaceId: String, val folderId: String?, val kind: SaveKind)
+
+    private val tries = mutableListOf<Pair<TabsToSave, Destination>>()
+
+    /** The save to send: under the name its folder has now. */
+    fun resuming(save: TabsToSave, destination: Destination): TabsToSave {
+        fun urls(save: TabsToSave) = save.entries.map { entry -> entry.tabs.map { it.url } }
+        val failed = tries.lastOrNull { (failed, place) ->
+            place == destination && (failed.folder == null) == (save.folder == null) && urls(failed) == urls(save)
+        }?.first ?: return save
+        return failed.copy(folder = save.folder?.let { failed.folder?.copy(name = it.name) })
+    }
+
+    fun add(save: TabsToSave, destination: Destination) {
+        remove(save)
+        tries += save to destination
+    }
+
+    fun remove(save: TabsToSave) {
+        tries.removeAll { it.first.recordId == save.recordId }
     }
 }

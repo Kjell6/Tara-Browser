@@ -154,21 +154,41 @@ final class TabGroupTests: XCTestCase {
         XCTAssertEqual(save.entries.map(\.isSplit), [false, true])
     }
 
-    func testSavingAgainAfterAnErrorKeepsTheIDsAndTakesTheNewName() throws {
+    func testSavingAgainAfterAnErrorKeepsTheIDsAndTakesTheNewName() {
         func save(_ name: String?, _ entries: [[URL]]) -> ZenCompanion.TabsToSave {
             .init(folder: name.map { .init(name: $0) }, entries: entries.map { urls in
                 .init(tabs: urls.map { .init(url: $0, title: "") })
             })
         }
+        let work = FailedSaves.Destination(spaceId: "work", folderId: nil, kind: .pinned)
         let failed = save("Trip", [[a], [b, c]])
+        let split = save(nil, [[a, b]])
+        var failures = FailedSaves()
+        failures.add(failed, to: work)
+        failures.add(split, to: work)
+
         var expected = failed
         expected.folder?.name = "Japan"
-        XCTAssertEqual(save("Japan", [[a], [b, c]]).retrying(failed), expected)
+        XCTAssertEqual(failures.resuming(save("Japan", [[a], [b, c]]), to: work), expected)
+        XCTAssertEqual(failures.resuming(save(nil, [[a, b]]), to: work), split)
 
         for other in [save("Trip", [[a, b], [c]]), save("Trip", [[a]]), save(nil, [[a], [b, c]])] {
-            XCTAssertEqual(other.retrying(failed), other)
+            XCTAssertEqual(failures.resuming(other, to: work), other)
         }
-        XCTAssertEqual(failed.retrying(nil), failed)
+        // Somewhere else it is a new save: the first try may have arrived.
+        let again = save("Trip", [[a], [b, c]])
+        for place in [
+            FailedSaves.Destination(spaceId: "home", folderId: nil, kind: .pinned),
+            FailedSaves.Destination(spaceId: "work", folderId: "f", kind: .pinned),
+            FailedSaves.Destination(spaceId: "work", folderId: nil, kind: .normal),
+        ] {
+            XCTAssertEqual(failures.resuming(again, to: place), again)
+        }
+        // Another save that worked leaves this one alone.
+        failures.remove(split)
+        XCTAssertEqual(failures.resuming(again, to: work), failed)
+        failures.remove(failed)
+        XCTAssertEqual(failures.resuming(again, to: work), again)
     }
 
     func testRenamingIgnoresBlanks() throws {

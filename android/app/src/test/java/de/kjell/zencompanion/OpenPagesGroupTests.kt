@@ -12,11 +12,15 @@ import de.kjell.zencompanion.data.OpenTab
 import de.kjell.zencompanion.data.OpenTabGroup
 import de.kjell.zencompanion.data.ClosedAddress
 import de.kjell.zencompanion.data.ClosedSplit
+import de.kjell.zencompanion.data.SaveKind
+import de.kjell.zencompanion.data.SpacesSyncCacheOps
 import de.kjell.zencompanion.data.TabSortOrder
 import de.kjell.zencompanion.data.closedEntries
 import de.kjell.zencompanion.data.prunedClosedPages
 import de.kjell.zencompanion.data.withClosedPage
+import de.kjell.zencompanion.sync.FailedSaves
 import de.kjell.zencompanion.sync.TabsToSave
+import de.kjell.zencompanion.sync.ZenSpaces
 import de.kjell.zencompanion.ui.screens.TabGroupHand
 import de.kjell.zencompanion.ui.screens.cardMatchesId
 import de.kjell.zencompanion.ui.screens.shownPages
@@ -110,14 +114,56 @@ class OpenPagesGroupTests {
             name?.let { TabsToSave.Folder(name = it) },
             entries.map { urls -> TabsToSave.Entry(tabs = urls.map { TabsToSave.Tab(url = it, title = "") }) },
         )
+        val work = FailedSaves.Destination("work", null, SaveKind.PINNED)
         val failed = save("Trip", listOf(a), listOf(b, c))
+        val split = save(null, listOf(a, b))
+        val failures = FailedSaves()
+        failures.add(failed, work)
+        failures.add(split, work)
+
         assertEquals(
             failed.copy(folder = failed.folder?.copy(name = "Japan")),
-            save("Japan", listOf(a), listOf(b, c)).retrying(failed),
+            failures.resuming(save("Japan", listOf(a), listOf(b, c)), work),
         )
+        assertEquals(split, failures.resuming(save(null, listOf(a, b)), work))
         listOf(save("Trip", listOf(a, b), listOf(c)), save("Trip", listOf(a)), save(null, listOf(a), listOf(b, c)))
-            .forEach { assertEquals(it, it.retrying(failed)) }
-        assertEquals(failed, failed.retrying(null))
+            .forEach { assertEquals(it, failures.resuming(it, work)) }
+
+        // Somewhere else it is a new save: the first try may have arrived.
+        val again = save("Trip", listOf(a), listOf(b, c))
+        listOf(work.copy(spaceId = "home"), work.copy(folderId = "f"), work.copy(kind = SaveKind.NORMAL))
+            .forEach { assertEquals(again, failures.resuming(again, it)) }
+
+        // Another save that worked leaves this one alone.
+        failures.remove(split)
+        assertEquals(failed, failures.resuming(again, work))
+        failures.remove(failed)
+        assertEquals(again, failures.resuming(again, work))
+    }
+
+    @Test
+    fun `a split saved into its folder again stays there once`() {
+        val split = TabsToSave.Entry("s", listOf(TabsToSave.Tab("1", a, "A"), TabsToSave.Tab("2", b, "B")))
+        val save = TabsToSave(null, listOf(split))
+        val folder = ZenSpaces.ZenFolder(id = "f", name = "F", icon = null, tabs = emptyList())
+        // The first try left one of its tabs in the space.
+        val stray = ZenSpaces.ZenItem.Tab(ZenSpaces.ZenTab("1", a, "A", hasStaticIcon = false))
+        var snapshot = ZenSpaces.ZenSnapshot(
+            spaces = listOf(
+                ZenSpaces.ZenSpace(
+                    id = "work", name = "Work", icon = null, containerGuid = null, theme = null,
+                    pinned = listOf(ZenSpaces.ZenItem.Folder(folder), stray),
+                ),
+            ),
+            essentials = emptyMap(),
+            fetchedAtMillis = 0,
+        )
+        repeat(2) {
+            snapshot = SpacesSyncCacheOps.saveTabs(snapshot, save, "work", "f", SaveKind.PINNED, 0)
+            val pinned = snapshot.spaces.single().pinned
+            assertEquals(listOf("f"), pinned.map { it.id })
+            assertEquals(listOf("s"), (pinned.single() as ZenSpaces.ZenItem.Folder).folder.rows.map { it.id })
+        }
     }
 
     @Test

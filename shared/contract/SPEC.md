@@ -1078,7 +1078,8 @@ into a space or an existing folder. §7.5 applies.
    more than one request takes, the first tabs, and after them splits, MAY go ahead
    in requests of their own; the folder and the parent are always in the last one.
 2. **Same ids on a retry.** The ids are made once per save, so a second try
-   completes the same folder and never makes another.
+   completes the same folder and never makes another. The same tabs sent to another
+   place are a new save with new ids: the first try may have arrived there in part.
 3. **Folder.** A new folder is always pinned, and so is everything in it. It is
    appended to the space's `children`; its tabs and splits are named only by the
    folder's `children`. Every member tab and split carries its `folderId`.
