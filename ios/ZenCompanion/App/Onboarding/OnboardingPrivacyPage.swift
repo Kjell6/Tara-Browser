@@ -62,6 +62,7 @@ struct PrivacyControls: View {
         Toggle(isOn: isOn) {
             Text(title).zenFont(17, weight: .semibold, design: .rounded)
         }
+        .tint(Palette.switchOn)
         .foregroundStyle(Palette.ink(scheme))
         .padding(.horizontal, 18)
         .padding(.vertical, 8)

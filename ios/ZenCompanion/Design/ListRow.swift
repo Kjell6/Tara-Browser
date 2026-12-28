@@ -124,6 +124,7 @@ struct ListToggleRow: View {
                 secondary: secondary
             )
         }
+        .tint(Palette.switchOn)
         .listRowFrame()
     }
 }

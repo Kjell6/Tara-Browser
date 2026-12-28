@@ -34,6 +34,18 @@ enum Palette {
         scheme == .dark ? onAccentDark : onAccentLight
     }
 
+    // MARK: - System control colours
+    //
+    // The browser tints everything inside it, its sheets too, with `ink`:
+    // white in Dark, black in Light. A control that draws white on its own
+    // fill (a switch's knob, a swipe action's glyph) vanishes on that, so
+    // each one names its colour.
+
+    /// A switch that is on.
+    static let switchOn = Color(uiColor: .systemGreen)
+    /// The fill of a swipe action that deletes.
+    static let destructive = Color(uiColor: .systemRed)
+
     // MARK: - Surfaces and ink
 
     /// The normal surface for chrome and pages: a very light cool white with

@@ -221,6 +221,7 @@ struct ClosedPagesView: View {
             } label: {
                 Label("history.delete", systemImage: "trash")
             }
+            .tint(Palette.destructive)
         }
     }
 
@@ -236,6 +237,7 @@ struct ClosedPagesView: View {
             } label: {
                 Label("history.delete", systemImage: "trash")
             }
+            .tint(Palette.destructive)
         }
     }
 

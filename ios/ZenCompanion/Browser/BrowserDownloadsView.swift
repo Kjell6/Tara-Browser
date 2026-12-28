@@ -181,6 +181,7 @@ struct BrowserDownloadsView: View {
                     Image(systemName: "trash")
                 }
             }
+            .tint(Palette.destructive)
         }
         .contextMenu {
             if let file = availableFiles[record.id] {

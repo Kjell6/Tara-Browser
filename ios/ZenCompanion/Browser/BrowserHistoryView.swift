@@ -96,6 +96,7 @@ struct BrowserHistoryView: View {
             } label: {
                 Label("history.delete", systemImage: "trash")
             }
+            .tint(Palette.destructive)
         }
     }
 
