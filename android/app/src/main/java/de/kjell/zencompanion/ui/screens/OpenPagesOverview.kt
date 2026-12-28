@@ -770,7 +770,7 @@ internal fun OpenPagesOverview(
         onAddTabs = { card -> fillingGroupId = card.id },
         onRename = { card -> renamedGroup = card.group },
         pinSpaces = if (signedIn) spaces else emptyList(),
-        pinsGroups = saveKind == SaveKind.PINNED || !LocalDesktopBrowser.current.savesNormalGroups,
+        pinsGroups = saveKind == SaveKind.PINNED || LocalDesktopBrowser.current?.savesNormalGroups != true,
         onPin = onPin,
         // The group's tabs take its card's place in the deck.
         onUngroup = { card ->
