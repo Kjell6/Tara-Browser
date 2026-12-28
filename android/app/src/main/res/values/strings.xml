@@ -399,7 +399,6 @@
     <string name="browser_incognito_note">You’re browsing privately</string>
     <string name="browser_find_next">Next</string>
     <string name="browser_find_previous">Previous</string>
-    <string name="browser_print">Print page</string>
     <string name="browser_translate_page">Translate page</string>
     <string name="browser_translate_original">Show original</string>
     <string name="browser_translate_cancel">Cancel translation</string>

@@ -440,7 +440,6 @@ internal fun MiniBrowserBar(
     onFind: () -> Unit,
     onShare: () -> Unit,
     /** The browser's downloads list. */
-    onPrint: () -> Unit,
     onOpenDownloads: () -> Unit,
     onManageExtensions: (() -> Unit)?,
     onPin: () -> Unit,
@@ -704,7 +703,6 @@ internal fun MiniBrowserBar(
                 onCopyLink = onCopyLink,
                 onFind = onFind,
                 onShare = onShare,
-                onPrint = onPrint,
                 onOpenDownloads = onOpenDownloads,
                 onManageExtensions = onManageExtensions,
                 onPin = onPin,

@@ -1,6 +1,8 @@
 package de.kjell.zencompanion.ui.theme
 
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -15,6 +17,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
@@ -168,6 +171,12 @@ internal fun zenSelectedListItemColors(): ListItemColors =
         selectedTrailingContentColor = MaterialTheme.colorScheme.primary,
     )
 
+/** How tall a [ZenListItem] is at least, and the air above and below its content. */
+internal class ZenListRowSize(val minHeight: Dp, val verticalPadding: Dp)
+
+/** Tighter rows for a list with little room, like the page menu; null keeps Material's own. */
+internal val LocalZenListRowSize = staticCompositionLocalOf<ZenListRowSize?> { null }
+
 /**
  * One native Material 3 list item in Material's own metrics and type: leading
  * icon or avatar, a headline, an optional second line and trailing content.
@@ -188,6 +197,14 @@ internal fun ZenListItem(
     /** Names of any length: only the headline is cut, a second line that explains something is not. */
     singleLineHeadline: Boolean = singleLine,
 ) {
+    val rowSize = LocalZenListRowSize.current
+    val rowModifier = if (rowSize == null) modifier else modifier.heightIn(min = rowSize.minHeight)
+    val contentPadding =
+        if (rowSize == null) {
+            ListItemDefaults.ContentPadding
+        } else {
+            PaddingValues(horizontal = 16.dp, vertical = rowSize.verticalPadding)
+        }
     val maxLines = if (singleLine) 1 else Int.MAX_VALUE
     val overflow = if (singleLine) TextOverflow.Ellipsis else TextOverflow.Clip
     val label: @Composable () -> Unit = {
@@ -203,22 +220,24 @@ internal fun ZenListItem(
     if (onClick != null) {
         ListItem(
             onClick = onClick,
-            modifier = modifier,
+            modifier = rowModifier,
             enabled = enabled,
             leadingContent = leadingContent,
             trailingContent = trailingContent,
             supportingContent = supporting,
             colors = colors,
+            contentPadding = contentPadding,
             content = label,
         )
     } else {
         ListItem(
-            modifier = modifier,
+            modifier = rowModifier,
             enabled = enabled,
             leadingContent = leadingContent,
             trailingContent = trailingContent,
             supportingContent = supporting,
             colors = colors,
+            contentPadding = contentPadding,
             content = label,
         )
     }

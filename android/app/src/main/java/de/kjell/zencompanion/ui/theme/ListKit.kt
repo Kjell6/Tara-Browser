@@ -344,12 +344,12 @@ internal fun ZenTileRow(tiles: List<ZenTile>, modifier: Modifier = Modifier) {
                     modifier = Modifier
                         .fillMaxWidth()
                         .graphicsLayer { alpha = if (tile.enabled) 1f else 0.38f }
-                        .padding(vertical = 14.dp, horizontal = 6.dp),
+                        .padding(vertical = 8.dp, horizontal = 6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
                     Icon(imageVector = tile.icon, contentDescription = null)
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(4.dp))
                     Text(
                         text = tile.label,
                         style = MaterialTheme.typography.labelLarge,
@@ -365,4 +365,4 @@ internal fun ZenTileRow(tiles: List<ZenTile>, modifier: Modifier = Modifier) {
     }
 }
 
-private val ZenTileMinHeight: Dp = 76.dp
+private val ZenTileMinHeight: Dp = 64.dp

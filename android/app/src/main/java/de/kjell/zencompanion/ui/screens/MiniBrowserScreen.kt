@@ -4329,7 +4329,6 @@ private fun BrowserPageScreen(
                             val addable = pageView.takeUnless { session.isPrivate || state.pageError != null }
                             sharePage(context, addable, effectiveUrl, state.currentTitle)
                         },
-                        onPrint = { pageView?.printPage() },
                         onOpenDownloads = onOpenDownloads,
                         onManageExtensions = onManageExtensions.takeIf { runsExtensions && !pages.frontTabIsPrivate() },
                         onPin = {

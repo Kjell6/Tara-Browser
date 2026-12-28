@@ -1,6 +1,7 @@
 package de.kjell.zencompanion.ui.screens
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.fadeIn
@@ -9,6 +10,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -61,7 +63,6 @@ import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.PhotoCamera
-import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.Search
@@ -98,7 +99,9 @@ import de.kjell.zencompanion.ui.sheets.title
 import de.kjell.zencompanion.ui.sheets.ExtensionButtons
 import de.kjell.zencompanion.ui.theme.LocalZenColors
 import de.kjell.zencompanion.ui.theme.ZenListGroup
+import de.kjell.zencompanion.ui.theme.LocalZenListRowSize
 import de.kjell.zencompanion.ui.theme.ZenListItem
+import de.kjell.zencompanion.ui.theme.ZenListRowSize
 import de.kjell.zencompanion.ui.theme.ZenListSectionLabel
 import de.kjell.zencompanion.ui.theme.ZenSwitchListItem
 import de.kjell.zencompanion.ui.theme.ZenTile
@@ -142,7 +145,17 @@ import de.kjell.zencompanion.ui.theme.ZenLayout
 /** How long Site Settings takes to push in or out, and the sheet to follow. */
 private const val MenuPushMs = 280
 
-private val MenuGroupGap = 16.dp
+private val MenuGroupGap = 10.dp
+
+/**
+ * The menu's rows, tighter than a settings page's so the sheet leaves more of
+ * the page in view, but with a little air over the 48 dp touch target.
+ */
+private val MenuRowHeight = 50.dp
+private val MenuRowSize = ZenListRowSize(minHeight = MenuRowHeight, verticalPadding = 9.dp)
+
+/** The zoom row: its buttons are a touch target high already. */
+private val ZoomRowSize = ZenListRowSize(minHeight = MenuRowHeight, verticalPadding = 0.dp)
 
 /** The two categories Site Settings' one "Block ads and trackers" switch drives. */
 private val AdsAndTrackers = listOf(BlockCategory.ADS, BlockCategory.TRACKERS)
@@ -178,7 +191,6 @@ internal fun BrowserPageMenu(
     onCopyLink: () -> Unit,
     onFind: () -> Unit,
     onShare: () -> Unit,
-    onPrint: () -> Unit,
     onOpenDownloads: () -> Unit,
     /** Null while no extension could do anything here: none is on, or the page is private. */
     onManageExtensions: (() -> Unit)?,
@@ -237,7 +249,14 @@ internal fun BrowserPageMenu(
             ),
     ) {
         Column {
-            BottomSheetDefaults.DragHandle(Modifier.align(Alignment.CenterHorizontally))
+            // Material's handle with less air around it than its own 22 dp.
+            Box(
+                Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .padding(vertical = 10.dp)
+                    .size(width = 32.dp, height = 4.dp)
+                    .background(MaterialTheme.colorScheme.onSurfaceVariant, CircleShape),
+            )
             AnimatedContent(
                 targetState = page,
                 modifier = Modifier.weight(1f, fill = false),
@@ -253,7 +272,7 @@ internal fun BrowserPageMenu(
                 },
                 contentAlignment = Alignment.BottomCenter,
                 label = "menuPage",
-            ) { shown ->
+            ) { shown -> CompositionLocalProvider(LocalZenListRowSize provides MenuRowSize) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -292,7 +311,6 @@ internal fun BrowserPageMenu(
                             onCopyLink = onCopyLink,
                             onFind = onFind,
                             onShare = onShare,
-                            onPrint = onPrint,
                             onOpenDownloads = onOpenDownloads,
                             showsExtensions = onManageExtensions != null,
                             onOpenPage = onOpenPage,
@@ -315,7 +333,7 @@ internal fun BrowserPageMenu(
                         )
                     }
                 }
-            }
+            } }
             if (addressRow != null) {
                 Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)) { addressRow() }
             }
@@ -336,7 +354,6 @@ private fun MainPage(
     onCopyLink: () -> Unit,
     onFind: () -> Unit,
     onShare: () -> Unit,
-    onPrint: () -> Unit,
     onOpenDownloads: () -> Unit,
     showsExtensions: Boolean,
     onOpenPage: (MenuPage) -> Unit,
@@ -414,18 +431,20 @@ private fun MainPage(
                 onCheckedChange = { viewModel.toggleDesktopSite() },
                 icon = Icons.Outlined.DesktopWindows,
             )
-            ZenListItem(
-                headline = stringResource(R.string.browser_page_zoom),
-                leadingContent = { Icon(Icons.Outlined.FormatSize, contentDescription = null) },
-                trailingContent = {
-                    ZoomStepper(
-                        zoom = state.pageZoom,
-                        onZoomIn = viewModel::zoomIn,
-                        onZoomOut = viewModel::zoomOut,
-                        onReset = viewModel::resetPageZoom,
-                    )
-                },
-            )
+            CompositionLocalProvider(LocalZenListRowSize provides ZoomRowSize) {
+                ZenListItem(
+                    headline = stringResource(R.string.browser_page_zoom),
+                    leadingContent = { Icon(Icons.Outlined.FormatSize, contentDescription = null) },
+                    trailingContent = {
+                        ZoomStepper(
+                            zoom = state.pageZoom,
+                            onZoomIn = viewModel::zoomIn,
+                            onZoomOut = viewModel::zoomOut,
+                            onReset = viewModel::resetPageZoom,
+                        )
+                    },
+                )
+            }
             val readerTrailing: (@Composable () -> Unit)? = when {
                 state.readerLoading -> { { Busy() } }
                 state.readerArticle != null -> { { Icon(Icons.Outlined.Check, contentDescription = null) } }
@@ -460,15 +479,6 @@ private fun MainPage(
                     onClick = onTranslateRow,
                 )
             }
-            MenuRow(
-                icon = Icons.Outlined.Print,
-                title = stringResource(R.string.browser_print),
-                enabled = state.currentUrl.isNotEmpty() && state.pageError == null,
-                onClick = {
-                    onDismiss()
-                    onPrint()
-                },
-            )
         }
 
         // What concerns the tab, in a card of its own, apart from the page
