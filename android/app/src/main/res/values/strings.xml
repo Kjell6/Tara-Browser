@@ -317,6 +317,7 @@
     <string name="browser_error_crashed_message">It may have used too much memory.</string>
     <string name="browser_back">Back</string>
     <string name="browser_forward">Forward</string>
+    <string name="browser_history_menu">Show page history</string>
     <string name="browser_reload">Reload</string>
     <string name="browser_reload_hard">Hard Reload</string>
     <string name="browser_reload_without_blocking">Reload without Blocking</string>

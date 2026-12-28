@@ -1251,6 +1251,10 @@ struct MiniBrowserChrome<NavBar: View>: View {
                 model.goForward()
                 withAnimation(motion) { model.collapseMenu() }
             },
+            history: .menu(for: pages.active, model: model, in: pages) { entry in
+                if entry.target == .opener, let page = pages.active { pages.closeToOpener(page.id) } else { model.go(to: entry) }
+                withAnimation(motion) { model.collapseMenu() }
+            },
             onAddress: {
                 guard !sheetBarDragging else { return }
                 guard MiniBrowserChromeMetrics.menuInSheet, model.menuExpanded else {
@@ -2056,6 +2060,8 @@ struct GlassPressStyle: ButtonStyle {
 /// the middle of the bar's capsule read as a second, wrong shape; on a glass
 /// bar the glyph answering the finger is enough.
 private struct GlyphPressStyle: ButtonStyle {
+    /// The finger went down on the glyph, or let go.
+    var onPressChange: (Bool) -> Void = { _ in }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
@@ -2063,6 +2069,7 @@ private struct GlyphPressStyle: ButtonStyle {
             isPressed: configuration.isPressed,
             reduceMotion: reduceMotion
         )
+        .onChange(of: configuration.isPressed) { _, pressed in onPressChange(pressed) }
     }
 }
 
@@ -2251,6 +2258,8 @@ struct BrowserNavigationControls: View {
     var connectionLabel: String?
     var onBack: () -> Void
     var onForward: () -> Void
+    /// What a long press on Back and Forward offers.
+    var history = PageHistoryMenu()
     var onAddress: () -> Void
     /// A finger went down on the address, or let go.
     var onAddressPressChange: (Bool) -> Void = { _ in }
@@ -2281,6 +2290,8 @@ struct BrowserNavigationControls: View {
 
     private var barHeight: CGFloat { height }
 
+    @State private var historyIcons = PageHistoryIcons()
+
     /// Back and forward, each only when it is shown.
     static func leadingInset(back: Bool, forward: Bool) -> CGFloat {
         barPadding + CGFloat((back ? 1 : 0) + (forward ? 1 : 0)) * (glyphSlot + glyphSpacing)
@@ -2294,11 +2305,13 @@ struct BrowserNavigationControls: View {
     var body: some View {
         HStack(spacing: Self.glyphSpacing) {
             if canGoBack {
-                iconButton(systemName: "chevron.backward", label: "browser.back", action: onBack)
+                stepButton(systemName: "chevron.backward", label: "browser.back", entries: history.back, action: onBack)
                     .transition(.opacity)
             }
             if canGoForward {
-                iconButton(systemName: "chevron.forward", label: "browser.forward", action: onForward)
+                stepButton(
+                    systemName: "chevron.forward", label: "browser.forward", entries: history.forward, action: onForward
+                )
                     .transition(.opacity)
             }
 
@@ -2362,6 +2375,33 @@ struct BrowserNavigationControls: View {
         .accessibilityLabel(Text("browser.reload"))
     }
 
+    /// Back or Forward: a tap goes one step, a long press lists the pages that
+    /// way, the nearest one next to the finger.
+    private func stepButton(
+        systemName: String,
+        label: LocalizedStringKey,
+        entries: [PageHistoryEntry],
+        action: @escaping () -> Void
+    ) -> some View {
+        Menu {
+            PageHistoryRows(
+                entries: entries, isPrivate: history.isPrivate, icons: historyIcons, onPick: history.onPick
+            )
+        } label: {
+            glyphLabel(systemName: systemName)
+        } primaryAction: {
+            action()
+        }
+        .menuOrder(.priority)
+        .menuStyle(.button)
+        .buttonStyle(GlyphPressStyle { pressed in
+            guard pressed else { return }
+            history.onPress()
+            if !history.isPrivate { historyIcons.load(entries) }
+        })
+        .accessibilityLabel(Text(label))
+    }
+
     private func iconButton(
         systemName: String,
         label: LocalizedStringKey,
@@ -2417,6 +2457,7 @@ struct BrowserNavigationBar: View {
     @Binding var width: CGFloat
     var onBack: () -> Void
     var onForward: () -> Void
+    var history = PageHistoryMenu()
     var onAddress: () -> Void
     var onReload: () -> Void
     var onHardReload: () -> Void = {}
@@ -2662,6 +2703,7 @@ struct BrowserNavigationBar: View {
                     connectionLabel: connectionLabel,
                     onBack: onBack,
                     onForward: onForward,
+                    history: history,
                     onAddress: onAddress,
                     onAddressPressChange: { addressPressed = $0 },
                     onReload: onReload,
@@ -2817,6 +2859,9 @@ struct MiniBrowserTopBar: View {
                     if model.canGoBack { model.goBack() } else { onReturnToOpener() }
                 },
                 onForward: { model.goForward() },
+                history: .menu(for: page, model: model, in: pages, locked: privateLocked) { entry in
+                    if entry.target == .opener, let page { pages.closeToOpener(page.id) } else { model.go(to: entry) }
+                },
                 onAddress: {
                     guard !swiping, !pulling else { return }
                     onBeginAddressEdit()

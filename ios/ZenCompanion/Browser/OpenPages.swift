@@ -1428,6 +1428,14 @@ final class OpenPagesStore: MiniBrowserPageHost {
         end(id, closedAs: .manual)
     }
 
+    /// Closes a page for the one it was opened from. In a split `close` would
+    /// leave the other half on screen instead.
+    func closeToOpener(_ id: String) {
+        let openerID = page(id)?.openerID
+        close(id)
+        if let openerID, activeID != openerID, page(openerID) != nil { activate(openerID) }
+    }
+
     /// Ends a page the browser let go of itself, which the archive keeps too.
     private func closeByItself(_ id: String) {
         end(id, closedAs: .automatic)
