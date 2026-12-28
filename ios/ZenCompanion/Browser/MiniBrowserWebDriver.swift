@@ -176,6 +176,9 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
         // A player's own fullscreen button then fills the screen, as it does
         // in Safari.
         configuration.preferences.isElementFullscreenEnabled = true
+        // Two fingers zoom every page, also one that forbids it in its viewport
+        // (`user-scalable=no`, `maximum-scale=1`), as in Safari.
+        configuration.ignoresViewportScaleLimits = true
         // A script's window reaches `createWebViewWith`, where the popup
         // blocker decides and shows its notice. Off, WebKit drops it silently.
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
@@ -915,6 +918,12 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
         MainActor.assumeIsolated {
             guard let model else {
                 sender.endRefreshing()
+                return
+            }
+            // Two fingers closing at the top of a page drag it down as well.
+            // That is a zoom, not a pull.
+            if let scrollView = webView?.scrollView, scrollView.panGestureRecognizer.numberOfTouches > 1 {
+                finishRefresh()
                 return
             }
             // A pull starts at the top: the page is reloaded from there.

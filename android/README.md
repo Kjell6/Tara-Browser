@@ -24,6 +24,7 @@ Requirements: JDK 17–26 (the Gradle wrapper pins 9.7.1), Android SDK with plat
 cd android
 # point local.properties at your SDK or export ANDROID_HOME
 ./gradlew :app:assembleDebug          # → app/build/outputs/apk/debug/app-debug.apk
+./gradlew :app:assembleEmulator       # as fast as a release, debug key → app/build/outputs/apk/emulator/app-emulator.apk
 ./gradlew :app:testDebugUnitTest      # crypto/decoder/resolver unit tests
 ```
 

@@ -3020,7 +3020,7 @@ private fun BrowserPageScreen(
 
     val navigationBarInset = dockNavigationInset()
     val reservedHeight = if (barMinimized) {
-        minimizedBarHeight() + barBottomGap(navigationBarInset) + pillGestureLift(navigationBarInset)
+        minimizedBarHeight(pillBottomGap())
     } else {
         collapsedBarHeight(singleHidesTopBar) + barBottomGap(navigationBarInset)
     }
@@ -3029,8 +3029,13 @@ private fun BrowserPageScreen(
         // When the bar tucks away the page must take the space in one step.
         // Animating it made the web view grow in slices, with a band of empty
         // bar background left over below it the whole time. Into and out of
-        // the pill the ground shrinks with the bar, on the bar's own spring.
-        animationSpec = if (chromeShown) MaterialTheme.motionScheme.defaultSpatialSpec() else snap(),
+        // the pill the ground shrinks with the bar, on the bar's own spring,
+        // and jumps with it under reduced motion.
+        animationSpec = if (chromeShown && !rememberReducedMotion()) {
+            MaterialTheme.motionScheme.defaultSpatialSpec()
+        } else {
+            snap()
+        },
         label = "barReserve",
     )
 

@@ -16,14 +16,15 @@ val keystoreProps = Properties().apply {
 // fine: only release builds need it, and they refuse to run without it below.
 val hasReleaseSigning = keystoreProps["storeFile"] != null
 
-// The feature under test, shown in the tab switcher of debug builds (AGENTS.md,
-// "Test label"). iOS reads the same file. Absent means no label.
+// The feature under test, shown in the tab switcher of debug and emulator builds
+// (AGENTS.md, "Test label"). iOS reads the same file. Absent means no label.
 val testLabel = providers.fileContents(rootProject.layout.projectDirectory.file("../test-label.xcconfig"))
     .asText.orNull
     ?.lineSequence()
     ?.firstOrNull { it.substringBefore('=').trim() == "TEST_LABEL" }
     ?.substringAfter('=')?.trim()
     .orEmpty()
+val testLabelLiteral = "\"" + testLabel.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
 android {
     namespace = "de.kjell.zencompanion"
@@ -39,7 +40,8 @@ android {
         versionCode = 18
         versionName = "2.1.1"
         vectorDrawables { useSupportLibrary = true }
-        // Only the debug build type fills it: a release never carries a label.
+        // Only the debug and emulator build types fill it: a release never
+        // carries a label.
         buildConfigField("String", "TEST_LABEL", "\"\"")
     }
 
@@ -64,8 +66,7 @@ android {
             if (providers.gradleProperty("storeScreenshots").isPresent) {
                 applicationIdSuffix = ".screenshots"
             } else {
-                val escaped = testLabel.replace("\\", "\\\\").replace("\"", "\\\"")
-                buildConfigField("String", "TEST_LABEL", "\"$escaped\"")
+                buildConfigField("String", "TEST_LABEL", testLabelLiteral)
             }
         }
         release {
@@ -89,6 +90,18 @@ android {
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
             }
+        }
+        // What the maintainer tries out on the emulator: as fast as a release,
+        // but signed with the debug key, so it installs over a debug build and
+        // keeps the app's data.
+        create("emulator") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            ndk {
+                abiFilters.clear()
+                abiFilters += providers.gradleProperty("abi").orNull?.split(',') ?: listOf("arm64-v8a", "x86_64")
+            }
+            buildConfigField("String", "TEST_LABEL", testLabelLiteral)
         }
     }
     compileOptions {
