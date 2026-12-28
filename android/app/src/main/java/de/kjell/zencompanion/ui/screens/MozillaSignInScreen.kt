@@ -33,6 +33,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -395,6 +396,7 @@ internal fun parseBridgeMessage(json: String): FxAWebLogin? {
 fun MozillaSignInScreen(
     onFinishLogin: suspend (FxAWebLogin) -> Unit,
     onCancel: () -> Unit,
+    onSkip: (() -> Unit)? = null,
 ) {
     val colors = LocalZenColors.current
     var pending by remember { mutableStateOf<FxAWebLogin?>(null) }
@@ -455,6 +457,11 @@ fun MozillaSignInScreen(
                 )
             }
 
+            if (onSkip != null && !finishing) {
+                TextButton(onClick = onSkip) {
+                    Text(stringResource(R.string.onboarding_skip), color = androidx.compose.ui.graphics.Color(0xFF2B2A33))
+                }
+            }
             if (pending != null && !finishing) {
                 IconButton(
                     onClick = { pending?.let { scope.launch { finish(it) } } },
