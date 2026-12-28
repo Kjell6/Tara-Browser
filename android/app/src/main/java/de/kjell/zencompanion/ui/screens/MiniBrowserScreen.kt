@@ -1470,12 +1470,12 @@ fun MiniBrowserScreen(
                                             )
                                         }
                                     }
-                                    failedSave = null
+                                    if (save != null) failedSave = null
                                     Haptics.perform(context, Haptics.Kind.CONFIRM)
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (e: Exception) {
-                                    failedSave = save
+                                    if (save != null) failedSave = save
                                     pinErrorRes = FriendlyError.messageRes(e)
                                 }
                             }
