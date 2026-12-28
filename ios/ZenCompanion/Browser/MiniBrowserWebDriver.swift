@@ -113,9 +113,13 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// The last trusted click in the main page, so a link activated by the
     /// keyboard or an assistive technology counts as the reader's action too.
     private var lastLinkClick: (url: URL?, at: CFTimeInterval)?
-    /// The cleaned address this driver loads in place of a link. It is the
-    /// link's own navigation, which the redirect rule already let through.
+    /// The cleaned or HTTPS address this driver loads in place of a link. It is
+    /// the link's own navigation, which the redirect rule already let through.
     private var cleanedLoad: URL?
+    /// Counts the main page's loads and app offers, so a link whose app turned
+    /// it down does not load over one that came later. A navigation that was
+    /// blocked or cancelled does not count.
+    private var mainNavigations = 0
     /// Whether the document that committed came in under the reader's
     /// certificate exception, as its own trust said at the commit.
     private var committedDocumentUnderCertificateException = false
@@ -280,10 +284,8 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     @MainActor
     private func takeAppOffer(_ action: WKNavigationAction, in webView: WKWebView, allowLoad: Bool) -> Bool {
-        guard let model, !model.isPreview, model.webView === webView,
-              !PrivateTabLock.shared.isLocked(page: model.privateLockID) else { return false }
-        let visible = webView.window?.windowScene?.activationState == .foregroundActive &&
-            !webView.isHidden && (model.host?.canOfferApp(from: model) ?? true)
+        guard let model, ownsUnlockedPage(webView) else { return false }
+        let visible = isVisible(webView)
         let now = CACurrentMediaTime()
         return appOffers.take(
             now: now, touchAt: (webView as? MiniBrowserWebView)?.lastPageTouchAt ?? 0,
@@ -294,6 +296,22 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
         )
     }
 
+    /// Whether [webView] is this driver's page, not a preview and not locked:
+    /// only such a page may send the reader to another app.
+    @MainActor
+    private func ownsUnlockedPage(_ webView: WKWebView) -> Bool {
+        guard let model else { return false }
+        return !model.isPreview && model.webView === webView &&
+            !PrivateTabLock.shared.isLocked(page: model.privateLockID)
+    }
+
+    @MainActor
+    private func isVisible(_ webView: WKWebView) -> Bool {
+        guard let model else { return false }
+        return webView.window?.windowScene?.activationState == .foregroundActive &&
+            !webView.isHidden && (model.host?.canOfferApp(from: model) ?? true)
+    }
+
     @MainActor
     private func recentLinkClick(now: CFTimeInterval) -> (url: URL?, at: CFTimeInterval)? {
         guard let click = lastLinkClick, now - click.at >= 0,
@@ -301,9 +319,18 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
         return click
     }
 
+    /// Whether [action] is the reader's own click on a link of the main page.
+    /// A script that goes to the clicked address itself is not.
+    @MainActor
+    private func isTrustedLinkActivation(_ action: WKNavigationAction, now: CFTimeInterval) -> Bool {
+        guard action.navigationType == .linkActivated, action.sourceFrame.isMainFrame,
+              let url = action.request.url else { return false }
+        return wasClicked(url, now: now)
+    }
+
     /// Whether the page reported a trusted click on the link that [url] names.
     @MainActor
-    private func isTrustedLinkActivation(of url: URL, now: CFTimeInterval) -> Bool {
+    private func wasClicked(_ url: URL, now: CFTimeInterval) -> Bool {
         guard let clicked = recentLinkClick(now: now)?.url else { return false }
         return clicked == url || clicked.absoluteString == url.absoluteString
     }
@@ -314,6 +341,37 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
         lastLinkClick = (URL(string: trimmed), CACurrentMediaTime())
     }
 
+    /// Loads [target] in place of the link [action] followed. A link the reader
+    /// tapped goes to the app that claims it when one is installed, as WebKit
+    /// would have done had the tap not been cancelled for this load.
+    @MainActor
+    private func loadInPlace(
+        _ target: URL,
+        of action: WKNavigationAction,
+        in webView: WKWebView,
+        load: @MainActor @escaping () -> Void
+    ) {
+        let trusted = isTrustedLinkActivation(action, now: CACurrentMediaTime())
+        guard let model, ownsUnlockedPage(webView), isVisible(webView),
+              BrowserNavigationPolicy.offersUniversalLink(trusted: trusted, from: webView.url, to: target) else {
+            load()
+            return
+        }
+        mainNavigations += 1
+        let navigation = mainNavigations
+        // A cleaned link may still move to HTTPS: the app gets the address
+        // that would load in the end.
+        let offered = model.httpsUpgrade(for: target) ?? target
+        let replaced = model.takeReplacedLink()
+        ExternalBrowser.openUniversalLink(offered) { [weak self] opened in
+            DispatchQueue.main.async {
+                guard let self, !opened, self.mainNavigations == navigation else { return }
+                self.model?.restoreReplacedLink(replaced)
+                load()
+            }
+        }
+    }
+
     @MainActor
     private func handleAppLink(_ url: URL, action: WKNavigationAction, in webView: WKWebView) {
         let now = CACurrentMediaTime()
@@ -321,11 +379,11 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
         let settled = max(model?.appLoadAt ?? 0, model?.appOfferAt ?? 0)
         // Keyboard and assistive activations are trusted link clicks without a
         // touch; a page script's `.click()` never reaches the trusted report.
-        let tapped = isTrustedLinkActivation(of: url, now: now) ||
-            (action.navigationType == .linkActivated && touchAt > settled)
+        let trusted = isTrustedLinkActivation(action, now: now)
+        let tapped = wasClicked(url, now: now) || (action.navigationType == .linkActivated && touchAt > settled)
         guard takeAppOffer(action, in: webView, allowLoad: true) else { return }
         switch BrowserNavigationPolicy.externalSchemeAction(
-            url, tapped: tapped, fromReader: true, mainFrame: true
+            url, tapped: tapped, trusted: trusted, fromReader: true, mainFrame: true
         ) {
         case .openNow: model?.openExternally(url)
         case .ask(let appName): model?.confirmExternalOpen(url, appName: appName)
@@ -740,8 +798,12 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
                 }
                 return
             }
-            cleanedLoad = cleaned
-            webView.load(URLRequest(url: cleaned))
+            MainActor.assumeIsolated {
+                loadInPlace(cleaned, of: navigationAction, in: webView) { [weak self, weak webView] in
+                    self?.cleanedLoad = cleaned
+                    webView?.load(URLRequest(url: cleaned))
+                }
+            }
             return
         }
         // HTTPS-only mode: the page loads anew over HTTPS. Loaded here, not
@@ -752,9 +814,13 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
            let url = navigationAction.request.url,
            let secure = MainActor.assumeIsolated({ model?.httpsUpgrade(for: url) }) {
             decisionHandler(.cancel, preferences)
-            // The cleaned link's own load keeps its standing over HTTPS.
-            if ownCleanedLoad { cleanedLoad = secure }
-            webView.load(URLRequest(url: secure))
+            // The link's own load keeps its standing over HTTPS.
+            MainActor.assumeIsolated {
+                loadInPlace(secure, of: navigationAction, in: webView) { [weak self, weak webView] in
+                    self?.cleanedLoad = secure
+                    webView?.load(URLRequest(url: secure))
+                }
+            }
             return
         }
         // Not for a link that opens a window: that one has no frame yet, and its
@@ -762,6 +828,7 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
         if navigationAction.targetFrame?.isMainFrame == true,
            let url = navigationAction.request.url,
            BrowserNavigationPolicy.loadsInWebView(url) {
+            mainNavigations += 1
             // Before the page starts loading, so its first requests already
             // see the site's lists and the cookie banner script.
             MainActor.assumeIsolated { model?.prepareBlocking(for: url) }
