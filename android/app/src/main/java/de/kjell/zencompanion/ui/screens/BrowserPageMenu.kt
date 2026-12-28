@@ -40,8 +40,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddBox
 import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.CallSplit
-import androidx.compose.material.icons.outlined.HorizontalSplit
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.IndeterminateCheckBox
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -111,6 +109,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -499,7 +498,7 @@ private fun MainPage(
                     },
                 )
                 MenuRow(
-                    icon = Icons.Outlined.HorizontalSplit,
+                    icon = ImageVector.vectorResource(R.drawable.ic_split_view_separate),
                     title = SplitViewText.separateTabs,
                     onClick = {
                         onDismiss()
@@ -508,7 +507,7 @@ private fun MainPage(
                 )
             } else {
                 MenuRow(
-                    icon = Icons.Outlined.CallSplit,
+                    icon = ImageVector.vectorResource(R.drawable.ic_split_view),
                     title = SplitViewText.splitView,
                     enabled = state.currentUrl.isNotEmpty() && state.pageError == null,
                     onClick = {
