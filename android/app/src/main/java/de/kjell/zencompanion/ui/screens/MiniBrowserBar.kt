@@ -65,6 +65,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -218,6 +219,7 @@ import de.kjell.zencompanion.ui.browser.AddressSuggestion
 import de.kjell.zencompanion.data.SearchEssential
 import de.kjell.zencompanion.ui.components.SearchEssentialsGrid
 import de.kjell.zencompanion.ui.browser.MiniBrowserViewModel
+import de.kjell.zencompanion.ui.browser.PageHistoryEntry
 import de.kjell.zencompanion.ui.components.Favicon
 import de.kjell.zencompanion.ui.browser.translation.PageTranslationState
 import de.kjell.zencompanion.ui.motion.rememberReducedMotion
@@ -373,6 +375,9 @@ internal fun MiniBrowserBar(
     /** The page has no history left, but a link opened it: Back returns there. */
     canReturnToOpener: Boolean,
     onReturnToOpener: () -> Unit,
+    /** What a long press on Back and on Forward offers; null on a locked page. */
+    backHistory: NavHistory? = null,
+    forwardHistory: NavHistory? = null,
     swipe: PageSwipe,
     effectiveUrl: String,
     addressText: TextFieldValue,
@@ -742,6 +747,8 @@ internal fun MiniBrowserBar(
                             progress = { currentProgress },
                             onBack = { closing(if (state.canGoBack) onBack else onReturnToOpener) },
                             onForward = { closing(onForward) },
+                            backHistory = backHistory?.after(viewModel::collapseMenu),
+                            forwardHistory = forwardHistory?.after(viewModel::collapseMenu),
                             onReload = { closing(onReload) },
                             onStop = { closing(onStop) },
                             onHardReload = { closing(onHardReload) },
@@ -913,6 +920,8 @@ internal fun MiniBrowserBar(
                                     progress = { currentProgress },
                                     onBack = if (state.canGoBack) onBack else onReturnToOpener,
                                     onForward = onForward,
+                                    backHistory = backHistory,
+                                    forwardHistory = forwardHistory,
                                     onReload = onReload,
                                     onStop = onStop,
                                     onHardReload = onHardReload,
@@ -1956,6 +1965,8 @@ private fun NavBar(
     progress: () -> Float,
     onBack: () -> Unit,
     onForward: () -> Unit,
+    backHistory: NavHistory? = null,
+    forwardHistory: NavHistory? = null,
     onReload: () -> Unit,
     onStop: () -> Unit,
     /** Long press on Reload: bypass the cache for this one load. */
@@ -2036,6 +2047,8 @@ private fun NavBar(
             isLoading = isLoading,
             onBack = onBack,
             onForward = onForward,
+            backHistory = backHistory,
+            forwardHistory = forwardHistory,
             onReload = onReload,
             onStop = onStop,
             onHardReload = onHardReload,
@@ -2152,6 +2165,8 @@ private fun NavControls(
     isLoading: Boolean,
     onBack: () -> Unit,
     onForward: () -> Unit,
+    backHistory: NavHistory?,
+    forwardHistory: NavHistory?,
     onReload: () -> Unit,
     onStop: () -> Unit,
     onHardReload: (() -> Unit)? = null,
@@ -2196,6 +2211,7 @@ private fun NavControls(
                     // Off while it fades out, so a tap then does not close the page.
                     enabled = canGoBack,
                     onClick = onBack,
+                    history = backHistory,
                 )
             }
             androidx.compose.animation.AnimatedVisibility(
@@ -2208,6 +2224,7 @@ private fun NavControls(
                     description = stringResource(R.string.browser_forward),
                     enabled = canGoForward,
                     onClick = onForward,
+                    history = forwardHistory,
                 )
             }
 
@@ -2418,9 +2435,11 @@ private fun NavGlyph(
     onLongClick: (() -> Unit)? = null,
     /** The menu's second item, only where blocking is on for the site. */
     onReloadWithoutBlocking: (() -> Unit)? = null,
+    /** Back and Forward: the pages a long press offers instead. */
+    history: NavHistory? = null,
 ) {
     val contentColor = MaterialTheme.colorScheme.onSurface
-    if (onLongClick == null) {
+    if (onLongClick == null && history == null) {
         IconButton(
             onClick = onClick,
             shapes = IconButtonDefaults.shapes(shape = CircleShape),
@@ -2439,15 +2458,26 @@ private fun NavGlyph(
         // A long press needs `combinedClickable`, which a native icon button
         // does not expose: the same look with the native ripple clipped round.
         var menuOpen by remember { mutableStateOf(false) }
-        val longPressLabel = stringResource(R.string.browser_reload)
+        val longPressLabel = stringResource(
+            if (history != null) R.string.browser_history_menu else R.string.browser_reload,
+        )
+        val press = remember { MutableInteractionSource() }
+        if (history != null) {
+            // The engine reports its list a moment late. Asked as the finger
+            // comes down, the answer is there before the menu is.
+            val pressed by press.collectIsPressedAsState()
+            LaunchedEffect(pressed) { if (pressed) history.onPress() }
+        }
         Box {
             Box(
                 modifier = Modifier
                     .size(40.dp)
                     .clip(CircleShape)
                     .combinedClickable(
-                        interactionSource = remember { MutableInteractionSource() },
+                        interactionSource = press,
                         indication = ripple(color = contentColor),
+                        enabled = enabled,
+                        role = Role.Button,
                         onClick = onClick,
                         onLongClick = { menuOpen = true },
                         onLongClickLabel = longPressLabel,
@@ -2461,6 +2491,10 @@ private fun NavGlyph(
                     modifier = Modifier.size(NavIcon),
                 )
             }
+            if (history != null) {
+                HistoryMenu(history, expanded = menuOpen && enabled, onDismiss = { menuOpen = false })
+                return@Box
+            }
             DropdownMenu(
                 expanded = menuOpen,
                 onDismissRequest = { menuOpen = false },
@@ -2470,7 +2504,7 @@ private fun NavGlyph(
                     leadingIcon = { Icon(Icons.Outlined.Refresh, contentDescription = null) },
                     onClick = {
                         menuOpen = false
-                        onLongClick()
+                        onLongClick?.invoke()
                     },
                 )
                 if (onReloadWithoutBlocking != null) {
@@ -2487,6 +2521,77 @@ private fun NavGlyph(
         }
     }
 }
+
+/** The pages behind a long press on Back or Forward. */
+internal class NavHistory(
+    /** Read while the menu is open, so it follows the page. The nearest first. */
+    val entries: () -> List<PageHistoryEntry>,
+    /** A private page asks no site for its icon, and no icon stays behind. */
+    val isPrivate: Boolean,
+    /** The finger came down on the button. */
+    val onPress: () -> Unit,
+    val onPick: (PageHistoryEntry) -> Unit,
+) {
+    /** The same pages, with [first] done before one opens. */
+    fun after(first: () -> Unit) = NavHistory(entries, isPrivate, onPress) { entry ->
+        first()
+        onPick(entry)
+    }
+}
+
+/**
+ * The menu stands above the bar, so the list runs upwards: the nearest page is
+ * the lowest row, right over the finger, and a long list starts scrolled there.
+ */
+@Composable
+private fun HistoryMenu(history: NavHistory, expanded: Boolean, onDismiss: () -> Unit) {
+    // The menu fades out with the rows it had: the page moves on at once.
+    var shown by remember { mutableStateOf(emptyList<PageHistoryEntry>()) }
+    val current = if (expanded) history.entries() else shown
+    SideEffect { shown = current }
+    DropdownMenu(
+        expanded = expanded && current.isNotEmpty(),
+        onDismissRequest = onDismiss,
+        scrollState = remember(expanded) { ScrollState(Int.MAX_VALUE) },
+    ) {
+        current.asReversed().forEach { entry ->
+            DropdownMenuItem(
+                text = {
+                    Column {
+                        Text(entry.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (entry.url.isNotEmpty()) {
+                            Text(
+                                addressDisplay(entry.url),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                },
+                leadingIcon = {
+                    // Only a private opener comes without an address.
+                    if (history.isPrivate || entry.url.isEmpty()) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_incognito),
+                            contentDescription = null,
+                            modifier = Modifier.size(HistoryIcon),
+                        )
+                    } else {
+                        Favicon(urlString = entry.url, size = HistoryIcon)
+                    }
+                },
+                onClick = {
+                    onDismiss()
+                    history.onPick(entry)
+                },
+            )
+        }
+    }
+}
+
+private val HistoryIcon = 22.dp
 
 /** Room for "Keep tab" where the new page's plus is otherwise. */
 private val KeepTabWidth = 120.dp

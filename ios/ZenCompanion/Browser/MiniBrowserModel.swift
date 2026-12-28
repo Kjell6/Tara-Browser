@@ -657,6 +657,9 @@ final class MiniBrowserModel {
     @ObservationIgnored var paintCount = 0
     var canGoBack: Bool = false
     var canGoForward: Bool = false
+    /// The tab's own pages behind and ahead of this one, the nearest first.
+    private(set) var pagesBehind: [PageHistoryEntry] = []
+    private(set) var pagesAhead: [PageHistoryEntry] = []
     var themeColor: Color?
 
     /// Expanded page menu on the bottom card.
@@ -1273,6 +1276,7 @@ final class MiniBrowserModel {
         sleptWithBackHistory = canGoBack
         canGoBack = false
         canGoForward = false
+        historyDidChange()
         return history
     }
 
@@ -1692,23 +1696,66 @@ final class MiniBrowserModel {
     }
 
     func goBack() {
-        // A failed load leaves the last good page current under the error
-        // panel. Back first reveals that page,
-        // instead of stepping history behind a panel that stays painted.
-        if pageError != nil,
-           BrowserPageError.exit(
-               currentURL: webView?.url,
-               failedURL: failedURL,
-               canGoBack: webView?.canGoBack ?? false
-           ) == .reveal {
+        if backReveals {
             clearPageError()
             return
         }
+        if webView?.canGoBack == true { uncoverPage() }
         webView?.goBack()
     }
 
     func goForward() {
+        uncoverPage()
         webView?.goForward()
+    }
+
+    /// Takes the error panel off before a step in history. A step within the
+    /// same document would not: no new document arrives.
+    private func uncoverPage() {
+        if pageError != nil { clearPageError() }
+    }
+
+    /// A failed load leaves the last good page current under the error
+    /// panel. Back first reveals that page,
+    /// instead of stepping history behind a panel that stays painted.
+    private var backReveals: Bool {
+        pageError != nil && BrowserPageError.exit(
+            currentURL: webView?.url,
+            failedURL: failedURL,
+            canGoBack: webView?.canGoBack ?? false
+        ) == .reveal
+    }
+
+    /// Where Back leads within this tab, the nearest first, exactly as tapping
+    /// it again and again would go.
+    var entriesBehind: [PageHistoryEntry] {
+        guard backReveals, let current = webView?.backForwardList.currentItem,
+              let revealed = PageHistoryEntry(current, target: .reveal) else { return pagesBehind }
+        return [revealed] + pagesBehind
+    }
+
+    var entriesAhead: [PageHistoryEntry] { pagesAhead }
+
+    /// WebKit's list has no news of its own: whoever hears of a step, a new
+    /// address or a new title says so here.
+    func historyDidChange() {
+        let list = webView?.backForwardList
+        let behind = (list?.backList ?? []).reversed().compactMap { PageHistoryEntry($0) }
+        let ahead = (list?.forwardList ?? []).compactMap { PageHistoryEntry($0) }
+        if behind != pagesBehind { pagesBehind = behind }
+        if ahead != pagesAhead { pagesAhead = ahead }
+    }
+
+    /// Opens a page picked from the menu on Back or Forward. The opener is
+    /// another tab, so that one is the browser's to go to.
+    func go(to entry: PageHistoryEntry) {
+        switch entry.target {
+        case .reveal: goBack()
+        case .item(let item):
+            uncoverPage()
+            webView?.go(to: item)
+        case .opener: break
+        }
     }
 
     func openCurrentInExternalBrowser() {

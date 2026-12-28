@@ -1188,6 +1188,16 @@ class BrowserPages(
         syncActive()
     }
 
+    /**
+     * Closes a page for the one it was opened from. In a split [close] would
+     * leave the other half on screen instead.
+     */
+    fun closeToOpener(id: String) {
+        val opener = store.page(id)?.openerId
+        close(id)
+        if (opener != null && store.page(opener) != null && store.activeId.value != opener) activate(opener)
+    }
+
     /** A page that ends itself, or that an extension ends. */
     fun closePage(id: String) {
         close(id)
