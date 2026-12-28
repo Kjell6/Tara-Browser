@@ -142,7 +142,7 @@ open class PageView(
     /** The tallest this view was at its width: where it goes back to as the keyboard closes. */
     private var fullHeight = 0
     private val settle = Runnable {
-        pageHeight = height + (barRoom?.hidden ?: 0)
+        pageHeight = height + (room?.hidden ?: 0)
         requestLayout()
     }
 
@@ -866,7 +866,7 @@ open class PageView(
         getLocationInWindow(place)
         return coveredByKeyboard(
             top = place[1],
-            height = height + (barRoom?.hidden ?: 0),
+            height = height + (room?.hidden ?: 0),
             window = root.height,
             keyboard = keyboard,
             least = (LEAST_PAGE_DP * resources.displayMetrics.density).toInt(),
@@ -922,8 +922,8 @@ open class PageView(
         val width = right - left
         // What the page is laid out for: the view and what the bar hides of it.
         // Dp round differently on the way here, so a pixel or two is no change.
-        val tall = bottom - top + (barRoom?.hidden ?: 0)
-        val height = if (barRoom != null && abs(tall - pageHeight) <= 2) pageHeight else tall
+        val tall = bottom - top + (room?.hidden ?: 0)
+        val height = if (room != null && abs(tall - pageHeight) <= 2) pageHeight else tall
         if (width != pageWidth || pageHeight == 0) {
             pageWidth = width
             pageHeight = height
@@ -969,12 +969,27 @@ open class PageView(
             requestLayout()
         }
 
+    /**
+     * The page has the whole display, for a video: no bar is over it. It takes
+     * its new size at once, and does not remember the display's height after.
+     */
+    var fillsDisplay = false
+        set(value) {
+            if (field == value) return
+            field = value
+            pageHeight = 0
+            tellBarRoom()
+            requestLayout()
+        }
+
+    private val room: BarRoom? get() = barRoom?.takeIf { !fillsDisplay }
+
     private var toldTravel = 0
     private var toldClipping = 0
 
     private fun tellBarRoom() {
         // The keyboard stands over the bar: nothing of the page is behind it then.
-        val room = barRoom?.takeIf { covered == 0 }
+        val room = room?.takeIf { covered == 0 }
         val travel = room?.travel ?: 0
         if (travel != toldTravel) {
             toldTravel = travel

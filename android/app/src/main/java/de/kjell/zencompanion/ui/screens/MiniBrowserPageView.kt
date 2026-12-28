@@ -671,9 +671,13 @@ internal fun MiniBrowserPageView(
             }
 
             val fullscreenPage = object : FullscreenPage {
-                override fun takeOut(): View = pageView.also { page.lend() }
+                override fun takeOut(): View = pageView.also {
+                    page.lend()
+                    it.fillsDisplay = true
+                }
 
                 override fun putBack() {
+                    pageView.fillsDisplay = false
                     if (!pageView.isDestroyed) page.show(pageView)
                 }
 

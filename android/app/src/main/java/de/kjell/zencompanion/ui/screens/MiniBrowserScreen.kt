@@ -5178,7 +5178,13 @@ private fun PageStack(
                                     isAddressFocused = state.isAddressFocused,
                                     desktopSite = state.requestsDesktopSite,
                                     pageZoom = state.pageZoom,
-                                    barHidden = if (pane) null else splitInsets.barHidden.dp,
+                                    // A pane ends above the bar. One growing into a single
+                                    // page reaches that page's height as it lands.
+                                    barHidden = when {
+                                        !pane -> splitInsets.barHidden.dp
+                                        expanding > 0f -> (splitInsets.barHidden * expanding).dp
+                                        else -> null
+                                    },
                                     barTravel = splitInsets.barTravel.dp,
                                     pageThemeColor = state.siteThemeColor,
                                     savedHistory = { pages.takeHistory(session) },
