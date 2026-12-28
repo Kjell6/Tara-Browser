@@ -116,8 +116,9 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// The cleaned address this driver loads in place of a link. It is the
     /// link's own navigation, which the redirect rule already let through.
     private var cleanedLoad: URL?
-    /// Counts the main page's navigations, so a link whose app turned it down
-    /// does not load over one the reader started meanwhile.
+    /// Counts the main page's loads and app offers, so a link whose app turned
+    /// it down does not load over one that came later. A navigation that was
+    /// blocked or cancelled does not count.
     private var mainNavigations = 0
     /// Whether the document that committed came in under the reader's
     /// certificate exception, as its own trust said at the commit.
@@ -283,10 +284,8 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     @MainActor
     private func takeAppOffer(_ action: WKNavigationAction, in webView: WKWebView, allowLoad: Bool) -> Bool {
-        guard let model, !model.isPreview, model.webView === webView,
-              !PrivateTabLock.shared.isLocked(page: model.privateLockID) else { return false }
-        let visible = webView.window?.windowScene?.activationState == .foregroundActive &&
-            !webView.isHidden && (model.host?.canOfferApp(from: model) ?? true)
+        guard let model, ownsUnlockedPage(webView) else { return false }
+        let visible = isVisible(webView)
         let now = CACurrentMediaTime()
         return appOffers.take(
             now: now, touchAt: (webView as? MiniBrowserWebView)?.lastPageTouchAt ?? 0,
@@ -295,6 +294,22 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
             visible: visible,
             sourceMain: action.sourceFrame.isMainFrame, targetMain: action.targetFrame?.isMainFrame ?? true
         )
+    }
+
+    /// Whether [webView] is this driver's page, not a preview and not locked:
+    /// only such a page may send the reader to another app.
+    @MainActor
+    private func ownsUnlockedPage(_ webView: WKWebView) -> Bool {
+        guard let model else { return false }
+        return !model.isPreview && model.webView === webView &&
+            !PrivateTabLock.shared.isLocked(page: model.privateLockID)
+    }
+
+    @MainActor
+    private func isVisible(_ webView: WKWebView) -> Bool {
+        guard let model else { return false }
+        return webView.window?.windowScene?.activationState == .foregroundActive &&
+            !webView.isHidden && (model.host?.canOfferApp(from: model) ?? true)
     }
 
     @MainActor
@@ -325,24 +340,26 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
         _ target: URL,
         of action: WKNavigationAction,
         in webView: WKWebView,
-        forgetsCleaning: Bool = false,
         load: @MainActor @escaping () -> Void
     ) {
         let trusted = action.navigationType == .linkActivated && action.sourceFrame.isMainFrame
             && action.request.url.map { isTrustedLinkActivation(of: $0, now: CACurrentMediaTime()) } == true
-        guard BrowserNavigationPolicy.offersUniversalLink(trusted: trusted, from: webView.url, to: target) else {
+        guard ownsUnlockedPage(webView), isVisible(webView),
+              BrowserNavigationPolicy.offersUniversalLink(trusted: trusted, from: webView.url, to: target) else {
             load()
             return
         }
+        mainNavigations += 1
         let navigation = mainNavigations
-        ExternalBrowser.openUniversalLink(target) { [weak self] opened in
+        // A cleaned link may still move to HTTPS: the app gets the address
+        // that would load in the end.
+        ExternalBrowser.openUniversalLink(model?.httpsUpgrade(for: target) ?? target) { [weak self] opened in
             DispatchQueue.main.async {
                 guard let self else { return }
-                if opened {
-                    // Nothing loaded here: the same link is cleaned again next time.
-                    if forgetsCleaning { self.model?.cleanedLinkBlocked() }
-                } else if self.mainNavigations == navigation {
+                if !opened, self.mainNavigations == navigation {
                     load()
+                } else {
+                    self.model?.replacedLinkNotLoaded(target)
                 }
             }
         }
@@ -729,7 +746,6 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
                 MainActor.assumeIsolated { model?.peekingLink = nil }
             }
         }
-        if navigationAction.targetFrame?.isMainFrame == true { mainNavigations += 1 }
         let ownCleanedLoad = cleanedLoad.map { own in
             navigationAction.request.url.map { LinkCleaner.sameAddress(own.absoluteString, $0.absoluteString) } ?? false
         } ?? false
@@ -776,7 +792,7 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
                 return
             }
             MainActor.assumeIsolated {
-                loadInPlace(cleaned, of: navigationAction, in: webView, forgetsCleaning: true) { [weak self, weak webView] in
+                loadInPlace(cleaned, of: navigationAction, in: webView) { [weak self, weak webView] in
                     self?.cleanedLoad = cleaned
                     webView?.load(URLRequest(url: cleaned))
                 }
@@ -805,6 +821,7 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
         if navigationAction.targetFrame?.isMainFrame == true,
            let url = navigationAction.request.url,
            BrowserNavigationPolicy.loadsInWebView(url) {
+            mainNavigations += 1
             // Before the page starts loading, so its first requests already
             // see the site's lists and the cookie banner script.
             MainActor.assumeIsolated { model?.prepareBlocking(for: url) }

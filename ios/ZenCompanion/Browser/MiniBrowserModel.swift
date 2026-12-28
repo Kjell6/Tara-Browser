@@ -1403,6 +1403,15 @@ final class MiniBrowserModel {
     /// The cleaned link was blocked as a redirect, not loaded.
     func cleanedLinkBlocked() { linkCleaner.forget() }
 
+    /// The address decided on in place of a link did not load: its app took
+    /// it, or another page came first. A later link's own state stays.
+    func replacedLinkNotLoaded(_ url: URL) {
+        linkCleaner.forget(cleaned: url.absoluteString)
+        if let upgraded = upgradedLoad, LinkCleaner.sameAddress(upgraded.absoluteString, url.absoluteString) {
+            upgradedLoad = nil
+        }
+    }
+
     /// A document came in: a cleaned link belongs to the page it led to only
     /// until another one takes its place.
     func linkCleanerPageDidCommit(_ url: URL) { linkCleaner.pageStarted(url.absoluteString) }

@@ -271,6 +271,11 @@ struct LinkCleaner {
     /// The cleaning just decided was not loaded: forget it, so a repeat is judged anew.
     mutating func forget() { last = nil }
 
+    /// As `forget`, but only while `url` is still the latest cleaned address.
+    mutating func forget(cleaned url: String) {
+        if let last, Self.sameAddress(last.cleaned, url) { self.last = nil }
+    }
+
     /// The same page: HTTPS-only may load an http:// address over https://,
     /// and the fragment never leaves the browser.
     static func sameAddress(_ a: String, _ b: String) -> Bool { key(a) == key(b) }
