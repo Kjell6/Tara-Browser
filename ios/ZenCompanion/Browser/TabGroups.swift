@@ -372,19 +372,19 @@ struct TabGroupBar: View {
         Menu {
             // Side by side on top, as on the group's card.
             ControlGroup {
-                if let pin {
-                    Menu {
-                        ForEach(pin.spaces) { space in
-                            Button { pin.action(PinDestination(spaceId: space.id)) } label: { Text(verbatim: space.name) }
-                        }
-                    } label: {
-                        Label { Text(verbatim: pin.kind.pinTitle) } icon: { Image(systemName: "pin") }
-                    }
-                }
                 Button(action: onAddTabs) { Label("group.add_tabs_title", systemImage: "plus") }
                 Button(action: onRename) { Label("group.rename_short", systemImage: "pencil") }
             }
             .controlGroupStyle(.menu)
+            if let pin {
+                Menu {
+                    ForEach(pin.spaces) { space in
+                        Button { pin.action(PinDestination(spaceId: space.id)) } label: { Text(verbatim: space.name) }
+                    }
+                } label: {
+                    Label { Text(verbatim: pin.kind.pinTitle) } icon: { Image(systemName: "pin") }
+                }
+            }
             Menu {
                 Picker("group.color", selection: Binding(get: { color }, set: onColor)) {
                     Label("group.color.none", systemImage: "circle.slash").tag(TabGroupColor?.none)

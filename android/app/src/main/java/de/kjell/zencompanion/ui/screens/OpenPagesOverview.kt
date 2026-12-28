@@ -3065,7 +3065,7 @@ private fun PageCardMenu(
         // Each action only where it can act, and no group without one.
         val tiles = buildList {
             if (showsPin) {
-                add(pinTile(pinsIntoFolders) { pinning = true })
+                add(ZenTile(Icons.Outlined.PushPin, pinLabel(pinsIntoFolders), onClick = { pinning = true }))
             }
             if (hasUrl && showsBookmark) {
                 add(ZenTile(Icons.Outlined.BookmarkBorder, stringResource(R.string.bookmark_short), onBookmark))
@@ -3193,13 +3193,10 @@ private fun PinSpaceRows(
     }
 }
 
-/** Pin's tile, which reads as a save where the page lands as a normal tab. */
+/** Pin's title, which reads as a save where the page lands as a normal tab. */
 @Composable
-private fun pinTile(pins: Boolean, onClick: () -> Unit) = ZenTile(
-    icon = Icons.Outlined.PushPin,
-    label = stringResource(if (pins) R.string.browser_pin_short else R.string.browser_save_short),
-    onClick = onClick,
-)
+private fun pinLabel(pins: Boolean): String =
+    stringResource(if (pins) R.string.browser_pin_short else R.string.browser_save_short)
 
 /** A group card's own menu. */
 @Composable
@@ -3220,12 +3217,11 @@ internal fun GroupMenuRows(
         return
     }
     val showsPin = groupActions.pinSpaces.isNotEmpty() && groupToSave(tab) != null
-    // What pins, fills or names the group sits side by side on top, as in a
-    // tab's menu; the rest is a list below.
+    // What fills or names the group sits side by side on top, as in a tab's
+    // menu; the rest is a list below.
     ZenMenuGroup(index = 0, count = 4) {
         ZenMenuTiles(
-            listOfNotNull(
-                if (showsPin) pinTile(groupActions.pinsGroups) { pinning = true } else null,
+            listOf(
                 ZenTile(Icons.Outlined.Add, stringResource(R.string.group_add_tabs_title), onClick = {
                     onDismiss()
                     groupActions.onAddTabs(tab)
@@ -3239,6 +3235,21 @@ internal fun GroupMenuRows(
     }
     ZenMenuGroupGap()
     ZenMenuGroup(index = 1, count = 4) {
+        if (showsPin) {
+            ZenMenuItem(
+                text = { Text(pinLabel(groupActions.pinsGroups)) },
+                onClick = { pinning = true },
+                index = 0,
+                count = 2,
+                leadingIcon = { Icon(Icons.Outlined.PushPin, contentDescription = null) },
+                trailingContent = {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                        contentDescription = null,
+                    )
+                },
+            )
+        }
         GroupColorPicker(tab.group?.palette) {
             groupActions.onColor(tab.id, it?.name?.lowercase())
             onDismiss()

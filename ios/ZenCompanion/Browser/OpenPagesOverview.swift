@@ -1653,8 +1653,8 @@ struct OpenPagesOverview: View {
         tab.group.map { groupMenu(for: tab, group: $0) } ?? tabMenu(for: tab)
     }
 
-    /// What pins, fills or names the group sits side by side on top, as in a
-    /// tab's menu; the rest is a list below.
+    /// What fills or names the group sits side by side on top, as in a tab's
+    /// menu; the rest is a list below.
     private func groupMenu(for tab: OpenTab, group: OpenTabGroup) -> UIMenu {
         let addTabs = UIAction(
             title: String(localized: "group.add_tabs_title"),
@@ -1677,9 +1677,9 @@ struct OpenPagesOverview: View {
         let pin = groupPin(group, members: tab.members).map { pin in
             pinMenu(as: pin.kind, folders: { _ in [] }, pin.action)
         }
-        let topRow = UIMenu(options: .displayInline, children: [pin, addTabs, rename].compactMap { $0 })
+        let topRow = UIMenu(options: .displayInline, children: [addTabs, rename])
         topRow.preferredElementSize = .medium
-        let list = [[colorMenu(for: group), ungroupAll], [close]].map { UIMenu(options: .displayInline, children: $0) }
+        let list = [[pin, colorMenu(for: group), ungroupAll].compactMap { $0 }, [close]].map { UIMenu(options: .displayInline, children: $0) }
         return UIMenu(children: [topRow] + list)
     }
 
