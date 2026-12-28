@@ -33,6 +33,7 @@ struct UserScriptsPage: View {
                                     do { try store.save(updated) } catch { failure = error.localizedDescription }
                                 }))
                                 .labelsHidden()
+                                .tint(Palette.switchOn)
                                 .accessibilityLabel(Text(verbatim: (try? item.scope().title) ?? item.name))
                             }
                             .padding(16)
@@ -104,6 +105,7 @@ private struct UserScriptEditor: View {
                     Section {
                         Text("Only save code you trust. It can read passwords and other information you enter on matching pages and send data to others.")
                         Toggle("Enable script", isOn: $script.enabled)
+                            .tint(Palette.switchOn)
                     }
                 } else {
                     Section {
@@ -121,6 +123,7 @@ private struct UserScriptEditor: View {
                     }
                     if existing {
                         Button("Remove Script", role: .destructive) { removing = true }
+                            .tint(Palette.destructive)
                     }
                 }
             }

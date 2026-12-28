@@ -689,6 +689,7 @@ private struct ExtensionSettingsPage: View {
                                         .font(.subheadline)
                                         .fixedSize(horizontal: false, vertical: true)
                                 }
+                                .tint(Palette.switchOn)
                                 .padding(16)
                                 if site != sites.last { SettingsHairline(scheme: scheme) }
                             }
