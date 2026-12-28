@@ -408,8 +408,8 @@ final class OpenPagesStore: MiniBrowserPageHost {
     /// The tab switcher covers the page: nothing behind it can offer an app.
     @ObservationIgnored var isShowingOverview = false
 
-    /// A Split View whose save failed: another try writes the same records.
-    @ObservationIgnored var failedSplitSave: TabsToSave?
+    /// A group or Split View whose save failed: another try writes the same records.
+    @ObservationIgnored var failedSave: TabsToSave?
 
     /// Whether this account can write normal tabs, and the spaces that still
     /// take pinned ones only. Follows the synced browser.

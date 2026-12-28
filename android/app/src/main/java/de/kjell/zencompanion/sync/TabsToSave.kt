@@ -30,6 +30,16 @@ data class TabsToSave(
     /** What a caller can find the save by. */
     val recordId: String get() = folder?.id ?: entries.firstOrNull()?.childId.orEmpty()
 
+    /**
+     * The same tabs again, after a save that failed: with the ids of that try,
+     * under the name the folder has now.
+     */
+    fun retrying(failed: TabsToSave?): TabsToSave {
+        fun urls(save: TabsToSave) = save.entries.map { entry -> entry.tabs.map { it.url } }
+        if (failed == null || (failed.folder == null) != (folder == null) || urls(failed) != urls(this)) return this
+        return failed.copy(folder = folder?.let { failed.folder?.copy(name = it.name) })
+    }
+
     companion object {
         fun newId(): String = UUID.randomUUID().toString()
     }

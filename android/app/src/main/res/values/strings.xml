@@ -329,9 +329,6 @@
     <string name="group_rename">Rename group</string>
     <string name="group_rename_short">Rename</string>
     <string name="group_name">Name</string>
-    <string name="group_save_count">%1$d of %2$d tabs</string>
-    <string name="group_save_to">Save to %1$s…</string>
-    <string name="group_save_to_title">Save to %1$s</string>
     <string name="group_ungroup">Ungroup</string>
     <string name="group_close">Close group</string>
     <string name="kept_current_page">Current page</string>

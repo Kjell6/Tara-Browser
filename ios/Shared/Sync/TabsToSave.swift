@@ -35,5 +35,15 @@ struct TabsToSave: Equatable, Sendable {
     /// What a caller can find the save by.
     var recordID: String { folder?.id ?? entries.first?.childID ?? "" }
 
+    /// The same tabs again, after a save that failed: with the ids of that
+    /// try, under the name the folder has now.
+    func retrying(_ failed: TabsToSave?) -> TabsToSave {
+        guard var failed, (failed.folder == nil) == (folder == nil),
+              failed.entries.map({ $0.tabs.map(\.url) }) == entries.map({ $0.tabs.map(\.url) })
+        else { return self }
+        if let folder { failed.folder?.name = folder.name }
+        return failed
+    }
+
     static func newID() -> String { UUID().uuidString.lowercased() }
 }

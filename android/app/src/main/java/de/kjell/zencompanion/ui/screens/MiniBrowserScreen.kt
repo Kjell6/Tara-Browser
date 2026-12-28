@@ -567,10 +567,8 @@ fun MiniBrowserScreen(
     var cardBookmarkSession by remember { mutableStateOf<PageSession?>(null) }
     /** A card's page being sent to another device, address and title. */
     var cardSendTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
-    /** The group whose save sheet is open. */
-    var savingGroup by remember { mutableStateOf<OpenTab?>(null) }
-    /** A Split View whose save failed: another try writes the same records. */
-    var failedSplitSave by remember { mutableStateOf<TabsToSave?>(null) }
+    /** A group or Split View whose save failed: another try writes the same records. */
+    var failedSave by remember { mutableStateOf<TabsToSave?>(null) }
     var confirmCloseAll by remember { mutableStateOf(false) }
     var archiveMenuOpen by remember { mutableStateOf(false) }
     /** The card the page stands in for; it shows once the page lands. */
@@ -1445,26 +1443,23 @@ fun MiniBrowserScreen(
                         onSetGroupId = { overviewGroupId = it },
                         onOpen = ::closeOverview,
                         onOpenTab = { tab -> closeOverview(pages.store.representative(tab)) },
-                        savesGroupsTo = browserRepository.browser().displayName
-                            .takeIf { signedIn && allSpaces.isNotEmpty() },
-                        onSaveGroup = { savingGroup = it },
                         onPin = { tab, destination ->
                             // The tab stays open beside its pin.
                             tab.pages.forEach { pages.store.pinStarted(it.id) }
-                            val kind = saveKindIn(destination.spaceId)
+                            val kind = if (tab.group == null || browserRepository.browser().savesNormalGroups) {
+                                saveKindIn(destination.spaceId)
+                            } else {
+                                SaveKind.PINNED
+                            }
                             val folderId = destination.folderId.takeIf { kind == SaveKind.PINNED }
                             val page = tab.primary
-                            // The same two pages again, after an error: with the ids of the first try.
-                            val split = splitToSave(tab)?.let { save ->
-                                failedSplitSave?.takeIf { it.tabs.map { t -> t.url } == save.tabs.map { t -> t.url } }
-                                    ?: save
-                            }
+                            val save = (groupToSave(tab) ?: splitToSave(tab))?.retrying(failedSave)
                             scope.launch {
                                 try {
                                     // Leaving the browser must not cut the write off.
                                     withContext(NonCancellable) {
-                                        if (split != null) {
-                                            browserRepository.saveTabs(split, destination.spaceId, folderId, kind)
+                                        if (save != null) {
+                                            browserRepository.saveTabs(save, destination.spaceId, folderId, kind)
                                         } else {
                                             browserRepository.addTab(
                                                 url = page.url,
@@ -1475,12 +1470,12 @@ fun MiniBrowserScreen(
                                             )
                                         }
                                     }
-                                    failedSplitSave = null
+                                    failedSave = null
                                     Haptics.perform(context, Haptics.Kind.CONFIRM)
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (e: Exception) {
-                                    failedSplitSave = split
+                                    failedSave = save
                                     pinErrorRes = FriendlyError.messageRes(e)
                                 }
                             }
@@ -1671,18 +1666,6 @@ fun MiniBrowserScreen(
             LaunchedEffect(card) {
                 card.viewModel.bookmarkDraft.dropWhile { it == null }.first { it == null }
                 cardBookmarkSession = null
-            }
-        }
-
-        savingGroup?.let { group ->
-            key(group.id) {
-                SaveGroupSheet(
-                    group = group,
-                    repository = browserRepository,
-                    spaces = allSpaces,
-                    preferredKind = saveKind,
-                    onDismiss = { savingGroup = null },
-                )
             }
         }
 

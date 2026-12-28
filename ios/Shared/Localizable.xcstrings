@@ -2778,36 +2778,6 @@
         }
       }
     },
-    "group.save_count %lld %lld": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$lld of %2$lld tabs"
-          }
-        }
-      }
-    },
-    "group.save_to %@": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Save to %@…"
-          }
-        }
-      }
-    },
-    "group.save_to_title %@": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Save to %@"
-          }
-        }
-      }
-    },
     "group.ungroup": {
       "localizations": {
         "en": {

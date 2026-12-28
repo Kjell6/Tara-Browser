@@ -16,6 +16,7 @@ import de.kjell.zencompanion.data.TabSortOrder
 import de.kjell.zencompanion.data.closedEntries
 import de.kjell.zencompanion.data.prunedClosedPages
 import de.kjell.zencompanion.data.withClosedPage
+import de.kjell.zencompanion.sync.TabsToSave
 import de.kjell.zencompanion.ui.screens.TabGroupHand
 import de.kjell.zencompanion.ui.screens.cardMatchesId
 import de.kjell.zencompanion.ui.screens.shownPages
@@ -101,6 +102,22 @@ class OpenPagesGroupTests {
         assertEquals(group.name, save.folder?.name)
         assertEquals(listOf(listOf(a), listOf(b, c)), save.entries.map { entry -> entry.tabs.map { it.url } })
         assertEquals(listOf(false, true), save.entries.map { it.isSplit })
+    }
+
+    @Test
+    fun `saving again after an error keeps the ids and takes the new name`() {
+        fun save(name: String?, vararg entries: List<String>) = TabsToSave(
+            name?.let { TabsToSave.Folder(name = it) },
+            entries.map { urls -> TabsToSave.Entry(tabs = urls.map { TabsToSave.Tab(url = it, title = "") }) },
+        )
+        val failed = save("Trip", listOf(a), listOf(b, c))
+        assertEquals(
+            failed.copy(folder = failed.folder?.copy(name = "Japan")),
+            save("Japan", listOf(a), listOf(b, c)).retrying(failed),
+        )
+        listOf(save("Trip", listOf(a, b), listOf(c)), save("Trip", listOf(a)), save(null, listOf(a), listOf(b, c)))
+            .forEach { assertEquals(it, it.retrying(failed)) }
+        assertEquals(failed, failed.retrying(null))
     }
 
     @Test

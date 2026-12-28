@@ -17,8 +17,11 @@ Both platforms behave the same; `TabGroups.swift` is the reference,
   existing group, by its name alone. Nothing else comes up. Inside a group the
   entry is "Remove from group".
 - **A group's menu.** On its card by long press, inside it by a tap on its name:
-  Add tabs and Rename side by side on top, as in a tab's menu, then the color picker, Ungroup and
+  Pin, Add tabs and Rename side by side on top, as in a tab's menu, then the color picker, Ungroup and
   Close group, which closes all its tabs.
+- **Pinning one.** Pin opens the same list of spaces as a tab's. The group lands there as a
+  folder with its name and stays open in the app. It follows "Save shared link as" like a
+  tab, but is always pinned in Zen, whose folders are. Private tabs and those without an address stay behind.
 - **Add tabs.** A sheet with the switcher's own grid and green backdrop. A tap picks a card: a ring
   around it and a filled check. "Add 2" puts them all in at once. It offers the
   tabs in no group; one in another group has to leave that first, as in its own
