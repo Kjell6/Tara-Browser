@@ -47,11 +47,10 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
@@ -174,7 +173,7 @@ fun SplitRow(
                     count = 1,
                     leadingIcon = {
                         Icon(
-                            imageVector = SplitRowGlyph,
+                            imageVector = ImageVector.vectorResource(R.drawable.ic_split_view_separate),
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.error,
                             modifier = Modifier.size(20.dp),
@@ -239,33 +238,6 @@ private fun FadeOutTitle(
         modifier = modifier,
     )
 }
-
-/** Small two-pane glyph used for the "unsplit" action. */
-private val SplitRowGlyph: ImageVector
-    get() = ImageVector.Builder(
-        name = "SplitRowGlyph",
-        defaultWidth = 24.dp,
-        defaultHeight = 24.dp,
-        viewportWidth = 24f,
-        viewportHeight = 24f,
-    ).apply {
-        // Left pane
-        path(fill = null, stroke = SolidColor(Color.Black), strokeLineWidth = 1.8f) {
-            moveTo(4f, 7f)
-            lineTo(11f, 7f)
-            lineTo(11f, 17f)
-            lineTo(4f, 17f)
-            close()
-        }
-        // Right pane
-        path(fill = null, stroke = SolidColor(Color.Black), strokeLineWidth = 1.8f) {
-            moveTo(13f, 7f)
-            lineTo(20f, 7f)
-            lineTo(20f, 17f)
-            lineTo(13f, 17f)
-            close()
-        }
-    }.build()
 
 /**
  * Native Material 3 Tab Row.
