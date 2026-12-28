@@ -159,6 +159,18 @@ final class SettingsModelTests: XCTestCase {
         XCTAssertFalse(makeModel(prefs).linkPreviews)
     }
 
+    func testLinksFromOtherAppsOpenAsTabsByDefault() {
+        let prefs = FakePreferences()
+        let model = makeModel(prefs)
+        XCTAssertFalse(model.openLinksInSheet)
+        XCTAssertFalse(LinkSheetSetting.enabled(in: prefs))
+
+        model.openLinksInSheet = true
+
+        XCTAssertTrue(LinkSheetSetting.enabled(in: prefs))
+        XCTAssertTrue(makeModel(prefs).openLinksInSheet)
+    }
+
     // MARK: - Open space links
 
     func testOpenSpaceLinksAreOffByDefaultAndPersistToBothStores() {

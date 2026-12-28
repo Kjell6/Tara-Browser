@@ -178,6 +178,9 @@ object BrowserSettings {
     const val KEY_PAGE_ZOOM = "page_zoom"
     const val KEY_REQUEST_DESKTOP_SITE = "request_desktop_site"
     const val KEY_LINK_PREVIEWS = "link_previews"
+
+    /** Links from other apps open in a sheet instead of a tab. */
+    const val KEY_OPEN_LINKS_IN_SHEET = "open_links_in_sheet"
     const val KEY_IMAGE_SEARCH = "image_search"
     const val KEY_BROWSER_PASSKEYS = "browser_passkeys"
 
@@ -330,6 +333,17 @@ object BrowserSettings {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putBoolean(KEY_LINK_PREVIEWS, enabled)
+            .apply()
+    }
+
+    fun getOpenLinksInSheet(context: Context): Boolean =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_OPEN_LINKS_IN_SHEET, false)
+
+    fun setOpenLinksInSheet(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_OPEN_LINKS_IN_SHEET, enabled)
             .apply()
     }
 

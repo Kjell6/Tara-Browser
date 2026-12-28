@@ -43,6 +43,7 @@ import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material.icons.outlined.ViewAgenda
+import androidx.compose.material.icons.outlined.VerticalAlignBottom
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.ZoomIn
 import androidx.compose.material3.ButtonGroupDefaults
@@ -357,6 +358,7 @@ internal fun SettingsTabsBody(
     onSetTabSortOrder: (TabSortOrder) -> Unit,
     onSetKeptPageLifetime: (KeptPageLifetime) -> Unit,
     onSetLinkPreviews: (Boolean) -> Unit,
+    onSetOpenLinksInSheet: (Boolean) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -399,6 +401,13 @@ internal fun SettingsTabsBody(
                     icon = Icons.Outlined.Visibility,
                     checked = preferences.linkPreviews,
                     onCheckedChange = onSetLinkPreviews,
+                )
+                ZenSwitchListItem(
+                    headline = stringResource(R.string.settings_link_sheet),
+                    supportingText = stringResource(R.string.settings_link_sheet_subtitle),
+                    icon = Icons.Outlined.VerticalAlignBottom,
+                    checked = preferences.openLinksInSheet,
+                    onCheckedChange = onSetOpenLinksInSheet,
                 )
             }
         }

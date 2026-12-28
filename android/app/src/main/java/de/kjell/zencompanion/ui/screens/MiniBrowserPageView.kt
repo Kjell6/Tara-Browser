@@ -55,6 +55,8 @@ import de.kjell.zencompanion.engine.PressedElement
 import de.kjell.zencompanion.engine.RequestAnswer
 import de.kjell.zencompanion.engine.StartScript
 import de.kjell.zencompanion.ui.browser.LinkLift
+import de.kjell.zencompanion.ui.browser.LinkSheetPull
+import de.kjell.zencompanion.ui.browser.LocalLinkSheet
 import de.kjell.zencompanion.ui.browser.LinkLifter
 import de.kjell.zencompanion.ui.browser.AppLoadClock
 import de.kjell.zencompanion.ui.browser.AppOffer
@@ -87,7 +89,11 @@ import de.kjell.zencompanion.ui.components.openURLExternally
 import de.kjell.zencompanion.ui.theme.LocalZenColors
 import de.kjell.zencompanion.ui.theme.PrivatePageDark
 import de.kjell.zencompanion.util.PageTitle
+import kotlin.math.abs
 import java.util.concurrent.CompletableFuture
+import android.view.VelocityTracker
+import android.view.ViewConfiguration
+import androidx.compose.ui.geometry.Offset
 import java.util.concurrent.TimeUnit
 import java.security.cert.X509Certificate
 import org.mozilla.geckoview.GeckoView
@@ -386,6 +392,8 @@ internal fun MiniBrowserPageView(
     val onFindResult by holder::onFindResult
     val requests by holder::requests
     val answerJavaScriptDialogsInline by holder::answerJavaScriptDialogsInline
+    // In the link sheet a pull at the page's top takes the sheet down.
+    val sheetPull = LocalLinkSheet.current?.pull
     val consent = remember { holder.consent ?: ConsentScriptSlot(handledReload = blockingReload).also { holder.consent = it } }
     // This place on screen: the view is let go only by the one that has it.
     val place = remember { Any() }
@@ -948,6 +956,7 @@ internal fun MiniBrowserPageView(
                         // app offers stay limited to the main frame.
                         val linkTapped = userGesture && anchor != null &&
                             PopupBlocking.tapOpens(report?.url, anchor)
+                        window.isTappedLink = linkTapped
                         val appTapped = userGesture && mainAnchor != null && report?.mainFrame != false
                         val appLinkTapped = appTapped && PopupBlocking.tapOpens(report?.url, mainAnchor)
                         // A popup aimed at another app's scheme goes to that app,
@@ -1113,6 +1122,7 @@ internal fun MiniBrowserPageView(
             view.barRoom = barRoom
             // With a sheet or a panel over the page, a pull belongs to that.
             page.isEnabled = pullToRefreshEnabled
+            page.sheetPull = sheetPull
             // The indicator sits on the page: its tint follows the page's own
             // colour instead of the app's, so it stays visible on white.
             page.setRefreshColors(
@@ -1239,7 +1249,75 @@ internal class BrowserPullRefresh(context: Context) : SwipeRefreshLayout(context
         setColorSchemeColors(arrow)
     }
 
+    /**
+     * Set inside the link sheet: there the pull moves the sheet with the finger
+     * instead of reloading the page. Measured on the screen, since this view
+     * moves along with the sheet.
+     */
+    var sheetPull: LinkSheetPull? = null
+    private var pullsSheet = false
+    private var pullStart = Offset.Zero
+    private var pulledTo = 0f
+    private var pullVelocity: VelocityTracker? = null
+    private val pullSlop = ViewConfiguration.get(context).scaledTouchSlop
+
+    private fun trackPull(ev: MotionEvent) {
+        val tracker = pullVelocity ?: return
+        val onScreen = MotionEvent.obtain(ev)
+        onScreen.setLocation(ev.rawX, ev.rawY)
+        tracker.addMovement(onScreen)
+        onScreen.recycle()
+    }
+
+    private fun interceptsForSheet(ev: MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                pageAllowsPull = false
+                onPageTouch?.invoke()
+                pullsSheet = false
+                pullStart = Offset(ev.rawX, ev.rawY)
+                // The sheet around it takes any pull down for its own, also one
+                // that scrolls the page back up. Here it asks the page first.
+                parent?.requestDisallowInterceptTouchEvent(true)
+                pullVelocity?.recycle()
+                pullVelocity = VelocityTracker.obtain()
+                trackPull(ev)
+            }
+            MotionEvent.ACTION_MOVE -> {
+                trackPull(ev)
+                val dy = ev.rawY - pullStart.y
+                if (isEnabled && ev.pointerCount == 1 && pageAllowsPull && pageView.pageScrollY == 0 &&
+                    dy > pullSlop && dy > abs(ev.rawX - pullStart.x)
+                ) {
+                    pullsSheet = true
+                    pulledTo = ev.rawY
+                }
+            }
+        }
+        return pullsSheet
+    }
+
+    override fun onTouchEvent(ev: MotionEvent): Boolean {
+        val sheet = sheetPull
+        if (sheet == null || !pullsSheet) return if (sheet == null) super.onTouchEvent(ev) else false
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_MOVE -> {
+                trackPull(ev)
+                sheet.by(ev.rawY - pulledTo)
+                pulledTo = ev.rawY
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                trackPull(ev)
+                pullsSheet = false
+                pullVelocity?.computeCurrentVelocity(1000)
+                sheet.end(if (ev.actionMasked == MotionEvent.ACTION_UP) pullVelocity?.yVelocity ?: 0f else 0f)
+            }
+        }
+        return true
+    }
+
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+        if (sheetPull != null) return interceptsForSheet(ev)
         // The page has to allow this very touch: a page that allowed the last
         // one says nothing about this one. The reset lands before the layout
         // handles the down, so the answer can only be about the moves.

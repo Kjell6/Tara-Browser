@@ -216,6 +216,9 @@ struct MiniBrowserChrome<NavBar: View>: View {
     /// Closes the mini-browser. The dock's middle control used to be a
     /// placeholder; it is the way out now that there is no sheet to swipe down.
     var onClose: () -> Void
+    /// Set in the link sheet, where the page is no tab yet: the dock is the
+    /// way out, "Keep tab" and the page menu.
+    var onKeepTab: (() -> Void)?
     /// While the address is being typed the bar rides on the keyboard, and the
     /// dock would only sit under the keys: it is dropped then.
     var addressEditing = false
@@ -636,7 +639,8 @@ struct MiniBrowserChrome<NavBar: View>: View {
                         // last row right above the dock.
                         reach: overviewShown || menuOpen ? 0 : MiniBrowserChromeMetrics.dockSwipeReach
                     ))
-                    .simultaneousGesture(dockSwipeGesture)
+                    // The link sheet has no other tabs to swipe or pull to.
+                    .simultaneousGesture(dockSwipeGesture, including: onKeepTab == nil ? .all : .subviews)
             } else {
                 dockContent
             }
@@ -819,7 +823,12 @@ struct MiniBrowserChrome<NavBar: View>: View {
 
     /// The open pages, or the archive once the overview is up. One piece of
     /// glass: only what is printed on it changes.
+    @ViewBuilder
     private var leadingControl: some View {
+        if onKeepTab == nil { pagesControl } else { closeButton }
+    }
+
+    private var pagesControl: some View {
         let count = pages.pages.count
         return pageOrOverview {
             Button(action: dockTap(onOpenPages)) {
@@ -870,6 +879,21 @@ struct MiniBrowserChrome<NavBar: View>: View {
         .accessibilityLabel(Text("kept.new_page"))
     }
 
+    /// The link sheet's page becomes a tab. In the new-page button's place.
+    private func keepTabButton(_ action: @escaping () -> Void) -> some View {
+        Button(action: dockTap(action)) {
+            Text("kept.keep_tab")
+                .zenFont(16, weight: .semibold, design: .rounded)
+                .foregroundStyle(ink)
+                .lineLimit(1)
+                .padding(.horizontal, 22)
+                .frame(minWidth: MiniBrowserChromeMetrics.newPageWidth, minHeight: 42)
+                .contentShape(Capsule())
+        }
+        .buttonStyle(GlassPressStyle())
+        .floatingGlassCapsule()
+    }
+
     /// One piece of glass that prints the page's control or the overview's.
     /// Only the one in use exists: VoiceOver does not honour
     /// `accessibilityHidden` on controls inside glass, so a faded-out twin
@@ -894,7 +918,9 @@ struct MiniBrowserChrome<NavBar: View>: View {
     /// spaces behind the browser it opens a new page, the same in both modes.
     @ViewBuilder
     private var middleControl: some View {
-        if splitBar {
+        if let onKeepTab {
+            keepTabButton(onKeepTab)
+        } else if splitBar {
             // Only the glyph: the glass under it is the address bar's. On the
             // page it is not there at all, or VoiceOver would still find it.
             ZStack {
@@ -921,7 +947,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
     @ViewBuilder
     private var trailingControl: some View {
         pageOrOverview {
-            if spacesDrawer != nil || splitBar {
+            if spacesDrawer != nil || splitBar || onKeepTab != nil {
                 pageMenuButton
             } else {
                 closeButton
@@ -1046,7 +1072,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
                 // The row stands in for the top bar: pulled up, it takes
                 // the page along to the pages.
                 .contentShape(Rectangle())
-                .simultaneousGesture(sheetBarGesture)
+                .simultaneousGesture(sheetBarGesture, including: onKeepTab == nil ? .all : .subviews)
                 .onChange(of: sheetBarFingerDown) { _, down in
                     guard !down else {
                         sheetBarLetGo = false
@@ -1369,7 +1395,8 @@ struct MiniBrowserChrome<NavBar: View>: View {
 
             // The tab's own card: keeping it open, and starting a split or
             // acting on the one that is on screen.
-            splitSection
+            // The link sheet's page is no tab yet.
+            if onKeepTab == nil { splitSection }
 
             actionRow
 
@@ -2809,7 +2836,7 @@ struct MiniBrowserTopBar: View {
                 minimized: minimized,
                 onExpand: onExpand,
                 onPillDrag: onPillDrag,
-                onPillSwipe: swipesPill ? pillSwiped : nil,
+                onPillSwipe: swipesPill && !pages.isLinkSheet ? pillSwiped : nil,
                 expandsFromTap: expandsFromTap,
                 splitPlace: splitPlace
             )
@@ -2826,7 +2853,9 @@ struct MiniBrowserTopBar: View {
                     Color.clear.contentShape(Rectangle())
                 }
             }
-            .simultaneousGesture(swipeGesture, including: minimized ? .none : .all)
+            // The link sheet has no other tabs to swipe or pull to; there a
+            // pull down on the bar moves the sheet.
+            .simultaneousGesture(swipeGesture, including: minimized ? .none : pages.isLinkSheet ? .subviews : .all)
             .onChange(of: fingerDown) { _, down in
                 guard !down else {
                     swipeLetGo = false
@@ -3175,10 +3204,10 @@ struct MiniBrowserTopBar: View {
                 ink: UIColor(ink),
                 // The system tint, so caret and selection use the usual iOS accent.
                 caret: UIColor.tintColor,
-                isFocused: isAddressFocused && !pages.holdsAddressKeyboard,
+                isFocused: isAddressFocused && !pages.keepsKeyboardAway,
                 onSubmit: onSubmit,
                 onFocusChange: { focused in
-                    if !pages.holdsAddressKeyboard { isAddressFocused = focused }
+                    if !pages.keepsKeyboardAway { isAddressFocused = focused }
                 }
             )
             if !model.addressText.isEmpty {

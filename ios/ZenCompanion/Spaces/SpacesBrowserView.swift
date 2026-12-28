@@ -14,9 +14,9 @@ struct SpacesBrowserView: View {
     var sessionNotice: String? = nil
     /// A web link another app handed to Tara Browser before this screen was up. It
     /// opens at once, signed in or out.
-    var incomingLink: URL? = nil
+    var incomingLink: IncomingLink? = nil
     /// The link was taken: it opens once, like a tab tapped here.
-    var onConsumeIncomingLink: (URL) -> Void = { _ in }
+    var onConsumeIncomingLink: (IncomingLink) -> Void = { _ in }
     /// What a widget was tapped for. Acted on once, like `incomingLink`.
     var incomingWidgetLink: WidgetLink? = nil
     var onConsumeWidgetLink: () -> Void = {}
@@ -115,8 +115,8 @@ struct SpacesBrowserView: View {
     init(
         account: AccountSnapshot?,
         sessionNotice: String? = nil,
-        incomingLink: URL? = nil,
-        onConsumeIncomingLink: @escaping (URL) -> Void = { _ in },
+        incomingLink: IncomingLink? = nil,
+        onConsumeIncomingLink: @escaping (IncomingLink) -> Void = { _ in },
         incomingWidgetLink: WidgetLink? = nil,
         onConsumeWidgetLink: @escaping () -> Void = {},
         onPresentSignIn: @escaping (DesktopBrowser) -> Void = { _ in },
@@ -233,6 +233,9 @@ struct SpacesBrowserView: View {
             // Not in `init`: writing the shared store while the view is
             // being built feeds back into the same update.
             prepareOpenPages()
+            // A page the app was ended with in the link sheet goes to the
+            // archive now, not only when the next link comes.
+            _ = LinkSheet.shared
         }
         .onChange(of: drawer.isOpen) { _, open in
             if !open, case .space? = openPages.peekOrigin {
@@ -267,7 +270,7 @@ struct SpacesBrowserView: View {
         // Arriving while this screen is up, taken on the spot.
         .onReceive(LinkArrival.arrived) { arrival in
             switch arrival {
-            case .page(let url): takeIncomingLink(url)
+            case .page(let link): takeIncomingLink(link)
             case .widget(let link): takeWidgetLink(link)
             }
         }
@@ -290,7 +293,7 @@ struct SpacesBrowserView: View {
             guard let pending, !isCovered else { return }
             // Leave an open browser or settings sheet where the user left it.
             // A link from another app is the page this launch is for.
-            if activeSheet == nil || activeSheet == .whatsNew, incomingLink == nil, incomingWidgetLink == nil {
+            if activeSheet == nil || activeSheet == .whatsNew, !linkTakesLaunch {
                 applyLaunchDestination(pending)
             }
             model.consumeLaunchDestination()
@@ -299,7 +302,7 @@ struct SpacesBrowserView: View {
             guard !covered else { return }
             // What waited behind the onboarding. A link is the page this
             // launch is for; otherwise the launch opens what was just chosen.
-            let hadLink = incomingLink != nil || incomingWidgetLink != nil
+            let hadLink = linkTakesLaunch
             takeIncomingLink(incomingLink)
             takeWidgetLink(incomingWidgetLink)
             if takeLaunchAfterOnboarding(), !hadLink, activeSheet == nil {
@@ -690,7 +693,10 @@ struct SpacesBrowserView: View {
         }
         .task(id: model.isSignedIn) { await model.initialLoad() }
         .onAppear {
-            BrowserExtensions.openInBrowser = { presentBrowser(url: $0, title: nil) }
+            BrowserExtensions.openInBrowser = {
+                closeLinkSheet()
+                presentBrowser(url: $0, title: nil)
+            }
         }
         .onChange(of: account?.uid) { _, _ in
             // The sign-in sheet can replace the session under this screen.
@@ -698,6 +704,7 @@ struct SpacesBrowserView: View {
             // anywhere, they just cannot be saved into a space without one.
             model.accountChanged(isSignedIn: isSignedIn, isDemo: isDemo)
             openPages.canSave = isSignedIn
+            OpenPagesStore.linkSheet.canSave = isSignedIn
         }
         .onChange(of: model.snapshot.spaces.map(\.id)) { _, ids in
             // A widget asked for a space before the spaces were loaded.
@@ -804,9 +811,11 @@ struct SpacesBrowserView: View {
     /// a browser: normal saves follow the synced capability, and saving at all
     /// follows the account.
     private func prepareOpenPages() {
-        openPages.allowsNormalTabs = model.snapshot.normalTabsCapability.allowsNormalTabs
-        openPages.pinnedOnlySpaces = Set(model.snapshot.spaces.filter { $0.takesNormalTabs == false }.map(\.id))
-        openPages.canSave = isSignedIn
+        for pages in [openPages, .linkSheet] {
+            pages.allowsNormalTabs = model.snapshot.normalTabsCapability.allowsNormalTabs
+            pages.pinnedOnlySpaces = Set(model.snapshot.spaces.filter { $0.takesNormalTabs == false }.map(\.id))
+            pages.canSave = isSignedIn
+        }
     }
 
     /// A tapped bookmark opens in the mini-browser exactly like a tab row in
@@ -935,6 +944,7 @@ struct SpacesBrowserView: View {
         guard !isCovered else { return }
         onConsumeWidgetLink()
         searchAfterSheet = false
+        closeLinkSheet()
         switch link {
         case .search:
             // A closing sheet moves the keyboard, which would end a search
@@ -988,14 +998,45 @@ struct SpacesBrowserView: View {
     }
 
     /// Opens the link another app handed over, exactly once.
-    private func takeIncomingLink(_ url: URL?) {
-        guard let url else { return }
+    private func takeIncomingLink(_ link: IncomingLink?) {
+        guard let link else { return }
         WhatsNewStore.noteLink()
         guard !isCovered else { return }
-        onConsumeIncomingLink(url)
+        onConsumeIncomingLink(link)
         // A search still waiting for a sheet must not cover this page.
         searchAfterSheet = false
-        presentBrowser(url: url, title: nil)
+        guard !opensInSheet(link) else { return openLinkSheet(link.url) }
+        closeLinkSheet()
+        presentBrowser(url: link.url, title: nil)
+    }
+
+    private func opensInSheet(_ link: IncomingLink) -> Bool {
+        link.fromAnotherApp && LinkSheetSetting.enabled(in: AppServices.preferences)
+    }
+
+    /// Whether what came from outside is the page this launch is for. A link
+    /// in the sheet leaves the app below it to open as it always does.
+    private var linkTakesLaunch: Bool {
+        incomingWidgetLink != nil || incomingLink.map { !opensInSheet($0) } == true
+    }
+
+    private func openLinkSheet(_ url: URL) {
+        prepareOpenPages()
+        AddressKeyboard.resignNow()
+        LinkSheet.shared.open(url) { pages, controls in
+            AnyView(LinkSheetBrowser(model: model, pages: pages, controls: controls))
+        } onKeep: {
+            openPages.endPeek()
+            resetPeekChrome()
+            activeSheet = nil
+            drawer.showRequestedPage(animated: false)
+        }
+    }
+
+    /// What was tapped shows below the sheet. Over another sheet that leaves
+    /// too, it goes at once: two on their way out get in each other's way.
+    private func closeLinkSheet() {
+        LinkSheet.shared.close(animated: activeSheet == nil)
     }
 
     /// Opens a page in the browser and brings the browser back over the
@@ -1646,4 +1687,25 @@ enum SpacesLayout {
 private struct PagerIdentity: Hashable {
     let width: CGFloat
     let bookmarkSources: [BookmarksSource]
+}
+
+/// The browser in the link sheet. Reads the spaces itself: on a start by a
+/// link they are loaded only after the sheet is up.
+private struct LinkSheetBrowser: View {
+    let model: BrowserModel
+    let pages: OpenPagesStore
+    let controls: LinkSheetControls
+
+    var body: some View {
+        MiniBrowserView(
+            pages: pages,
+            space: model.activeSpace,
+            allSpaces: model.snapshot.spaces,
+            allowsNormalTabs: model.snapshot.normalTabsCapability.allowsNormalTabs,
+            canSave: model.isSignedIn,
+            essentials: SearchEssentialsStore.shared.tiles(snapshot: model.snapshot, signedIn: model.isSignedIn),
+            linkSheet: controls,
+            onDismiss: controls.onClose
+        )
+    }
 }

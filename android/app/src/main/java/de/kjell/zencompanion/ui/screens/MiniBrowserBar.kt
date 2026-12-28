@@ -29,6 +29,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.lerp
 import de.kjell.zencompanion.ui.browser.BarGlowLook
+import de.kjell.zencompanion.ui.browser.LocalLinkSheet
 import de.kjell.zencompanion.ui.components.EyesIcons
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.res.painterResource
@@ -1662,12 +1663,14 @@ private fun SwipeTouchArea(
     // measured in window coordinates.
     val coordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
     val gap = with(LocalDensity.current) { BarPeekGap.toPx() }
+    // No other tabs to swipe or pull to there: a pull moves the sheet.
+    val inLinkSheet = LocalLinkSheet.current != null
     Box(
         modifier = modifier
             .fillMaxWidth()
             .onSizeChanged { width = it.width }
             .onGloballyPositioned { coordinates[0] = it }
-            .then(if (!enabled) Modifier else Modifier.pointerInput(allowsUp) {
+            .then(if (!enabled || inLinkSheet) Modifier else Modifier.pointerInput(allowsUp) {
                 fun inWindow(position: Offset): Offset =
                     coordinates[0]?.takeIf { it.isAttached }?.localToRoot(position) ?: position
                 awaitEachGesture {
@@ -1801,7 +1804,8 @@ private suspend fun AwaitPointerEventScope.followSwipe(
 @Composable
 private fun Modifier.pillSwipes(swipe: PageSwipe, active: Boolean): Modifier {
     val current by rememberUpdatedState(swipe)
-    val enabled by rememberUpdatedState(active)
+    // The link sheet has no other tabs to swipe or pull to.
+    val enabled by rememberUpdatedState(active && LocalLinkSheet.current == null)
     val coordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
     val systemBottom = with(LocalDensity.current) {
         WindowInsets.mandatorySystemGestures.getBottom(this).toFloat()
@@ -2484,6 +2488,9 @@ private fun NavGlyph(
     }
 }
 
+/** Room for "Keep tab" where the new page's plus is otherwise. */
+private val KeepTabWidth = 120.dp
+
 /** How long the bar takes to turn into the open menu's colours and back. */
 private const val MenuCoverMs = 220
 
@@ -2503,6 +2510,9 @@ private fun Dock(
     menuOpen: Boolean = false,
     onToggleMenu: () -> Unit = {},
 ) {
+    // In the link sheet the page is no tab yet: the way out, "Keep tab" and
+    // the page's menu.
+    val linkSheet = LocalLinkSheet.current
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -2512,23 +2522,39 @@ private fun Dock(
         val zen = LocalZenColors.current
         val context = LocalContext.current
         val pagesDescription = pluralStringResource(R.plurals.browser_page_count, pageCount, pageCount)
-        DockButton(
-            icon = Icons.Outlined.Add,
-            description = pagesDescription,
-            tint = ink,
-            width = PageDockSide,
-            height = PageDockSide,
-            onClick = onOpenPages,
-            modifier = Modifier.semantics { contentDescription = pagesDescription },
-            face = { color -> PageCountBadge(count = pageCount, color = color, small = true) },
-        )
+        if (linkSheet != null) {
+            LeaveBrowserButton(ink = ink, side = PageDockSide, iconSize = PageDockIcon, onClick = linkSheet.onClose)
+        } else {
+            DockButton(
+                icon = Icons.Outlined.Add,
+                description = pagesDescription,
+                tint = ink,
+                width = PageDockSide,
+                height = PageDockSide,
+                onClick = onOpenPages,
+                modifier = Modifier.semantics { contentDescription = pagesDescription },
+                face = { color -> PageCountBadge(count = pageCount, color = color, small = true) },
+            )
+        }
 
         Spacer(Modifier.weight(1f))
 
         // A new page, on a page and over the overview alike: the dock reads
         // the same in both, so nothing trades places. Without the drawer there
         // is no way out elsewhere: the middle stays the way out.
-        if (leavesToSpaces) {
+        if (linkSheet != null) {
+            val keepTab = stringResource(R.string.kept_keep_tab)
+            DockButton(
+                icon = Icons.Outlined.Add,
+                description = keepTab,
+                tint = ink,
+                width = KeepTabWidth,
+                height = PagePlusHeight,
+                emphasized = true,
+                onClick = linkSheet.onKeep,
+                face = { color -> Text(keepTab, color = color, style = MaterialTheme.typography.titleSmall, maxLines = 1) },
+            )
+        } else if (leavesToSpaces) {
             DockButton(
                 icon = Icons.Outlined.Add,
                 description = stringResource(R.string.kept_new_page),
@@ -2551,7 +2577,7 @@ private fun Dock(
         // The page's own menu, as iOS keeps it in the dock: the address bar
         // hands the ellipsis over so the address gets the room. A browser
         // without the spaces behind it still ends on its way out.
-        if (leavesToSpaces) {
+        if (leavesToSpaces || linkSheet != null) {
             // Open, it closes the menu: the ellipsis turns into a cross.
             DockButton(
                 icon = if (menuOpen) Icons.Outlined.Close else Icons.Outlined.MoreVert,

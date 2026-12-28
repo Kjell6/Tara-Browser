@@ -31,6 +31,8 @@ struct MiniBrowserView: View {
     /// Opens Settings from the overview's top corner. Nil keeps the button
     /// out; the spaces drawer hands it in.
     var onOpenSettings: (() -> Void)?
+    /// Set in the link sheet, where the browser shows one page that is no tab.
+    var linkSheet: LinkSheetControls?
     var onDismiss: () -> Void
 
     @Environment(\.colorScheme) private var scheme
@@ -219,6 +221,7 @@ struct MiniBrowserView: View {
         essentials: [SearchEssential] = [],
         onOpenSettings: (() -> Void)? = nil,
         startsInOverview: Bool = false,
+        linkSheet: LinkSheetControls? = nil,
         onDismiss: @escaping () -> Void
     ) {
         self.pages = pages
@@ -228,6 +231,7 @@ struct MiniBrowserView: View {
         self.canSave = canSave
         self.essentials = essentials
         self.onOpenSettings = onOpenSettings
+        self.linkSheet = linkSheet
         self.onDismiss = onDismiss
         let locked = PrivateTabLock.shared.isLocked(page: pages.active?.model.privateLockID)
         _startsInSearch = State(initialValue: !locked && (pages.active?.model.opensWithSearch ?? false))
@@ -255,6 +259,11 @@ struct MiniBrowserView: View {
 
     /// A split, or the picker starting one, fills the screen's edges.
     private var splitShowing: Bool { startingSplitPage != nil || activeSplit != nil }
+
+    /// What the page brings its colour up into: the status bar, or the strip
+    /// with the sheet's grabber. The sheet itself lies further down in the
+    /// window, so its place there says nothing about it.
+    private var topStrip: CGFloat { linkSheet == nil ? pageFrame.minY : LinkSheetControls.topInset }
 
     /// The status bar's height for the overview's cards, even while a
     /// full-screen split has the browser's root running under it.
@@ -306,6 +315,8 @@ struct MiniBrowserView: View {
 
     /// Once per lock and page, a locked page in front asks by itself.
     private var autoUnlockKey: String? {
+        // Not for a page the link sheet lies over.
+        guard linkSheet != nil || !LinkSheet.shared.isShown else { return nil }
         guard showsLockControls, !pageFloats, scenePhase == .active,
               !privateLock.unlocksManually, let id = model.privateLockID else { return nil }
         return "\(id)-\(privateLock.lockCount)"
@@ -456,7 +467,7 @@ struct MiniBrowserView: View {
     }
 
     private func browserAppeared() {
-        safeBottom = Self.windowSafeBottom()
+        safeBottom = linkSheet?.safeBottom() ?? Self.windowSafeBottom()
         safeTop = Self.windowSafeTop()
         safeLeft = Self.windowSafeLeft()
         safeRight = Self.windowSafeRight()
@@ -465,7 +476,8 @@ struct MiniBrowserView: View {
         if showOverview { pages.closeExpired() }
         // Tabs that arrived before this page was on screen join the
         // open pages now, rather than waiting for a later arrival.
-        inbox.consume(into: pages)
+        // They are tabs, so never the link sheet's.
+        if linkSheet == nil { inbox.consume(into: pages) }
         // Opened from home for the overview, no page has asked for this.
         if pages.active != nil, model.opensWithSearch, !privateLocked {
             isAddressFocused = true
@@ -693,7 +705,7 @@ struct MiniBrowserView: View {
     /// the keyboard then. A new tab without an address goes, as on cancel.
     /// Under the spaces the page does not fly to its card.
     private func showOverviewFromWidget(flying: Bool = true) {
-        guard !showOverview else { return }
+        guard !showOverview, linkSheet == nil else { return }
         if addressEditing {
             addressEnding = .cancelled
             // No resign by hand: the field would still be told to hold the
@@ -843,6 +855,7 @@ struct MiniBrowserView: View {
                 allSpaces: allSpaces,
                 canSave: canSave,
                 onClose: { leaveBrowser() },
+                onKeepTab: linkSheet?.onKeep,
                 addressEditing: addressEditing,
                 sheetBelowScreen: searchBelowScreen,
                 sheetLeaves: searchLeaves,
@@ -1212,7 +1225,7 @@ struct MiniBrowserView: View {
             paneWidth = $0.width
             // Turning the iPhone changes the home indicator's strip
             // (34pt upright, 21pt sideways); the bar follows it.
-            safeBottom = Self.windowSafeBottom()
+            safeBottom = linkSheet?.safeBottom() ?? Self.windowSafeBottom()
             safeTop = Self.windowSafeTop()
             safeLeft = Self.windowSafeLeft()
             safeRight = Self.windowSafeRight()
@@ -1292,7 +1305,7 @@ struct MiniBrowserView: View {
                     .zIndex(5)
                 }
 
-                if let hint = inbox.hint {
+                if linkSheet == nil, let hint = inbox.hint {
                     receivedTabsToast(hint)
                         .frame(maxWidth: MiniBrowserChromeMetrics.maxWidth)
                         .padding(.horizontal, 20)
@@ -1389,7 +1402,7 @@ struct MiniBrowserView: View {
                 onOpenURL: openArchiveURL
             ))
             .modifier(BrowserDownloadsPresenter(isPresented: $downloadsShown, onOpen: openDownloadPage))
-            .extensionSheets(model: model)
+            .extensionSheets(model: model, inLinkSheet: linkSheet != nil)
             .modifier(PageTranslationTask(translator: model.translation))
             .confirmationDialog(
                 Text("kept.close_all_title"),
@@ -1444,10 +1457,13 @@ struct MiniBrowserView: View {
                 pages.endLinkPeek()
                 // The cover can go without the close button, for one with the
                 // session. Whatever is still open ends the same way.
-                if pages.activeID != nil { pages.endBrowserSession() }
+                // The link sheet ends its page itself, or hands it on.
+                if pages.activeID != nil, linkSheet == nil { pages.endBrowserSession() }
             }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
-                let overlap = Self.keyboardOverlap(from: note)
+                // Measured from the sheet's own bottom, which on an iPad stands
+                // above the screen's.
+                let overlap = max(0, Self.keyboardOverlap(from: note) - (linkSheet?.bottomGap() ?? 0))
                 reportedKeyboardOverlap = overlap
                 // While the address field is focused, a frame that reports the
                 // keyboard gone is a transient (predictive bar, dictation, a
@@ -2222,7 +2238,7 @@ struct MiniBrowserView: View {
     /// the page alone: once the page flies, the strip stays where it is, in
     /// the color behind everything, and the deck's backdrop covers it.
     private var pageStrip: CGFloat {
-        pageFloats ? 0 : pageFrame.minY
+        pageFloats ? 0 : topStrip
     }
 
     /// The flying page's top corners: square while it still meets the
@@ -2242,7 +2258,8 @@ struct MiniBrowserView: View {
     /// gestures, so a pull there is not a reload. The find bar is handled by
     /// the web view itself.
     private var pullToRefreshAllowed: Bool {
-        !addressEditing && model.readerArticle == nil && model.pageError == nil
+        // Pulled down, the link sheet closes.
+        linkSheet == nil && !addressEditing && model.readerArticle == nil && model.pageError == nil
     }
 
     /// The page stops at the bar: the plate is opaque, so there is nothing to
@@ -2279,7 +2296,7 @@ struct MiniBrowserView: View {
             // A new tab has no page to paint: its web view stays clear, so the
             // fog behind it flies in instead of a white sheet.
             slidingColor: (peeking || pageFloats) && !showsEmptyPage ? UIColor(sheetBackground) : nil,
-            topOverflow: pageFrame.minY,
+            topOverflow: topStrip,
             currentTopOverflow: pageStrip,
             cornerRadius: revealingNewPage ? DisplayCorners.radius : pagePose.corner,
             // Beside a new page the one before is a sheet of its own on the fog.
@@ -2403,6 +2420,10 @@ private extension MiniBrowserView {
     /// Closes the browser. What happens to each page is the store's call; the
     /// picture for the list is taken before the page goes away.
     private func leaveBrowser() {
+        if let linkSheet {
+            linkSheet.onClose()
+            return
+        }
         guard !leaving else { return }
         if spacesDrawer != nil {
             // On the spaces drawer the browser stays: the page goes, and the

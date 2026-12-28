@@ -11,6 +11,8 @@ protocol MiniBrowserPageHost: AnyObject {
     /// built on WebKit's [configuration].
     func openPopup(from model: MiniBrowserModel, url: URL?, configuration: WKWebViewConfiguration, userInitiated: Bool) -> WKWebView?
     func openInNewPage(_ url: URL, from model: MiniBrowserModel)
+    /// The page takes its links for a new tab itself.
+    var keepsLinksInPage: Bool { get }
     /// A long press on a link: peek it over the browser, or inside the peek
     /// when the link is in the peek itself. `point` is where the finger is,
     /// in window coordinates, so the preview can grow out of it.
@@ -344,6 +346,20 @@ final class OpenPagesStore: MiniBrowserPageHost {
         return store
     }()
 
+    /// The page of a link another app handed over, while it is no tab: see
+    /// `LinkSheet`. It is on disk too, so a page the app was ended with can
+    /// still go to the archive at the next launch.
+    static let linkSheet: OpenPagesStore = {
+        let store = OpenPagesStore(
+            directory: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent("LinkSheet", isDirectory: true),
+            isLinkSheet: true
+        )
+        store.observeSystem()
+        BrowserExtensions.connectLinkSheet(store)
+        return store
+    }()
+
     /// Pages with a live web view, the one on screen included. A live page
     /// comes back instantly with its scripts still running; each one costs a
     /// web content process.
@@ -382,6 +398,8 @@ final class OpenPagesStore: MiniBrowserPageHost {
     /// A sheet that came up on its own covers the browser: the address field
     /// gives up the keyboard, but its search stays open and goes on after.
     var holdsAddressKeyboard = false
+    /// Under the link sheet too: the search behind it waits for the keyboard.
+    var keepsKeyboardAway: Bool { holdsAddressKeyboard || (!isLinkSheet && LinkSheet.shared.isShown) }
     /// The current page whose split is waiting for its second pane and page.
     /// Not persisted: closing the picker ends it.
     private(set) var pendingSplitFirstID: String?
@@ -431,6 +449,9 @@ final class OpenPagesStore: MiniBrowserPageHost {
         }
     }
 
+    /// These pages are the link sheet's, not tabs. Links that ask for a new
+    /// tab stay in the page, and nothing here is offered as one.
+    @ObservationIgnored let isLinkSheet: Bool
     @ObservationIgnored private let directory: URL
     /// Every write and removal happens here, in the order it was asked for, so
     /// neither encoding nor the disk holds up the main thread, and a write
@@ -459,8 +480,10 @@ final class OpenPagesStore: MiniBrowserPageHost {
         now: @escaping () -> Date = Date.init,
         closedPages: ClosedPagesStore? = nil,
         sessionCookies: BrowserSessionCookies? = nil,
+        isLinkSheet: Bool = false,
         makeModel: @escaping @MainActor (URL?) -> MiniBrowserModel = { MiniBrowserModel(initialURL: $0) }
     ) {
+        self.isLinkSheet = isLinkSheet
         self.directory = directory
         self.preferences = preferences
         self.now = now
@@ -490,7 +513,8 @@ final class OpenPagesStore: MiniBrowserPageHost {
         groups = Self.restoredGroups(from: saved)
         closeExpired()
         // Their sign-ins stay; what an earlier run left without a page goes.
-        PrivateBrowsing.startUp(keeping: privateDataIDs)
+        // The link sheet knows none of them and must not clear the tabs' own.
+        if !isLinkSheet { PrivateBrowsing.startUp(keeping: privateDataIDs) }
     }
 
     // MARK: - Reading
@@ -1503,6 +1527,48 @@ final class OpenPagesStore: MiniBrowserPageHost {
         discardPrivateData(of: gone)
     }
 
+    // MARK: - The link sheet
+
+    /// Opens `url` as the only page: what was there goes to the archive.
+    func openAlone(url: URL) {
+        endPeek()
+        let before = pages
+        open(url: url)
+        removePages(before, closedAs: .manual)
+    }
+
+    /// Ends every page, whatever it is, and the files with them.
+    func closeEverything(as reason: ClosedPageReason) {
+        endPeek()
+        removePages(pages, closedAs: reason)
+    }
+
+    /// Moves every page into `other` with its live web view, the one on screen
+    /// in front. Nothing loads again.
+    func handOver(to other: OpenPagesStore) {
+        endPeek()
+        let moving = pages
+        guard !moving.isEmpty else { return }
+        let front = activeID
+        // The files go first: here the pages have the same ids.
+        for page in moving { removeFiles(of: page) }
+        other.adopt(moving, front: front)
+        pages = []
+        activeID = nil
+        persist()
+    }
+
+    private func adopt(_ moved: [OpenPage], front: String?) {
+        for page in moved {
+            _ = insert(page, after: nil, activates: false)
+            // Its files were the sheet's: here they are written anew.
+            page.keptAt = nil
+            keep(page)
+            (page.model.webView as? MiniBrowserWebView)?.keepsLineOnNewTop = true
+        }
+        if let front { activate(front) }
+    }
+
     /// Writes down what closes together. A group that goes as a whole stays one
     /// in the archive; a tab that leaves others behind goes there on its own.
     private func recordClosed(_ gone: [OpenPage], reason: ClosedPageReason?) {
@@ -1737,9 +1803,13 @@ final class OpenPagesStore: MiniBrowserPageHost {
         return webView
     }
 
+    /// A link that wants a new tab opens in the page itself: the link sheet
+    /// has no tabs.
+    var keepsLinksInPage: Bool { isLinkSheet }
+
     func openInNewPage(_ url: URL, from model: MiniBrowserModel) {
         // A preview has only itself: the link opens in it.
-        if peek === model {
+        if peek === model || isLinkSheet {
             model.load(url: url)
             return
         }

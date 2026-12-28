@@ -341,6 +341,11 @@ final class SettingsModel {
         didSet { preferences.setBool(linkPreviews, PreferenceKeys.linkPreviews, scope: .standard) }
     }
 
+    /// Links from other apps open in a sheet instead of a tab. Off by default.
+    var openLinksInSheet: Bool {
+        didSet { preferences.setBool(openLinksInSheet, PreferenceKeys.openLinksInSheet, scope: .standard) }
+    }
+
     /// The language pages are translated into. The empty string is the phone's
     /// own language, which is what a new install starts with.
     var translationTargetLanguage: String {
@@ -403,6 +408,7 @@ final class SettingsModel {
         self.pageZoom = Self.loadPageZoom(preferences)
         self.requestDesktopSite = DesktopSiteSetting.stored(in: preferences)
         self.linkPreviews = LinkPreviewsSetting.enabled(in: preferences)
+        self.openLinksInSheet = LinkSheetSetting.enabled(in: preferences)
         self.translationTargetLanguage =
             preferences.string(PreferenceKeys.translationTargetLanguage, scope: .standard) ?? ""
         self.translatePagesAutomatically =

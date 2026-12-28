@@ -31,6 +31,8 @@ import de.kjell.zencompanion.sync.SyncError
 import de.kjell.zencompanion.sync.sendTabSessionHash
 import de.kjell.zencompanion.sync.SyncedActivityService
 import de.kjell.zencompanion.sync.ZenSpaces
+import de.kjell.zencompanion.ui.IncomingLink
+import de.kjell.zencompanion.widget.WidgetLink
 import de.kjell.zencompanion.ui.ActivityRepository
 import de.kjell.zencompanion.ui.AndroidPreferencesRepository
 import de.kjell.zencompanion.ui.AppViewModel
@@ -597,7 +599,7 @@ class AppViewModelTests {
         // No account and no sync: the link is ready for the browser at once,
         // rather than waiting for a sign-in that may never come.
         assertNull(vm.session.value)
-        assertEquals("https://example.com/from-another-app", vm.incomingLink.value)
+        assertEquals(IncomingLink("https://example.com/from-another-app", fromAnotherApp = true), vm.incomingLink.value)
         assertEquals(0, browser.refreshCalls)
 
         vm.consumeIncomingLink()
@@ -612,12 +614,19 @@ class AppViewModelTests {
 
         listOf(first, second, first).forEach(vm::openLinkFromAnotherApp)
 
-        assertEquals(listOf(first, second), vm.waitingIncomingLinks)
-        assertEquals(first, vm.incomingLink.value)
+        assertEquals(listOf(first, second), vm.waitingIncomingLinks.map { it.url })
+        assertEquals(first, vm.incomingLink.value?.url)
         vm.consumeIncomingLink()
-        assertEquals(second, vm.incomingLink.value)
+        assertEquals(second, vm.incomingLink.value?.url)
         vm.consumeIncomingLink()
         assertNull(vm.incomingLink.value)
+    }
+
+    @Test
+    fun aWidgetsPageIsNoLinkFromAnotherApp() = runTest(mainDispatcherRule.testDispatcher) {
+        val vm = newViewModel()
+        vm.openWidgetLink(WidgetLink.Open("https://example.com/essential"))
+        assertEquals(IncomingLink("https://example.com/essential", fromAnotherApp = false), vm.incomingLink.value)
     }
 
     @Test
@@ -1295,6 +1304,10 @@ private class FakePreferencesRepository : PreferencesRepository {
 
     override fun setRequestDesktopSite(enabled: Boolean) {
         state = state.copy(requestDesktopSite = enabled)
+    }
+
+    override fun setOpenLinksInSheet(enabled: Boolean) {
+        state = state.copy(openLinksInSheet = enabled)
     }
 
     override fun setLinkPreviews(enabled: Boolean) {

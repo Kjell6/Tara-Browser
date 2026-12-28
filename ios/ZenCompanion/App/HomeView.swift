@@ -93,8 +93,8 @@ struct HomeView: View {
         SpacesBrowserView(
             account: model.account,
             sessionNotice: model.sessionNotice,
-            incomingLink: model.pendingOpenURL,
-            onConsumeIncomingLink: { model.consumePendingOpenURL($0) },
+            incomingLink: model.pendingLink,
+            onConsumeIncomingLink: { model.consumePendingLink($0) },
             incomingWidgetLink: model.pendingWidgetLink,
             onConsumeWidgetLink: { model.consumePendingWidgetLink() },
             onPresentSignIn: { model.presentSignIn($0) },

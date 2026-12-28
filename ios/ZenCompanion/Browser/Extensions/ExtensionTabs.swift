@@ -20,7 +20,11 @@ final class ExtensionTab: NSObject, WKWebExtensionTab {
         self.center = center
     }
 
-    private var pages: OpenPagesStore? { center?.pages }
+    private var pages: OpenPagesStore? {
+        guard let sheet = center?.linkSheetPages,
+              sheet.peek === model || sheet.pages.contains(where: { $0.model === model }) else { return center?.pages }
+        return sheet
+    }
     private var page: OpenPage? { pages?.pages.first { $0.model === model } }
 
     func window(for context: WKWebExtensionContext) -> (any WKWebExtensionWindow)? { center?.window }

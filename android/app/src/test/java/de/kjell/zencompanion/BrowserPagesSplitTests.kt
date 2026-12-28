@@ -348,7 +348,7 @@ class BrowserPagesSplitTests {
     }
 }
 
-private class SplitFakeAppContext : ContextWrapper(null) {
+internal class SplitFakeAppContext : ContextWrapper(null) {
     private val prefs = mutableMapOf<String, String>()
     private val files = File(System.getProperty("java.io.tmpdir"), "zen-browser-split-${System.nanoTime()}")
 
@@ -418,7 +418,7 @@ private class SplitFakePrefsEditor(
     override fun apply() = Unit
 }
 
-private class SplitFakeBrowserRepository : BrowserRepository {
+internal class SplitFakeBrowserRepository : BrowserRepository {
     override val cachedSnapshot: ZenSpaces.ZenSnapshot? = null
 
     override fun lastSpaceId(): String? = null

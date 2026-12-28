@@ -68,9 +68,9 @@ extension View {
     /// The extension sheets of the browser: installing, the action list and
     /// an extension's own pages.
     @ViewBuilder
-    func extensionSheets(model: MiniBrowserModel) -> some View {
+    func extensionSheets(model: MiniBrowserModel, inLinkSheet: Bool) -> some View {
         if #available(iOS 18.4, *) {
-            modifier(ExtensionSheetPresenter(model: model))
+            modifier(ExtensionSheetPresenter(model: model, inLinkSheet: inLinkSheet))
         } else {
             self
         }
@@ -80,12 +80,20 @@ extension View {
 @available(iOS 18.4, *)
 private struct ExtensionSheetPresenter: ViewModifier {
     let model: MiniBrowserModel
-    @Bindable private var center = ExtensionCenter.shared
+    let inLinkSheet: Bool
+    private let center = ExtensionCenter.shared
 
-    init(model: MiniBrowserModel) { self.model = model }
+    /// Only the browser in front shows it: the link sheet while it is up.
+    private var sheet: Binding<ExtensionSheet?> {
+        Binding {
+            LinkSheet.shared.isShown == inLinkSheet ? center.sheet : nil
+        } set: { sheet in
+            if LinkSheet.shared.isShown == inLinkSheet { center.sheet = sheet }
+        }
+    }
 
     func body(content: Content) -> some View {
-        content.sheet(item: $center.sheet) { sheet in
+        content.sheet(item: sheet) { sheet in
             switch sheet {
             case .install(let id):
                 ExtensionInstallSheet(source: .store(id)) { notice in

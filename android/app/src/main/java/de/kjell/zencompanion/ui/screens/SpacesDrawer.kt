@@ -219,9 +219,13 @@ class SpacesDrawerState internal constructor(
     fun close() = settle(open = false)
 
     /** A page opened from the spaces: the browser shows it, and the drawer closes over the change. */
-    fun showRequestedPage() {
+    fun showRequestedPage(animated: Boolean = true) {
         pageRequests += 1
-        close()
+        if (animated) return close()
+        isOpen = false
+        isTracking = false
+        releaseOpens = null
+        position.snap(0f)
     }
 
     private fun settle(open: Boolean, velocityPx: Float = 0f) {

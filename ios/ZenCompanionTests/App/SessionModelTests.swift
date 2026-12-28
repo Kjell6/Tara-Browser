@@ -397,10 +397,10 @@ final class SessionModelTests: XCTestCase {
         // Signed out the home screen takes the link at once: no account or
         // cached spaces are involved in opening it.
         XCTAssertNil(model.account)
-        XCTAssertEqual(model.pendingOpenURL, url)
+        XCTAssertEqual(model.pendingLink?.url, url)
 
-        model.consumePendingOpenURL(url)
-        XCTAssertNil(model.pendingOpenURL)
+        model.consumePendingLink(IncomingLink(url: url, fromAnotherApp: true))
+        XCTAssertNil(model.pendingLink)
     }
 
     func testLinksWaitingTogetherAreAllKeptInOrder() {
@@ -415,11 +415,11 @@ final class SessionModelTests: XCTestCase {
         let second = URL(string: "https://example.com/2")!
         for url in [first, second, first] { model.openLinkFromAnotherApp(url) }
 
-        XCTAssertEqual(model.pendingOpenURL, first)
-        model.consumePendingOpenURL(first)
-        XCTAssertEqual(model.pendingOpenURL, second)
-        model.consumePendingOpenURL(second)
-        XCTAssertNil(model.pendingOpenURL)
+        XCTAssertEqual(model.pendingLink?.url, first)
+        model.consumePendingLink(IncomingLink(url: first, fromAnotherApp: true))
+        XCTAssertEqual(model.pendingLink?.url, second)
+        model.consumePendingLink(IncomingLink(url: second, fromAnotherApp: true))
+        XCTAssertNil(model.pendingLink)
     }
 
     func testIncomingWebLinkStaysReadyThroughSignIn() {
@@ -436,10 +436,10 @@ final class SessionModelTests: XCTestCase {
         model.completeSignIn(snapshot())
 
         // Sign-in does not take it: the spaces screen opens it, once.
-        XCTAssertEqual(model.pendingOpenURL, url)
+        XCTAssertEqual(model.pendingLink?.url, url)
 
-        model.consumePendingOpenURL(url)
-        XCTAssertNil(model.pendingOpenURL)
+        model.consumePendingLink(IncomingLink(url: url, fromAnotherApp: true))
+        XCTAssertNil(model.pendingLink)
     }
 
     func testIncomingLinkIsHandedOverAtOnce() {
@@ -459,7 +459,12 @@ final class SessionModelTests: XCTestCase {
         model.openLinkFromAnotherApp(WidgetLink.open(page).url)
         model.openLinkFromAnotherApp(WidgetLink.space(id: "{a, b}").url)
 
-        XCTAssertEqual(received, [.page(page), .page(page), .widget(.space(id: "{a, b}"))])
+        // Only a link tapped in another app may go to the link sheet.
+        XCTAssertEqual(received, [
+            .page(IncomingLink(url: page, fromAnotherApp: true)),
+            .page(IncomingLink(url: page)),
+            .widget(.space(id: "{a, b}")),
+        ])
         // Still there for a screen that was not up to take it.
         XCTAssertEqual(model.pendingWidgetLink, .space(id: "{a, b}"))
     }
@@ -481,7 +486,7 @@ final class SessionModelTests: XCTestCase {
             "about:blank",
         ] {
             model.openLinkFromAnotherApp(URL(string: raw)!)
-            XCTAssertNil(model.pendingOpenURL, raw)
+            XCTAssertNil(model.pendingLink?.url, raw)
         }
     }
 

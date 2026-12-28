@@ -1040,7 +1040,8 @@ private struct EssentialsSettingsPage: View {
 }
 
 /// Tabs: how open tabs are arranged and sorted, how long they stay before
-/// they are closed, and whether a long press on a link previews it.
+/// they are closed, whether a long press on a link previews it, and whether
+/// links from other apps open in a sheet.
 private struct TabsSettingsPage: View {
     @Bindable var model: SettingsModel
     let scheme: ColorScheme
@@ -1076,6 +1077,14 @@ private struct TabsSettingsPage: View {
                         scheme: scheme,
                         subtitle: "settings.link_previews.subtitle",
                         isOn: $model.linkPreviews
+                    )
+                    SettingsHairline(scheme: scheme)
+                    SettingsToggleRow(
+                        title: "settings.link_sheet",
+                        systemImage: "rectangle.bottomthird.inset.filled",
+                        scheme: scheme,
+                        subtitle: "settings.link_sheet.subtitle",
+                        isOn: $model.openLinksInSheet
                     )
                 }
                 .groupedCard(scheme)

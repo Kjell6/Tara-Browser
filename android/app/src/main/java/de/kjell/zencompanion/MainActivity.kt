@@ -14,6 +14,11 @@ import de.kjell.zencompanion.engine.SiteNotifications
 import android.util.Rational
 import androidx.activity.compose.BackHandler
 import androidx.fragment.app.FragmentActivity
+import de.kjell.zencompanion.ui.IncomingLink
+import de.kjell.zencompanion.ui.browser.LinkSheet
+import de.kjell.zencompanion.ui.screens.LinkSheetHost
+import de.kjell.zencompanion.ui.screens.LinkSheetPeek
+import de.kjell.zencompanion.ui.screens.OWN_LINK_SCHEMES
 import de.kjell.zencompanion.ui.browser.PrivateTabLock
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.setContent
@@ -44,6 +49,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Velocity
@@ -130,6 +136,9 @@ import kotlinx.coroutines.launch
 /** Web links other apps handed over that have not opened yet. */
 private const val PENDING_LINKS_KEY = "pendingIncomingLinks"
 
+/** For each of them, whether another app sent it. */
+private const val PENDING_LINK_ORIGINS_KEY = "pendingIncomingLinkOrigins"
+
 /**
  * Entry point: the spaces browser, signed in or not (port of `HomeView`).
  */
@@ -158,7 +167,10 @@ class MainActivity : FragmentActivity() {
         if (savedInstanceState == null) {
             openIncomingLink(intent)
         } else {
-            savedInstanceState.getStringArrayList(PENDING_LINKS_KEY)?.forEach(appViewModel::openLinkFromAnotherApp)
+            val origins = savedInstanceState.getBooleanArray(PENDING_LINK_ORIGINS_KEY)
+            savedInstanceState.getStringArrayList(PENDING_LINKS_KEY)?.forEachIndexed { index, url ->
+                appViewModel.takeLink(url, fromAnotherApp = origins?.getOrNull(index) == true)
+            }
         }
         setContent {
             ZenTheme {
@@ -182,7 +194,9 @@ class MainActivity : FragmentActivity() {
         super.onSaveInstanceState(outState)
         // Only a link that has not opened yet is kept; consuming it clears the
         // value, so a restart never reopens the page.
-        outState.putStringArrayList(PENDING_LINKS_KEY, ArrayList(appViewModel.waitingIncomingLinks))
+        val waiting = appViewModel.waitingIncomingLinks
+        outState.putStringArrayList(PENDING_LINKS_KEY, ArrayList(waiting.map { it.url }))
+        outState.putBooleanArray(PENDING_LINK_ORIGINS_KEY, waiting.map { it.fromAnotherApp }.toBooleanArray())
     }
 
     /**
@@ -219,7 +233,8 @@ class MainActivity : FragmentActivity() {
             }
         }
         val address = incomingWebLink(intent?.action, intent?.scheme, intent?.dataString) ?: return
-        appViewModel.openLinkFromAnotherApp(address)
+        // Tara Browser's own link names a page to open, whoever sent it: always a tab.
+        appViewModel.takeLink(address, fromAnotherApp = intent?.scheme?.lowercase() !in OWN_LINK_SCHEMES)
     }
 
     /**
@@ -395,6 +410,10 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
         }
     }
     val pages = remember { BrowserPages.shared(context, viewModel.browserRepository) }
+    // Made with the browser: a page the app was ended with in the sheet goes
+    // to the archive now, not only when the next link comes.
+    val linkSheet = remember { LinkSheet.shared(context, viewModel.browserRepository) }
+    val focusManager = LocalFocusManager.current
     LaunchedEffect(Unit) { PrivateBrowsing.sweep(context) }
     // The Settings zoom and desktop default for every page opened from now on.
     // Keyed, so they are written only when they change, and in a LaunchedEffect
@@ -405,10 +424,12 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
     // lifetime.
     val defaultPageZoom = BrowserDefaults.pageZoom(preferences.pageZoom)
     LaunchedEffect(preferences.requestDesktopSite, defaultPageZoom) {
-        pages.updateDisplayDefaults(
-            desktopSite = preferences.requestDesktopSite,
-            pageZoom = defaultPageZoom,
-        )
+        listOf(pages, linkSheet.pages).forEach {
+            it.updateDisplayDefaults(
+                desktopSite = preferences.requestDesktopSite,
+                pageZoom = defaultPageZoom,
+            )
+        }
     }
     /** The short line after tabs arrived from another device. */
     var sendHint by remember { mutableStateOf<de.kjell.zencompanion.ui.sendtab.SendTabHint?>(null) }
@@ -425,7 +446,10 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
     // usual way in. A launch into the onboarding opens nothing until it is
     // done, so no keyboard comes up over it.
     val launchedIntoOnboarding = remember { showOnboarding }
-    val launchDeferred = incomingLink != null || widgetLink != null || siteToShow != null ||
+    fun opensInSheet(link: IncomingLink) = link.fromAnotherApp && preferences.openLinksInSheet
+    // A link in the sheet leaves the app below it to start as it always does.
+    val linkTakesLaunch = incomingLink?.let { !opensInSheet(it) } == true
+    val launchDeferred = linkTakesLaunch || widgetLink != null || siteToShow != null ||
         showSettings || launchedIntoOnboarding
     val launchDestination = remember { preferences.launchDestination }
     // A new tab with the field focused.
@@ -466,7 +490,10 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
 
     // The browser's pin path follows the account, including a sign-out that
     // happened while a page stayed open.
-    SideEffect { pages.setSignedIn(signedIn) }
+    SideEffect {
+        pages.setSignedIn(signedIn)
+        linkSheet.pages.setSignedIn(signedIn)
+    }
 
     // Android 12 and later: a fullscreen video over the page makes leaving the
     // app enter Picture in Picture. On older versions `onUserLeaveHint` asks.
@@ -591,6 +618,7 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
                     Extensions.updateIfDue()
                     pages.closeExpired()
                     pages.appCameBack()
+                    linkSheet.appReturned()
                 }
                 // Start and every return to the foreground: collect tabs other
                 // devices sent while the app was away (or just now).
@@ -602,6 +630,7 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
                         // The browser is never left now: a pin still waiting to
                         // save goes through even if the process ends here.
                         pages.saveStayingPages()
+                        linkSheet.appLeft()
                     }
                 else -> Unit
             }
@@ -625,7 +654,7 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
         // Leave the settings or activity sheet where the user left it. A link
         // from another app is the tab this launch is for, and a widget's tap
         // says itself where it leads.
-        if (incomingLink == null && widgetLink == null && siteToShow == null && !showSettings) {
+        if (!linkTakesLaunch && widgetLink == null && siteToShow == null && !showSettings) {
             when (destination) {
                 // A new tab with the address field focused and the keyboard
                 // up: the browser opened it on its first frame. Only when it
@@ -654,13 +683,21 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
     // on top of the spaces screen — signed out included. Consumed first, so
     // recomposition cannot open it twice.
     LaunchedEffect(incomingLink, showOnboarding) {
-        val url = incomingLink ?: return@LaunchedEffect
+        val link = incomingLink ?: return@LaunchedEffect
         if (showOnboarding) return@LaunchedEffect
         viewModel.consumeIncomingLink()
         // A sheet would cover the page; openPage closes it too.
         showSettings = false
         showWhatsNew = false
-        openBrowser(url, null, fromAnotherApp = true)
+        if (opensInSheet(link)) {
+            // Whatever the app shows stays as it is below the sheet.
+            linkSheet.pages.updateSpaces(spaces, currentSpace.id)
+            linkSheet.open(link.url)
+            focusManager.clearFocus()
+        } else {
+            linkSheet.close()
+            openBrowser(link.url, null, fromAnotherApp = true)
+        }
     }
 
     // A website's notification was tapped: the tab it came from, or the site
@@ -669,6 +706,7 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
         val address = siteToShow ?: return@LaunchedEffect
         if (showOnboarding) return@LaunchedEffect
         viewModel.consumeSiteToShow()
+        linkSheet.close()
         viewModel.consumeLaunchDestination()
         showSettings = false
         showWhatsNew = false
@@ -691,6 +729,8 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
         val link = widgetLink ?: return@LaunchedEffect
         if (showOnboarding) return@LaunchedEffect
         viewModel.consumeWidgetLink()
+        // What was tapped shows below the link sheet.
+        linkSheet.close()
         // A launch destination still waiting would undo where the widget leads.
         viewModel.consumeLaunchDestination()
         showSettings = false
@@ -724,7 +764,7 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
                 if (index >= 0) viewModel.selectSpace(index)
                 drawer.open()
             }
-            // Handed over as a link from another app before it gets here.
+            // Handed over as a link of its own before it gets here.
             is WidgetLink.Open -> Unit
         }
     }
@@ -798,7 +838,7 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
         // A preview is the only thing a screen reader reaches while it is up:
         // the spaces (or the page) behind it are dimmed, not offered.
         // The same goes for the onboarding, which covers everything.
-        val behindPeek = if (peek != null || showOnboarding) Modifier.clearAndSetSemantics { } else Modifier
+        val behindPeek = if (peek != null || showOnboarding || linkSheet.isShown) Modifier.clearAndSetSemantics { } else Modifier
 
         SpacesBrowserScreen(
             signedIn = signedIn,
@@ -1065,6 +1105,48 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
             )
         }
 
+        LinkSheetHost(
+            sheet = linkSheet,
+            browser = pages,
+            onKept = {
+                // It is the page in front now, whatever lay below the sheet.
+                // Its picture covers the change, so nothing below glides.
+                pages.endPeek()
+                drawer.showRequestedPage(animated = false)
+            },
+        ) {
+            MiniBrowserScreen(
+                pages = linkSheet.pages,
+                signedIn = signedIn,
+                startsInOverview = false,
+                launchUrl = null,
+                launchTitle = null,
+                currentSpace = currentSpace,
+                allSpaces = spaces,
+                browserRepository = viewModel.browserRepository,
+                forceDark = preferences.forceDark,
+                forceDarkSchedule = preferences.forceDarkSchedule,
+                minimalChrome = preferences.controlsMode == BrowserControlsMode.MINIMAL,
+                linkPreviews = preferences.linkPreviews,
+                sendTabProvider = viewModel.sendTabProvider,
+                essentials = widgetEssentials,
+                onDismiss = linkSheet::close,
+                onManageExtensions = {
+                    settingsExtension = ""
+                    showSettings = true
+                },
+                keptPageLifetime = preferences.keptPageLifetime,
+                onSetKeptPageLifetime = { viewModel.setKeptPageLifetime(it) },
+            )
+        }
+        LinkSheetPeek(
+            pages = linkSheet.pages,
+            signedIn = signedIn,
+            forceDark = preferences.forceDark,
+            forceDarkSchedule = preferences.forceDarkSchedule,
+            sendTabProvider = viewModel.sendTabProvider,
+        )
+
         // Above the browser, never in the way of a touch.
         sendHint?.let { hint ->
             SendTabHintBanner(
@@ -1130,6 +1212,7 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
             onSetPageZoom = { viewModel.setPageZoom(it) },
             onSetRequestDesktopSite = { viewModel.setRequestDesktopSite(it) },
             onSetLinkPreviews = { viewModel.setLinkPreviews(it) },
+            onSetOpenLinksInSheet = { viewModel.setOpenLinksInSheet(it) },
             onSetImageSearch = { viewModel.setImageSearch(it) },
             onSignOut = {
                 showSettings = false
@@ -1164,6 +1247,7 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
     DisposableEffect(pages) {
         pages.onBrowserWanted = {
             showSettings = false
+            linkSheet.close()
             pages.endPeek()
             drawer.showRequestedPage()
         }

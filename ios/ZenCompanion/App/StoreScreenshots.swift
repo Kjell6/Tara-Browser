@@ -82,7 +82,7 @@ enum StoreScreenshots {
         for key in [
             PreferenceKeys.essentialsColumns, PreferenceKeys.pageZoom,
             PreferenceKeys.forceDark, PreferenceKeys.requestDesktopSite, PreferenceKeys.saveKind,
-            PreferenceKeys.linkPreviews, PreferenceKeys.keptPageLifetime, PreferenceKeys.tabSortOrder,
+            PreferenceKeys.linkPreviews, PreferenceKeys.openLinksInSheet, PreferenceKeys.keptPageLifetime, PreferenceKeys.tabSortOrder,
             PreferenceKeys.openSpaceLinksExternally,
             PreferenceKeys.openIntoSearch, PreferenceKeys.translationAuto, PreferenceKeys.searchEssentialsCustom
         ] {
@@ -191,7 +191,7 @@ enum StoreScreenshots {
     }
 
     private static func open(_ url: URL) async {
-        LinkArrival.arrived.send(.page(url))
+        LinkArrival.arrived.send(.page(IncomingLink(url: url)))
         await pause(0.3)
         if !(await loaded(OpenPagesStore.shared.active?.model)) { seeded = false }
         // The page's photos are drawn by now: take its picture for the tab switcher.

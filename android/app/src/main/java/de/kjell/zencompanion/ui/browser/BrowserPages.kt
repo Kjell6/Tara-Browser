@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import de.kjell.zencompanion.data.BrowserHistory
 import de.kjell.zencompanion.data.ClosedPage
+import de.kjell.zencompanion.data.ClosedPageReason
 import de.kjell.zencompanion.data.ClosedPages
 import de.kjell.zencompanion.data.ClosedAddress
 import de.kjell.zencompanion.data.BrowserSettings
@@ -108,7 +109,7 @@ class PageSession(
      * shown on the page on screen, so it is asked when the run would claim the
      * pair; [PageSession.onScreen] says nothing covers its view then.
      */
-    isActive: () -> Boolean = { true },
+    internal var isActive: () -> Boolean = { true },
 ) {
     private val main = Handler(Looper.getMainLooper())
     val blocker: PageBlocker = run {
@@ -137,7 +138,7 @@ class PageSession(
     val translation: PageTranslator = translationFactory.translator(
         translationScope,
         { pageView },
-        isActive = isActive,
+        isActive = { isActive() },
         // The claim point reads both: the tab has to be active and the page
         // itself uncovered, since the overview or the reader can open while
         // preparing. The same reader-aware condition guards the dialog.
@@ -335,6 +336,11 @@ class BrowserPages(
     private val context: Context,
     val store: OpenPagesStore,
     private val repository: BrowserRepository,
+    /**
+     * These pages are the link sheet's, not tabs. Nothing here is private, and
+     * the tabs' own website data is not theirs to clear.
+     */
+    val isLinkSheet: Boolean = false,
 ) {
     private val sessions = HashMap<String, PageSession>()
     private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -403,8 +409,10 @@ class BrowserPages(
     var onPageLeft: ((String) -> Unit)? = null
 
     init {
-        PrivateTabLock.onLock = ::silenceLockedPrivatePages
-        Extensions.tabs = TabsForExtensions()
+        if (!isLinkSheet) {
+            PrivateTabLock.onLock = ::silenceLockedPrivatePages
+            Extensions.tabs = TabsForExtensions()
+        }
         // Read once, here, so a page made during the first composition (the
         // overview's cards) already carries the stored choices; the settings
         // effect only has to follow them from then on.
@@ -422,9 +430,9 @@ class BrowserPages(
             sessions.remove(id)?.translation?.reset()
             shotBitmaps.remove(id)
             // A private page takes its website data with it, however it went.
-            PrivateBrowsing.releaseAllExcept(context, profilesInUse())
+            releasePrivateData()
         }
-        PrivateBrowsing.startUp(store.privateProfiles())
+        if (!isLinkSheet) PrivateBrowsing.startUp(store.privateProfiles())
     }
 
     /** The account came or went; every page's pin path follows it. */
@@ -634,7 +642,7 @@ class BrowserPages(
         session.pageView?.pausePage()
         // A private preview kept its page's profile alive; with both gone, the
         // profile's website data goes too.
-        if (session.privateProfile != null) PrivateBrowsing.releaseAllExcept(context, profilesInUse())
+        if (session.privateProfile != null) releasePrivateData()
     }
 
     /**
@@ -651,6 +659,10 @@ class BrowserPages(
         live.filter { lock.isLocked(it.privateLockId) }.forEach { session ->
             runCatching { session.pageView?.evaluateJavascript(PAUSE_ALL_SCRIPT) }
         }
+    }
+
+    private fun releasePrivateData() {
+        if (!isLinkSheet) PrivateBrowsing.releaseAllExcept(context, profilesInUse())
     }
 
     private fun profilesInUse(): Set<String> =
@@ -1012,12 +1024,26 @@ class BrowserPages(
 
     /** What extensions get to do with the tabs. Private ones stay out of all of it. */
     private inner class TabsForExtensions : ExtensionTabs {
-        private fun sessionOf(page: PageView): PageSession? =
-            sessions.values.firstOrNull { it.pageView === page && !it.isPrivate }
+        /** The link sheet's page is one an extension works in too. */
+        private val everywhere: List<BrowserPages> get() = listOfNotNull(this@BrowserPages, LinkSheet.current?.pages)
 
-        override fun front(): PageView? = active?.takeUnless { frontTabIsPrivate() }?.pageView
+        /** The link sheet's while it covers the tabs. */
+        private val inFront: BrowserPages
+            get() = LinkSheet.current?.takeIf { it.isShown }?.pages ?: this@BrowserPages
+
+        private fun ownerOf(page: PageView): Pair<BrowserPages, PageSession>? =
+            everywhere.firstNotNullOfOrNull { pages ->
+                pages.sessions.values.firstOrNull { it.pageView === page && !it.isPrivate }?.let { pages to it }
+            }
+
+        override fun front(): PageView? = inFront.run { active?.takeUnless { frontTabIsPrivate() }?.pageView }
 
         override fun open(window: PendingWindow, active: Boolean) {
+            // A window an extension wants in front belongs to what the reader sees.
+            if (active && inFront.isLinkSheet) {
+                inFront.open(null, openerId = inFront.active?.id, popup = window)
+                return
+            }
             val toFront = active && !frontTabIsPrivate()
             // The only tab there is is the one in front: pages load only with one there.
             this@BrowserPages.open(null, popup = window, activates = toFront || store.activeId.value == null)
@@ -1025,32 +1051,43 @@ class BrowserPages(
         }
 
         override fun openPage(url: String, byReader: Boolean) {
+            // What the reader asked for in the settings is a tab: the sheet makes way.
+            if (!byReader && inFront.isLinkSheet) {
+                inFront.open(url, openerId = inFront.active?.id)
+                return
+            }
             val toFront = byReader || !frontTabIsPrivate()
             this@BrowserPages.open(url, activates = toFront)
             if (toFront) onBrowserWanted?.invoke()
         }
 
         override fun update(page: PageView, loads: Boolean, toFront: Boolean) {
-            val session = sessionOf(page) ?: return
+            val (pages, session) = ownerOf(page) ?: return
             // Its doing, not a redirect the page tried on its own.
             if (loads) AppLoadClock.mark(page)
-            if (toFront && !frontTabIsPrivate()) {
+            if (toFront && pages.isLinkSheet) {
+                pages.activate(session.id)
+            } else if (toFront && !frontTabIsPrivate()) {
                 activate(session.id)
                 onBrowserWanted?.invoke()
             }
         }
 
         override fun close(page: PageView): Boolean {
-            this@BrowserPages.close((sessionOf(page) ?: return false).id)
+            val (pages, session) = ownerOf(page) ?: return false
+            pages.closePage(session.id)
             return true
         }
 
-        override fun closePagesOf(baseUrl: String) = store.pages.value
-            .filter { page -> (sessions[page.id]?.pageView?.url ?: page.url).startsWith(baseUrl) }
-            .forEach { discard(it.id) }
+        override fun closePagesOf(baseUrl: String) = everywhere.forEach { pages ->
+            pages.store.pages.value
+                .filter { page -> (pages.sessions[page.id]?.pageView?.url ?: page.url).startsWith(baseUrl) }
+                .forEach { pages.discard(it.id) }
+        }
 
-        override fun showsPagesOf(baseUrl: String): Boolean =
-            sessions.values.any { it.pageView?.url?.startsWith(baseUrl) == true }
+        override fun showsPagesOf(baseUrl: String): Boolean = everywhere.any { pages ->
+            pages.sessions.values.any { it.pageView?.url?.startsWith(baseUrl) == true }
+        }
 
         override fun usesStorePrivately(): Boolean = !ExtensionStore.isFrom(front()?.url) &&
             (sessions.values + listOfNotNull(peek)).any { it.isPrivate && ExtensionStore.isFrom(it.pageView?.url) }
@@ -1151,6 +1188,13 @@ class BrowserPages(
         syncActive()
     }
 
+    /** A page that ends itself, or that an extension ends. */
+    fun closePage(id: String) {
+        close(id)
+        // The sheet's last page takes the sheet with it.
+        if (isLinkSheet && store.pages.value.isEmpty()) LinkSheet.current?.close()
+    }
+
     /**
      * A page that never loaded (a blank new tab) is taken away without an
      * archive entry: it did not close, it was never anything.
@@ -1197,7 +1241,7 @@ class BrowserPages(
         session.privateLockId?.let(PrivateTabLock::didOpenPrivately)
         store.setPrivate(session.id, profile)
         session.pageViewGeneration++
-        if (!isPrivate) PrivateBrowsing.releaseAllExcept(context, profilesInUse())
+        if (!isPrivate) releasePrivateData()
     }
 
     /**
@@ -1205,7 +1249,7 @@ class BrowserPages(
      * is only there to be turned off again.
      */
     fun offersKeepOpen(tab: OpenTab): Boolean =
-        tab.primary.url.isNotEmpty() && (tab.staysOpen || (lifetime() != KeptPageLifetime.NEVER &&
+        !isLinkSheet && tab.primary.url.isNotEmpty() && (tab.staysOpen || (lifetime() != KeptPageLifetime.NEVER &&
             (tab.primary.groupId == null || BrowserSettings.getArchiveTabsInGroups(context))))
 
     fun closeAll() {
@@ -1226,6 +1270,66 @@ class BrowserPages(
         // closing every page, not a sign-out.
         shotBitmaps.clear()
         syncActive()
+    }
+
+    // MARK: - The link sheet
+
+    /** The link sheet lies over these pages. */
+    val isCovered: Boolean get() = !isLinkSheet && LinkSheet.current?.isShown == true
+
+    /** Opens [url] as the only page: what was there goes to the archive. */
+    fun openAlone(url: String) {
+        endPeek()
+        val before = store.pages.value
+        open(url)
+        before.forEach { close(it.id) }
+    }
+
+    /** Ends every page into the archive. */
+    fun closeEverything(reason: ClosedPageReason) {
+        endPeek()
+        sessions.values.forEach { it.viewModel.commitPendingPinSave() }
+        store.closeEverything(reason)
+        syncActive()
+    }
+
+    /**
+     * Moves every page into [other] just as it is: scrolled, filled in, with
+     * its own way back. The one on screen comes to the front there.
+     */
+    fun handOver(other: BrowserPages) {
+        endPeek()
+        val front = store.activeId.value ?: return
+        val moving = store.pages.value.mapNotNull { page -> session(page.id)?.let { page to it } }
+        moving.forEach { (_, session) ->
+            session.laterShots?.cancel()
+            session.viewHolder?.beginMove()
+        }
+        store.takeAll()
+        live.clear()
+        recent.clear()
+        sessions.clear()
+        shotBitmaps.clear()
+        active = null
+        other.adopt(moving, front)
+    }
+
+    private fun adopt(moved: List<Pair<OpenPage, PageSession>>, front: String) {
+        store.adopt(moved.map { it.first })
+        for ((page, session) in moved) {
+            session.isActive = { active?.id == page.id }
+            connectToStore(session.viewModel, page)
+            sessions[page.id] = session
+            if (session.pageView != null && session !in live) {
+                live.add(session)
+                recent.add(session)
+            }
+        }
+        activate(front)
+        // One still loading says so itself once it is done.
+        moved.map { it.second }
+            .filter { it.pageView != null && !it.viewModel.state.value.isLoading }
+            .forEach(::pageLoaded)
     }
 
     /** Back on a page a link opened, with no history left in it. */
@@ -1766,6 +1870,13 @@ class BrowserPages(
                     repository,
                 ).also { shared = it }
             }
+
+        internal fun linkSheet(context: Context, repository: BrowserRepository) = BrowserPages(
+            context.applicationContext,
+            OpenPagesStore.linkSheet(context),
+            repository,
+            isLinkSheet = true,
+        )
 
         private fun writeHistory(file: File, history: String) {
             runCatching {
