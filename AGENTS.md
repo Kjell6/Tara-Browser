@@ -47,6 +47,18 @@ which feature it is for: `TEST_LABEL = Tab Groups` in `test-label.xcconfig` at
 the repo root (gitignored). Always the overall feature in one to three words,
 never the detail being worked on: "Tab Groups", not "Tab Groups Animation".
 
+## Android emulator
+
+The maintainer gets a release-like build on the emulator, never a debug build:
+debug starts more than twice as slowly. It has the same app id and the debug
+key, so it installs over what is there and keeps the data.
+
+    cd android && ./gradlew assembleEmulator -Pabi=arm64-v8a
+    adb -s emulator-5554 install -r app/build/outputs/apk/emulator/app-emulator.apk
+
+Leave out `-Pabi` for an APK that also runs on an x86_64 emulator. Debug builds
+remain for debugging and store screenshots.
+
 ## Testing
 
 Run the full test suite only once a piece of work is complete:
