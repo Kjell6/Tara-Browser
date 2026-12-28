@@ -232,7 +232,7 @@ private class MenuOpening {
     var provider: TouchMenuPositionProvider? = null
 }
 
-private class TouchMenuPositionProvider(
+internal class TouchMenuPositionProvider(
     private val touch: IntOffset?,
     private val margin: Int,
 ) : DropdownMenuPopupPositionProvider {
@@ -243,6 +243,10 @@ private class TouchMenuPositionProvider(
     /** Settled once: the anchor may shrink under the open menu. */
     private var origin: IntOffset? = null
 
+    // A taller submenu must not flip to the other side of the finger.
+    // Always clamp from the first placement so Back restores it exactly.
+    private var firstPosition: IntOffset? = null
+
     override fun calculatePosition(
         anchorBounds: IntRect,
         windowSize: IntSize,
@@ -251,8 +255,14 @@ private class TouchMenuPositionProvider(
     ): IntOffset {
         val point = origin
             ?: (touch?.takeIf { anchorBounds.contains(it) } ?: anchorBounds.center).also { origin = it }
-        val x = menuStart(point.x, popupContentSize.width, windowSize.width, margin)
-        val y = menuStart(point.y, popupContentSize.height, windowSize.height, margin)
+        val start = firstPosition ?: IntOffset(
+            menuStart(point.x, popupContentSize.width, windowSize.width, margin),
+            menuStart(point.y, popupContentSize.height, windowSize.height, margin),
+        ).also {
+            if (popupContentSize.width > 0 && popupContentSize.height > 0) firstPosition = it
+        }
+        val x = fitMenuStart(start.x, popupContentSize.width, windowSize.width, margin)
+        val y = fitMenuStart(start.y, popupContentSize.height, windowSize.height, margin)
         transformOrigin = TransformOrigin(
             ((point.x - x) / popupContentSize.width.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f),
             ((point.y - y) / popupContentSize.height.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f),
@@ -268,11 +278,14 @@ private class TouchMenuPositionProvider(
  * evenly, so its last row stays on screen.
  */
 internal fun menuStart(touch: Int, size: Int, window: Int, margin: Int): Int = when {
-    size > window - 2 * margin -> ((window - size) / 2).coerceAtLeast(0)
     touch >= margin && touch + size <= window - margin -> touch
     touch <= window - margin && touch - size >= margin -> touch - size
-    else -> (touch - size / 2).coerceIn(margin, window - margin - size)
+    else -> fitMenuStart(touch - size / 2, size, window, margin)
 }
+
+private fun fitMenuStart(start: Int, size: Int, window: Int, margin: Int): Int =
+    if (size > window - 2 * margin) ((window - size) / 2).coerceAtLeast(0)
+    else start.coerceIn(margin, window - margin - size)
 
 /** Air between an anchored menu and the window's edges. */
 private val MenuEdgeMargin = 16.dp

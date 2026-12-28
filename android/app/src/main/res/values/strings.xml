@@ -907,6 +907,7 @@
     <string name="settings_archive_tabs_in_groups">Archive tabs in groups</string>
     <string name="archive_groups">Inactive tabs in groups are archived individually.</string>
     <string name="archive_groups_stay">Tabs in groups stay open until you close them.</string>
+    <string name="group_color">Color</string>
     <string name="group_no_color">No color</string>
     <string name="group_red">Red</string>
     <string name="group_orange">Orange</string>
