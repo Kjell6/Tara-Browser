@@ -4,6 +4,7 @@ import SwiftUI
 /// signed out.
 struct DesktopSyncSheet: View {
     let browser: DesktopBrowser
+    var onSkip: (() -> Void)? = nil
     /// Saves the finished account. Returns nil once the app is signed in, or
     /// the message to show when the session could not be stored.
     var onSuccess: (AccountSnapshot) -> String?
@@ -13,8 +14,8 @@ struct DesktopSyncSheet: View {
     var body: some View {
         NavigationStack {
             switch browser {
-            case .zen: MozillaSignInView(onSuccess: onSuccess, onDone: { dismiss() }, onClose: { dismiss() })
-            case .ardia: ArdiaSetupView(onSuccess: onSuccess, onDone: { dismiss() }, onClose: { dismiss() })
+            case .zen: MozillaSignInView(onSuccess: onSuccess, onDone: { dismiss() }, onClose: { dismiss() }, onSkip: onSkip)
+            case .ardia: ArdiaSetupView(onSuccess: onSuccess, onDone: { dismiss() }, onClose: { dismiss() }, onSkip: onSkip)
             }
         }
     }

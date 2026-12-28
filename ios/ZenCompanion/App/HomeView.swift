@@ -65,7 +65,8 @@ struct HomeView: View {
                     choices: onboardingStart,
                     customEngines: AppServices.searchEngine.custom,
                     isSignedIn: model.account != nil,
-                    onSignIn: { model.presentSignIn($0) },
+                    saveAccount: model.completeSignIn,
+                    onSyncDismiss: model.reloadIfSignedOut,
                     onSignInHelp: { model.presentSignInHelp() }
                 ) { choices in
                     choices.save(
@@ -156,9 +157,7 @@ struct HomeView: View {
             // However the sheet closed: if a session got stored, show it now.
             model.reloadIfSignedOut()
         }) {
-            DesktopSyncSheet(browser: model.desktopSyncBrowser) { snap in
-                model.completeSignIn(snap)
-            }
+            DesktopSyncSheet(browser: model.desktopSyncBrowser, onSuccess: model.completeSignIn)
             .presentationBackground(Palette.sheet(scheme))
         }
         .sheet(isPresented: $model.showSignInHelp) {

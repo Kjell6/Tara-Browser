@@ -140,7 +140,7 @@ has a hidden sample-data mode. Checked on a fresh install on both platforms
 before 2.0:
 
 1. Go through the welcome screens; on "Bring your tabs from your computer"
-   tap "Skip" at the top right.
+   tap "Skip" below the connection button.
 2. Open the spaces panel. iOS: open the tab overview, then tap the laptop
    icon at the bottom right. Android: the panel
    opens by itself after "Start browsing"; otherwise tap the handle on the

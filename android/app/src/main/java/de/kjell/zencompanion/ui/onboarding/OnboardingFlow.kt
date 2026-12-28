@@ -107,7 +107,7 @@ fun OnboardingFlow(
     /** The reader's own engines; the one in use is offered beside the built-in ones. */
     customEngines: List<SearchEngine>,
     isSignedIn: Boolean,
-    onSignIn: (DesktopBrowser) -> Unit,
+    signInSheet: @Composable (browser: DesktopBrowser, onDismiss: () -> Unit, onSkip: () -> Unit) -> Unit,
     onSignInHelp: () -> Unit,
     onOpenChangelog: () -> Unit,
     onFinish: (OnboardingChoices) -> Unit,
@@ -120,6 +120,7 @@ fun OnboardingFlow(
     var step by rememberSaveable { mutableStateOf(OnboardingStep.WELCOME) }
     var forward by remember { mutableStateOf(true) }
     var welcomeReady by rememberSaveable { mutableStateOf(false) }
+    var connectingBrowser by rememberSaveable { mutableStateOf<DesktopBrowser?>(null) }
     var signInTried by rememberSaveable { mutableStateOf(false) }
     var feature by rememberSaveable { mutableStateOf(OnboardingFeature.PEEK) }
 
@@ -151,8 +152,14 @@ fun OnboardingFlow(
         val fork = path.indexOf(OnboardingStep.FORK)
         when {
             index < fork -> go(OnboardingStep.FORK)
-            step == OnboardingStep.FORK -> next()
             else -> go(OnboardingStep.MORE)
+        }
+    }
+
+    connectingBrowser?.let { browser ->
+        signInSheet(browser, { connectingBrowser = null }) {
+            connectingBrowser = null
+            next()
         }
     }
 
@@ -229,9 +236,7 @@ fun OnboardingFlow(
                             Box(Modifier.width(width).height(6.dp).background(dotInk.copy(alpha = alpha), CircleShape))
                         }
                     }
-                    // On the desktop question it is the "no" to the button below.
                     val skips = when (step) {
-                        OnboardingStep.FORK -> !isSignedIn
                         OnboardingStep.SEARCH, OnboardingStep.PRIVACY, OnboardingStep.ARCHIVE, OnboardingStep.START -> true
                         else -> false
                     }
@@ -288,6 +293,7 @@ fun OnboardingFlow(
                     else -> R.string.onboarding_continue
                 }
                 val secondary = when (step) {
+                    OnboardingStep.FORK -> if (isSignedIn) null else R.string.onboarding_skip
                     OnboardingStep.DEFAULT_BROWSER -> R.string.onboarding_default_not_now
                     else -> null
                 }
@@ -304,7 +310,7 @@ fun OnboardingFlow(
                     val content by animateColorAsState(if (onWelcome) WelcomeButtonInk else zen.paper, tween(800), label = "buttonInk")
                     if (step == OnboardingStep.FORK && !isSignedIn) {
                         ConnectBrowserButton(
-                            onConnect = { signInTried = true; onSignIn(it) },
+                            onConnect = { signInTried = true; connectingBrowser = it },
                             full = true,
                         )
                     } else {
@@ -390,7 +396,6 @@ private fun StepContent(
         OnboardingStep.FORK -> OnboardingPage(
             title = stringResource(R.string.onboarding_zen_title),
             subtitle = stringResource(R.string.onboarding_zen_subtitle),
-            disclaimer = true,
             art = { ZenDevicesIllustration() },
         )
         OnboardingStep.SPACES -> OnboardingPage(
