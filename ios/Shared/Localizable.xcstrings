@@ -6128,7 +6128,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Little Tara"
+            "value": "Stage incoming links"
           }
         }
       }
@@ -6138,7 +6138,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Links from other apps open in a sheet. Keep the ones you need as a real tab."
+            "value": "Links from other apps open in a sheet first. You can keep any page as a normal tab."
           }
         }
       }
