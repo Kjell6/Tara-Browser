@@ -529,6 +529,11 @@ final class MiniBrowserWebView: WKWebView {
         return max(0, page.maxY - keyboard.minY)
     }
 
+    /// The page is moving from the link sheet into a tab, where it reaches up
+    /// behind the status bar: the line the reader is on moves along with the
+    /// clearance, once.
+    var keepsLineOnNewTop = false
+
     private func applyClearances() {
         // A fullscreen player has no chrome over it to stay clear of.
         guard fullscreenState == .notInFullscreen else { return }
@@ -581,12 +586,16 @@ final class MiniBrowserWebView: WKWebView {
         // content inset gives the page's first line its place below the bar.
         if abs(scrollView.contentInset.top - topClearance) > 0.5 {
             let atTop = scrollView.contentOffset.y <= -scrollView.adjustedContentInset.top + 0.5
+            let line = scrollView.contentOffset.y + scrollView.contentInset.top
             scrollView.contentInset.top = topClearance
             scrollView.verticalScrollIndicatorInsets.top = topClearance
             // A page resting at its top stays there, below the bar.
             if atTop {
                 scrollView.contentOffset.y = -scrollView.adjustedContentInset.top
+            } else if keepsLineOnNewTop {
+                scrollView.contentOffset.y = line - topClearance
             }
+            keepsLineOnNewTop = false
         }
     }
 

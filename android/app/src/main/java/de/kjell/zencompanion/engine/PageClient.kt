@@ -120,6 +120,9 @@ class PendingWindow internal constructor(
 ) {
     private var answered = false
 
+    /** It is a link the reader tapped, and nothing the page has to talk to. */
+    var isTappedLink = false
+
     /** The window's page: its session goes to the engine, which opens and loads it. */
     internal fun openIn(session: GeckoSession) {
         if (answered) return

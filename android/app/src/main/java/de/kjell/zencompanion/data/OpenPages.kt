@@ -1040,6 +1040,26 @@ class OpenPagesStore(
         ids.forEach(onPageRemoved)
     }
 
+    /** Ends every page, whatever it is. */
+    fun closeEverything(reason: ClosedPageReason) {
+        removePages(_pages.value, reason)
+    }
+
+    /** Takes every page out for another store to go on with. They did not close: the archive hears nothing. */
+    fun takeAll(): List<OpenPage> {
+        val taken = _pages.value
+        setActiveId(null)
+        change(splits = emptyList()) { emptyList() }
+        taken.forEach { removeFiles(it.id) }
+        return taken
+    }
+
+    /** Pages taken out of another store join at the end. One that stayed there stays here. */
+    fun adopt(taken: List<OpenPage>) {
+        val at = now()
+        change { pages -> pages + taken.map { it.copy(keptAt = if (it.isKept) at else null, lastUsedAt = at) } }
+    }
+
     /**
      * Saves the pages that stay. [leaving] answers what the
      * store cannot know about a page: whether it failed and has history.
@@ -1285,6 +1305,16 @@ class OpenPagesStore(
                         shared = it
                     }
             }
+
+        /**
+         * The page of a link another app handed over, while it is no tab: see
+         * `LinkSheet`. On disk too, so a page the app was ended with can still
+         * go to the archive at the next start.
+         */
+        fun linkSheet(context: Context): OpenPagesStore = OpenPagesStore(
+            File(context.applicationContext.noBackupFilesDir, "link_sheet"),
+            disk = Executors.newSingleThreadExecutor { Thread(it, "link-sheet") },
+        )
 
         /** Another order was chosen in Settings: the open tabs follow at once. */
         fun sortOrderChanged(order: TabSortOrder) {

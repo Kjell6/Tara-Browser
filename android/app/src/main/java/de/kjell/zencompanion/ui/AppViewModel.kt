@@ -210,6 +210,13 @@ internal class AndroidBrowserRepository(private val context: Context) : BrowserR
     override fun saveKind(): SaveKind = BrowserSettings.getSaveKind(context)
 }
 
+/** A web link handed to the app from outside, waiting to open. */
+data class IncomingLink(
+    val url: String,
+    /** Another app sent it, so the link sheet may take it. False for a widget and for `tara://` links. */
+    val fromAnotherApp: Boolean,
+)
+
 /** User-facing preferences mirrored into the settings sheet. */
 data class PreferencesState(
     val searchEngine: SearchEngine = SearchEngine.DUCKDUCKGO,
@@ -248,6 +255,8 @@ data class PreferencesState(
     val requestDesktopSite: Boolean = false,
     /** Long-pressing a link shows a preview of the page. */
     val linkPreviews: Boolean = true,
+    /** Links from other apps open in a sheet instead of a tab. */
+    val openLinksInSheet: Boolean = false,
     /** The address field offers a search with an image. */
     val imageSearch: Boolean = false,
 )
@@ -276,6 +285,7 @@ interface PreferencesRepository {
     fun setPageZoom(zoom: Int)
     fun setRequestDesktopSite(enabled: Boolean)
     fun setLinkPreviews(enabled: Boolean)
+    fun setOpenLinksInSheet(enabled: Boolean)
     fun setImageSearch(enabled: Boolean)
     fun syncSetupHintDismissed(): Boolean
     fun setSyncSetupHintDismissed(dismissed: Boolean)
@@ -309,6 +319,7 @@ internal class AndroidPreferencesRepository(private val context: Context) : Pref
         pageZoom = BrowserSettings.getPageZoom(context),
         requestDesktopSite = BrowserSettings.getRequestDesktopSite(context),
         linkPreviews = BrowserSettings.getLinkPreviews(context),
+        openLinksInSheet = BrowserSettings.getOpenLinksInSheet(context),
         imageSearch = BrowserSettings.getImageSearch(context),
     )
 
@@ -363,6 +374,9 @@ internal class AndroidPreferencesRepository(private val context: Context) : Pref
 
     override fun setLinkPreviews(enabled: Boolean) =
         BrowserSettings.setLinkPreviews(context, enabled)
+
+    override fun setOpenLinksInSheet(enabled: Boolean) =
+        BrowserSettings.setOpenLinksInSheet(context, enabled)
 
     override fun setImageSearch(enabled: Boolean) =
         BrowserSettings.setImageSearch(context, enabled)
@@ -472,15 +486,15 @@ class AppViewModel(
 
     // A web link another app handed to Tara Browser, opened by the spaces screen as
     // soon as it is up — signed in or not. Never kept for a later sign-in.
-    private val _incomingLink = MutableStateFlow<String?>(null)
-    val incomingLink: StateFlow<String?> = _incomingLink
+    private val _incomingLink = MutableStateFlow<IncomingLink?>(null)
+    val incomingLink: StateFlow<IncomingLink?> = _incomingLink
 
     // Links that arrived behind it, oldest first: more than one can come in
     // while the onboarding covers the spaces screen.
-    private val laterIncomingLinks = ArrayDeque<String>()
+    private val laterIncomingLinks = ArrayDeque<IncomingLink>()
 
     /** Every link that has not opened yet, in order, for the saved state. */
-    val waitingIncomingLinks: List<String>
+    val waitingIncomingLinks: List<IncomingLink>
         get() = listOfNotNull(_incomingLink.value) + laterIncomingLinks
 
     // Where a tap on a home-screen widget asked to go; the spaces screen takes
@@ -1175,6 +1189,11 @@ class AppViewModel(
         _preferences.value = _preferences.value.copy(requestDesktopSite = enabled)
     }
 
+    fun setOpenLinksInSheet(enabled: Boolean) {
+        preferencesRepository.setOpenLinksInSheet(enabled)
+        _preferences.value = _preferences.value.copy(openLinksInSheet = enabled)
+    }
+
     fun setLinkPreviews(enabled: Boolean) {
         preferencesRepository.setLinkPreviews(enabled)
         _preferences.value = _preferences.value.copy(linkPreviews = enabled)
@@ -1236,11 +1255,22 @@ class AppViewModel(
      * `http`/`https` is kept, so a crafted intent cannot put anything else in
      * front of the browser.
      */
-    fun openLinkFromAnotherApp(url: String) {
+    fun openLinkFromAnotherApp(url: String) = takeLink(url, fromAnotherApp = true)
+
+    /** [fromAnotherApp] is false for a widget's page and Tara Browser's own links: those are always tabs. */
+    fun takeLink(url: String, fromAnotherApp: Boolean) {
         val address = sameTabUrl(url) ?: return
         launchHasLink = true
-        if (address in waitingIncomingLinks) return
-        if (_incomingLink.value == null) _incomingLink.value = address else laterIncomingLinks.add(address)
+        val link = IncomingLink(address, fromAnotherApp)
+        if (waitingIncomingLinks.any { it.url == address }) {
+            // The same page once more: asked for as a tab, it is one.
+            if (!fromAnotherApp) {
+                if (_incomingLink.value?.url == address) _incomingLink.value = link
+                laterIncomingLinks.replaceAll { if (it.url == address) link else it }
+            }
+            return
+        }
+        if (_incomingLink.value == null) _incomingLink.value = link else laterIncomingLinks.add(link)
     }
 
     /** The spaces screen took the link: it opens exactly once, and the next one follows. */
@@ -1248,10 +1278,10 @@ class AppViewModel(
         _incomingLink.value = laterIncomingLinks.removeFirstOrNull()
     }
 
-    /** A widget was tapped. A page it names opens like a link from another app. */
+    /** A widget was tapped. A page it names opens in a tab. */
     fun openWidgetLink(link: WidgetLink) {
         launchHasLink = true
-        if (link is WidgetLink.Open) openLinkFromAnotherApp(link.url) else _widgetLink.value = link
+        if (link is WidgetLink.Open) takeLink(link.url, fromAnotherApp = false) else _widgetLink.value = link
     }
 
     /** A website's notification was tapped: its tab comes to the front. */

@@ -145,6 +145,7 @@ fun SettingsSheet(
     onSetPageZoom: (Int) -> Unit,
     onSetRequestDesktopSite: (Boolean) -> Unit,
     onSetLinkPreviews: (Boolean) -> Unit,
+    onSetOpenLinksInSheet: (Boolean) -> Unit,
     onSetImageSearch: (Boolean) -> Unit,
     onSignOut: () -> Unit,
     onOpenOnboarding: () -> Unit,
@@ -313,6 +314,7 @@ fun SettingsSheet(
                         onSetTabSortOrder = onSetTabSortOrder,
                         onSetKeptPageLifetime = onSetKeptPageLifetime,
                         onSetLinkPreviews = onSetLinkPreviews,
+                        onSetOpenLinksInSheet = onSetOpenLinksInSheet,
                     )
                 }
                 return@ZenSheet

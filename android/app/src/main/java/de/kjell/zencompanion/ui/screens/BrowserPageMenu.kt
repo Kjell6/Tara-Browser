@@ -128,6 +128,7 @@ import de.kjell.zencompanion.data.SiteTranslationRules
 import de.kjell.zencompanion.data.blockingSiteKey
 import de.kjell.zencompanion.data.certificateHostKey
 import de.kjell.zencompanion.engine.Engine
+import de.kjell.zencompanion.ui.browser.LocalLinkSheet
 import de.kjell.zencompanion.ui.browser.MiniBrowserViewModel
 import de.kjell.zencompanion.ui.browser.MiniBrowserViewModel.State.MenuPage
 import de.kjell.zencompanion.ui.browser.MiniBrowserZoom
@@ -472,8 +473,9 @@ private fun MainPage(
         }
 
         // What concerns the tab, in a card of its own, apart from the page
-        // tools: Keep tab open and the split actions.
-        ZenListGroup {
+        // tools: Keep tab open and the split actions. The link sheet's page is
+        // no tab yet.
+        if (LocalLinkSheet.current == null) ZenListGroup {
             if (keepOpen != null) {
                 val check: (@Composable () -> Unit)? =
                     if (keepOpen) { { Icon(Icons.Outlined.Check, contentDescription = stringResource(R.string.kept_kept_open)) } } else null

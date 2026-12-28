@@ -33,7 +33,7 @@ enum UITestSupport {
         try? await Task.sleep(for: .milliseconds(600))
         for line in raw.split(separator: "\n") {
             guard let url = URL(string: String(line)) else { continue }
-            LinkArrival.arrived.send(.page(url))
+            LinkArrival.arrived.send(.page(IncomingLink(url: url)))
             try? await Task.sleep(for: .milliseconds(400))
             for _ in 0..<100 {
                 if let page = OpenPagesStore.shared.pages.first(where: { $0.url == url }),

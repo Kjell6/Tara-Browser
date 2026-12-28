@@ -239,6 +239,7 @@ import de.kjell.zencompanion.data.ClosedPages
 import de.kjell.zencompanion.ui.browser.translation.PageTranslationState
 import de.kjell.zencompanion.ui.browser.translation.PageTranslationTrigger
 import de.kjell.zencompanion.ui.browser.translation.SiteRuleAction
+import de.kjell.zencompanion.ui.browser.LocalLinkSheet
 import de.kjell.zencompanion.ui.browser.translation.showTranslationFailure
 import de.kjell.zencompanion.ui.browser.translation.siteRuleAction
 import de.kjell.zencompanion.ui.browser.translation.translationLanguageName
@@ -402,7 +403,7 @@ fun MiniBrowserScreen(
     @Suppress("RememberReturnType")
     remember {
         pages.updateSpaces(allSpaces, currentSpace.id)
-        if (pages.active == null && !startsInOverview) {
+        if (pages.active == null && !startsInOverview && !pages.isLinkSheet) {
             // A cold start onto the last page: it is simply there, with no way
             // in of its own. Otherwise the page a choice in the spaces brought.
             val lastUsed = if (launched || startsOnLastPage) {
@@ -431,7 +432,7 @@ fun MiniBrowserScreen(
     }
     // Minimal controls remove the page's upper row: the deck and the cards below
     // it then leave only the dock's height free, the same as the page does.
-    val minimalPageBand = minimalChrome && drawer != null &&
+    val minimalPageBand = minimalChrome && (drawer != null || pages.isLinkSheet) &&
         openPages.firstOrNull { it.id == session?.id }?.url.orEmpty().isNotEmpty()
     // The reader covers this page the way the overview does: while it is open
     // the download question cannot be shown, so automatic preparation waits.
@@ -552,7 +553,8 @@ fun MiniBrowserScreen(
     /** A private card opened from the deck: its cover stays over the page, fading into it. */
     var privateCoverHolds by remember { mutableStateOf(false) }
     LaunchedEffect(pageFloats) { if (!pageFloats && !privateCoverHolds) privateCoverFade.snapTo(0f) }
-    PrivateLockEvents(
+    // The link sheet has no private pages, and the tabs' lock is not its to move.
+    if (!pages.isLinkSheet) PrivateLockEvents(
         pages = pages,
         session = session,
         showOverview = showOverview,
@@ -979,6 +981,11 @@ fun MiniBrowserScreen(
      * goes: the page closes and its overview comes in.
      */
     fun leaveBrowser() {
+        if (pages.isLinkSheet) {
+            // The page goes once the sheet is off the screen.
+            onDismiss()
+            return
+        }
         if (drawer == null) {
             pages.leaveBrowser()
             onDismiss()
@@ -1210,6 +1217,13 @@ fun MiniBrowserScreen(
             downloadsVisible = false
             leaveOverviewAtOnce()
         }
+    }
+
+    // A link came up in its sheet: nothing of the tabs lies over it.
+    LaunchedEffect(pages.isCovered) {
+        if (!pages.isCovered) return@LaunchedEffect
+        historyVisible = false
+        downloadsVisible = false
     }
 
     /** An address opened over the browser, from the history or the download list. */
@@ -1976,6 +1990,7 @@ private fun BrowserPageScreen(
     }
     // The spaces own Back while they are open: they close first.
     val drawerOpen = LocalSpacesDrawer.current?.isOpen == true
+    val covered = pages.isCovered
     val openPages by pages.store.pages.collectAsState()
     val splits by pages.store.splits.collectAsState()
     val pendingSplitFirstId by pages.store.pendingSplitFirstId.collectAsState()
@@ -2193,9 +2208,10 @@ private fun BrowserPageScreen(
     }
 
     // A new page goes straight into the address field.
-    LaunchedEffect(session.id) {
+    // Under the link sheet it waits for the sheet to go.
+    LaunchedEffect(session.id, covered) {
         // Not a locked private one: it has no address bar until it is open.
-        if (session.opensWithSearch && !locked) {
+        if (session.opensWithSearch && !locked && !covered) {
             session.opensWithSearch = false
             viewModel.beginAddressEdit()
         }
@@ -2233,8 +2249,8 @@ private fun BrowserPageScreen(
     // The composer is only composed while the address is being edited, so the
     // focus request has to wait for it: a request made before the field exists
     // is an unattached FocusRequester and leaves the bar dead under the finger.
-    LaunchedEffect(state.isAddressFocused, session.holdsSearch) {
-        if (state.isAddressFocused && !session.holdsSearch) {
+    LaunchedEffect(state.isAddressFocused, session.holdsSearch, covered) {
+        if (state.isAddressFocused && !session.holdsSearch && !covered) {
             focusRequester.requestFocus()
         }
     }
@@ -2387,8 +2403,9 @@ private fun BrowserPageScreen(
     // moves with them.
     val imeVisible = WindowInsets.imeAnimationTarget.getBottom(LocalDensity.current) > 0
     var imeWasUp by remember { mutableStateOf(false) }
-    LaunchedEffect(state.isAddressFocused, imeVisible) {
-        if (!state.isAddressFocused) {
+    LaunchedEffect(state.isAddressFocused, imeVisible, covered) {
+        // The link sheet took the keys: the search goes on once it is gone.
+        if (!state.isAddressFocused || covered) {
             imeWasUp = false
             return@LaunchedEffect
         }
@@ -2863,7 +2880,7 @@ private fun BrowserPageScreen(
     // A locked private page shows only the dock too: nothing of its address.
     val singleHidesTopBar = locked || (
         minimalChrome &&
-            LocalSpacesDrawer.current != null &&
+            (LocalSpacesDrawer.current != null || pages.isLinkSheet) &&
             effectiveUrl.isNotEmpty() &&
             !state.isAddressFocused
         )
@@ -2965,7 +2982,7 @@ private fun BrowserPageScreen(
         val lightNavigationBars = systemBars?.isAppearanceLightNavigationBars
         onDispose {
             if (systemBars != null && lightStatusBars != null && lightNavigationBars != null) {
-                systemBars.isAppearanceLightStatusBars = lightStatusBars
+                if (!pages.isLinkSheet) systemBars.isAppearanceLightStatusBars = lightStatusBars
                 systemBars.isAppearanceLightNavigationBars = lightNavigationBars
             }
         }
@@ -2974,8 +2991,11 @@ private fun BrowserPageScreen(
     val statusOnDark = pageRecedes || splitStatusPageIsDark
     LaunchedEffect(systemBars, pageVisible, statusOnDark, chromeIsDark, drawerOpen, ambient.isDark) {
         if (systemBars == null || !pageVisible) return@LaunchedEffect
-        // Over the spaces the bars sit on the app's own ground.
-        systemBars.isAppearanceLightStatusBars = !(if (drawerOpen) ambient.isDark else statusOnDark)
+        // Over the spaces the bars sit on the app's own ground. Above the link
+        // sheet it is the page below it that shows.
+        if (!pages.isLinkSheet) {
+            systemBars.isAppearanceLightStatusBars = !(if (drawerOpen) ambient.isDark else statusOnDark)
+        }
         systemBars.isAppearanceLightNavigationBars = !(if (drawerOpen) ambient.isDark else chromeIsDark)
     }
     // The page stays awake behind the spaces, but the keyboard is not for it.
@@ -3969,6 +3989,7 @@ private fun BrowserPageScreen(
                 // sampler reads the page.
                 if (!splitShowing) {
                     val glowRowsPx = with(LocalDensity.current) { 3.dp.roundToPx() }
+                    val linkSheet = LocalLinkSheet.current
                     Spacer(
                         Modifier
                             .align(Alignment.BottomCenter)
@@ -3977,6 +3998,7 @@ private fun BrowserPageScreen(
                             .onGloballyPositioned {
                                 val b = it.boundsInWindow()
                                 glowSampler.setGround(b.left, b.top, b.right, glowRowsPx)
+                                linkSheet?.onBarTop?.invoke(b.top)
                             }
                             .barGround(barGlow, chromeIsDark),
                     )
@@ -4162,7 +4184,7 @@ private fun BrowserPageScreen(
                         focusRequester = focusRequester,
                         ridesKeyboard = ridesKeyboard,
                         onAddressFocusedChange = { focused ->
-                            if (focused || !pickingImage) viewModel.onAddressFocusChange(focused)
+                            if (focused || (!pickingImage && !pages.isCovered)) viewModel.onAddressFocusChange(focused)
                         },
                         onBeginAddressEdit = {
                             val activity = context.fragmentActivity()
@@ -4457,11 +4479,13 @@ private fun BrowserPageScreen(
                 )
             }
         }
-        val openImageInNewPage: () -> Unit = {
-            hitMenu = null
-            menu.image?.let { image ->
-                pages.capture(session)
-                pages.open(image, openerId = session.id)
+        val openImageInNewPage: (() -> Unit)? = if (pages.isLinkSheet) null else {
+            {
+                hitMenu = null
+                menu.image?.let { image ->
+                    pages.capture(session)
+                    pages.open(image, openerId = session.id)
+                }
             }
         }
         val copyImage: () -> Unit = {
@@ -4488,10 +4512,12 @@ private fun BrowserPageScreen(
                     hitMenu = null
                     if (!openURLInApp(context, Uri.parse(link))) viewModel.onLinkUnavailable()
                 },
-                onOpenInNewPage = {
-                    hitMenu = null
-                    pages.capture(session)
-                    pages.open(link, openerId = session.id)
+                onOpenInNewPage = if (pages.isLinkSheet) null else {
+                    {
+                        hitMenu = null
+                        pages.capture(session)
+                        pages.open(link, openerId = session.id)
+                    }
                 },
                 onShare = {
                     hitMenu = null
@@ -4662,8 +4688,9 @@ private fun PageStack(
     val currentActive by rememberUpdatedState(active)
     val splitTouchCallback = rememberUpdatedState(onSplitPaneTouched)
     val displayCornerPx = rememberDisplayCornerPx()
-    // A locked page's questions wait until it is open again.
-    BrowserPromptDialogs(active.takeUnless { lock.isLocked(it.privateLockId) }, requests)
+    // A locked page's questions wait until it is open again, and all of them
+    // while the link sheet is up: they would lie over it.
+    if (!pages.isCovered) BrowserPromptDialogs(active.takeUnless { lock.isLocked(it.privateLockId) }, requests)
     // A video on the whole display takes Back first. Composed here, inside the
     // screen's later part, so it outranks the browser's own back handling.
     // While the spaces are open, Back is theirs.
@@ -4671,7 +4698,7 @@ private fun PageStack(
         requests.exitFullscreen()
     }
     // Another page came forward, such as a link from another app.
-    LaunchedEffect(active.id) { requests.exitFullscreen() }
+    LaunchedEffect(active.id, pages.isCovered) { requests.exitFullscreen() }
     // While that video plays, leaving the app may enter Picture in Picture.
     // Never for a private page while the lock is on: a PiP window is the
     // system's, above any cover, and would keep showing the video.
@@ -5172,7 +5199,9 @@ private fun PageStack(
                                     holder = remember {
                                         val brought = session.viewHolder
                                         session.viewHolder = null
-                                        brought?.movingInto(context) ?: MovablePageView()
+                                        (brought?.movingInto(context) ?: MovablePageView())
+                                            // "Keep tab" takes the link sheet's page along.
+                                            .also { if (pages.isLinkSheet) session.viewHolder = it }
                                     },
                                     privateProfile = session.privateProfile,
                                     privateLockId = session.privateLockId,
@@ -5208,11 +5237,16 @@ private fun PageStack(
                                         pages.pageViewReleased(session, view)
                                     },
                                     onOpenPopup = { window, appOffer, allowRedirect ->
-                                        pages.capture(session)
-                                        pages.open(null, openerId = session.id, popup = window, appOffer = appOffer)
-                                            .allowPopupAppRedirect = allowRedirect
+                                        if (pages.isLinkSheet && window.isTappedLink && appOffer == null) {
+                                            // A link that wants a new tab: the sheet has none.
+                                            session.openPopupInPlace(window, allowRedirect)
+                                        } else {
+                                            pages.capture(session)
+                                            pages.open(null, openerId = session.id, popup = window, appOffer = appOffer)
+                                                .allowPopupAppRedirect = allowRedirect
+                                        }
                                     },
-                                    onCloseWindow = { pages.close(session.id) },
+                                    onCloseWindow = { pages.closePage(session.id) },
                                     onBlockedPopup = { url ->
                                         // "Open anyway" opens it like a window would: a page
                                         // of its own, still opened from this one.
@@ -6246,6 +6280,7 @@ private fun PrivateLockEvents(
     var asked by remember { mutableStateOf<String?>(null) }
     val askKey = if (
         lock.isLocked(lockId) && !lock.manual && !showOverview && !pageFloats && !drawerOpen &&
+        !pages.isCovered &&
         lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
     ) {
         "$lockId-${lock.lockCount}"

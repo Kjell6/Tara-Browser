@@ -412,6 +412,14 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
                 // A real window: the page keeps its `window.opener`, and a
                 // blank popup can still be given its address afterwards.
                 let userInitiated = takeAppOffer(navigationAction, in: webView, allowLoad: false)
+                // Only a link: a window a script opens (a sign-in) still needs
+                // the page behind it.
+                if host.keepsLinksInPage, navigationAction.navigationType == .linkActivated,
+                   windowFeatures.width == nil, windowFeatures.height == nil,
+                   let sameTab = BrowserNavigationPolicy.sameTabURL(url) {
+                    model.load(url: sameTab)
+                    return nil
+                }
                 return host.openPopup(from: model, url: url, configuration: configuration, userInitiated: userInitiated)
             }
             if let sameTab = BrowserNavigationPolicy.sameTabURL(url) {
@@ -470,7 +478,7 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
                         }
                     }
                     return UIMenu(
-                        children: [open, share]
+                        children: (model.host?.keepsLinksInPage == true ? [share] : [open, share])
                             + BrowserImageMenuActions.kept(from: suggested)
                     )
                 }

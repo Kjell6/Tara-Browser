@@ -202,6 +202,9 @@ final class ExtensionCenter: NSObject {
     /// How old the controller has to be for an extension to count as new.
     @ObservationIgnored private let newAfter: Duration
     @ObservationIgnored weak var pages: OpenPagesStore?
+    /// The link sheet's page counts as the tab in front while it is up.
+    @ObservationIgnored weak var linkSheetPages: OpenPagesStore?
+    var frontPages: OpenPagesStore? { linkSheetPages?.active == nil ? pages : linkSheetPages }
     @ObservationIgnored private(set) lazy var window = ExtensionWindow(center: self)
     /// The tabs extensions were last told about.
     @ObservationIgnored private(set) var tabs: [ExtensionTab] = []
@@ -940,13 +943,20 @@ final class ExtensionCenter: NSObject {
         guard let pages else { return }
         // A link's preview counts as a tab, or scripts running in it would
         // speak for a page nobody knows.
-        let models = (pages.pages.map(\.model) + [pages.peek].compactMap { $0 }).filter { !$0.isPrivate }
+        var models: [MiniBrowserModel] = []
+        for store in [pages, linkSheetPages].compactMap({ $0 }) {
+            // A page moving from the sheet to the tabs is in both for a moment.
+            for model in store.pages.map(\.model) + [store.peek].compactMap({ $0 })
+            where !model.isPrivate && !models.contains(where: { $0 === model }) {
+                models.append(model)
+            }
+        }
         let previous = tabs
         let previousActive = activeTab
         tabs = models.map { model in
             previous.first { $0.model === model } ?? ExtensionTab(model: model, center: self)
         }
-        activeTab = pages.active.flatMap { tab(for: $0.model) }
+        activeTab = frontPages?.active.flatMap { tab(for: $0.model) }
         let closed = previous.filter { old in !tabs.contains { $0 === old } }
         for tab in closed { tab.invalidate() }
         // An extension asks for the open tabs itself when it starts.
@@ -1027,7 +1037,7 @@ extension ExtensionCenter: WKWebExtensionControllerDelegate {
         _ controller: WKWebExtensionController, focusedWindowFor extensionContext: WKWebExtensionContext
     ) -> (any WKWebExtensionWindow)? {
         // In a private page the extensions see no window in front.
-        pages?.active?.model.isPrivate == true ? nil : window
+        frontPages?.active?.model.isPrivate == true ? nil : window
     }
 
     func webExtensionController(
@@ -1063,7 +1073,7 @@ extension ExtensionCenter: WKWebExtensionControllerDelegate {
         guard let url = BrowserNavigationPolicy.sameTabURL(url) else { return nil }
         // A popup would stay over the page it just opened.
         if inFront, case .popup = sheet { sheet = nil }
-        return pages?.openFromExtension(url, after: opener?.model, inFront: inFront).flatMap { tab(for: $0.model) }
+        return (inFront ? frontPages : pages)?.openFromExtension(url, after: opener?.model, inFront: inFront).flatMap { tab(for: $0.model) }
     }
 
     func webExtensionController(
@@ -1188,6 +1198,12 @@ enum BrowserExtensions {
     static func connect(_ pages: OpenPagesStore) {
         guard #available(iOS 18.4, *) else { return }
         ExtensionCenter.shared.follow(pages)
+    }
+
+    static func connectLinkSheet(_ pages: OpenPagesStore) {
+        guard #available(iOS 18.4, *) else { return }
+        ExtensionCenter.shared.linkSheetPages = pages
+        pages.onPagesChange = { ExtensionCenter.shared.pagesDidChange() }
     }
 
     /// WebKit takes its controller at creation. Attach it even while empty

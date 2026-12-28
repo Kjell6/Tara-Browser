@@ -33,6 +33,7 @@ class SettingsStorageTests {
         assertEquals(100, state.pageZoom)
         assertFalse(state.requestDesktopSite)
         assertTrue(state.linkPreviews)
+        assertFalse(state.openLinksInSheet)
         assertFalse(state.openSpaceLinksExternally)
     }
 
@@ -53,6 +54,7 @@ class SettingsStorageTests {
         repository.setPageZoom(150)
         repository.setRequestDesktopSite(true)
         repository.setLinkPreviews(false)
+        repository.setOpenLinksInSheet(true)
         repository.setOpenSpaceLinksExternally(true)
 
         val state = repository().load()
@@ -61,6 +63,7 @@ class SettingsStorageTests {
         assertEquals(150, state.pageZoom)
         assertTrue(state.requestDesktopSite)
         assertFalse(state.linkPreviews)
+        assertTrue(state.openLinksInSheet)
         assertTrue(state.imageSearch)
         assertTrue(state.openSpaceLinksExternally)
     }

@@ -20,7 +20,11 @@ final class ExtensionTab: NSObject, WKWebExtensionTab {
         self.center = center
     }
 
-    private var pages: OpenPagesStore? { center?.pages }
+    private var pages: OpenPagesStore? {
+        guard let sheet = center?.linkSheetPages,
+              sheet.peek === model || sheet.pages.contains(where: { $0.model === model }) else { return center?.pages }
+        return sheet
+    }
     private var page: OpenPage? { pages?.pages.first { $0.model === model } }
 
     func window(for context: WKWebExtensionContext) -> (any WKWebExtensionWindow)? { center?.window }
@@ -84,7 +88,11 @@ final class ExtensionTab: NSObject, WKWebExtensionTab {
     }
 
     func activate(for context: WKWebExtensionContext, completionHandler: @escaping ((any Error)?) -> Void) {
-        if let page { pages?.activate(page.id) }
+        if let page, let pages {
+            // A tab brought to the front shows: the sheet makes way.
+            if !pages.isLinkSheet { LinkSheet.shared.close() }
+            pages.activate(page.id)
+        }
         completionHandler(nil)
     }
 

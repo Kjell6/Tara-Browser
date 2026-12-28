@@ -3403,7 +3403,8 @@ internal fun LinkMenu(
     /** Another app claims the link, so the menu offers it. */
     canOpenInApp: Boolean,
     onOpenInApp: () -> Unit,
-    onOpenInNewPage: () -> Unit,
+    /** Null in the link sheet, which has no tabs. */
+    onOpenInNewPage: (() -> Unit)?,
     onShare: () -> Unit,
     onDismiss: () -> Unit,
     /** What following the link is called here: a new page, or the same one. */
@@ -3411,7 +3412,7 @@ internal fun LinkMenu(
     /** The image under the finger: its actions come below the link's. */
     saveImage: Boolean = menu.canSaveImage,
     onSaveImage: () -> Unit = {},
-    onOpenImageInNewPage: () -> Unit = {},
+    onOpenImageInNewPage: (() -> Unit)? = {},
     onCopyImage: () -> Unit = {},
 ) {
     AlertDialog(
@@ -3421,15 +3422,17 @@ internal fun LinkMenu(
         },
         text = {
             Column(Modifier.fillMaxWidth()) {
-                val linkActionCount = if (canOpenInApp) 3 else 2
+                val linkActionCount = 1 + (if (canOpenInApp) 1 else 0) + (if (onOpenInNewPage != null) 1 else 0)
                 var linkActionIndex = 0
                 ZenMenuGroup(index = 0, count = if (menu.hasImageActions) 2 else 1) {
-                    ZenMenuItem(
-                        text = { Text(stringResource(openLabelRes)) },
-                        onClick = onOpenInNewPage,
-                        index = linkActionIndex++,
-                        count = linkActionCount,
-                    )
+                    if (onOpenInNewPage != null) {
+                        ZenMenuItem(
+                            text = { Text(stringResource(openLabelRes)) },
+                            onClick = onOpenInNewPage,
+                            index = linkActionIndex++,
+                            count = linkActionCount,
+                        )
+                    }
                     // The app that claims the link, right below the browser's
                     // own page: the reader picked this menu on purpose.
                     if (canOpenInApp) {
@@ -3473,7 +3476,7 @@ internal fun LinkMenu(
 internal fun ImageMenu(
     menu: BrowserHitMenu,
     onSaveImage: () -> Unit,
-    onOpenImageInNewPage: () -> Unit,
+    onOpenImageInNewPage: (() -> Unit)?,
     onCopyImage: () -> Unit,
     onDismiss: () -> Unit,
     /** A preview has no browser downloads behind it: it offers no Save. */
@@ -3507,7 +3510,7 @@ private fun ImageActionRows(
     menu: BrowserHitMenu,
     saveImage: Boolean,
     onSaveImage: () -> Unit,
-    onOpenImageInNewPage: () -> Unit,
+    onOpenImageInNewPage: (() -> Unit)?,
     onCopyImage: () -> Unit,
     /** Where this group sits among the dialog's groups. */
     groupIndex: Int,
@@ -3515,7 +3518,7 @@ private fun ImageActionRows(
 ) {
     val imageActions = buildList {
         if (saveImage) add(R.string.browser_image_save to onSaveImage)
-        if (menu.canOpenImage) add(R.string.browser_image_open to onOpenImageInNewPage)
+        if (menu.canOpenImage && onOpenImageInNewPage != null) add(R.string.browser_image_open to onOpenImageInNewPage)
         if (menu.canCopyImage) add(R.string.browser_image_copy to onCopyImage)
     }
     ZenMenuGroup(index = groupIndex, count = groupCount) {

@@ -83,6 +83,65 @@ final class OpenPagesTests: XCTestCase {
         XCTAssertEqual(scripted.model.appLoadAt, 0)
     }
 
+    // MARK: - The link sheet
+
+    private func sheetStore(directory: URL? = nil, closedPages: ClosedPagesStore) -> OpenPagesStore {
+        let preferences = FakePreferences()
+        return OpenPagesStore(
+            directory: directory ?? tempDirectory(), preferences: preferences, closedPages: closedPages,
+            isLinkSheet: true, makeModel: { MiniBrowserModel(initialURL: $0, preferences: preferences) }
+        )
+    }
+
+    func testTheNextLinkSendsTheOneBeforeToTheArchive() {
+        let closed = closedStore()
+        let sheet = sheetStore(closedPages: closed)
+        sheet.openAlone(url: a)
+        sheet.openAlone(url: b)
+        XCTAssertEqual(sheet.pages.map(\.url), [b])
+        XCTAssertEqual(sheet.active?.url, b)
+        XCTAssertEqual(closed.entries.map(\.url), [a.absoluteString])
+    }
+
+    func testAKeptPageMovesToTheTabsWithItsLiveModel() throws {
+        let closed = closedStore()
+        let sheet = sheetStore(closedPages: closed)
+        let tabs = store(closedPages: closed)
+        let before = tabs.open(url: b)
+        sheet.openAlone(url: a)
+        let page = try XCTUnwrap(sheet.active)
+
+        sheet.handOver(to: tabs)
+
+        XCTAssertTrue(sheet.pages.isEmpty)
+        XCTAssertNil(sheet.active)
+        XCTAssertTrue(tabs.active === page)
+        XCTAssertEqual(tabs.pages.map(\.id), [before.id, page.id])
+        XCTAssertTrue(closed.entries.isEmpty)
+    }
+
+    func testALinkForANewTabStaysInTheSheetsPage() throws {
+        let sheet = sheetStore(closedPages: closedStore())
+        sheet.openAlone(url: a)
+        let page = try XCTUnwrap(sheet.active)
+        sheet.openInNewPage(b, from: page.model)
+        XCTAssertEqual(sheet.pages.map(\.id), [page.id])
+    }
+
+    func testANewStartFindsTheSheetsPageInTheArchive() {
+        let closed = closedStore()
+        let directory = tempDirectory()
+        let sheet = sheetStore(directory: directory, closedPages: closed)
+        sheet.openAlone(url: a)
+        sheet.didEnterBackground()
+
+        let next = sheetStore(directory: directory, closedPages: closed)
+        _ = LinkSheet(pages: next)
+
+        XCTAssertTrue(next.pages.isEmpty)
+        XCTAssertEqual(closed.entries.map(\.reason), [.automatic])
+    }
+
     func testDismissingAppOfferOnlyClosesAnEmptyChildWindow() {
         let pages = store()
         let opener = pages.open(url: a)

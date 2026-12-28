@@ -5640,6 +5640,16 @@
         }
       }
     },
+    "kept.keep_tab": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep tab"
+          }
+        }
+      }
+    },
     "kept.keep_open": {
       "localizations": {
         "en": {
@@ -6109,6 +6119,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Long-press a link to preview the page."
+          }
+        }
+      }
+    },
+    "settings.link_sheet": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Little Tara"
+          }
+        }
+      }
+    },
+    "settings.link_sheet.subtitle": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Links from other apps open in a sheet. Keep the ones you need as a real tab."
           }
         }
       }

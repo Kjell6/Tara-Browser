@@ -19,10 +19,10 @@ final class SessionModel {
     /// arrive while the onboarding covers the home screen. It takes each one
     /// once, signed in or out, so a link opens even without an account. If that
     /// never happens in this launch, the app being left ends it with the model.
-    private(set) var pendingOpenURLs: [URL] = []
-    var pendingOpenURL: URL? { pendingOpenURLs.first }
+    private(set) var pendingLinks: [IncomingLink] = []
+    var pendingLink: IncomingLink? { pendingLinks.first }
     /// What a widget was tapped for (search, tab switcher, a space, ...).
-    /// Taken once by the home screen, like `pendingOpenURL`.
+    /// Taken once by the home screen, like `pendingLink`.
     var pendingWidgetLink: WidgetLink?
 
     private var demoTapCount = 0
@@ -123,7 +123,7 @@ final class SessionModel {
     func openLinkFromAnotherApp(_ url: URL) {
         if let link = WidgetLink(url: url) {
             if case .open(let address) = link {
-                arrived(address)
+                arrived(IncomingLink(url: address))
             } else {
                 arrived(link)
             }
@@ -135,15 +135,22 @@ final class SessionModel {
         // browser role. Consuming the record here keeps that arrival from
         // matching a later link; the URL goes to the in-app browser and is
         // never handed out again from this path.
-        _ = ExternalBrowser.consumeOwnHandOff(address)
-        arrived(address)
+        let ownHandOff = ExternalBrowser.consumeOwnHandOff(address)
+        // The app's own link form (a shortcut, say) is always a tab.
+        let isWebLink = ["http", "https"].contains(url.scheme?.lowercased())
+        arrived(IncomingLink(url: address, fromAnotherApp: isWebLink && !ownHandOff))
     }
 
     /// Kept for a screen that is not up yet or still covered, and handed at
     /// once to one that is.
-    private func arrived(_ address: URL) {
-        if !pendingOpenURLs.contains(address) { pendingOpenURLs.append(address) }
-        LinkArrival.arrived.send(.page(address))
+    private func arrived(_ link: IncomingLink) {
+        // The same page once more: asked for as a tab, it is one.
+        if let waiting = pendingLinks.firstIndex(where: { $0.url == link.url }) {
+            if !link.fromAnotherApp { pendingLinks[waiting] = link }
+        } else {
+            pendingLinks.append(link)
+        }
+        LinkArrival.arrived.send(.page(link))
     }
 
     func arrived(_ link: WidgetLink) {
@@ -152,8 +159,8 @@ final class SessionModel {
     }
 
     /// The spaces screen opened this pending link: it happens exactly once.
-    func consumePendingOpenURL(_ url: URL) {
-        pendingOpenURLs.removeAll { $0 == url }
+    func consumePendingLink(_ link: IncomingLink) {
+        pendingLinks.removeAll { $0.url == link.url }
     }
 
     /// The home screen acted on the widget's tap: it happens exactly once.
@@ -194,9 +201,17 @@ final class SessionModel {
     }
 }
 
+/// A web link to open that came from outside the app's own screens.
+struct IncomingLink: Equatable {
+    let url: URL
+    /// Tapped in another app, so the link sheet may take it. A widget, a
+    /// Shortcut and a link this app sent out itself open as a tab.
+    var fromAnotherApp = false
+}
+
 /// A link or a widget's tap that just came in, for the screen that is up.
 enum LinkArrival: Equatable {
-    case page(URL)
+    case page(IncomingLink)
     case widget(WidgetLink)
 
     @MainActor static let arrived = PassthroughSubject<LinkArrival, Never>()

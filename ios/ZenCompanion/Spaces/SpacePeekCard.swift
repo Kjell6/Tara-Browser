@@ -225,8 +225,9 @@ private struct LinkPeekLayer: View {
                 closeRequest: closeRequests,
                 onClose: { closePeek() },
                 onOpen: { openPeek() },
-                onOpenInNewPage: { openPeekInNewPage() },
-                onOpenInSplit: { openPeekInSplit() }
+                // The link sheet has no tabs to put it beside.
+                onOpenInNewPage: pages.isLinkSheet ? nil : { openPeekInNewPage() },
+                onOpenInSplit: pages.isLinkSheet ? nil : { openPeekInSplit() }
             )
             .opacity(coverFading ? 0 : 1)
         }
