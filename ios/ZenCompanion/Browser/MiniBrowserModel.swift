@@ -29,6 +29,15 @@ enum MiniBrowserTools {
         "\(Int((plainZoom(value) * 100).rounded()))%"
     }
 
+    /// What the page menu says about a page shown differently from usual, or
+    /// nil for a page at 100 % as phones get it.
+    static func displaySummary(zoom: Double, desktop: Bool) -> String? {
+        var parts: [String] = []
+        if desktop { parts.append("Desktop") }
+        if abs(zoom - defaultZoom) > 0.001 { parts.append(zoomPercentLabel(zoom)) }
+        return parts.isEmpty ? nil : parts.joined(separator: ", ")
+    }
+
     /// The next level on the menu's 10 % ladder in [direction], whatever the
     /// page sits on now. A settings level between two rungs (85 %, 115 %, ...)
     /// steps onto the next one (90 % / 80 %, 120 % / 110 %), so both buttons

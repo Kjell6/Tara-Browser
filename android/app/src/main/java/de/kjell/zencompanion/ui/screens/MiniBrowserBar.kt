@@ -103,6 +103,7 @@ import androidx.compose.material.icons.outlined.ArrowOutward
 import androidx.compose.material.icons.outlined.Cancel
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.ImageSearch
 import androidx.compose.material.icons.outlined.PhotoCamera
@@ -700,7 +701,6 @@ internal fun MiniBrowserBar(
                 onSendToDevice = onSendToDevice,
                 canPin = canPin,
                 pinAvailable = pinAvailable,
-                onCopyLink = onCopyLink,
                 onFind = onFind,
                 onShare = onShare,
                 onOpenDownloads = onOpenDownloads,
@@ -748,6 +748,7 @@ internal fun MiniBrowserBar(
                             } else {
                                 null
                             },
+                            onCopyLink = onCopyLink.takeIf { effectiveUrl.isNotEmpty() },
                             onBeginAddressEdit = onBeginAddressEdit,
                             barColor = barColor,
                             inMenu = true,
@@ -919,6 +920,7 @@ internal fun MiniBrowserBar(
                                     } else {
                                         null
                                     },
+                                    onCopyLink = onCopyLink.takeIf { state.menuExpanded && effectiveUrl.isNotEmpty() },
                                     onBeginAddressEdit = onBeginAddressEdit,
                                     barColor = barColor,
                                     mini = mini,
@@ -1960,6 +1962,8 @@ private fun NavBar(
     onHardReload: (() -> Unit)? = null,
     /** Long press on Reload: show the page once with blocking off, or null. */
     onReloadWithoutBlocking: (() -> Unit)? = null,
+    /** Copy Link, left of the reload. Only while the page menu is open; null hides it. */
+    onCopyLink: (() -> Unit)? = null,
     onBeginAddressEdit: () -> Unit,
     barColor: Color,
     modifier: Modifier = Modifier,
@@ -2038,6 +2042,7 @@ private fun NavBar(
             onStop = onStop,
             onHardReload = onHardReload,
             onReloadWithoutBlocking = onReloadWithoutBlocking,
+            onCopyLink = onCopyLink,
             onBeginAddressEdit = onBeginAddressEdit,
             mini = mini,
         )
@@ -2154,6 +2159,8 @@ private fun NavControls(
     onStop: () -> Unit,
     onHardReload: (() -> Unit)? = null,
     onReloadWithoutBlocking: (() -> Unit)? = null,
+    /** Copy Link, left of the reload. Only while the page menu is open; null hides it. */
+    onCopyLink: (() -> Unit)? = null,
     onBeginAddressEdit: () -> Unit,
     modifier: Modifier = Modifier,
     /** Toward the pill: the glyphs fade, the domain shrinks. Read while drawing. */
@@ -2231,6 +2238,19 @@ private fun NavControls(
                     .semantics { contentDescription = listOfNotNull(name, connection).joinToString(", ") },
             )
 
+            androidx.compose.animation.AnimatedVisibility(
+                visible = onCopyLink != null,
+                enter = androidx.compose.animation.fadeIn(tween(200)),
+                exit = androidx.compose.animation.fadeOut(tween(200)),
+            ) {
+                NavGlyph(
+                    icon = Icons.Outlined.ContentCopy,
+                    description = stringResource(R.string.browser_copy_link),
+                    enabled = onCopyLink != null,
+                    onClick = { onCopyLink?.invoke() },
+                )
+            }
+
             NavGlyph(
                 icon = if (isLoading) Icons.Outlined.Close else Icons.Outlined.Refresh,
                 description = stringResource(
@@ -2250,6 +2270,13 @@ private fun NavControls(
             animationSpec = tween(200),
             label = "domainLeading",
         )
+        // The reload, and Copy Link while the menu is open; the menu lives in
+        // the dock, and the address gets the rest.
+        val trailing by androidx.compose.animation.core.animateDpAsState(
+            targetValue = BarPadding + GlyphWidth * (if (onCopyLink != null) 2 else 1),
+            animationSpec = tween(200),
+            label = "domainTrailing",
+        )
         DomainLabel(
             text = when {
                 effectiveUrl.isNotEmpty() -> addressDisplay(effectiveUrl)
@@ -2258,9 +2285,7 @@ private fun NavControls(
             symbol = domainSymbol(effectiveUrl, pageFailed, certificateException),
             dimmed = effectiveUrl.isEmpty(),
             leadingInset = leading,
-            // The reload is the bar's only trailing glyph: the menu lives in
-            // the dock, and the address gets the room.
-            trailingInset = BarPadding + GlyphWidth,
+            trailingInset = trailing,
             // Not matchParentSize: the label decides the row's height, so a
             // large text size grows the bar instead of drawing the domain out
             // of its top and bottom.

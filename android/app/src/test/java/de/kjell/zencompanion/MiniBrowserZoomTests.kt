@@ -45,4 +45,12 @@ class MiniBrowserZoomTests {
         assertEquals(2f, MiniBrowserZoom.stepped(2f, up = true), 0.001f)
         assertEquals(0.5f, MiniBrowserZoom.stepped(0.5f, up = false), 0.001f)
     }
+
+    @Test
+    fun theMenuNamesOnlyWhatDiffersFromAnOrdinaryPage() {
+        assertEquals(null, MiniBrowserZoom.displaySummary(1f, desktop = false))
+        assertEquals("125%", MiniBrowserZoom.displaySummary(1.25f, desktop = false))
+        assertEquals("Desktop", MiniBrowserZoom.displaySummary(1f, desktop = true))
+        assertEquals("Desktop, 90%", MiniBrowserZoom.displaySummary(0.9f, desktop = true))
+    }
 }

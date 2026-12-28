@@ -8,6 +8,8 @@ Visual handoff: [`browser-menu-redesign.html`](browser-menu-redesign.html).
 
 The reference is the interactive mockup shown in the thread: a phone with the page menu and the Site Settings subpage, with a “Heute / Vorschlag” switch.
 
+> **Superseded on 2026-12-28:** the menu's order and where Zoom and Desktop Site live. Current order, top to bottom: flat tiles Downloads · Extensions; Site & Display Settings (Page Zoom, Request Desktop Site, then the site's own settings), Translate page, Reader; Send to Device, Keep tab open, Split View; tiles Find · Share · Save · Pin. Copy Link is in the address bar left of the reload while the menu is open. Android has no Print row. The rest below is history.
+
 ## Page menu
 
 Final order, top to bottom:
