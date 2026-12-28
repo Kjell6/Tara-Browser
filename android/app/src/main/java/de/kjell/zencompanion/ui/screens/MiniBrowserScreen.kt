@@ -3059,6 +3059,14 @@ private fun BrowserPageScreen(
         label = "barReserve",
     )
 
+    // The page keeps the height it has with the bar folded, and an open bar
+    // lies over its foot (see `PageView.BarRoom`). In minimal mode the folded
+    // bar takes nothing. A bar put away in some other way leaves the page the
+    // whole screen, which is a new height for it.
+    val foldedReserve = if (singleHidesTopBar) 0.dp else minimizedBarHeight(pillBottomGap())
+    val barFoldTravel = collapsedBarHeight(singleHidesTopBar) + barBottomGap(navigationBarInset) - foldedReserve
+    val barOverPage = if (chromeShown || singleHidesTopBar) reservedBottom - foldedReserve else 0.dp
+
     val privateTitle = stringResource(R.string.kept_private_tab)
     val splitDensity = LocalDensity.current
     val splitLayoutDirection = LocalLayoutDirection.current
@@ -3670,6 +3678,8 @@ private fun BrowserPageScreen(
                             right = splitRightInsetDp,
                             navigation = splitNavigationInsetDp,
                             singleClearance = singleClearanceDp,
+                            barHidden = barOverPage.value,
+                            barTravel = barFoldTravel.value,
                         ),
                         splitLayout = splitStageLayout,
                         splitFlight = splitFlightNow,
@@ -5168,6 +5178,14 @@ private fun PageStack(
                                     isAddressFocused = state.isAddressFocused,
                                     desktopSite = state.requestsDesktopSite,
                                     pageZoom = state.pageZoom,
+                                    // A pane ends above the bar. One growing into a single
+                                    // page reaches that page's height as it lands.
+                                    barHidden = when {
+                                        !pane -> splitInsets.barHidden.dp
+                                        expanding > 0f -> (splitInsets.barHidden * expanding).dp
+                                        else -> null
+                                    },
+                                    barTravel = splitInsets.barTravel.dp,
                                     pageThemeColor = state.siteThemeColor,
                                     savedHistory = { pages.takeHistory(session) },
                                     canOfferApps = sessionOnScreen && !lock.isLocked(session.privateLockId) && pages.peek == null,

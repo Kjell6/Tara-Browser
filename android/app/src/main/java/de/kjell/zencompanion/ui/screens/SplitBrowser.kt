@@ -131,6 +131,9 @@ data class SplitLayoutInsets(
     val navigation: Float,
     /** The single-page bottom clearance (what the ordinary bar reserves). */
     val singleClearance: Float,
+    /** What an open bar takes from a single page beyond the folded one: now, and at most. */
+    val barHidden: Float = 0f,
+    val barTravel: Float = 0f,
 )
 
 /** Bottom gap metrics of the split bars, in dp (ported from iOS metrics). */
