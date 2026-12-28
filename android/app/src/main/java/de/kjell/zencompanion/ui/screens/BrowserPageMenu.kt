@@ -47,6 +47,7 @@ import androidx.compose.material.icons.outlined.IndeterminateCheckBox
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Anchor
 import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -200,6 +201,9 @@ internal fun BrowserPageMenu(
     modifier: Modifier = Modifier,
     /** The active tab is a split: its card offers Swap and Separate Tabs. */
     splitActive: Boolean = false,
+    /** Whether the tab is kept open; null hides the row. */
+    keepOpen: Boolean? = null,
+    onToggleKeepOpen: () -> Unit = {},
     onSplitView: () -> Unit = {},
     onSwapSplit: () -> Unit = {},
     onSeparateSplit: () -> Unit = {},
@@ -303,6 +307,8 @@ internal fun BrowserPageMenu(
                             onTranslateRow = onTranslateRow,
                             onDismiss = onDismiss,
                             splitActive = splitActive,
+                            keepOpen = keepOpen,
+                            onToggleKeepOpen = onToggleKeepOpen,
                             onSplitView = onSplitView,
                             onSwapSplit = onSwapSplit,
                             onSeparateSplit = onSeparateSplit,
@@ -346,6 +352,8 @@ private fun MainPage(
     onTranslateRow: () -> Unit,
     onDismiss: () -> Unit,
     splitActive: Boolean,
+    keepOpen: Boolean?,
+    onToggleKeepOpen: () -> Unit,
     onSplitView: () -> Unit,
     onSwapSplit: () -> Unit,
     onSeparateSplit: () -> Unit,
@@ -463,8 +471,22 @@ private fun MainPage(
             )
         }
 
-        // The split actions, in a card of their own, apart from the page tools.
+        // What concerns the tab, in a card of its own, apart from the page
+        // tools: Keep tab open and the split actions.
         ZenListGroup {
+            if (keepOpen != null) {
+                val check: (@Composable () -> Unit)? =
+                    if (keepOpen) { { Icon(Icons.Outlined.Check, contentDescription = stringResource(R.string.kept_kept_open)) } } else null
+                MenuRow(
+                    icon = Icons.Outlined.Anchor,
+                    title = stringResource(R.string.kept_keep_open),
+                    trailing = check,
+                    onClick = {
+                        onDismiss()
+                        onToggleKeepOpen()
+                    },
+                )
+            }
             if (splitActive) {
                 MenuRow(
                     icon = Icons.Outlined.SwapHoriz,

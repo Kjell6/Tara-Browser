@@ -1982,6 +1982,7 @@ private fun BrowserPageScreen(
     val activeSplit = remember(splits, session.id) {
         splits.firstOrNull { it.firstId == session.id || it.secondId == session.id }
     }
+    val activeTab = remember(openPages, splits, session.id) { pages.store.tabContaining(session.id) }
     val startingSplitId = pendingSplitFirstId?.takeIf { it == session.id && activeSplit == null }
     val splitShowing = activeSplit != null || startingSplitId != null
     val tabCount = remember(openPages, splits) { pages.store.tabs().size }
@@ -4102,6 +4103,13 @@ private fun BrowserPageScreen(
                         splitLocked = locked,
                         onPillDrag = activePillDrag,
                         splitActive = activeSplit != null,
+                        keepOpen = activeTab?.let { tab -> tab.staysOpen.takeIf { pages.offersKeepOpen(tab) } },
+                        onToggleKeepOpen = {
+                            activeTab?.let { tab ->
+                                Haptics.perform(context, Haptics.Kind.SELECTION)
+                                pages.store.setStaysOpen(tab, !tab.staysOpen)
+                            }
+                        },
                         onSplitView = ::beginSplitSetup,
                         onSwapSplit = ::swapSplit,
                         onSeparateSplit = ::separateSplit,

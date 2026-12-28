@@ -409,6 +409,9 @@ internal fun MiniBrowserBar(
     onPillDrag: ((SplitPillDrag) -> Unit)? = null,
     /** The active tab is a split: the menu card offers Swap/Separate Tabs. */
     splitActive: Boolean = false,
+    /** Whether the tab is kept open; null hides the row. */
+    keepOpen: Boolean? = null,
+    onToggleKeepOpen: () -> Unit = {},
     onSplitView: () -> Unit = {},
     onSwapSplit: () -> Unit = {},
     onSeparateSplit: () -> Unit = {},
@@ -659,6 +662,7 @@ internal fun MiniBrowserBar(
         val menuScope = rememberCoroutineScope()
         val swapNow by rememberUpdatedState(onSwapSplit)
         val separateNow by rememberUpdatedState(onSeparateSplit)
+        val toggleKeepOpenNow by rememberUpdatedState(onToggleKeepOpen)
         fun onceMenuIsGone(action: () -> Unit) {
             menuScope.launch {
                 snapshotFlow { menuShown.isIdle && !menuShown.currentState }.first { it }
@@ -714,6 +718,8 @@ internal fun MiniBrowserBar(
                 onOpenPage = viewModel::openMenuPage,
                 onBackToMenu = viewModel::backToMenu,
                 splitActive = splitActive,
+                keepOpen = keepOpen,
+                onToggleKeepOpen = { onceMenuIsGone { toggleKeepOpenNow() } },
                 onSplitView = onSplitView,
                 onSwapSplit = { onceMenuIsGone { swapNow() } },
                 onSeparateSplit = { onceMenuIsGone { separateNow() } },

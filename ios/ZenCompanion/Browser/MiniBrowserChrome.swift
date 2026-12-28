@@ -1367,8 +1367,8 @@ struct MiniBrowserChrome<NavBar: View>: View {
             .padding(.horizontal, 14)
             .menuCard(scheme)
 
-            // The split's own card: starting one, or acting on the split
-            // that is on screen.
+            // The tab's own card: keeping it open, and starting a split or
+            // acting on the one that is on screen.
             splitSection
 
             actionRow
@@ -1685,12 +1685,16 @@ struct MiniBrowserChrome<NavBar: View>: View {
         .frame(minHeight: 44)
     }
 
-    /// The split group, separate from the page tools: one row to start a
-    /// split, or the split's Swap and Separate Tabs rows while the active tab
-    /// is one.
+    /// What concerns the tab, separate from the page tools: Keep tab open, then
+    /// one row to start a split, or the split's Swap and Separate Tabs rows
+    /// while the active tab is one.
     @ViewBuilder
     private var splitSection: some View {
         VStack(spacing: 0) {
+            if let tab = pages.activeTab, pages.offersKeepOpen(for: tab) {
+                keepOpenRow(tab)
+                rowDivider
+            }
             if activePageAlreadySplit {
                 splitRow(SplitViewText.swap, systemImage: "arrow.up.arrow.down") {
                     onSwapSplit()
@@ -1705,6 +1709,40 @@ struct MiniBrowserChrome<NavBar: View>: View {
         }
         .padding(.horizontal, 14)
         .menuCard(scheme)
+    }
+
+    /// The tab switcher's "Keep tab open", for the tab on screen: a check while
+    /// it is on, and another tap turns it off.
+    private func keepOpenRow(_ tab: OpenTab) -> some View {
+        Button {
+            closeMenu {
+                AppServices.haptics.selectionChanged()
+                pages.setStaysOpen(!tab.staysOpen, tab: tab)
+            }
+        } label: {
+            HStack(spacing: 12) {
+                Image("anchor")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 20, height: 20)
+                    .frame(width: 24)
+                    .foregroundStyle(Color.primary)
+                Text("kept.keep_open")
+                    .zenFont(16, weight: .medium, design: .rounded)
+                    .menuRowText()
+                    .foregroundStyle(Color.primary)
+                Spacer(minLength: 8)
+                if tab.staysOpen {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Color.primary)
+                }
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(CardPressStyle())
+        .accessibilityAddTraits(tab.staysOpen ? .isSelected : [])
     }
 
     /// Starts a split with this page in the first pane and the picker in the
