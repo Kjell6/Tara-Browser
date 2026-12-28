@@ -235,7 +235,6 @@ import de.kjell.zencompanion.ui.browser.downloadPercent
 import de.kjell.zencompanion.ui.browser.downloadReferrer
 import de.kjell.zencompanion.ui.browser.downloadSummary
 import de.kjell.zencompanion.data.ClosedPages
-import de.kjell.zencompanion.data.ClosedAddress
 import de.kjell.zencompanion.ui.browser.translation.PageTranslationState
 import de.kjell.zencompanion.ui.browser.translation.PageTranslationTrigger
 import de.kjell.zencompanion.ui.browser.translation.SiteRuleAction
@@ -1497,13 +1496,8 @@ fun MiniBrowserScreen(
             }
             // Inside a group its name and the way back stand there.
             if (BuildConfig.TEST_LABEL.isNotEmpty() && deckSettled && overviewGroupId == null) {
-                // For now a tap changes how a group's cards lie, to compare the two.
                 TestLabelPill(
-                    label = "${BuildConfig.TEST_LABEL} · ${if (TabGroupLook.isStack) "Stack" else "Hand"}",
-                    onClick = {
-                        Haptics.perform(context, Haptics.Kind.SELECTION)
-                        TabGroupLook.isStack = !TabGroupLook.isStack
-                    },
+                    label = BuildConfig.TEST_LABEL,
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .statusBarsPadding()
@@ -1688,18 +1682,19 @@ fun MiniBrowserScreen(
                 openPageAddress(url)
             },
             onOpenClosed = { closed ->
-                // A closed page comes back as a page of its own, never a
-                // private one, and leaves the list.
-                ClosedPages.remove(closed.id)
-                // Opened from inside a group it belongs there, as from its plus.
-                val group = if (showOverview) overviewGroupId else pages.active?.id?.let(pages.store::page)?.groupId
-                val reopened = pages.store.page(pages.open(closed.url, title = closed.title, groupId = group).id)
+                val reopened = if (closed.originGroupId != null) {
+                    pages.restoreTab(closed)
+                } else {
+                    val group = if (showOverview) overviewGroupId else pages.active?.id?.let(pages.store::page)?.groupId
+                    pages.store.page(pages.open(closed.url, title = closed.title, groupId = group).id)
+                }
+                if (reopened != null) ClosedPages.remove(closed.id)
                 historyVisible = false
                 if (showOverview && reopened != null) closeOverview(reopened)
             },
             onOpenClosedGroup = { entry ->
-                val addresses = entry.pages.asReversed().map { ClosedAddress(it.url, it.title) }
-                val reopened = pages.openGroup(entry.group?.name.orEmpty(), addresses)
+                val addresses = entry.pages.asReversed().map { it.address }
+                val reopened = pages.openGroup(entry.group?.name.orEmpty(), addresses, entry.group?.color)
                 if (reopened != null) ClosedPages.remove(entry)
                 historyVisible = false
                 if (showOverview && reopened != null) closeOverview(reopened)
@@ -2120,7 +2115,7 @@ private fun BrowserPageScreen(
 
     // The bar's faint colour cast, read off the screen from the page's last
     // visible rows (see `BarGlow`). Every draw of the window pokes the
-    // sampler; it reads at most every 80 ms and only while the bar shows.
+    // sampler; it reads at most every 250 ms and only while the bar shows.
     val barGlow = remember { BarGlow() }
     val glowSampler = remember { BarGlowSampler(barGlow) }
     LaunchedEffect(barGlow) { barGlow.run { withFrameNanos { it } } }
@@ -5149,6 +5144,8 @@ private fun PageStack(
                                     pageZoom = state.pageZoom,
                                     pageThemeColor = state.siteThemeColor,
                                     savedHistory = { pages.takeHistory(session) },
+                                    canOfferApps = sessionOnScreen && !lock.isLocked(session.privateLockId) && pages.peek == null,
+                                    allowPopupAppRedirect = session.allowPopupAppRedirect,
                                     takePopup = { session.pendingPopup.also { session.pendingPopup = null } },
                                     takeWakeLoad = { session.wakeLoad.also { session.wakeLoad = null } },
                                     onPageViewCreated = { view ->
@@ -5158,9 +5155,10 @@ private fun PageStack(
                                     onPageViewReleased = { view ->
                                         pages.pageViewReleased(session, view)
                                     },
-                                    onOpenPopup = { window, appOffer ->
+                                    onOpenPopup = { window, appOffer, allowRedirect ->
                                         pages.capture(session)
                                         pages.open(null, openerId = session.id, popup = window, appOffer = appOffer)
+                                            .allowPopupAppRedirect = allowRedirect
                                     },
                                     onCloseWindow = { pages.close(session.id) },
                                     onBlockedPopup = { url ->
@@ -5198,18 +5196,17 @@ private fun PageStack(
                                         !requests.isFullscreen,
                                     onLoadingChange = { loading ->
                                         viewModel.onLoadingChange(loading)
-                                        if (!loading) {
+                                        if (loading) {
+                                            // They were for the page before.
+                                            session.laterShots?.cancel()
+                                        } else {
                                             session.reloadScroll?.let { position ->
                                                 session.reloadScroll = null
                                                 // The scroll clamps to the new page height
                                                 // itself, so a shorter document is safe.
                                                 session.pageView?.post { session.pageView?.scrollPageTo(position) }
                                             }
-                                            // Loaded comes before drawn: the picture would
-                                            // still be of the page before.
-                                            session.pageView?.onceDrawn {
-                                                if (pages.store.isOnScreen(session.id)) pages.capture(session)
-                                            }
+                                            pages.captureLoaded(session)
                                         }
                                     },
                                     onSiteThemeColorChange = viewModel::onSiteThemeColorChange,

@@ -13,6 +13,23 @@ struct ClosedTabGroup: Codable, Equatable {
     /// One per close, so the same name twice is two groups.
     let id: UUID
     var name: String
+    /// A `TabGroupColor`, as written: a name this build does not know must not
+    /// cost the whole list.
+    var color: String?
+}
+
+/// The split a page of a closed group was half of. Its two halves are next to
+/// each other in the group, the first one first.
+struct ClosedSplit: Codable, Equatable {
+    let id: String
+    var ratio: Double
+}
+
+/// One page of a group on its way into the archive or out of it.
+struct ClosedAddress {
+    var url: URL?
+    var title: String?
+    var split: ClosedSplit?
 }
 
 /// One page the reader closed, kept so it can be opened again. A page closed
@@ -27,6 +44,15 @@ struct ClosedPage: Codable, Identifiable, Equatable {
     var reason: ClosedPageReason
     /// The group it closed with; nil for a page that closed on its own.
     var group: ClosedTabGroup?
+    var split: ClosedSplit?
+
+    /// Only an individual tab remembers its live group. A split occupies one
+    /// archive row so pruning, restoring and deleting always affect both panes.
+    var originGroupID: String?
+    var secondURL: String?
+    var secondTitle: String?
+
+    var address: ClosedAddress { ClosedAddress(url: URL(string: url), title: title, split: split) }
 
     /// The site's name as the history rows print it: no `www`, no scheme.
     var host: String {
@@ -119,7 +145,7 @@ final class ClosedPagesStore {
         let name = title.flatMap { $0.isEmpty ? nil : $0 }
         var updated = entries
         // A page in a group closed with it: another tab with its address is no second telling.
-        if let top = updated.first, top.group == nil, top.url == address,
+        if let top = updated.first, top.group == nil, top.originGroupID == nil, top.url == address,
            date.timeIntervalSince(top.closedAt) >= 0,
            date.timeIntervalSince(top.closedAt) <= Self.duplicateInterval {
             // The page's own close, told twice: it stays one entry, under the
@@ -141,17 +167,35 @@ final class ClosedPagesStore {
         scheduleSave()
     }
 
+    func recordTab(from groupID: String, pages: [ClosedAddress], reason: ClosedPageReason, at date: Date) {
+        let safe = pages.compactMap { page -> ClosedPage? in
+            guard let url = BrowserHistoryStore.address(of: page.url) else { return nil }
+            return ClosedPage(id: UUID(), url: url, title: page.title, closedAt: date, reason: reason,
+                              originGroupID: groupID)
+        }
+        guard var tab = safe.first else { return }
+        if safe.count == 2, let split = pages.first?.split {
+            tab.split = split
+            tab.secondURL = safe[1].url
+            tab.secondTitle = safe[1].title
+        }
+        // Two tabs may have the same URL and expire at the same instant.
+        entries = Self.pruned([tab] + entries, now: date)
+        scheduleSave()
+    }
+
     /// Remembers a group that closed as a whole, its pages in the order they
     /// had. With fewer than two web pages there is no group to bring back.
     func record(
-        group name: String, pages: [(url: URL?, title: String?)], reason: ClosedPageReason, at date: Date = Date()
+        group name: String, color: TabGroupColor? = nil, pages: [ClosedAddress], reason: ClosedPageReason,
+        at date: Date = Date()
     ) {
-        let group = ClosedTabGroup(id: UUID(), name: name)
+        let group = ClosedTabGroup(id: UUID(), name: name, color: color?.rawValue)
         let closed = pages.compactMap { page in
             BrowserHistoryStore.address(of: page.url).map { address in
                 ClosedPage(
                     id: UUID(), url: address, title: page.title.flatMap { $0.isEmpty ? nil : $0 },
-                    closedAt: date, reason: reason, group: group
+                    closedAt: date, reason: reason, group: group, split: page.split
                 )
             }
         }
@@ -215,9 +259,12 @@ final class ClosedPagesStore {
     nonisolated static func cleaned(_ pages: [ClosedPage]) -> [ClosedPage] {
         pages.compactMap { page in
             guard let address = BrowserHistoryStore.address(of: URL(string: page.url)) else { return nil }
-            guard address != page.url else { return page }
             var cleaned = page
             cleaned.url = address
+            if let second = page.secondURL {
+                cleaned.secondURL = BrowserHistoryStore.address(of: URL(string: second))
+                if cleaned.secondURL == nil { cleaned.secondTitle = nil }
+            }
             return cleaned
         }
     }

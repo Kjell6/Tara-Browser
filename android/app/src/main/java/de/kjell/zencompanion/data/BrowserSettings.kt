@@ -533,6 +533,15 @@ object BrowserSettings {
             .apply()
     }
 
+    /** Grouped tabs stay open unless individual expiry is enabled. */
+    fun getArchiveTabsInGroups(context: Context): Boolean =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getBoolean("archiveTabsInGroups", false)
+
+    fun setArchiveTabsInGroups(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putBoolean("archiveTabsInGroups", enabled).apply()
+    }
+
     /** How long an unused page stays; a month when never chosen. */
     fun getKeptPageLifetime(context: Context): KeptPageLifetime =
         KeptPageLifetime.fromStorage(

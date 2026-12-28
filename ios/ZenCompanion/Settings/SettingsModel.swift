@@ -266,6 +266,12 @@ final class SettingsModel {
         didSet { keptPageLifetime.store(in: preferences) }
     }
 
+    /// Whether grouped tabs expire individually. Off by default;
+    /// read by `OpenPagesStore`.
+    var archiveTabsInGroups: Bool {
+        didSet { preferences.setBool(archiveTabsInGroups, PreferenceKeys.archiveTabsInGroups, scope: .standard) }
+    }
+
     /// Show every page in the mini-browser dark, unless it has a dark look of
     /// its own. Off by default; read by `MiniBrowserModel`.
     var forceDark: Bool {
@@ -387,6 +393,7 @@ final class SettingsModel {
         self.launchDestination = LaunchDestination.stored(in: preferences)
         self.httpsOnly = preferences.bool(PreferenceKeys.httpsOnly, scope: .standard)
         self.keptPageLifetime = KeptPageLifetime.stored(in: preferences)
+        self.archiveTabsInGroups = preferences.bool(PreferenceKeys.archiveTabsInGroups, scope: .standard)
         self.forceDark = preferences.bool(PreferenceKeys.forceDark, scope: .standard)
         self.forceDarkSchedule = ForceDarkSchedule.stored(in: preferences)
         self.essentialsColumns = Self.loadEssentialsColumns(preferences)

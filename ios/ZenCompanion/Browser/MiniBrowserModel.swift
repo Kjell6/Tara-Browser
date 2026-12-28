@@ -636,6 +636,7 @@ struct BrowserActionNotice: Identifiable {
     let id = UUID()
     let message: String
     let actionTitle: String
+    var closesEmptyAppWindow = false
     let action: () -> Void
 }
 
@@ -1340,6 +1341,10 @@ final class MiniBrowserModel {
     /// synced tab, an allowed redirect): never a redirect to block.
     @ObservationIgnored var appLoadAt: CFTimeInterval = 0
 
+    /// A new window the reader opened: its first load may offer its app once,
+    /// without exempting that page from the redirect rule.
+    @ObservationIgnored var appOfferAt: CFTimeInterval = 0
+
     /// A popup or redirect the page tried without a tap: a notice says so,
     /// with a button to go there after all.
     func showBlockedNavigation(to url: URL, popup: Bool) {
@@ -1421,7 +1426,7 @@ final class MiniBrowserModel {
     /// is nil for a scheme this browser does not recognise.
     func confirmExternalOpen(_ url: URL, appName: String?) {
         let message = appName.map { "Open in \($0)?" } ?? "Open in app?"
-        showActionNotice(BrowserActionNotice(message: message, actionTitle: "Open") { [weak self] in
+        showActionNotice(BrowserActionNotice(message: message, actionTitle: "Open", closesEmptyAppWindow: true) { [weak self] in
             self?.openExternally(url)
         })
     }
@@ -1431,9 +1436,13 @@ final class MiniBrowserModel {
     /// nothing reads like a broken browser.
     func openExternally(_ url: URL) {
         ExternalBrowser.open(url) { [weak self] opened in
-            guard !opened else { return }
             Task { @MainActor in
-                self?.showNotice(String(localized: "browser.link_unavailable"))
+                guard let self else { return }
+                if opened {
+                    self.host?.closeEmptyAppWindow(self)
+                } else {
+                    self.showNotice(String(localized: "browser.link_unavailable"))
+                }
             }
         }
     }
@@ -1474,16 +1483,19 @@ final class MiniBrowserModel {
     /// notice the reader saw runs; one a page put in its place meanwhile does not.
     func runActionNotice(_ shown: BrowserActionNotice) {
         guard let notice = actionNotice, notice.id == shown.id else { return }
-        dismissActionNotice()
+        dismissActionNotice(confirmed: true)
         notice.action()
     }
 
-    func dismissActionNotice() {
+    func dismissActionNotice(confirmed: Bool = false) {
         actionNoticeDismissTask?.cancel()
         actionNoticeDismissTask = nil
-        guard actionNotice != nil else { return }
+        guard let notice = actionNotice else { return }
         withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
             actionNotice = nil
+        }
+        if !confirmed && notice.closesEmptyAppWindow {
+            host?.closeEmptyAppWindow(self)
         }
     }
 
@@ -2714,6 +2726,8 @@ final class MiniBrowserModel {
         // `apply` clears every user script, these included.
         BrowserGeolocation.addScript(to: controller)
         BrowserPageShow.addScript(to: controller)
+        FormFieldHints.addScript(to: controller)
+        BrowserLinkClicks.addScript(to: controller)
         BackgroundPlayback.addScript(to: controller)
         UserScriptStore.shared.apply(to: controller, for: self)
         controller.addUserScript(WKUserScript(
