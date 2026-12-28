@@ -76,7 +76,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
@@ -790,37 +789,4 @@ internal fun RenameGroupDialog(group: OpenTabGroup, onRename: (String) -> Unit, 
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) } },
     )
-}
-
-@Composable
-internal fun GroupColorPicker(selected: GroupColor?, onSelect: (GroupColor?) -> Unit) {
-    val zen = LocalZenColors.current
-    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp)) {
-        (listOf(null) + GroupColor.entries).forEach { option ->
-            val title = stringResource(option?.title ?: R.string.group_no_color)
-            val chosen = option == selected
-            Box(
-                Modifier.weight(1f).height(44.dp)
-                    .clickable(role = Role.RadioButton) { onSelect(option) }
-                    .semantics {
-                        contentDescription = title
-                        this.selected = chosen
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                androidx.compose.foundation.Canvas(Modifier.size(28.dp)) {
-                    val radius = size.minDimension / 2
-                    if (chosen) drawCircle(zen.ink, radius - 1.dp.toPx(), style = Stroke(2.dp.toPx()))
-                    val dot = radius - 5.dp.toPx()
-                    if (option == null) {
-                        drawCircle(zen.ink, dot, style = Stroke(1.dp.toPx()))
-                        val delta = Offset(dot, -dot) * 0.7f
-                        drawLine(zen.ink, center - delta, center + delta, strokeWidth = 1.dp.toPx())
-                    } else {
-                        drawCircle(option.ring(zen.isDark), dot)
-                    }
-                }
-            }
-        }
-    }
 }

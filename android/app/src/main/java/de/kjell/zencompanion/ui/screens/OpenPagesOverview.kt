@@ -40,11 +40,14 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Anchor
+import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
@@ -53,11 +56,13 @@ import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.LayersClear
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -151,6 +156,8 @@ import de.kjell.zencompanion.ui.motion.springStiffness
 import de.kjell.zencompanion.ui.sendtab.SendToDeviceMenu
 import de.kjell.zencompanion.ui.theme.LocalZenColors
 import de.kjell.zencompanion.ui.theme.NebelwaldBackground
+import de.kjell.zencompanion.ui.theme.ZenMenuCheck
+import de.kjell.zencompanion.ui.theme.ZenSelectableMenuItem
 import de.kjell.zencompanion.ui.theme.rememberGroupFog
 import de.kjell.zencompanion.ui.theme.PrivateInk
 import de.kjell.zencompanion.ui.theme.PrivatePageDark
@@ -3198,6 +3205,8 @@ private fun PinSpaceRows(
 private fun pinLabel(pins: Boolean): String =
     stringResource(if (pins) R.string.browser_pin_short else R.string.browser_save_short)
 
+private enum class GroupMenuPage { Actions, Spaces, Colors }
+
 /** A group card's own menu. */
 @Composable
 internal fun GroupMenuRows(
@@ -3207,8 +3216,16 @@ internal fun GroupMenuRows(
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
-    var pinning by remember { mutableStateOf(false) }
-    if (pinning) {
+    var page by remember { mutableStateOf(GroupMenuPage.Actions) }
+    if (page == GroupMenuPage.Colors) {
+        GroupColorRows(tab.group?.palette, onBack = { page = GroupMenuPage.Actions }) { color ->
+            onDismiss()
+            Haptics.perform(context, Haptics.Kind.SELECTION)
+            groupActions.onColor(tab.id, color?.name?.lowercase())
+        }
+        return
+    }
+    if (page == GroupMenuPage.Spaces) {
         // No folders: the group becomes one itself.
         PinSpaceRows(groupActions.pinSpaces, onPin = { destination ->
             onDismiss()
@@ -3219,7 +3236,7 @@ internal fun GroupMenuRows(
     val showsPin = groupActions.pinSpaces.isNotEmpty() && groupToSave(tab) != null
     // What fills or names the group sits side by side on top, as in a tab's
     // menu; the rest is a list below.
-    ZenMenuGroup(index = 0, count = 4) {
+    ZenMenuGroup(index = 0, count = 3) {
         ZenMenuTiles(
             listOf(
                 ZenTile(Icons.Outlined.Add, stringResource(R.string.group_add_tabs_title), onClick = {
@@ -3234,13 +3251,14 @@ internal fun GroupMenuRows(
         )
     }
     ZenMenuGroupGap()
-    ZenMenuGroup(index = 1, count = 4) {
+    ZenMenuGroup(index = 1, count = 3) {
+        val count = if (showsPin) 3 else 2
         if (showsPin) {
             ZenMenuItem(
                 text = { Text(pinLabel(groupActions.pinsGroups)) },
-                onClick = { pinning = true },
+                onClick = { page = GroupMenuPage.Spaces },
                 index = 0,
-                count = 2,
+                count = count,
                 leadingIcon = { Icon(Icons.Outlined.PushPin, contentDescription = null) },
                 trailingContent = {
                     Icon(
@@ -3249,14 +3267,19 @@ internal fun GroupMenuRows(
                     )
                 },
             )
+            HorizontalDivider(Modifier.padding(horizontal = 12.dp))
         }
-        GroupColorPicker(tab.group?.palette) {
-            groupActions.onColor(tab.id, it?.name?.lowercase())
-            onDismiss()
-        }
-    }
-    ZenMenuGroupGap()
-    ZenMenuGroup(index = 2, count = 4) {
+        ZenMenuItem(
+            text = { Text(stringResource(R.string.group_color)) },
+            onClick = { page = GroupMenuPage.Colors },
+            index = count - 2,
+            count = count,
+            leadingIcon = { Icon(Icons.Outlined.Palette, contentDescription = null) },
+            trailingContent = {
+                Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null)
+            },
+        )
+        HorizontalDivider(Modifier.padding(horizontal = 12.dp))
         ZenMenuItem(
             text = { Text(stringResource(R.string.group_ungroup)) },
             onClick = {
@@ -3264,13 +3287,49 @@ internal fun GroupMenuRows(
                 Haptics.perform(context, Haptics.Kind.SELECTION)
                 groupActions.onUngroup(tab)
             },
-            index = 0,
-            count = 1,
+            index = count - 1,
+            count = count,
             leadingIcon = { Icon(Icons.Outlined.LayersClear, contentDescription = null) },
         )
     }
     ZenMenuGroupGap()
-    CloseCardRow(R.string.group_close, onClose, groupIndex = 3, groupCount = 4)
+    CloseCardRow(R.string.group_close, onClose, groupIndex = 2, groupCount = 3)
+}
+
+@Composable
+private fun GroupColorRows(selected: GroupColor?, onBack: () -> Unit, onSelect: (GroupColor?) -> Unit) {
+    val options = listOf(null) + GroupColor.entries
+    val isDark = LocalZenColors.current.isDark
+    ZenMenuGroup(index = 0, count = 2) {
+        ZenMenuItem(
+            text = { Text(stringResource(R.string.common_back)) },
+            onClick = onBack,
+            index = 0,
+            count = 1,
+            leadingIcon = { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = null) },
+        )
+    }
+    ZenMenuGroupGap()
+    ZenMenuGroup(index = 1, count = 2) {
+        options.forEachIndexed { index, color ->
+            val chosen = color == selected
+            ZenSelectableMenuItem(
+                selected = chosen,
+                onClick = { onSelect(color) },
+                text = { Text(stringResource(color?.title ?: R.string.group_no_color)) },
+                index = index,
+                count = options.size,
+                leadingIcon = {
+                    if (color == null) {
+                        Icon(Icons.Outlined.Block, contentDescription = null, modifier = Modifier.size(20.dp))
+                    } else {
+                        Box(Modifier.size(20.dp).background(color.ring(isDark), CircleShape))
+                    }
+                },
+                trailingContent = if (chosen) ({ ZenMenuCheck() }) else null,
+            )
+        }
+    }
 }
 
 /** Where "Add to group" leads: a new group, then those there are, by name. */
