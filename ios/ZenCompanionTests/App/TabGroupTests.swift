@@ -155,6 +155,7 @@ final class TabGroupTests: XCTestCase {
     }
 
     func testSavingAgainAfterAnErrorKeepsTheIDsAndTakesTheNewName() {
+        typealias FailedSaves = ZenCompanion.FailedSaves
         func save(_ name: String?, _ entries: [[URL]]) -> ZenCompanion.TabsToSave {
             .init(folder: name.map { .init(name: $0) }, entries: entries.map { urls in
                 .init(tabs: urls.map { .init(url: $0, title: "") })
