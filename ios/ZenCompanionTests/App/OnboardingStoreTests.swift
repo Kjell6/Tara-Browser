@@ -88,9 +88,33 @@ final class OnboardingPathTests: XCTestCase {
             [.fork, .defaultBrowser, .start, .more]
         )
         XCTAssertEqual(
-            Page.path(isConnected: true, offersDefaultBrowser: true).suffix(5),
-            [.fork, .spaces, .defaultBrowser, .start, .more]
+            Page.path(isConnected: true, offersDefaultBrowser: true).suffix(4),
+            [.spaces, .defaultBrowser, .start, .more]
         )
+    }
+
+    func testSkipAndBackUseOneDesktopStep() {
+        for connected in [false, true] {
+            let path = Page.path(isConnected: connected, offersDefaultBrowser: true)
+            let desktop: Page = connected ? .spaces : .fork
+            for page in [Page.search, .privacy, .archive] {
+                XCTAssertEqual(page.skipTarget(in: path), desktop)
+            }
+            XCTAssertEqual(path.count, 8)
+            XCTAssertEqual(path.firstIndex(of: desktop), 4)
+            XCTAssertEqual(path[3], .archive)
+            XCTAssertEqual(Page.start.skipTarget(in: path), .more)
+        }
+    }
+
+    func testSignInReplacesTheQuestionAndExpiryKeepsContinueWorking() {
+        let page = Page.fork.resolved(isConnected: true)
+        XCTAssertEqual(page, .spaces)
+        XCTAssertEqual(page.resolved(isConnected: false), .spaces)
+        let expired = Page.path(isConnected: false, offersDefaultBrowser: false, current: page)
+        XCTAssertEqual(expired.suffix(4), [.archive, .spaces, .start, .more])
+        let after = Page.path(isConnected: false, offersDefaultBrowser: false, current: .start)
+        XCTAssertEqual(after.suffix(4), [.archive, .fork, .start, .more])
     }
 
     func testTheDefaultBrowserIsNotAskedForAgain() {
