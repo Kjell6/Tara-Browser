@@ -617,7 +617,10 @@ struct OpenPagesOverview: View {
             // closes itself, a page that expires. The deck must rest on a
             // card that still exists: the cards it shows, which leave out the
             // one the page on screen stands in for.
-            if groupID != nil, shownGroup == nil { showTopLevel() }
+            if groupID != nil, shownGroup == nil {
+                finishGroupFlight()
+                showTopLevel()
+            }
             let last = CGFloat(max(0, visibleTabs.count - 1))
             if focus > last { focus = last }
         }
@@ -978,6 +981,7 @@ struct OpenPagesOverview: View {
                             isExpanding: tab.id == expandingCardID,
                             expansion: tab.id == expandingCardID ? expansion : 0,
                             splitLayout: splitLayout,
+                            keepsPictures: { groupFlight != nil },
                             onOpen: { openCard(tab, at: index) },
                             onClose: { closeByHand(tab) }
                         ) {
@@ -990,6 +994,7 @@ struct OpenPagesOverview: View {
                             store: pages,
                             isCurrent: tab.contains(pages.activeID),
                             size: deck.cardSize,
+                            keepsPictures: { groupFlight != nil },
                             onOpen: { openCard(tab, at: index) },
                             onClose: { closeByHand(tab) }
                         )
@@ -1307,11 +1312,19 @@ struct OpenPagesOverview: View {
     /// iOS 17: the swipe back is only read as the finger leaves.
     private func gridBackGesture(_ deck: PageDeckGeometry) -> some Gesture {
         DragGesture(minimumDistance: 12, coordinateSpace: .named(Self.deckSpace))
-            .onEnded { value in
+            .onChanged { value in
+                guard touch.groupBack?.start != value.startLocation else { return }
                 let besideCards = !PageGridGeometry.isOnCard(value.startLocation, cells: gridFrames.frames.values)
                     && value.translation.width > abs(value.translation.height)
-                guard !touch.hadTwoFingers, canSwipeOutOfGroup, spacesDrawer?.isTracking != true,
-                      besideCards || startsGroupBack(at: value.startLocation, translation: value.translation),
+                touch.groupBack = (
+                    value.startLocation,
+                    besideCards || startsGroupBack(at: value.startLocation, translation: value.translation)
+                )
+            }
+            .onEnded { value in
+                let leadsOut = touch.groupBack?.leadsOut == true
+                touch.groupBack = nil
+                guard leadsOut, !touch.hadTwoFingers, canSwipeOutOfGroup, spacesDrawer?.isTracking != true,
                       TabGroupBackSwipe.closes(
                           travel: value.translation.width, velocity: value.velocity.width, width: deck.screen.width
                       )
@@ -2374,6 +2387,8 @@ private struct FarPageCard: View {
     let store: OpenPagesStore
     let isCurrent: Bool
     let size: CGSize
+    /// The cards of a group on its way out show the same pages.
+    let keepsPictures: () -> Bool
     let onOpen: () -> Void
     let onClose: () -> Void
 
@@ -2390,7 +2405,7 @@ private struct FarPageCard: View {
             .task {
                 // The drawn card may have gone before it let go of its picture.
                 try? await Task.sleep(for: pictureDropDelay)
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, !keepsPictures() else { return }
                 for page in tab.pages { store.dropShot(of: page) }
             }
     }
@@ -2525,6 +2540,8 @@ private struct OpenPageCard: View {
     let expansion: CGFloat
     let splitLayout: SplitCardLayout
     var pose: HandPose?
+    /// The cards of a group on its way out show the same pages.
+    var keepsPictures: () -> Bool = { false }
     var onOpen: () -> Void
     var onClose: () -> Void
     var menu: () -> UIMenu
@@ -2639,7 +2656,7 @@ private struct OpenPageCard: View {
                 } else {
                     // Cancelled when the card comes back before the deck has settled.
                     try? await Task.sleep(for: pictureDropDelay)
-                    guard !Task.isCancelled else { return }
+                    guard !Task.isCancelled, !keepsPictures() else { return }
                     for page in tab.shownPages { store.dropShot(of: page) }
                 }
             }
