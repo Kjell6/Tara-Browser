@@ -26,6 +26,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
@@ -336,7 +337,13 @@ internal data class ZenTile(
     val checked: Boolean? = null,
     /** Drawn over the tile in its own box, for a menu anchored to it. */
     val anchored: (@Composable () -> Unit)? = null,
-)
+    /** Stands in for [icon]: a picture in its own colours. */
+    val picture: (@Composable () -> Unit)? = null,
+) {
+    @Composable
+    fun Icon(tint: Color = LocalContentColor.current) =
+        picture?.invoke() ?: Icon(imageVector = icon, contentDescription = null, tint = tint)
+}
 
 /** The fill of a tile that is a switch, turned on. */
 @Composable
@@ -404,13 +411,13 @@ private fun ZenTileRow(tiles: List<ZenTile>, row: Int, rows: Int) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    Icon(imageVector = tile.icon, contentDescription = null)
+                    tile.Icon()
                     Spacer(Modifier.height(4.dp))
                     Text(
                         text = tile.label,
                         style = MaterialTheme.typography.labelLarge,
                         textAlign = TextAlign.Center,
-                        maxLines = 2,
+                        maxLines = if (tile.picture == null) 2 else 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }

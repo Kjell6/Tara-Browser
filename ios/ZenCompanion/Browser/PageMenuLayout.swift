@@ -3,31 +3,92 @@ import Foundation
 
 /// One entry of the page menu. The raw values are stored; Android's
 /// `PageMenuLayout.kt` uses the same names and the same rules.
-enum PageMenuItem: String, CaseIterable, Identifiable {
+enum PageMenuItem: Hashable, Identifiable {
     case downloads
     case extensions
-    case siteSettings = "site_settings"
-    case desktopSite = "desktop_site"
-    case pageZoom = "page_zoom"
+    case siteSettings
+    case desktopSite
+    case pageZoom
     case reader
-    case translatePage = "translate_page"
-    case keepOpen = "keep_open"
-    case splitView = "split_view"
+    case translatePage
+    case keepOpen
+    case splitView
     case find
     case share
     case save
     case pin
-    case blockAds = "block_ads"
-    case cookieBanners = "cookie_banners"
-    case translateSite = "translate_site"
-    case sendToDevice = "send_to_device"
+    case blockAds
+    case cookieBanners
+    case translateSite
+    case sendToDevice
     /// Saves the tab to a space the way `pin` does not: `pin` follows the
     /// choice between pinned and normal tabs in Settings.
-    case pinOther = "pin_other"
-    case tabGroup = "tab_group"
-    case forceDark = "force_dark"
+    case pinOther
+    case tabGroup
+    case forceDark
     case history
     case print
+    /// One of the reader's extensions, by its ID. It is no part of the
+    /// standard layout: until the reader puts it somewhere, it stands nowhere,
+    /// which counts as hidden.
+    case webExtension(String)
+
+    /// Every entry the app brings along. An extension is not among them.
+    static let allCases: [PageMenuItem] = [
+        .downloads, .extensions, .siteSettings, .desktopSite, .pageZoom, .reader, .translatePage, .keepOpen,
+        .splitView, .find, .share, .save, .pin, .blockAds, .cookieBanners, .translateSite, .sendToDevice,
+        .pinOther, .tabGroup, .forceDark, .history, .print
+    ]
+
+    var rawValue: String {
+        switch self {
+        case .downloads: "downloads"
+        case .extensions: "extensions"
+        case .siteSettings: "site_settings"
+        case .desktopSite: "desktop_site"
+        case .pageZoom: "page_zoom"
+        case .reader: "reader"
+        case .translatePage: "translate_page"
+        case .keepOpen: "keep_open"
+        case .splitView: "split_view"
+        case .find: "find"
+        case .share: "share"
+        case .save: "save"
+        case .pin: "pin"
+        case .blockAds: "block_ads"
+        case .cookieBanners: "cookie_banners"
+        case .translateSite: "translate_site"
+        case .sendToDevice: "send_to_device"
+        case .pinOther: "pin_other"
+        case .tabGroup: "tab_group"
+        case .forceDark: "force_dark"
+        case .history: "history"
+        case .print: "print"
+        case .webExtension(let id): Self.extensionPrefix + Self.escapes.reduce(id) { $0.replacing($1.0, with: $1.1) }
+        }
+    }
+
+    init?(rawValue: String) {
+        if let item = Self.byName[rawValue] {
+            self = item
+        } else if rawValue.hasPrefix(Self.extensionPrefix), rawValue != Self.extensionPrefix {
+            let id = String(rawValue.dropFirst(Self.extensionPrefix.count))
+            self = .webExtension(Self.escapes.reversed().reduce(id) { $0.replacing($1.1, with: $1.0) })
+        } else {
+            return nil
+        }
+    }
+
+    private static let byName = Dictionary(uniqueKeysWithValues: allCases.map { ($0.rawValue, $0) })
+    private static let extensionPrefix = "ext="
+    /// What separates entries in a stored layout must not stand in an ID. The
+    /// percent sign comes first, so what it escapes is not escaped again.
+    private static let escapes = [("%", "%25"), (",", "%2C"), ("/", "%2F"), (":", "%3A"), (";", "%3B")]
+
+    var isExtension: Bool {
+        if case .webExtension = self { return true }
+        return false
+    }
 
     var id: String { rawValue }
 
@@ -61,18 +122,19 @@ enum PageMenuItem: String, CaseIterable, Identifiable {
     }
 }
 
-/// Where every entry of the page menu stands: two rows of tiles with cards of
-/// rows between them, the Site Settings page, and what is not shown.
+/// Where every entry of the page menu stands: tiles on top and at the bottom,
+/// cards of rows between them, the Site Settings page, and what is not shown.
 struct PageMenuLayout: Equatable {
     enum Zone: String, CaseIterable {
-        /// The wide tiles on top.
+        /// The tiles on top.
         case top
         /// The cards of the menu's first page.
         case main
-        /// The small tiles at the bottom.
+        /// The tiles at the bottom.
         case bottom
         /// The cards of the Site Settings page.
         case site
+        /// Not Shown. An extension is never listed here: hidden, it is in no zone.
         case hidden
 
         var isTiles: Bool { self == .top || self == .bottom }
@@ -94,12 +156,10 @@ struct PageMenuLayout: Equatable {
         case staysInMenu
         case needsRow(PageMenuItem)
         case full(Int)
-        case tooFew(Int)
     }
 
-    static let topLimit = 2
-    static let bottomLimit = 8
-    static let bottomMinimum = 2
+    /// How many tiles the top and the bottom each hold.
+    static let tileLimit = 8
 
     static let standard = PageMenuLayout(zones: [
         .top: [[.downloads, .extensions]],
@@ -128,8 +188,11 @@ struct PageMenuLayout: Equatable {
         return Place(zone: .hidden)
     }
 
-    /// How many tiles each row of the bottom tiles holds: one row up to four,
-    /// then two, the upper one never the fuller.
+    /// Up to two tiles are wide, icon beside name; more are small, icon over name.
+    static func tilesAreWide(_ count: Int) -> Bool { count <= 2 }
+
+    /// How many tiles each row holds: one row up to four, then two, the upper
+    /// one never the fuller.
     static func tileRows(_ count: Int) -> [Int] {
         if count == 0 { return [] }
         return count <= 4 ? [count] : [count / 2, count - count / 2]
@@ -143,9 +206,7 @@ struct PageMenuLayout: Equatable {
         if from == zone { return nil }
         if item == .siteSettings, zone == .hidden || zone == .site { return .staysInMenu }
         if zone.isTiles, item.needsRow { return .needsRow(item) }
-        if zone == .top, items(.top).count >= Self.topLimit { return .full(Self.topLimit) }
-        if zone == .bottom, items(.bottom).count >= Self.bottomLimit { return .full(Self.bottomLimit) }
-        if from == .bottom, items(.bottom).count <= Self.bottomMinimum { return .tooFew(Self.bottomMinimum) }
+        if zone.isTiles, items(zone).count >= Self.tileLimit { return .full(Self.tileLimit) }
         return nil
     }
 
@@ -211,6 +272,16 @@ struct PageMenuLayout: Equatable {
         move(item, to: Place(zone: .main, group: anchor.group, index: index))
     }
 
+    /// Forgets extensions that are not among these: a removed one is gone, and
+    /// starts anew if it is ever installed again.
+    mutating func keepExtensions(_ ids: [String]) {
+        zones = zones.mapValues { $0.map { $0.filter { item in
+            guard case .webExtension(let id) = item else { return true }
+            return ids.contains(id)
+        } } }
+        dropEmptyCards()
+    }
+
     /// Settings saves tabs the other way from now on, so `pin` and `pinOther`
     /// trade meanings. A menu with only Pin follows Settings. In any other the
     /// two trade places as well, so nothing the reader chose changes.
@@ -264,6 +335,7 @@ struct PageMenuLayout: Equatable {
     }
 
     private mutating func insert(_ item: PageMenuItem, at place: Place) {
+        if item.isExtension, place.zone == .hidden { return }
         var groups = groups(place.zone)
         if !place.zone.hasCards {
             // One list, whatever group the place names.
@@ -286,8 +358,7 @@ struct PageMenuLayout: Equatable {
     /// neighbours it has there, or in a card of its own where they are gone.
     private mutating func insertAtHome(_ item: PageMenuItem) {
         let home = Self.standard.place(of: item)
-        let limit = home.zone == .top ? Self.topLimit : Self.bottomLimit
-        guard !home.zone.isTiles || items(home.zone).count < limit else {
+        guard !home.zone.isTiles || items(home.zone).count < Self.tileLimit else {
             insertLast(item)
             return
         }
@@ -348,13 +419,14 @@ struct PageMenuLayout: Equatable {
                 let items = card.split(separator: ",").compactMap { PageMenuItem(rawValue: String($0)) }.filter {
                     !(zone.isTiles && $0.needsRow)
                         && !($0 == .siteSettings && (zone == .site || zone == .hidden))
+                        && !($0.isExtension && zone == .hidden)
                         && !seen.contains($0)
                 }
                 // A name twice in one card counts once.
                 groups.append(items.filter { seen.insert($0).inserted })
             }
             if !zone.hasCards {
-                let limit = zone == .top ? Self.topLimit : zone == .bottom ? Self.bottomLimit : .max
+                let limit = zone.isTiles ? Self.tileLimit : Int.max
                 let all = groups.flatMap { $0 }
                 seen.subtract(all.dropFirst(limit))
                 groups = [Array(all.prefix(limit))]
@@ -404,12 +476,27 @@ struct PageMenuEditorGeometry {
     private(set) var captions: [CGFloat] = []
     private(set) var address: CGRect?
     private(set) var height: CGFloat = 0
+    /// The row under Not Shown that opens the list of extensions; nil when
+    /// every one of them has a place, or there is none.
+    private(set) var extensionsRow: CGRect?
+    /// The installed extensions that have no place in the menu.
+    let restingExtensions: [PageMenuItem]
     let layout: PageMenuLayout
+    private let extensions: [String]
+    private let listsExtensions: Bool
     private let width: CGFloat
     private let metrics: Metrics
 
-    init(layout: PageMenuLayout, width: CGFloat, metrics: Metrics) {
+    /// `extensions` are the installed ones, `listsExtensions` whether their
+    /// list is open.
+    init(
+        layout: PageMenuLayout, extensions: [String] = [], listsExtensions: Bool = false,
+        width: CGFloat, metrics: Metrics
+    ) {
         self.layout = layout
+        self.extensions = extensions
+        self.listsExtensions = listsExtensions
+        restingExtensions = extensions.map(PageMenuItem.webExtension).filter { layout.place(of: $0).zone == .hidden }
         self.width = width
         self.metrics = metrics
         let inner = max(0, width - 2 * metrics.sheetInset)
@@ -440,8 +527,29 @@ struct PageMenuEditorGeometry {
             }
         }
 
-        func tiles(_ zone: PageMenuLayout.Zone, rows: [Int], height: CGFloat, into geometry: inout PageMenuEditorGeometry) {
+        // One card: the entries, the extensions' row, and their list when open.
+        func hiddenCard(into geometry: inout PageMenuEditorGeometry) {
+            guard !geometry.restingExtensions.isEmpty else { return rowCards(.hidden, into: &geometry) }
+            let top = y
+            func row() -> CGRect {
+                defer { y += metrics.rowHeight }
+                return CGRect(x: left, y: y, width: inner, height: metrics.rowHeight)
+            }
+            for item in layout.items(.hidden) { geometry.items[item] = row() }
+            geometry.extensionsRow = row()
+            if listsExtensions {
+                for item in geometry.restingExtensions { geometry.items[item] = row() }
+            }
+            geometry.cards.append(Card(
+                zone: .hidden, group: 0, frame: CGRect(x: left, y: top, width: inner, height: y - top)
+            ))
+            y += gap
+        }
+
+        func tiles(_ zone: PageMenuLayout.Zone, into geometry: inout PageMenuEditorGeometry) {
             let items = layout.items(zone)
+            let rows = PageMenuLayout.tileRows(items.count)
+            let height = PageMenuLayout.tilesAreWide(items.count) ? metrics.wideTileHeight : metrics.tileHeight
             let top = y
             var next = 0
             for count in rows {
@@ -473,13 +581,9 @@ struct PageMenuEditorGeometry {
         captions.append(y)
         y += metrics.captionHeight
         sheet(into: &self) { geometry in
-            let top = layout.items(.top).count
-            tiles(.top, rows: top == 0 ? [] : [top], height: metrics.wideTileHeight, into: &geometry)
+            tiles(.top, into: &geometry)
             rowCards(.main, into: &geometry)
-            tiles(
-                .bottom, rows: PageMenuLayout.tileRows(layout.items(.bottom).count),
-                height: metrics.tileHeight, into: &geometry
-            )
+            tiles(.bottom, into: &geometry)
             if metrics.addressHeight > 0 {
                 geometry.address = CGRect(x: left, y: y, width: inner, height: metrics.addressHeight)
                 y += metrics.addressHeight + gap
@@ -490,7 +594,7 @@ struct PageMenuEditorGeometry {
         sheet(into: &self) { rowCards(.site, into: &$0) }
         captions.append(y)
         y += metrics.captionHeight
-        sheet(into: &self) { rowCards(.hidden, into: &$0) }
+        sheet(into: &self) { hiddenCard(into: &$0) }
         height = max(0, y - metrics.sectionGap)
     }
 
@@ -511,7 +615,9 @@ struct PageMenuEditorGeometry {
         var moved = layout
         moved.move(item, to: place)
         guard moved != layout else { return nil }
-        let after = PageMenuEditorGeometry(layout: moved, width: width, metrics: metrics)
+        let after = PageMenuEditorGeometry(
+            layout: moved, extensions: extensions, listsExtensions: listsExtensions, width: width, metrics: metrics
+        )
         guard case .place(let next)? = after.nearest(to: point, for: item) else { return target }
         return next == place ? target : nil
     }
@@ -532,6 +638,8 @@ struct PageMenuEditorGeometry {
             let slack: CGFloat = card.zone.isTiles ? 5 : 0
             guard point.y >= card.frame.minY - slack, point.y <= card.frame.maxY + slack else { continue }
             if let refusal = layout.refusal(item, to: card.zone) { return .refused(refusal) }
+            // Their list keeps its own order.
+            if item.isExtension, card.zone == .hidden, from.zone == .hidden { return nil }
             if card.isEmpty { return .place(.init(zone: card.zone, newGroup: card.zone.hasCards)) }
             let others = layout.groups(card.zone)[card.group].filter { $0 != item }
             let index = others.firstIndex { other in

@@ -16,6 +16,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.mutableFloatStateOf
@@ -78,8 +79,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import de.kjell.zencompanion.engine.Extensions
 import de.kjell.zencompanion.ui.sheets.title
 import de.kjell.zencompanion.ui.sheets.ExtensionButtons
+import de.kjell.zencompanion.ui.sheets.badge
+import de.kjell.zencompanion.ui.sheets.rememberExtensionTap
 import de.kjell.zencompanion.ui.theme.LocalZenColors
 import de.kjell.zencompanion.ui.theme.ZenListGroup
 import de.kjell.zencompanion.ui.theme.LocalZenListRowSize
@@ -111,6 +115,8 @@ import de.kjell.zencompanion.data.BlockCategory
 import de.kjell.zencompanion.data.BrowserSettings
 import de.kjell.zencompanion.data.ContentBlockingSettings
 import de.kjell.zencompanion.data.OpenTabGroup
+import de.kjell.zencompanion.data.PageMenuEntry
+import de.kjell.zencompanion.data.PageMenuExtension
 import de.kjell.zencompanion.data.PageMenuItem
 import de.kjell.zencompanion.data.PageMenuLayout
 import de.kjell.zencompanion.data.SaveKind
@@ -144,7 +150,7 @@ private val MenuGroupGap = 10.dp
 internal val MenuRowHeight = 50.dp
 private val MenuRowSize = ZenListRowSize(minHeight = MenuRowHeight, verticalPadding = 9.dp)
 
-/** Downloads and Extensions, on top of the menu. */
+/** A wide tile. */
 internal val DestinationTileHeight = 52.dp
 
 /** The zoom row: its buttons are a touch target high already. */
@@ -232,6 +238,7 @@ internal fun BrowserPageMenu(
         bookmarks = viewModel.canBookmark,
         essentials = canAddEssential,
         isEssential = isEssential,
+        extensions = Extensions.installed.collectAsState().value,
     )
     val entries = PageMenuEntries(
         layout = layout,
@@ -347,9 +354,9 @@ internal fun BrowserPageMenu(
                         // page loaded.
                         LaunchedEffect(Unit) { viewModel.refreshBookmarkState() }
                         Column(verticalArrangement = Arrangement.spacedBy(MenuGroupGap)) {
-                            entries.TopTiles()
+                            entries.Tiles(PageMenuLayout.Zone.TOP)
                             entries.Cards(PageMenuLayout.Zone.MAIN)
-                            entries.BottomTiles()
+                            entries.Tiles(PageMenuLayout.Zone.BOTTOM)
                         }
                     }
                 }
@@ -442,7 +449,8 @@ private class PageMenuEntries(
     private val onSeparateSplit: () -> Unit,
 ) {
     /** What is false here takes no room, wherever the layout has it. */
-    private fun isOffered(item: PageMenuItem): Boolean = when (item) {
+    private fun isOffered(item: PageMenuEntry): Boolean = when (item) {
+        is PageMenuExtension -> showsExtensions && names.extension(item)?.isOn == true
         PageMenuItem.DOWNLOADS, PageMenuItem.DESKTOP_SITE, PageMenuItem.PAGE_ZOOM,
         PageMenuItem.READER, PageMenuItem.FIND, PageMenuItem.SHARE,
         -> true
@@ -478,20 +486,18 @@ private class PageMenuEntries(
         }
     }
 
+    /** Up to two tiles are wide; more are one connected block of small ones. */
     @Composable
-    fun TopTiles() {
-        val tiles = layout.items(PageMenuLayout.Zone.TOP).filter(::isOffered)
-        if (tiles.isEmpty()) return
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            tiles.forEach { item -> key(item) { WideTile(tile(item, stringResource(title(item)))) } }
-        }
-    }
-
-    @Composable
-    fun BottomTiles() {
-        val items = layout.items(PageMenuLayout.Zone.BOTTOM).filter(::isOffered)
+    fun Tiles(zone: PageMenuLayout.Zone) {
+        val items = layout.items(zone).filter(::isOffered)
         if (items.isEmpty()) return
-        val tiles = items.map { key(it) { tile(it, stringResource(shortTitle(it))) } }
+        if (PageMenuLayout.tilesAreWide(items.size)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items.forEach { item -> key(item) { WideTile(tile(item, name(item))) } }
+            }
+            return
+        }
+        val tiles = items.map { key(it) { tile(it, shortName(it)) } }
         var next = 0
         ZenTileRows(PageMenuLayout.tileRows(tiles.size).map { count -> tiles.subList(next, next + count).also { next += count } })
     }
@@ -504,14 +510,16 @@ private class PageMenuEntries(
             else -> R.string.browser_translate_page
         }
 
-    private fun title(item: PageMenuItem): Int =
-        if (item == PageMenuItem.TRANSLATE_PAGE) translateTitle else names.title(item)
+    @Composable
+    private fun name(item: PageMenuEntry): String =
+        if (item == PageMenuItem.TRANSLATE_PAGE) stringResource(translateTitle) else names.name(item)
 
-    private fun shortTitle(item: PageMenuItem): Int = when {
-        item != PageMenuItem.TRANSLATE_PAGE -> names.shortTitle(item)
-        translation is PageTranslationState.Translated -> R.string.page_menu_short_original
-        translation.isBusy -> R.string.common_cancel
-        else -> names.shortTitle(item)
+    @Composable
+    private fun shortName(item: PageMenuEntry): String = when {
+        item != PageMenuItem.TRANSLATE_PAGE -> names.shortName(item)
+        translation is PageTranslationState.Translated -> stringResource(R.string.page_menu_short_original)
+        translation.isBusy -> stringResource(R.string.common_cancel)
+        else -> names.shortName(item)
     }
 
     private fun closing(action: () -> Unit): () -> Unit = {
@@ -530,6 +538,22 @@ private class PageMenuEntries(
     private val readerEnabled get() = !state.readerLoading && state.currentUrl.isNotEmpty()
 
     private val splitEnabled get() = state.currentUrl.isNotEmpty() && state.pageError == null
+
+    @Composable
+    private fun Row(item: PageMenuEntry) = when (item) {
+        is PageMenuItem -> Row(item)
+        is PageMenuExtension -> names.extension(item)?.let { extension ->
+            val tap = rememberExtensionTap(extension)
+            ZenListItem(
+                headline = extension.name,
+                singleLine = true,
+                enabled = tap.isEnabled,
+                onClick = closing(tap::perform),
+                leadingContent = { names.Icon(item) },
+                trailingContent = tap.badge(),
+            )
+        } ?: Unit
+    }
 
     @Composable
     private fun Row(item: PageMenuItem) {
@@ -688,6 +712,18 @@ private class PageMenuEntries(
     }
 
     /** An entry as a tile. The layout never has one here that needs a row's width. */
+    @Composable
+    private fun tile(item: PageMenuEntry, label: String): ZenTile = when (item) {
+        is PageMenuItem -> tile(item, label)
+        is PageMenuExtension -> {
+            val tap = rememberExtensionTap(requireNotNull(names.extension(item)))
+            ZenTile(
+                Icons.Outlined.Extension, label, closing(tap::perform), tap.isEnabled,
+                picture = { names.Icon(item) },
+            )
+        }
+    }
+
     @Composable
     private fun tile(item: PageMenuItem, label: String): ZenTile {
         val icon = names.icon(item)
@@ -955,7 +991,7 @@ private fun SiteControls(host: String, permissions: SitePermissionStore) {
 }
 
 /**
- * One of the flat tiles on top of the menu: a row's icon and text on a card of
+ * One of the flat wide tiles: a row's icon and text on a card of
  * its own, a touch taller than a row and well below the quick actions.
  */
 @Composable
@@ -971,7 +1007,13 @@ private fun RowScope.WideTile(tile: ZenTile) {
                 .semantics { role = Role.Button }
                 .zenTileSemantics(tile.checked),
         ) {
-            WideTileLabel(tile.icon, tile.label, Modifier.graphicsLayer { alpha = if (tile.enabled) 1f else 0.38f })
+            WideTileLabel(
+                tile.label,
+                Modifier.graphicsLayer { alpha = if (tile.enabled) 1f else 0.38f },
+                shrinks = tile.picture == null,
+            ) {
+                tile.Icon(MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
         tile.anchored?.invoke()
     }
@@ -979,7 +1021,13 @@ private fun RowScope.WideTile(tile: ZenTile) {
 
 /** A wide tile's icon and name, the same in the menu and on its settings page. */
 @Composable
-internal fun WideTileLabel(icon: ImageVector, title: String, modifier: Modifier = Modifier) {
+internal fun WideTileLabel(
+    title: String,
+    modifier: Modifier = Modifier,
+    /** An extension's name can be of any length: it keeps its size and is cut off instead. */
+    shrinks: Boolean = true,
+    icon: @Composable () -> Unit,
+) {
     val style = MaterialTheme.typography.bodyLarge
     Box(modifier.heightIn(min = DestinationTileHeight), contentAlignment = Alignment.CenterStart) {
         Row(
@@ -987,18 +1035,15 @@ internal fun WideTileLabel(icon: ImageVector, title: String, modifier: Modifier 
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            icon()
             // Half the width: a large text size shrinks to fit instead of
             // cutting the name off.
             Text(
                 text = title,
                 style = style,
                 maxLines = 1,
-                autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = style.fontSize),
+                overflow = TextOverflow.Ellipsis,
+                autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = style.fontSize).takeIf { shrinks },
             )
         }
     }

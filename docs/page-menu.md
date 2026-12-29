@@ -24,7 +24,8 @@ the archive, groups in the tab switcher), stands under Not Shown in the standard
 layout instead: it is there for whoever wants it, and the plus puts it at the end
 of the rows.
 
-1. Add a case to `PageMenuItem` with a stored name that never changes again.
+1. Add a case to `PageMenuItem` with a stored name that never changes again (on
+   iOS also to `allCases`; the tests notice when it is missing there).
 2. Put it into `PageMenuLayout.standard` (`STANDARD`). That one place decides
    where it appears.
 3. Say where the minus sends it: a `siteCard` if it is about the page or site
@@ -48,10 +49,26 @@ that it arrives once, in the right place, with nothing else moved. A new control
 is covered as soon as it is in `PageMenuItem`. A menu as the first version stored
 it is written down there too; never edit that string to make a test pass.
 
+## Single extensions
+
+Each installed extension can be an entry of its own, next to the "Extensions"
+entry with the whole list. `PageMenuItem.webExtension(id)` on iOS and
+`PageMenuExtension(id)` on Android are stored as `ext=` and the ID.
+
+- An extension without a place is in no zone of the layout. The settings page
+  lists it under Not Shown → Your Extensions, which starts closed.
+- Placed, it moves like any other entry; the plus puts it at the end of the rows,
+  the minus back into the list. A tap in the menu does what its button does.
+- The menu shows it only while the extension runs and never on a private page.
+  Turned off, it keeps its place. Removed, it loses it the next time the settings
+  page opens (`keepExtensions`, `keepingExtensions`).
+
 ## Rules
 
-- Wide tiles on top: up to 2. Small tiles at the bottom: 2 to 8, from 5 on in
-  two rows, the upper one never the fuller.
+- Tiles on top and at the bottom follow the same rules: up to 2 are wide, icon
+  beside name; from 3 on they are small, icon over name; from 5 on in two rows,
+  the upper one never the fuller; at most 8. Either end can be empty. The menu
+  counts the entries it shows, the settings page all of them.
 - Site Settings can move but not leave the menu. When all its entries are in the
   menu, it shows only on sites with permissions or a certificate exception.
 - Permissions and certificate exceptions belong to the site, not to the layout,

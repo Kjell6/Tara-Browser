@@ -5,22 +5,65 @@ import androidx.compose.ui.geometry.Rect
 import kotlin.math.abs
 
 /**
- * One entry of the page menu. The storage names are stored; iOS's
+ * One entry of the page menu: a [PageMenuItem] the app brings along or one of
+ * the reader's extensions. The storage names are stored; iOS's
  * `PageMenuLayout.swift` uses the same names and the same rules.
  */
-enum class PageMenuItem(
-    val storageValue: String,
+sealed interface PageMenuEntry {
+    val storageValue: String
+
     /**
      * The Site Settings card an entry belongs to, or null for one that has no
      * business there. Taken off the menu, an entry with a card moves to Site
      * Settings; any other is not shown at all.
      */
-    val siteCard: Int? = null,
+    val siteCard: Int? get() = null
+
     /** Its place within that card. */
-    internal val siteOrder: Int = 0,
+    val siteOrder: Int get() = 0
+
     /** Carries a control that needs a row's width. */
-    val needsRow: Boolean = false,
-) {
+    val needsRow: Boolean get() = false
+
+    companion object {
+        fun fromStorage(name: String): PageMenuEntry? =
+            PageMenuItem.entries.firstOrNull { it.storageValue == name } ?: PageMenuExtension.fromStorage(name)
+    }
+}
+
+/**
+ * One of the reader's extensions. It is no part of the standard layout: until
+ * the reader puts it somewhere, it stands nowhere, which counts as hidden.
+ */
+data class PageMenuExtension(val id: String) : PageMenuEntry {
+    override val storageValue: String
+        get() = PREFIX + ESCAPES.fold(id) { name, (sign, code) -> name.replace(sign, code) }
+
+    companion object {
+        private const val PREFIX = "ext="
+
+        /**
+         * What separates entries in a stored layout must not stand in an ID.
+         * The percent sign comes first, so what it escapes is not escaped again.
+         */
+        private val ESCAPES = listOf("%" to "%25", "," to "%2C", "/" to "%2F", ":" to "%3A", ";" to "%3B")
+
+        fun fromStorage(name: String): PageMenuExtension? {
+            if (!name.startsWith(PREFIX) || name == PREFIX) return null
+            return PageMenuExtension(
+                ESCAPES.foldRight(name.removePrefix(PREFIX)) { (sign, code), id -> id.replace(code, sign) },
+            )
+        }
+    }
+}
+
+/** The entries the app brings along. */
+enum class PageMenuItem(
+    override val storageValue: String,
+    override val siteCard: Int? = null,
+    override val siteOrder: Int = 0,
+    override val needsRow: Boolean = false,
+) : PageMenuEntry {
     DOWNLOADS("downloads"),
     EXTENSIONS("extensions"),
     SITE_SETTINGS("site_settings"),
@@ -51,27 +94,29 @@ enum class PageMenuItem(
 }
 
 /**
- * Where every entry of the page menu stands: two rows of tiles with cards of
- * rows between them, the Site Settings page, and what is not shown.
+ * Where every entry of the page menu stands: tiles on top and at the bottom,
+ * cards of rows between them, the Site Settings page, and what is not shown.
  */
-class PageMenuLayout private constructor(private val zones: Map<Zone, List<List<PageMenuItem>>>) {
+class PageMenuLayout private constructor(private val zones: Map<Zone, List<List<PageMenuEntry>>>) {
     enum class Zone(
         val storageValue: String,
         val isTiles: Boolean = false,
         /** Rows here are split into cards; every other zone is one list. */
         val hasCards: Boolean = false,
     ) {
-        /** The wide tiles on top. */
+        /** The tiles on top. */
         TOP("top", isTiles = true),
 
         /** The cards of the menu's first page. */
         MAIN("main", hasCards = true),
 
-        /** The small tiles at the bottom. */
+        /** The tiles at the bottom. */
         BOTTOM("bottom", isTiles = true),
 
         /** The cards of the Site Settings page. */
         SITE("site", hasCards = true),
+
+        /** Not Shown. An extension is never listed here: hidden, it is in no zone. */
         HIDDEN("hidden"),
     }
 
@@ -85,15 +130,14 @@ class PageMenuLayout private constructor(private val zones: Map<Zone, List<List<
         data object StaysInMenu : Refusal
         data object NeedsRow : Refusal
         data class Full(val limit: Int) : Refusal
-        data class TooFew(val minimum: Int) : Refusal
     }
 
     /** The cards of a zone; a zone without cards is always one group. */
-    fun groups(zone: Zone): List<List<PageMenuItem>> = zones[zone].orEmpty()
+    fun groups(zone: Zone): List<List<PageMenuEntry>> = zones[zone].orEmpty()
 
-    fun items(zone: Zone): List<PageMenuItem> = groups(zone).flatten()
+    fun items(zone: Zone): List<PageMenuEntry> = groups(zone).flatten()
 
-    fun placeOf(item: PageMenuItem): Place {
+    fun placeOf(item: PageMenuEntry): Place {
         for (zone in Zone.entries) {
             groups(zone).forEachIndexed { group, items ->
                 val index = items.indexOf(item)
@@ -104,15 +148,13 @@ class PageMenuLayout private constructor(private val zones: Map<Zone, List<List<
     }
 
     /** Why an entry cannot go to a zone, or null when it can. */
-    fun refusal(item: PageMenuItem, zone: Zone): Refusal? {
+    fun refusal(item: PageMenuEntry, zone: Zone): Refusal? {
         val from = placeOf(item).zone
         return when {
             from == zone -> null
             item == PageMenuItem.SITE_SETTINGS && (zone == Zone.HIDDEN || zone == Zone.SITE) -> Refusal.StaysInMenu
             zone.isTiles && item.needsRow -> Refusal.NeedsRow
-            zone == Zone.TOP && items(zone).size >= TOP_LIMIT -> Refusal.Full(TOP_LIMIT)
-            zone == Zone.BOTTOM && items(zone).size >= BOTTOM_LIMIT -> Refusal.Full(BOTTOM_LIMIT)
-            from == Zone.BOTTOM && items(from).size <= BOTTOM_MINIMUM -> Refusal.TooFew(BOTTOM_MINIMUM)
+            zone.isTiles && items(zone).size >= TILE_LIMIT -> Refusal.Full(TILE_LIMIT)
             else -> null
         }
     }
@@ -121,17 +163,17 @@ class PageMenuLayout private constructor(private val zones: Map<Zone, List<List<
      * The group an entry leaves stays until it has landed, so the place's
      * group number still means the same card.
      */
-    fun moved(item: PageMenuItem, to: Place): PageMenuLayout =
+    fun moved(item: PageMenuEntry, to: Place): PageMenuLayout =
         if (refusal(item, to.zone) != null) this else without(item).inserting(item, to).withoutEmptyCards()
 
     /** The minus: off the menu's first page, to Site Settings or out of sight. */
-    fun canRemove(item: PageMenuItem): Boolean {
+    fun canRemove(item: PageMenuEntry): Boolean {
         val zone = placeOf(item).zone
         if (zone == Zone.SITE || zone == Zone.HIDDEN) return false
         return refusal(item, if (item.siteCard == null) Zone.HIDDEN else Zone.SITE) == null
     }
 
-    fun removed(item: PageMenuItem): PageMenuLayout {
+    fun removed(item: PageMenuEntry): PageMenuLayout {
         if (!canRemove(item)) return this
         if (item.siteCard == null) {
             val rest = without(item)
@@ -139,7 +181,7 @@ class PageMenuLayout private constructor(private val zones: Map<Zone, List<List<
             return (if (extra) rest.insertedAtHome(item) else rest.inserting(item, Place(Zone.HIDDEN, index = Int.MAX_VALUE)))
                 .withoutEmptyCards()
         }
-        val card = item.siteCard
+        val card = requireNotNull(item.siteCard)
         val groups = groups(Zone.SITE)
         val group = groups.indexOfFirst { items -> items.any { it.siteCard == card } }
         if (group < 0) {
@@ -156,7 +198,7 @@ class PageMenuLayout private constructor(private val zones: Map<Zone, List<List<
      * right under Site Settings, anything else back where it is by default, or
      * last of the rows when that is out of sight.
      */
-    fun added(item: PageMenuItem): PageMenuLayout {
+    fun added(item: PageMenuEntry): PageMenuLayout {
         val zone = placeOf(item).zone
         if (zone != Zone.SITE && zone != Zone.HIDDEN) return this
         if (item.siteCard == null) {
@@ -171,6 +213,14 @@ class PageMenuLayout private constructor(private val zones: Map<Zone, List<List<
         while (index < card.size && STANDARD.placeOf(card[index]).zone == Zone.SITE) index++
         return moved(item, Place(Zone.MAIN, anchor.group, index))
     }
+
+    /**
+     * Forgets extensions that are not among these: a removed one is gone, and
+     * starts anew if it is ever installed again.
+     */
+    fun keepingExtensions(ids: List<String>) = PageMenuLayout(
+        zones.mapValues { (_, groups) -> groups.map { group -> group.filter { it !is PageMenuExtension || it.id in ids } } },
+    ).withoutEmptyCards()
 
     /**
      * Settings saves tabs the other way from now on, so [PageMenuItem.PIN] and
@@ -200,7 +250,7 @@ class PageMenuLayout private constructor(private val zones: Map<Zone, List<List<
     }
 
     /** One step up or down, into the next card or zone at an end: the drag for TalkBack. */
-    fun stepped(item: PageMenuItem, delta: Int): PageMenuLayout {
+    fun stepped(item: PageMenuEntry, delta: Int): PageMenuLayout {
         val from = placeOf(item)
         val groups = groups(from.zone)
         if (from.index + delta in groups[from.group].indices) {
@@ -230,10 +280,11 @@ class PageMenuLayout private constructor(private val zones: Map<Zone, List<List<
         return this
     }
 
-    private fun without(item: PageMenuItem) =
+    private fun without(item: PageMenuEntry) =
         PageMenuLayout(zones.mapValues { (_, groups) -> groups.map { it - item } })
 
-    private fun inserting(item: PageMenuItem, place: Place): PageMenuLayout {
+    private fun inserting(item: PageMenuEntry, place: Place): PageMenuLayout {
+        if (item is PageMenuExtension && place.zone == Zone.HIDDEN) return this
         val groups = groups(place.zone).toMutableList()
         // A zone without cards is one list, whatever group the place names.
         val number = if (place.zone.hasCards) place.group else 0
@@ -255,10 +306,9 @@ class PageMenuLayout private constructor(private val zones: Map<Zone, List<List<
      * Puts an entry that stands nowhere at its default place: beside the
      * neighbours it has there, or in a card of its own where they are gone.
      */
-    private fun insertedAtHome(item: PageMenuItem): PageMenuLayout {
+    private fun insertedAtHome(item: PageMenuEntry): PageMenuLayout {
         val home = STANDARD.placeOf(item)
-        val limit = if (home.zone == Zone.TOP) TOP_LIMIT else BOTTOM_LIMIT
-        if (home.zone.isTiles && items(home.zone).size >= limit) return insertedLast(item)
+        if (home.zone.isTiles && items(home.zone).size >= TILE_LIMIT) return insertedLast(item)
         val siblings = STANDARD.groups(home.zone)[home.group]
         val here = items(home.zone)
         siblings.take(home.index).lastOrNull { it in here }?.let {
@@ -273,7 +323,7 @@ class PageMenuLayout private constructor(private val zones: Map<Zone, List<List<
     }
 
     /** At the end of the menu's last card. */
-    private fun insertedLast(item: PageMenuItem): PageMenuLayout {
+    private fun insertedLast(item: PageMenuEntry): PageMenuLayout {
         val cards = groups(Zone.MAIN)
         return inserting(item, Place(Zone.MAIN, cards.lastIndex.coerceAtLeast(0), cards.lastOrNull()?.size ?: 0))
     }
@@ -292,9 +342,8 @@ class PageMenuLayout private constructor(private val zones: Map<Zone, List<List<
     override fun toString(): String = stored
 
     companion object {
-        const val TOP_LIMIT = 2
-        const val BOTTOM_LIMIT = 8
-        const val BOTTOM_MINIMUM = 2
+        /** How many tiles the top and the bottom each hold. */
+        const val TILE_LIMIT = 8
 
         val STANDARD = PageMenuLayout(
             mapOf(
@@ -321,9 +370,12 @@ class PageMenuLayout private constructor(private val zones: Map<Zone, List<List<
             ),
         )
 
+        /** Up to two tiles are wide, icon beside name; more are small, icon over name. */
+        fun tilesAreWide(count: Int): Boolean = count <= 2
+
         /**
-         * How many tiles each row of the bottom tiles holds: one row up to
-         * four, then two, the upper one never the fuller.
+         * How many tiles each row holds: one row up to four, then two, the
+         * upper one never the fuller.
          */
         fun tileRows(count: Int): List<Int> = when {
             count == 0 -> emptyList()
@@ -338,28 +390,25 @@ class PageMenuLayout private constructor(private val zones: Map<Zone, List<List<
         fun fromStorage(stored: String?): PageMenuLayout {
             if (stored.isNullOrEmpty()) return STANDARD
             val zones = Zone.entries.associateWith { zone ->
-                if (zone.hasCards) emptyList() else listOf(emptyList<PageMenuItem>())
+                if (zone.hasCards) emptyList() else listOf(emptyList<PageMenuEntry>())
             }.toMutableMap()
-            val seen = mutableSetOf<PageMenuItem>()
+            val seen = mutableSetOf<PageMenuEntry>()
             val read = mutableSetOf<Zone>()
             for (part in stored.split(";")) {
                 val zone = Zone.entries.firstOrNull { it.storageValue == part.substringBefore(":") } ?: continue
                 if (":" !in part || !read.add(zone)) continue
                 val groups = part.substringAfter(":").split("/").map { card ->
                     card.split(",")
-                        .mapNotNull { name -> PageMenuItem.entries.firstOrNull { it.storageValue == name } }
+                        .mapNotNull(PageMenuEntry::fromStorage)
                         .filterNot { zone.isTiles && it.needsRow }
                         .filterNot { it == PageMenuItem.SITE_SETTINGS && (zone == Zone.SITE || zone == Zone.HIDDEN) }
+                        .filterNot { it is PageMenuExtension && zone == Zone.HIDDEN }
                         .filter(seen::add)
                 }
                 if (zone.hasCards) {
                     zones[zone] = groups
                 } else {
-                    val limit = when (zone) {
-                        Zone.TOP -> TOP_LIMIT
-                        Zone.BOTTOM -> BOTTOM_LIMIT
-                        else -> Int.MAX_VALUE
-                    }
+                    val limit = if (zone.isTiles) TILE_LIMIT else Int.MAX_VALUE
                     val all = groups.flatten()
                     seen -= all.drop(limit).toSet()
                     zones[zone] = listOf(all.take(limit))
@@ -381,6 +430,10 @@ class PageMenuEditorGeometry(
     val layout: PageMenuLayout,
     private val width: Float,
     private val metrics: Metrics,
+    /** The installed extensions. */
+    private val extensions: List<String> = emptyList(),
+    /** Whether their list under Not Shown is open. */
+    private val listsExtensions: Boolean = false,
 ) {
     data class Metrics(
         val rowHeight: Float,
@@ -388,9 +441,9 @@ class PageMenuEditorGeometry(
         val tileHeight: Float,
         val captionHeight: Float,
         val hintHeight: Float,
-        /** Between cards, and between the wide tiles. */
+        /** Between cards, and between wide tiles. */
         val gap: Float,
-        /** Between the small tiles, which are one connected block. */
+        /** Between small tiles, which are one connected block. */
         val tileGap: Float,
         val sectionGap: Float,
         /** How near a card's edge the finger opens a new card. */
@@ -400,22 +453,39 @@ class PageMenuEditorGeometry(
     /** The cards of rows, and the drop areas of the tiles. [isEmpty] stands in for a zone with nothing in it. */
     data class Card(val zone: PageMenuLayout.Zone, val group: Int, val frame: Rect, val isEmpty: Boolean = false)
 
-    val items = mutableMapOf<PageMenuItem, Rect>()
+    val items = mutableMapOf<PageMenuEntry, Rect>()
     val cards = mutableListOf<Card>()
 
     /** The top of the captions: Main Menu, Site Settings, Not Shown. */
     val captions = mutableListOf<Float>()
+
+    /** The installed extensions that have no place in the menu. */
+    val restingExtensions: List<PageMenuExtension> =
+        extensions.map(::PageMenuExtension).filter { layout.placeOf(it).zone == PageMenuLayout.Zone.HIDDEN }
+
+    /**
+     * The row under Not Shown that opens the list of extensions; null when
+     * every one of them has a place, or there is none.
+     */
+    var extensionsRow: Rect? = null
+        private set
+
+    /** All rows of the Not Shown card, the extensions' ones included. */
+    val hiddenRows: Int
+        get() = layout.items(PageMenuLayout.Zone.HIDDEN).size + when {
+            restingExtensions.isEmpty() -> 0
+            listsExtensions -> 1 + restingExtensions.size
+            else -> 1
+        }
     val height: Float
 
     init {
         var y = 0f
         captions += y
         y += metrics.captionHeight
-        val top = layout.items(PageMenuLayout.Zone.TOP).size
-        y = tiles(PageMenuLayout.Zone.TOP, if (top == 0) emptyList() else listOf(top), metrics.wideTileHeight, metrics.gap, y)
+        y = tiles(PageMenuLayout.Zone.TOP, y)
         y = rowCards(PageMenuLayout.Zone.MAIN, y)
-        val bottom = layout.items(PageMenuLayout.Zone.BOTTOM).size
-        y = tiles(PageMenuLayout.Zone.BOTTOM, PageMenuLayout.tileRows(bottom), metrics.tileHeight, metrics.tileGap, y)
+        y = tiles(PageMenuLayout.Zone.BOTTOM, y)
         y += metrics.sectionGap - metrics.gap
         captions += y
         y += metrics.captionHeight + metrics.hintHeight
@@ -423,7 +493,7 @@ class PageMenuEditorGeometry(
         y += metrics.sectionGap - metrics.gap
         captions += y
         y += metrics.captionHeight
-        y = rowCards(PageMenuLayout.Zone.HIDDEN, y)
+        y = hiddenCard(y)
         height = y - metrics.gap
     }
 
@@ -446,8 +516,24 @@ class PageMenuEditorGeometry(
         return y
     }
 
-    private fun tiles(zone: PageMenuLayout.Zone, rows: List<Int>, tileHeight: Float, gap: Float, start: Float): Float {
+    /** One card: the entries, the extensions' row, and their list when open. */
+    private fun hiddenCard(start: Float): Float {
+        if (restingExtensions.isEmpty()) return rowCards(PageMenuLayout.Zone.HIDDEN, start)
+        var y = start
+        fun row() = Rect(0f, y, width, y + metrics.rowHeight).also { y = it.bottom }
+        layout.items(PageMenuLayout.Zone.HIDDEN).forEach { items[it] = row() }
+        extensionsRow = row()
+        if (listsExtensions) restingExtensions.forEach { items[it] = row() }
+        cards += Card(PageMenuLayout.Zone.HIDDEN, 0, Rect(0f, start, width, y))
+        return y + metrics.gap
+    }
+
+    private fun tiles(zone: PageMenuLayout.Zone, start: Float): Float {
         val members = layout.items(zone)
+        val rows = PageMenuLayout.tileRows(members.size)
+        val wide = PageMenuLayout.tilesAreWide(members.size)
+        val tileHeight = if (wide) metrics.wideTileHeight else metrics.tileHeight
+        val gap = if (wide) metrics.gap else metrics.tileGap
         var y = start
         var next = 0
         rows.forEachIndexed { row, count ->
@@ -473,7 +559,7 @@ class PageMenuEditorGeometry(
      * Where the entry under the finger would go. Null over its own place and
      * outside every zone: nothing moves then.
      */
-    fun target(item: PageMenuItem, point: Offset): Target? {
+    fun target(item: PageMenuEntry, point: Offset): Target? {
         val target = nearest(item, point)
         if (target !is Target.To || !target.place.zone.isTiles || layout.placeOf(item).zone != target.place.zone) {
             return target
@@ -483,11 +569,11 @@ class PageMenuEditorGeometry(
         // is not made.
         val moved = layout.moved(item, target.place)
         if (moved == layout) return null
-        val next = PageMenuEditorGeometry(moved, width, metrics).nearest(item, point) as? Target.To
+        val next = PageMenuEditorGeometry(moved, width, metrics, extensions, listsExtensions).nearest(item, point) as? Target.To
         return target.takeIf { next == null || next == target }
     }
 
-    private fun nearest(item: PageMenuItem, point: Offset): Target? {
+    private fun nearest(item: PageMenuEntry, point: Offset): Target? {
         if (items[item]?.contains(point) == true) return null
         val from = layout.placeOf(item)
         val alone = from.zone.hasCards && layout.groups(from.zone)[from.group].size == 1
@@ -505,6 +591,9 @@ class PageMenuEditorGeometry(
             val slack = if (card.zone.isTiles) metrics.edge else 0f
             if (point.y < frame.top - slack || point.y > frame.bottom + slack) continue
             layout.refusal(item, card.zone)?.let { return Target.Refused(it) }
+            // Their list keeps its own order.
+            val resting = from.zone == PageMenuLayout.Zone.HIDDEN && item is PageMenuExtension
+            if (resting && card.zone == PageMenuLayout.Zone.HIDDEN) return null
             if (card.isEmpty) return Target.To(PageMenuLayout.Place(card.zone, newGroup = card.zone.hasCards))
             val others = layout.groups(card.zone)[card.group] - item
             val before = others.indexOfFirst { other ->

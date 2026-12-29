@@ -164,7 +164,9 @@
     <string name="page_menu_stays">Site Settings stays in the menu</string>
     <string name="page_menu_needs_row">This item needs a full row</string>
     <string name="page_menu_full">At most %d tiles here</string>
-    <string name="page_menu_too_few">Keep at least %d tiles</string>
+    <string name="page_menu_your_extensions">Your Extensions</string>
+    <string name="page_menu_list_open">Expanded</string>
+    <string name="page_menu_list_closed">Collapsed</string>
     <string name="page_menu_split_view">Split View</string>
     <string name="page_menu_short_site">Site</string>
     <string name="page_menu_short_desktop">Desktop</string>

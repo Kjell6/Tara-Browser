@@ -6,6 +6,11 @@ final class PageMenuLayoutTests: XCTestCase {
     /// What stands under Not Shown from the start.
     private let extras: [PageMenuItem] = [.sendToDevice, .pinOther, .tabGroup, .forceDark, .history, .print]
 
+    /// IDs as the stores give them, and one with every separator in it.
+    private let ownExtensions: [PageMenuItem] = [
+        .webExtension("ddkjiahejlhfcafbddmgiahcphecmpfh"), .webExtension("{73a6fe31-595d}"), .webExtension("a%2C,/:;@b")
+    ]
+
     private func all(_ layout: PageMenuLayout) -> [PageMenuItem] {
         PageMenuLayout.Zone.allCases.flatMap { layout.items($0) }
     }
@@ -81,16 +86,19 @@ final class PageMenuLayoutTests: XCTestCase {
     func testTileLimitsAndRowOnlyEntries() {
         var layout = PageMenuLayout.standard
         XCTAssertEqual(layout.refusal(.pageZoom, to: .bottom), .needsRow(.pageZoom))
-        XCTAssertEqual(layout.refusal(.reader, to: .top), .full(2))
         for item in [PageMenuItem.reader, .translatePage, .keepOpen, .splitView] {
             layout.move(item, to: .init(zone: .bottom))
         }
         XCTAssertEqual(layout.items(.bottom).count, 8)
         XCTAssertEqual(layout.refusal(.desktopSite, to: .bottom), .full(8))
-        for item in [PageMenuItem.reader, .translatePage, .keepOpen, .splitView, .find, .share] { layout.remove(item) }
-        XCTAssertEqual(layout.items(.bottom), [.save, .pin])
-        XCTAssertFalse(layout.canRemove(.pin))
-        XCTAssertEqual(layout.refusal(.pin, to: .main), .tooFew(2))
+        // The top holds as many, and either end can be empty.
+        for item in layout.items(.bottom).dropLast(2) { layout.move(item, to: .init(zone: .top)) }
+        XCTAssertEqual(layout.items(.top).count, 8)
+        XCTAssertEqual(layout.refusal(.desktopSite, to: .top), .full(8))
+        for item in layout.items(.bottom) { layout.remove(item) }
+        XCTAssertEqual(layout.items(.bottom), [])
+        XCTAssertEqual(PageMenuLayout(stored: layout.stored), layout)
+        XCTAssertEqual((1...4).map(PageMenuLayout.tilesAreWide), [true, true, false, false])
         XCTAssertEqual((1...8).map(PageMenuLayout.tileRows), [[1], [2], [3], [4], [2, 3], [3, 3], [3, 4], [4, 4]])
     }
 
@@ -142,15 +150,14 @@ final class PageMenuLayoutTests: XCTestCase {
                 XCTAssertEqual(stored(after, without: item), before, "\(item) moved something")
                 let home = PageMenuLayout.standard.place(of: item).zone
                 let zone = after.place(of: item).zone
-                let limit = home == .top ? PageMenuLayout.topLimit : PageMenuLayout.bottomLimit
-                let full = home.isTiles && layout.items(home).filter { $0 != item }.count >= limit
+                let full = home.isTiles && layout.items(home).filter { $0 != item }.count >= PageMenuLayout.tileLimit
                 XCTAssertEqual(zone, full ? .main : home, before)
             }
         }
     }
 
     private func shuffle(_ layout: inout PageMenuLayout, using random: inout SystemRandomNumberGenerator) {
-        let item = PageMenuItem.allCases.randomElement(using: &random)!
+        let item = (PageMenuItem.allCases + ownExtensions).randomElement(using: &random)!
         let zone = PageMenuLayout.Zone.allCases.randomElement(using: &random)!
         layout.move(item, to: .init(
             zone: zone, group: .random(in: 0...4, using: &random), index: .random(in: 0...8, using: &random),
@@ -181,23 +188,77 @@ final class PageMenuLayoutTests: XCTestCase {
     }
 
     /// A finger held still never makes the menu jump back and forth, wherever
-    /// it is and whatever it holds.
+    /// it is, whatever it holds and however many tiles there are.
     func testAHeldFingerSettles() {
-        for item in PageMenuItem.allCases {
-            for y in stride(from: CGFloat(0), to: 900, by: 3) {
-                for x in [CGFloat(40), 180, 320] {
-                    var layout = PageMenuLayout.standard
-                    var seen: [PageMenuLayout] = [layout]
-                    while case .place(let place)? = geometry(layout).target(for: item, at: CGPoint(x: x, y: y)) {
-                        layout.move(item, to: place)
-                        if layout == seen.last { break }
-                        XCTAssertFalse(seen.contains(layout), "\(item) jumps at \(x), \(y)")
-                        if seen.contains(layout) { break }
-                        seen.append(layout)
+        var tiles = PageMenuLayout.standard
+        for item in [PageMenuItem.reader, .desktopSite] { tiles.move(item, to: .init(zone: .top)) }
+        tiles.move(.keepOpen, to: .init(zone: .bottom))
+        tiles.move(ownExtensions[0], to: .init(zone: .main))
+        var few = PageMenuLayout.standard
+        for item in few.items(.top) + [.find, .share] { few.remove(item) }
+        for start in [PageMenuLayout.standard, tiles, few] {
+            for item in PageMenuItem.allCases + ownExtensions.prefix(2) {
+                for y in stride(from: CGFloat(0), to: 1100, by: 3) {
+                    for x in [CGFloat(40), 180, 320] {
+                        var layout = start
+                        var seen: [PageMenuLayout] = [layout]
+                        while case .place(let place)? = geometry(layout).target(for: item, at: CGPoint(x: x, y: y)) {
+                            layout.move(item, to: place)
+                            if layout == seen.last { break }
+                            XCTAssertFalse(seen.contains(layout), "\(item) jumps at \(x), \(y)")
+                            if seen.contains(layout) { break }
+                            seen.append(layout)
+                        }
                     }
                 }
             }
         }
+    }
+
+    /// An extension is an entry like any other once it has a place. Without
+    /// one it stands in no zone, only in the list on the settings page.
+    func testAnExtensionTakesAPlaceAndGivesItBack() {
+        var layout = PageMenuLayout.standard
+        for item in ownExtensions {
+            XCTAssertEqual(PageMenuItem(rawValue: item.rawValue), item)
+            XCTAssertEqual(layout.place(of: item).zone, .hidden)
+            layout.add(item)
+            XCTAssertEqual(layout.groups(.main).last, [.keepOpen, .splitView, item])
+            layout.remove(item)
+            XCTAssertEqual(layout, .standard)
+        }
+        XCTAssertNil(PageMenuItem(rawValue: "ext="))
+        layout.move(ownExtensions[0], to: .init(zone: .top, index: 1))
+        layout.move(ownExtensions[1], to: .init(zone: .site, group: 1, newGroup: true))
+        layout.move(ownExtensions[2], to: .init(zone: .bottom, index: 0))
+        XCTAssertEqual(PageMenuLayout(stored: layout.stored), layout)
+        XCTAssertEqual(layout.items(.top), [.downloads, ownExtensions[0], .extensions])
+        layout.keepExtensions(["{73a6fe31-595d}"])
+        XCTAssertEqual(layout.items(.top), [.downloads, .extensions])
+        XCTAssertEqual(layout.groups(.site)[1], [ownExtensions[1]])
+        layout.move(ownExtensions[1], to: .init(zone: .hidden))
+        XCTAssertEqual(layout, .standard)
+        XCTAssertEqual(PageMenuLayout(stored: "hidden:" + ownExtensions[0].rawValue), .standard)
+    }
+
+    func testTheListOfExtensionsOpensUnderNotShown() {
+        let print = geometry(.standard).items[.print]!
+        let closed = PageMenuEditorGeometry(layout: .standard, extensions: ["a", "b"], width: 370, metrics: .init())
+        XCTAssertEqual(closed.extensionsRow?.minY, print.maxY)
+        XCTAssertNil(closed.items[.webExtension("a")])
+        let open = PageMenuEditorGeometry(
+            layout: .standard, extensions: ["a", "b"], listsExtensions: true, width: 370, metrics: .init()
+        )
+        let second = open.items[.webExtension("b")]!
+        XCTAssertEqual(second.minY, print.maxY + 2 * print.height)
+        XCTAssertNil(open.target(for: .webExtension("a"), at: CGPoint(x: 180, y: second.midY)))
+        XCTAssertEqual(
+            open.target(for: .share, at: CGPoint(x: 180, y: second.midY)), .place(.init(zone: .hidden, index: 6))
+        )
+        var layout = PageMenuLayout.standard
+        layout.add(.webExtension("a"))
+        layout.add(.webExtension("b"))
+        XCTAssertNil(PageMenuEditorGeometry(layout: layout, extensions: ["a", "b"], width: 370, metrics: .init()).extensionsRow)
     }
 
     func testDropTargets() {
@@ -223,6 +284,9 @@ final class PageMenuLayoutTests: XCTestCase {
     }
 
     private func geometry(_ layout: PageMenuLayout) -> PageMenuEditorGeometry {
-        PageMenuEditorGeometry(layout: layout, width: 370, metrics: .init())
+        PageMenuEditorGeometry(
+            layout: layout, extensions: ["ddkjiahejlhfcafbddmgiahcphecmpfh", "{73a6fe31-595d}"], listsExtensions: true,
+            width: 370, metrics: .init()
+        )
     }
 }
