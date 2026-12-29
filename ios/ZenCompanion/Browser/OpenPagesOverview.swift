@@ -1722,7 +1722,12 @@ struct OpenPagesOverview: View {
     }
 
     /// Across from the gear and centred on it.
+    @ViewBuilder
     private func testLabelPill(_ label: String) -> some View {
+        #if TARA_TEST
+        TaraTestBuildMenu(label: label)
+            .frame(height: MiniBrowserChromeMetrics.overviewDockHeight)
+        #else
         Text(verbatim: label)
             .font(.system(size: 15, weight: .semibold))
             .foregroundStyle(Palette.ink(scheme))
@@ -1732,6 +1737,7 @@ struct OpenPagesOverview: View {
             .floatingGlassCapsule()
             .frame(height: MiniBrowserChromeMetrics.overviewDockHeight)
             .allowsHitTesting(false)
+        #endif
     }
 
     // MARK: - Empty

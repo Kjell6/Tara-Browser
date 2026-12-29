@@ -47,12 +47,37 @@ rearrange in Settings. A new control goes into `PageMenuItem` and the standard
 layout, never straight into the menu's view: it then shows for everyone, also in
 a rearranged menu. Steps and rules: `docs/page-menu.md`.
 
+## Tara and Tara Test
+
+The maintainer has two apps on the iPhone. **Tara** is the everyday browser and
+always the latest main. **Tara Test** (build configuration `TaraTest`) is the
+branch being tried out: an app of its own that shares nothing with Tara. A
+branch goes to Tara Test only; once it is merged, main goes to Tara. Never
+delete or reset Tara's data.
+
+Tara Test starts every installation from the same filled state, so trying
+something out needs no preparation. A new feature that shows or keeps something
+adds an example there (`TaraTest.swift`). Restoring it must never change
+anything in a real Zen or Ardia account.
+
+`scripts/tara-test` builds the branch once and puts it on the iPhone. All
+finished builds stay in `~/Tara Test Builds`, and the maintainer switches between
+them from the test label in the tab switcher. Merged and abandoned builds go by
+themselves.
+
+Passkeys and the default browser work in Tara only: Apple's approval covers no
+other app.
+
+This is a testing tool, so it has no Android counterpart; Android is tried out
+on the emulator.
+
 ## Test label
 
-Every build for the maintainer's iPhone or emulator shows in the tab switcher
-which feature it is for: `TEST_LABEL = Tab Groups` in `test-label.xcconfig` at
-the repo root (gitignored). Always the overall feature in one to three words,
-never the detail being worked on: "Tab Groups", not "Tab Groups Animation".
+Every Tara Test build and every branch build for the emulator shows in the tab
+switcher which feature it is for: `TEST_LABEL = Tab Groups` in
+`test-label.xcconfig` at the repo root (gitignored). Always the overall feature
+in one to three words, never the detail being worked on: "Tab Groups", not "Tab
+Groups Animation".
 
 ## Android emulator
 
