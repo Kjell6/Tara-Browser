@@ -6,13 +6,15 @@ import WebKit
 /// sets `TARA_UI_TEST`; with `TARA_UI_TEST_OPEN` (web addresses, one per line)
 /// the app starts from no open pages and opens each in turn, leaving the last
 /// one on screen. `TARA_UI_TEST_SYNC` (a port) signs in a made-up account
-/// whose Mozilla servers are the test's own. All also work as launch arguments
-/// (`-TARA_UI_TEST 1`), for tools that cannot set the environment.
+/// whose Mozilla servers are the test's own. `TARA_UI_TEST_RESTART` keeps what
+/// the test did so far. All also work as launch arguments (`-TARA_UI_TEST 1`),
+/// for tools that cannot set the environment.
 @MainActor
 enum UITestSupport {
     private static let activeKey = "TARA_UI_TEST"
     private static let openKey = "TARA_UI_TEST_OPEN"
     private static let syncKey = "TARA_UI_TEST_SYNC"
+    private static let restartKey = "TARA_UI_TEST_RESTART"
 
     /// The keys match `SyncServer` in `ZenCompanionUITests`.
     private static let testAccount = AccountSnapshot(
@@ -33,18 +35,18 @@ enum UITestSupport {
     /// Runs at launch, before any store reads the disk.
     static func prepare() {
         let syncPort = value(syncKey).flatMap(Int.init)
-        // Also after a restart in a test. The made-up account never reaches
-        // the Keychain, so no other start can knock at Mozilla's door with it.
-        if let syncPort {
-            AccountStore.transport = LoopbackTransport(port: syncPort)
-            AccountStore.secureStore = TestAccountStore()
-        }
+        // An account of the tests' own, also after a restart: one signed in on
+        // this simulator is not touched, and no other start can knock at
+        // Mozilla's door with the made-up one.
+        if isActive || value(restartKey) == "1" { AccountStore.secureStore = TestAccountStore() }
+        if let syncPort { AccountStore.transport = LoopbackTransport(port: syncPort) }
         guard isActive else { return }
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         try? FileManager.default.removeItem(at: support.appendingPathComponent("OpenPages"))
         try? FileManager.default.removeItem(at: ClosedPagesStore.defaultFileURL)
-        // A test that ended in the sample account must not hand it on.
-        if AccountStore.isDemo { AccountStore.clear() }
+        try? FileManager.default.removeItem(at: AppGroup.container.appendingPathComponent("bookmarks.json"))
+        // What the test before was signed in with.
+        AccountStore.clear()
         SpacesSyncService.deleteCachedSnapshot()
         BookmarksSyncService.clearCache()
         if syncPort != nil { try? AccountStore.save(testAccount) }

@@ -111,7 +111,7 @@ class BrowserUITestCase: XCTestCase {
         _ = app.wait(for: .runningBackgroundSuspended, timeout: 10)
         app.terminate()
         // The hook would clear the open tabs.
-        app.launchEnvironment = [:]
+        app.launchEnvironment = ["TARA_UI_TEST_RESTART": "1"]
         app.launch()
     }
 }

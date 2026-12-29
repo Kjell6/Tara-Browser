@@ -213,7 +213,7 @@ final class SyncUITests: BrowserUITestCase {
         XCUIDevice.shared.press(.home)
         _ = app.wait(for: .runningBackgroundSuspended, timeout: 10)
         app.terminate()
-        app.launchEnvironment = ["TARA_UI_TEST_SYNC": "\(sync.port)"]
+        app.launchEnvironment = ["TARA_UI_TEST_RESTART": "1", "TARA_UI_TEST_SYNC": "\(sync.port)"]
         app.launch()
     }
 

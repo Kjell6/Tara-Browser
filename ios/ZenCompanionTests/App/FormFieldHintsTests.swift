@@ -30,10 +30,12 @@ final class FormFieldHintsTests: XCTestCase {
         Self.loads += 1
         let ready = "ready\(Self.loads)"
         webView.loadHTMLString("<!doctype html><body>\(form)<p id=\(ready)></p>", baseURL: URL(string: "https://example.com"))
-        for _ in 0 ..< 100 {
-            if (try? await webView.evaluateJavaScript("!!document.getElementById('\(ready)')")) as? Bool == true { break }
-            try await Task.sleep(for: .milliseconds(50))
+        var isThere = false
+        for _ in 0 ..< 100 where !isThere {
+            isThere = (try? await webView.evaluateJavaScript("!!document.getElementById('\(ready)')")) as? Bool == true
+            if !isThere { try await Task.sleep(for: .milliseconds(50)) }
         }
+        _ = try XCTUnwrap(isThere ? ready : nil, "The form did not load")
         let result = try await webView.evaluateJavaScript("""
         (function () {
           var fields = document.querySelectorAll('input');
