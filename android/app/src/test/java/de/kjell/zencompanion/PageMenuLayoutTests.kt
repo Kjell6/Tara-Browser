@@ -3,6 +3,8 @@ package de.kjell.zencompanion
 import androidx.compose.ui.geometry.Offset
 import de.kjell.zencompanion.data.PageMenuEditorGeometry
 import de.kjell.zencompanion.data.PageMenuEditorGeometry.Target
+import de.kjell.zencompanion.data.PageMenuEntry
+import de.kjell.zencompanion.data.PageMenuExtension
 import de.kjell.zencompanion.data.PageMenuItem
 import de.kjell.zencompanion.data.PageMenuItem.*
 import de.kjell.zencompanion.data.PageMenuLayout
@@ -25,13 +27,22 @@ class PageMenuLayoutTests {
         assertEquals(message, PageMenuItem.entries.size, all(layout).size)
     }
 
-    private fun geometry(layout: PageMenuLayout) = PageMenuEditorGeometry(
+    /** IDs as the stores give them, and one with every separator in it. */
+    private val ownExtensions = listOf("uBlock0@raymondhill.net", "{73a6fe31-595d}", "a%2C,/:;@b").map(::PageMenuExtension)
+
+    private fun geometry(
+        layout: PageMenuLayout,
+        extensions: List<String> = ownExtensions.take(2).map { it.id },
+        listsExtensions: Boolean = true,
+    ) = PageMenuEditorGeometry(
         layout,
         370f,
         PageMenuEditorGeometry.Metrics(
             rowHeight = 50f, wideTileHeight = 52f, tileHeight = 64f, captionHeight = 28f, hintHeight = 20f,
             gap = 10f, tileGap = 2f, sectionGap = 24f, edge = 6f,
         ),
+        extensions,
+        listsExtensions,
     )
 
     /** What stands under Not Shown from the start. */
@@ -81,15 +92,18 @@ class PageMenuLayoutTests {
     @Test
     fun tileLimitsAndRowOnlyEntries() {
         assertEquals(Refusal.NeedsRow, standard.refusal(PAGE_ZOOM, Zone.BOTTOM))
-        assertEquals(Refusal.Full(2), standard.refusal(READER, Zone.TOP))
         val more = listOf(READER, TRANSLATE_PAGE, KEEP_OPEN, SPLIT_VIEW)
         val full = more.fold(standard) { l, i -> l.moved(i, Place(Zone.BOTTOM)) }
         assertEquals(8, full.items(Zone.BOTTOM).size)
         assertEquals(Refusal.Full(8), full.refusal(DESKTOP_SITE, Zone.BOTTOM))
-        val few = (more + FIND + SHARE).fold(full) { l, i -> l.removed(i) }
-        assertEquals(listOf(SAVE, PIN), few.items(Zone.BOTTOM))
-        assertFalse(few.canRemove(PIN))
-        assertEquals(Refusal.TooFew(2), few.refusal(PIN, Zone.MAIN))
+        // The top holds as many, and either end can be empty.
+        val top = full.items(Zone.BOTTOM).dropLast(2).fold(full) { l, i -> l.moved(i, Place(Zone.TOP)) }
+        assertEquals(8, top.items(Zone.TOP).size)
+        assertEquals(Refusal.Full(8), top.refusal(DESKTOP_SITE, Zone.TOP))
+        val empty = top.items(Zone.BOTTOM).fold(top) { l, i -> l.removed(i) }
+        assertEquals(emptyList<PageMenuEntry>(), empty.items(Zone.BOTTOM))
+        assertEquals(empty, PageMenuLayout.fromStorage(empty.stored))
+        assertEquals(listOf(true, true, false, false), (1..4).map(PageMenuLayout::tilesAreWide))
         assertEquals(
             listOf(listOf(1), listOf(2), listOf(3), listOf(4), listOf(2, 3), listOf(3, 3), listOf(3, 4), listOf(4, 4)),
             (1..8).map(PageMenuLayout::tileRows),
@@ -141,7 +155,7 @@ class PageMenuLayoutTests {
             repeat(60) {
                 val zone = Zone.entries.random()
                 val place = Place(zone, (0..4).random(), (0..8).random(), zone.hasCards && listOf(true, false).random())
-                layout = layout.moved(PageMenuItem.entries.random(), place)
+                layout = layout.moved((PageMenuItem.entries + ownExtensions).random(), place)
             }
             assertEquals(layout, PageMenuLayout.fromStorage(layout.stored))
             for (item in PageMenuItem.entries) {
@@ -150,8 +164,7 @@ class PageMenuLayoutTests {
                 assertEquals(before, 1, all(after).count { it == item })
                 assertEquals("$item moved something", before, storedWithout(after, item))
                 val home = standard.placeOf(item).zone
-                val limit = if (home == Zone.TOP) PageMenuLayout.TOP_LIMIT else PageMenuLayout.BOTTOM_LIMIT
-                val full = home.isTiles && (layout.items(home) - item).size >= limit
+                val full = home.isTiles && (layout.items(home) - item).size >= PageMenuLayout.TILE_LIMIT
                 assertEquals(before, if (full) Zone.MAIN else home, after.placeOf(item).zone)
             }
         }
@@ -174,11 +187,18 @@ class PageMenuLayoutTests {
         }
     }
 
-    /** A finger held still never makes the menu jump back and forth, wherever it is and whatever it holds. */
+    /**
+     * A finger held still never makes the menu jump back and forth, wherever
+     * it is, whatever it holds and however many tiles there are.
+     */
     @Test
     fun aHeldFingerSettles() {
-        for (item in PageMenuItem.entries) for (y in 0..1000 step 3) for (x in listOf(40f, 180f, 320f)) {
-            val seen = mutableListOf(standard)
+        val tiles = standard.moved(READER, Place(Zone.TOP)).moved(DESKTOP_SITE, Place(Zone.TOP))
+            .moved(KEEP_OPEN, Place(Zone.BOTTOM)).moved(ownExtensions[0], Place(Zone.MAIN))
+        val few = listOf(DOWNLOADS, EXTENSIONS, FIND, SHARE).fold(standard) { l, i -> l.removed(i) }
+        val held = PageMenuItem.entries + ownExtensions.take(2)
+        for (start in listOf(standard, tiles, few)) for (item in held) for (y in 0..1200 step 3) for (x in listOf(40f, 180f, 320f)) {
+            val seen = mutableListOf(start)
             while (true) {
                 val to = geometry(seen.last()).target(item, Offset(x, y.toFloat())) as? Target.To ?: break
                 val next = seen.last().moved(item, to.place)
@@ -187,6 +207,48 @@ class PageMenuLayoutTests {
                 seen += next
             }
         }
+    }
+
+    /**
+     * An extension is an entry like any other once it has a place. Without one
+     * it stands in no zone, only in the list on the settings page.
+     */
+    @Test
+    fun anExtensionTakesAPlaceAndGivesItBack() {
+        val (first, second, third) = ownExtensions
+        for (item in ownExtensions) {
+            assertEquals(item, PageMenuEntry.fromStorage(item.storageValue))
+            assertEquals(Zone.HIDDEN, standard.placeOf(item).zone)
+            val shown = standard.added(item)
+            assertEquals(listOf(KEEP_OPEN, SPLIT_VIEW, item), shown.groups(Zone.MAIN).last())
+            assertEquals(standard, shown.removed(item))
+        }
+        assertEquals("ext=a%252C%2C%2F%3A%3B@b", third.storageValue)
+        assertNull(PageMenuEntry.fromStorage("ext="))
+        val placed = standard.moved(first, Place(Zone.TOP, index = 1))
+            .moved(second, Place(Zone.SITE, group = 1, newGroup = true)).moved(third, Place(Zone.BOTTOM))
+        assertEquals(placed, PageMenuLayout.fromStorage(placed.stored))
+        assertEquals(listOf(DOWNLOADS, first, EXTENSIONS), placed.items(Zone.TOP))
+        val kept = placed.keepingExtensions(listOf(second.id))
+        assertEquals(listOf(DOWNLOADS, EXTENSIONS), kept.items(Zone.TOP))
+        assertEquals(listOf(second), kept.groups(Zone.SITE)[1])
+        assertEquals(standard, kept.moved(second, Place(Zone.HIDDEN)))
+        assertEquals(standard, PageMenuLayout.fromStorage("hidden:" + first.storageValue))
+    }
+
+    @Test
+    fun theListOfExtensionsOpensUnderNotShown() {
+        val (a, b) = listOf("a", "b").map(::PageMenuExtension)
+        val print = geometry(standard).items.getValue(PRINT)
+        val closed = geometry(standard, listOf("a", "b"), listsExtensions = false)
+        assertEquals(print.bottom, closed.extensionsRow?.top)
+        assertNull(closed.items[a])
+        val open = geometry(standard, listOf("a", "b"))
+        val second = open.items.getValue(b)
+        assertEquals(print.bottom + 2 * print.height, second.top)
+        assertNull(open.target(a, second.center))
+        assertEquals(Target.To(Place(Zone.HIDDEN, index = 6)), open.target(SHARE, second.center))
+        assertNull(geometry(standard.added(a).added(b), listOf("a", "b")).extensionsRow)
     }
 
     @Test

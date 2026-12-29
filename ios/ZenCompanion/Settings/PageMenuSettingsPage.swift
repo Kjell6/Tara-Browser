@@ -24,6 +24,8 @@ struct PageMenuSettingsPage: View {
     /// Why the entry in the hand cannot go where the finger is.
     @State private var refusal: PageMenuLayout.Refusal?
     @State private var width: CGFloat = 0
+    /// Whether the list of extensions under Not Shown is open.
+    @State private var listsExtensions = false
     /// The heights grow with the text, like the menu's own.
     @ScaledMetric(relativeTo: .body) private var textScale: CGFloat = 1
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -41,8 +43,12 @@ struct PageMenuSettingsPage: View {
         metrics.captionHeight *= scale
         metrics.hintHeight *= scale
         metrics.addressHeight *= scale
-        return PageMenuEditorGeometry(layout: layout, width: width, metrics: metrics)
+        return PageMenuEditorGeometry(
+            layout: layout, extensions: installed, listsExtensions: listsExtensions, width: width, metrics: metrics
+        )
     }
+
+    private var installed: [String] { BrowserExtensions.installed.map(\.id) }
 
     var body: some View {
         SettingsSubpage(title: "Page Menu", scheme: scheme) {
@@ -61,6 +67,10 @@ struct PageMenuSettingsPage: View {
             .disabled(model.pageMenuLayout == .standard)
             .opacity(model.pageMenuLayout == .standard ? 0.5 : 1)
         }
+        .onChange(of: installed, initial: true) {
+            if BrowserExtensions.knowsInstalled { model.pageMenuLayout.keepExtensions(installed) }
+        }
+        .task(id: installed) { await BrowserExtensions.loadIcons() }
     }
 
     // MARK: The menu
@@ -100,13 +110,18 @@ struct PageMenuSettingsPage: View {
             }
             // One flat list: an entry stays the same view while it moves from
             // a card to the tiles, so it glides there.
-            ForEach(PageMenuItem.allCases) { item in
+            ForEach(PageMenuItem.allCases + installed.map(PageMenuItem.webExtension)) { item in
                 if let frame = geometry.items[item] {
                     entry(item, at: layout.place(of: item))
                         .placed(frame)
                         .zIndex(drag?.item == item ? 0 : 1)
                         .accessibilitySortPriority(-Double(frame.minY * 10 + frame.minX / 100))
                 }
+            }
+            if let row = geometry.extensionsRow {
+                extensionsRow(count: geometry.restingExtensions.count, isFirst: layout.items(.hidden).isEmpty)
+                    .placed(row)
+                    .accessibilitySortPriority(-Double(row.minY * 10))
             }
             if let drag { hand(drag) }
         }
@@ -173,7 +188,7 @@ struct PageMenuSettingsPage: View {
     private func entry(_ item: PageMenuItem, at place: PageMenuLayout.Place) -> some View {
         Group {
             if place.zone.isTiles {
-                tile(item, wide: place.zone == .top)
+                tile(item, wide: PageMenuLayout.tilesAreWide(model.pageMenuLayout.items(place.zone).count))
             } else {
                 row(item, at: place)
             }
@@ -182,7 +197,7 @@ struct PageMenuSettingsPage: View {
         .opacity(drag?.item == item ? 0.25 : 1)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(names.title(item))
-        .accessibilityValue(Text(verbatim: Self.name(of: place.zone)))
+        .accessibilityValue(Text(verbatim: Self.name(of: place.zone) + (isOff(item) ? ", Off" : "")))
         .accessibilityActions {
             Button("Move Up") { change { $0.step(item, by: -1) } }
             Button("Move Down") { change { $0.step(item, by: 1) } }
@@ -208,12 +223,19 @@ struct PageMenuSettingsPage: View {
         HStack(spacing: 10) {
             badge(item, in: place.zone)
                 .frame(width: 26)
+                .padding(.leading, isResting(item) ? Self.listInset : 0)
             PageMenuIcon(item: item, names: names)
             names.title(item)
                 .zenFont(16, weight: .medium, design: .rounded)
                 .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                .minimumScaleFactor(item.shrinks(to: 0.7))
             Spacer(minLength: 6)
+            if isOff(item) {
+                // It has a place, but shows in the menu only while it is on.
+                Text(verbatim: "Off")
+                    .zenFont(15, design: .rounded)
+                    .foregroundStyle(Palette.ink(scheme).opacity(0.7))
+            }
             Image(systemName: "line.3.horizontal")
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(Palette.ink(scheme).opacity(0.5))
@@ -222,14 +244,65 @@ struct PageMenuSettingsPage: View {
         .padding(.horizontal, 14)
         .frame(maxHeight: .infinity)
         .overlay(alignment: .top) {
-            if place.index > 0 {
-                Rectangle()
-                    .fill(Palette.ink(scheme).opacity(0.08))
-                    .frame(height: 0.5)
-                    .padding(.leading, 50)
-                    .padding(.trailing, 14)
-            }
+            if place.index > 0 || isResting(item) { divider(inset: isResting(item) ? Self.listInset : 0) }
         }
+    }
+
+    private func divider(inset: CGFloat = 0) -> some View {
+        Rectangle()
+            .fill(Palette.ink(scheme).opacity(0.08))
+            .frame(height: 0.5)
+            .padding(.leading, 50 + inset)
+            .padding(.trailing, 14)
+    }
+
+    /// How far the extensions stand in from the row that lists them.
+    private static let listInset: CGFloat = 8
+
+    private func isOff(_ item: PageMenuItem) -> Bool {
+        if case .webExtension(let id) = item { return !BrowserExtensions.isRunning(id) }
+        return false
+    }
+
+    /// An extension without a place, in the list under Not Shown.
+    private func isResting(_ item: PageMenuItem) -> Bool {
+        item.isExtension && model.pageMenuLayout.place(of: item).zone == .hidden
+    }
+
+    /// Opens the list of extensions that have no place in the menu: its arrow
+    /// stands where the other rows have their plus.
+    private func extensionsRow(count: Int, isFirst: Bool) -> some View {
+        Button {
+            withAnimation(motion) { listsExtensions.toggle() }
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 14, weight: .bold))
+                    .rotationEffect(.degrees(listsExtensions ? 90 : 0))
+                    .frame(width: 26)
+                PageMenuIcon(item: .extensions, names: names)
+                Text(verbatim: "Your Extensions")
+                    .zenFont(16, weight: .medium, design: .rounded)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                Spacer(minLength: 6)
+                Text(verbatim: "\(count)")
+                    .zenFont(16, weight: .medium, design: .rounded)
+                    .monospacedDigit()
+                    .foregroundStyle(Palette.ink(scheme).opacity(0.7))
+            }
+            .foregroundStyle(Palette.ink(scheme))
+            .padding(.horizontal, 14)
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .overlay(alignment: .top) { if !isFirst { divider() } }
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel(Text(verbatim: "Your Extensions, \(count)"))
+        .accessibilityValue(Text(verbatim: listsExtensions ? "Expanded" : "Collapsed"))
+        .accessibilityAction { withAnimation(motion) { listsExtensions.toggle() } }
     }
 
     private func tile(_ item: PageMenuItem, wide: Bool) -> some View {
@@ -237,7 +310,7 @@ struct PageMenuSettingsPage: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .menuCard(scheme)
             .overlay(alignment: .topLeading) {
-                badge(item, in: wide ? .top : .bottom)
+                badge(item, in: .top)
                     .background(Palette.cell(scheme), in: Circle().inset(by: 8))
                     .offset(x: -Self.badgeSide / 2 + 8, y: -Self.badgeSide / 2 + 6)
             }
@@ -278,7 +351,7 @@ struct PageMenuSettingsPage: View {
             names.title(drag.item)
                 .zenFont(16, weight: .medium, design: .rounded)
                 .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                .minimumScaleFactor(drag.item.shrinks(to: 0.7))
             Spacer(minLength: 0)
         }
         .foregroundStyle(Palette.ink(scheme))
@@ -327,7 +400,6 @@ struct PageMenuSettingsPage: View {
         case .staysInMenu: "Site Settings stays in the menu"
         case .needsRow: "This item needs a full row"
         case .full(let limit): "At most \(limit) tiles here"
-        case .tooFew(let minimum): "Keep at least \(minimum) tiles"
         }
     }
 
@@ -341,7 +413,7 @@ struct PageMenuSettingsPage: View {
             let onBadge = point.x < frame.minX + 24 && point.y < frame.minY + 22
             return onBadge && model.pageMenuLayout.canRemove(item) ? nil : (item, false)
         }
-        return point.x < frame.minX + 46 ? nil : (item, point.x > frame.maxX - 52)
+        return point.x < frame.minX + 46 + (isResting(item) ? Self.listInset : 0) ? nil : (item, point.x > frame.maxX - 52)
     }
 
     private func dragMoved(to point: CGPoint) {

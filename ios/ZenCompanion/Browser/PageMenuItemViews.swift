@@ -3,6 +3,7 @@ import SwiftUI
 /// How the page menu's entries are named and drawn: the menu itself and its
 /// settings page both take it from here. A few names follow what Settings has
 /// the entry do.
+@MainActor
 struct PageMenuNames {
     /// How Settings saves a tab to a space.
     var tabKind = SaveKind.pinned
@@ -48,6 +49,8 @@ struct PageMenuNames {
         case .forceDark: Text(verbatim: "Force Dark Mode")
         case .history: Text("archive.history")
         case .print: Text(verbatim: "Print")
+        case .webExtension(let id):
+            Text(verbatim: BrowserExtensions.installed.first { $0.id == id }?.name ?? "Extension")
         }
     }
 
@@ -70,7 +73,8 @@ struct PageMenuNames {
         }
     }
 
-    /// Nil for Keep Tab Open, whose anchor is the app's own drawing.
+    /// Nil for Keep Tab Open, whose anchor is the app's own drawing, and for an
+    /// extension, which brings its icon along.
     fileprivate func symbol(_ item: PageMenuItem) -> String? {
         switch item {
         case .downloads: "arrow.down.circle"
@@ -81,12 +85,12 @@ struct PageMenuNames {
         case .reader: "doc.plaintext"
         case .translatePage: "translate"
         case .translateSite: "globe"
-        case .keepOpen: nil
+        case .keepOpen, .webExtension: nil
         case .splitView: "rectangle.split.1x2"
         case .find: "magnifyingglass"
         case .share: "square.and.arrow.up"
         case .save: "bookmark"
-        case .pin, .pinOther: tabKind(of: item) == .pinned ? "pin" : "tray.and.arrow.down"
+        case .pin, .pinOther: tabKind(of: item) == .pinned ? "pin" : "plus.rectangle.on.rectangle"
         case .blockAds: "checkmark.shield"
         case .cookieBanners: "checkmark.seal"
         case .sendToDevice: "laptopcomputer.and.iphone"
@@ -96,6 +100,12 @@ struct PageMenuNames {
         case .print: "printer"
         }
     }
+}
+
+extension PageMenuItem {
+    /// How far a name may shrink to fit. An extension's can be of any length:
+    /// it keeps its size and is cut off instead.
+    func shrinks(to scale: CGFloat) -> CGFloat { isExtension ? 1 : scale }
 }
 
 /// An entry's icon in a row, in the column every row shares.
@@ -109,6 +119,8 @@ struct PageMenuIcon: View {
             if let symbol = names.symbol(item) {
                 Image(systemName: symbol)
                     .font(.system(size: size, weight: .semibold))
+            } else if case .webExtension(let id) = item {
+                ExtensionIcon(image: BrowserExtensions.icon(of: id, side: size + 6), side: size + 6)
             } else {
                 Image("anchor")
                     .resizable()
@@ -120,8 +132,7 @@ struct PageMenuIcon: View {
     }
 }
 
-/// A tile's icon and name: side by side in a wide tile on top of the menu,
-/// stacked in a small one at the bottom.
+/// A tile's icon and name: side by side in a wide tile, stacked in a small one.
 struct PageMenuTileLabel: View {
     let item: PageMenuItem
     let names: PageMenuNames
@@ -138,7 +149,7 @@ struct PageMenuTileLabel: View {
                     (title ?? names.title(item))
                         .zenFont(16, weight: .medium, design: .rounded)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.7)
+                        .minimumScaleFactor(item.shrinks(to: 0.7))
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 14)
@@ -150,7 +161,8 @@ struct PageMenuTileLabel: View {
                     (title ?? names.shortTitle(item))
                         .zenFont(11, weight: .semibold, design: .rounded)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.75)
+                        .minimumScaleFactor(item.shrinks(to: 0.75))
+                        .padding(.horizontal, item.isExtension ? 6 : 0)
                 }
                 .frame(maxWidth: .infinity)
                 .frame(height: MiniBrowserChromeMetrics.menuTileHeight)

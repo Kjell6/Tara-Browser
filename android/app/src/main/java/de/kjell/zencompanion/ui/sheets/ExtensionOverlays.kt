@@ -129,41 +129,55 @@ internal fun ExtensionIcon(icon: Bitmap?, size: Dp = 32.dp) {
 @Composable
 internal fun ExtensionButtons(onDismiss: () -> Unit) {
     val installed by Extensions.installed.collectAsState()
-    val version by Extensions.actionsVersion.collectAsState()
-    val page = Extensions.tabs?.front()
     val shown = installed.orEmpty().filter { it.isOn }
     if (shown.isEmpty()) return
     ZenListGroup {
-        shown.forEach { extension ->
-            val button = remember(version, extension, page) { Extensions.buttonOf(extension, page) }
-            ExtensionRow(extension, button, onDismiss)
-        }
+        shown.forEach { extension -> ExtensionRow(extension, onDismiss) }
     }
 }
 
-/** One extension's button. One without a button leads to its options. */
+/** An extension's button on the page in front. One without a button leads to its options. */
+internal class ExtensionTap(private val extension: Extension, val button: WebExtension.Action?) {
+    val isEnabled: Boolean get() = if (button != null) button.enabled != false else extension.optionsUrl != null
+
+    fun perform() {
+        if (button != null) button.click() else extension.optionsUrl?.let { Extensions.tabs?.openPage(it) }
+    }
+}
+
 @Composable
-private fun ExtensionRow(extension: Extension, button: WebExtension.Action?, onDismiss: () -> Unit) {
-    val badge = button?.badgeText?.takeIf { it.isNotBlank() }
+internal fun rememberExtensionTap(extension: Extension): ExtensionTap {
+    val version by Extensions.actionsVersion.collectAsState()
+    val page = Extensions.tabs?.front()
+    return remember(version, extension, page) { ExtensionTap(extension, Extensions.buttonOf(extension, page)) }
+}
+
+/** What the button says on its badge; null for nothing. */
+internal fun ExtensionTap.badge(): (@Composable () -> Unit)? {
+    val text = button?.badgeText?.takeIf { it.isNotBlank() } ?: return null
+    return {
+        Badge(
+            containerColor = button.badgeBackgroundColor?.let(::Color) ?: MaterialTheme.colorScheme.primary,
+            contentColor = button.badgeTextColor?.let(::Color) ?: MaterialTheme.colorScheme.onPrimary,
+        ) { Text(text) }
+    }
+}
+
+@Composable
+private fun ExtensionRow(extension: Extension, onDismiss: () -> Unit) {
+    val tap = rememberExtensionTap(extension)
     ZenListItem(
         headline = extension.name,
         // What the button says of itself, when that is more than the name.
-        supportingText = button?.title?.takeIf { it.isNotBlank() && it != extension.name },
+        supportingText = tap.button?.title?.takeIf { it.isNotBlank() && it != extension.name },
         singleLine = true,
-        enabled = if (button != null) button.enabled != false else extension.optionsUrl != null,
+        enabled = tap.isEnabled,
         onClick = {
             onDismiss()
-            if (button != null) button.click() else extension.optionsUrl?.let { Extensions.tabs?.openPage(it) }
+            tap.perform()
         },
         leadingContent = { ExtensionIcon(extension.icon) },
-        trailingContent = badge?.let {
-            {
-                Badge(
-                    containerColor = button.badgeBackgroundColor?.let(::Color) ?: MaterialTheme.colorScheme.primary,
-                    contentColor = button.badgeTextColor?.let(::Color) ?: MaterialTheme.colorScheme.onPrimary,
-                ) { Text(it) }
-            }
-        },
+        trailingContent = tap.badge(),
     )
 }
 
