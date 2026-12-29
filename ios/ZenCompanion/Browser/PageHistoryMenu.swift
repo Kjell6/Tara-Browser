@@ -82,41 +82,142 @@ struct PageHistoryMenu {
     }
 }
 
-/// The rows of the menu. The system puts the first one next to the finger.
-struct PageHistoryRows: View {
+/// Back's or Forward's touch target. It lies over the bar's glass, not in it:
+/// a menu opened from inside the glass makes the system morph the whole bar
+/// into the menu. From here the menu stands above the bar, which stays.
+struct PageHistoryButton: UIViewRepresentable {
     var entries: [PageHistoryEntry]
     var isPrivate: Bool
     var icons: PageHistoryIcons
+    var label: String
+    var onPressChange: (Bool) -> Void
+    var onTap: () -> Void
     var onPick: (PageHistoryEntry) -> Void
 
-    var body: some View {
-        ForEach(Array(entries.enumerated()), id: \.offset) { _, entry in
-            Button {
-                onPick(entry)
-            } label: {
-                Text(verbatim: MenuText.fitted(entry.title, style: .body))
-                if let url = entry.url {
-                    Text(verbatim: MenuText.fitted(MiniBrowserTopBar.domain(of: url), style: .subheadline))
-                }
-                // Only a private opener comes without an address.
-                if isPrivate || entry.url == nil {
-                    Image("incognito")
-                } else if let icon = icons.icon(for: entry.url) {
-                    Image(uiImage: icon)
-                } else {
-                    Image(systemName: "globe")
-                }
-            }
-        }
+    func makeUIView(context: Context) -> HistoryMenuButton {
+        let button = HistoryMenuButton(type: .custom)
+        // The nearest page next to the finger.
+        button.preferredMenuElementOrder = .priority
+        button.addAction(UIAction { [weak button] _ in button?.onTap() }, for: .touchUpInside)
+        return button
+    }
+
+    func updateUIView(_ button: HistoryMenuButton, context: Context) {
+        button.accessibilityLabel = label
+        button.onPressChange = onPressChange
+        button.onTap = onTap
+        // Read here, so an icon that arrives late updates the open menu.
+        button.show(entries.map { entry in
+            HistoryMenuButton.Row(
+                entry: entry, icon: isPrivate ? nil : icons.icon(for: entry.url),
+                isPrivate: isPrivate || entry.url == nil
+            )
+        }, onPick: onPick)
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: HistoryMenuButton, context: Context) -> CGSize? {
+        proposal.replacingUnspecifiedDimensions()
     }
 }
 
-/// The system's menu breaks a long title into several lines. These keep to one
-/// and end in "…".
+final class HistoryMenuButton: UIButton {
+    struct Row: Equatable {
+        var entry: PageHistoryEntry
+        var icon: UIImage?
+        /// Only a private opener comes without an address.
+        var isPrivate: Bool
+    }
+
+    /// From the bar's top up to where the menu ends.
+    private static let menuGap: CGFloat = 8
+
+    var onPressChange: (Bool) -> Void = { _ in }
+    var onTap: () -> Void = {}
+    private var onPick: (PageHistoryEntry) -> Void = { _ in }
+    private var rows: [Row] = []
+    private let impact = UIImpactFeedbackGenerator(style: .medium)
+
+    override var isHighlighted: Bool {
+        didSet {
+            guard isHighlighted != oldValue else { return }
+            if isHighlighted { impact.prepare() }
+            onPressChange(isHighlighted)
+        }
+    }
+
+    func show(_ rows: [Row], onPick: @escaping (PageHistoryEntry) -> Void) {
+        self.onPick = onPick
+        guard rows != self.rows else { return }
+        self.rows = rows
+        let menu = UIMenu(children: rows.map { row in
+            // The site's icon stands for its address, which leaves the title
+            // two lines. Private pages show no icon, so they keep the address.
+            UIAction(
+                title: MenuText.fitted(
+                    row.entry.title, style: .body, width: row.isPrivate ? MenuText.width : MenuText.twoLines
+                ),
+                subtitle: row.isPrivate ? row.entry.url.map {
+                    MenuText.fitted(MiniBrowserTopBar.domain(of: $0), style: .subheadline)
+                } : nil,
+                image: row.isPrivate ? UIImage(named: "incognito") : row.icon ?? UIImage(systemName: "globe")
+            ) { [weak self] _ in self?.onPick(row.entry) }
+        })
+        self.menu = rows.isEmpty ? nil : menu
+        isContextMenuInteractionEnabled = !rows.isEmpty
+        contextMenuInteraction?.updateVisibleMenu { _ in menu }
+    }
+
+    /// Where the menu grows from: a spot above the bar.
+    private var menuOrigin: CGPoint { CGPoint(x: bounds.midX, y: -Self.menuGap) }
+
+    override func menuAttachmentPoint(for configuration: UIContextMenuConfiguration) -> CGPoint {
+        menuOrigin
+    }
+
+    override func contextMenuInteraction(
+        _ interaction: UIContextMenuInteraction, willDisplayMenuFor configuration: UIContextMenuConfiguration,
+        animator: UIContextMenuInteractionAnimating?
+    ) {
+        super.contextMenuInteraction(interaction, willDisplayMenuFor: configuration, animator: animator)
+        impact.impactOccurred()
+    }
+
+    override func contextMenuInteraction(
+        _ interaction: UIContextMenuInteraction,
+        previewForHighlightingMenuWithConfiguration configuration: UIContextMenuConfiguration
+    ) -> UITargetedPreview? {
+        menuSource
+    }
+
+    override func contextMenuInteraction(
+        _ interaction: UIContextMenuInteraction,
+        previewForDismissingMenuWithConfiguration configuration: UIContextMenuConfiguration
+    ) -> UITargetedPreview? {
+        menuSource
+    }
+
+    /// An empty view for the system to grow the menu from, in place of the
+    /// button. Nil once the button is gone, as a preview needs a window.
+    private var menuSource: UITargetedPreview? {
+        guard window != nil else { return nil }
+        let source = UIView(frame: CGRect(x: 0, y: 0, width: bounds.width, height: 1))
+        let parameters = UIPreviewParameters()
+        parameters.backgroundColor = .clear
+        parameters.shadowPath = UIBezierPath()
+        return UITargetedPreview(
+            view: source, parameters: parameters, target: UIPreviewTarget(container: self, center: menuOrigin)
+        )
+    }
+}
+
+/// The system's menu breaks a long title into as many lines as it needs. These
+/// keep to one or two and end in "…".
 enum MenuText {
     /// The room a row leaves beside its icon: the system's menu is 250 wide,
     /// whatever it holds.
     static let width: CGFloat = 156
+    /// Two such lines, less what breaking between words leaves empty.
+    static let twoLines: CGFloat = 270
 
     static func fitted(_ text: String, style: UIFont.TextStyle, width: CGFloat = width) -> String {
         let font = UIFont.preferredFont(forTextStyle: style)
@@ -143,7 +244,7 @@ enum MenuText {
 @Observable
 final class PageHistoryIcons {
     private var icons: [String: UIImage] = [:]
-    private static let side: CGFloat = 22
+    private static let side: CGFloat = 20
 
     func icon(for url: URL?) -> UIImage? {
         url.flatMap { icons[Self.key($0)] }

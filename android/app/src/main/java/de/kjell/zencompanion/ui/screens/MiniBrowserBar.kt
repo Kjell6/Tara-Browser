@@ -207,6 +207,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.round
+import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -243,6 +245,10 @@ import de.kjell.zencompanion.ui.theme.rowPressFeedback
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
 
 /**
  * The bar sits on the page's own color, nudged away from it so the plate is
@@ -2567,28 +2573,36 @@ private fun NavGlyph(
             val pressed by press.collectIsPressedAsState()
             LaunchedEffect(pressed) { if (pressed) history.onPress() }
         }
+        val system = LocalViewConfiguration.current
+        val hold = remember(system, history != null) {
+            if (history == null) system else object : ViewConfiguration by system {
+                override val longPressTimeoutMillis = HistoryPressMs
+            }
+        }
         Box {
-            Box(
-                modifier = Modifier
-                    .size(GlyphWidth)
-                    .clip(CircleShape)
-                    .combinedClickable(
-                        interactionSource = press,
-                        indication = ripple(color = contentColor),
-                        enabled = enabled,
-                        role = Role.Button,
-                        onClick = onClick,
-                        onLongClick = { menuOpen = true },
-                        onLongClickLabel = longPressLabel,
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = description,
-                    tint = if (enabled) contentColor else contentColor.copy(alpha = 0.38f),
-                    modifier = Modifier.size(NavIcon),
-                )
+            CompositionLocalProvider(LocalViewConfiguration provides hold) {
+                Box(
+                    modifier = Modifier
+                        .size(GlyphWidth)
+                        .clip(CircleShape)
+                        .combinedClickable(
+                            interactionSource = press,
+                            indication = ripple(color = contentColor),
+                            enabled = enabled,
+                            role = Role.Button,
+                            onClick = onClick,
+                            onLongClick = { menuOpen = true },
+                            onLongClickLabel = longPressLabel,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = description,
+                        tint = if (enabled) contentColor else contentColor.copy(alpha = 0.38f),
+                        modifier = Modifier.size(NavIcon),
+                    )
+                }
             }
             if (history != null) {
                 HistoryMenu(history, expanded = menuOpen && enabled, onDismiss = { menuOpen = false })
@@ -2648,49 +2662,102 @@ private fun HistoryMenu(history: NavHistory, expanded: Boolean, onDismiss: () ->
     var shown by remember { mutableStateOf(emptyList<PageHistoryEntry>()) }
     val current = if (expanded) history.entries() else shown
     SideEffect { shown = current }
-    DropdownMenu(
-        expanded = expanded && current.isNotEmpty(),
-        onDismissRequest = onDismiss,
-        scrollState = remember(expanded) { ScrollState(Int.MAX_VALUE) },
+    val density = LocalDensity.current
+    val window = LocalWindowInfo.current.containerSize
+    // Where the button is, in the window.
+    var button by remember { mutableStateOf(IntOffset.Zero) }
+    val width = with(density) {
+        minOf(HistoryMenuMaxWidth, window.width.toDp() - HistoryMenuSide * 2).coerceAtLeast(0.dp)
+    }
+    val room = with(density) { button.y.toDp() } - HistoryMenuGap - HistoryMenuMargin
+    // The anchor starts a little above the bar and is as tall as the window: a
+    // short menu then never finds room below it, over the bar or the dock.
+    Box(
+        Modifier
+            .onGloballyPositioned { button = it.positionInWindow().round() }
+            .layout { measurable, _ ->
+                val anchor = measurable.measure(Constraints.fixed(0, window.height.coerceAtLeast(0)))
+                val lastStart = window.width - (width + HistoryMenuSide).roundToPx()
+                layout(0, 0) { anchor.place(minOf(0, lastStart - button.x), -HistoryMenuGap.roundToPx()) }
+            },
     ) {
-        current.asReversed().forEach { entry ->
-            DropdownMenuItem(
-                text = {
-                    Column {
-                        Text(entry.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (entry.url.isNotEmpty()) {
-                            Text(
-                                addressDisplay(entry.url),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+        Box(Modifier.fillMaxSize()) {
+            DropdownMenu(
+                expanded = expanded && current.isNotEmpty(),
+                onDismissRequest = onDismiss,
+                // A list longer than the room above the bar scrolls.
+                modifier = Modifier.heightIn(max = room.coerceAtLeast(HistoryMenuMinHeight)),
+                scrollState = remember(expanded) { ScrollState(Int.MAX_VALUE) },
+            ) {
+                current.asReversed().forEach { entry ->
+                    HistoryRow(entry, history.isPrivate, Modifier.width(width)) {
+                        onDismiss()
+                        history.onPick(entry)
                     }
-                },
-                leadingIcon = {
-                    // Only a private opener comes without an address.
-                    if (history.isPrivate || entry.url.isEmpty()) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_incognito),
-                            contentDescription = null,
-                            modifier = Modifier.size(HistoryIcon),
-                        )
-                    } else {
-                        Favicon(urlString = entry.url, size = HistoryIcon)
-                    }
-                },
-                onClick = {
-                    onDismiss()
-                    history.onPick(entry)
-                },
-            )
+                }
+            }
         }
     }
 }
 
-private val HistoryIcon = 22.dp
+/** Tighter than Material's own menu item, so more of a title fits. */
+@Composable
+private fun HistoryRow(entry: PageHistoryEntry, isPrivate: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Row(
+        modifier = modifier
+            .clickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // Beside the title rather than between the two lines.
+        val iconModifier = if (entry.url.isEmpty()) Modifier else Modifier.offset(y = (-6).dp)
+        Box(iconModifier) {
+            // Only a private opener comes without an address.
+            if (isPrivate || entry.url.isEmpty()) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_incognito),
+                    contentDescription = null,
+                    modifier = Modifier.size(HistoryIcon),
+                )
+            } else {
+                Favicon(urlString = entry.url, size = HistoryIcon)
+            }
+        }
+        Column {
+            Text(
+                entry.title,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (entry.url.isNotEmpty()) {
+                Text(
+                    addressDisplay(entry.url),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/** Between the bar's top and the menu over it. */
+private val HistoryMenuGap = 8.dp
+private val HistoryMenuSide = 16.dp
+private val HistoryMenuMaxWidth = 380.dp
+
+/** What Material keeps clear between a menu and the window's top, and the menu's own padding. */
+private val HistoryMenuMargin = 64.dp
+private val HistoryMenuMinHeight = 96.dp
+
+/** The hold that opens the history: shorter than the system's, which feels slow here. */
+private const val HistoryPressMs = 260L
+
+private val HistoryIcon = 18.dp
 
 /** Room for "Keep tab" where the new page's plus is otherwise. */
 private val KeepTabWidth = 120.dp
