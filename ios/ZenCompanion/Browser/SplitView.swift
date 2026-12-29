@@ -1686,7 +1686,7 @@ struct SplitPagePicker: View {
 
     private func flyingCards(_ flight: Flight, metrics: Metrics) -> some View {
         let size = metrics.card
-        let hand = TabGroupHand(size: size, corner: corner, count: flight.card.members.count)
+        let hand = TabGroupHand(size: size, corner: corner, count: flight.card.members.count, gridShare: 1)
         let last = max(0, min(TabGroupHand.shown, flight.card.members.count) - 1)
         let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
         return ZStack(alignment: .topLeading) {

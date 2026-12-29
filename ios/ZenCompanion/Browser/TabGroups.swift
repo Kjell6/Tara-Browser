@@ -108,8 +108,9 @@ struct TabGroupHand {
     /// step from one card of the deck to the next.
     static let depth: CGFloat = 0.5
 
-    /// Radians from one card to the next.
-    private static let turn: CGFloat = 2.25 * .pi / 180
+    /// Radians from one card to the next. A grid's cards are small: spread
+    /// like the deck's, hardly any of those behind would show.
+    private static func turn(_ gridShare: CGFloat) -> CGFloat { (2.25 + 2.75 * gridShare) * .pi / 180 }
     /// What each card further back loses of its size.
     private static let shrink: CGFloat = 0.025
 
@@ -118,13 +119,16 @@ struct TabGroupHand {
     let corner: CGFloat
     /// The width all its cards have.
     let width: CGFloat
+    private let turn: CGFloat
 
-    init(size: CGSize, corner: CGFloat, count: Int) {
+    /// `gridShare` is 0 for the deck's hand and 1 for the grid's wider one.
+    init(size: CGSize, corner: CGFloat, count: Int, gridShare: CGFloat = 0) {
         self.size = size
         self.corner = corner
+        turn = Self.turn(gridShare)
         let last = max(0, min(Self.shown, count) - 1)
-        let angle = Self.turn * CGFloat(last)
-        let scale = Self.scale(behind: last, size: size, corner: corner)
+        let angle = turn * CGFloat(last)
+        let scale = Self.scale(behind: last, turn: turn, size: size, corner: corner)
         // The last card's top left corner touches the tab's left edge.
         let lean = scale * ((size.height - corner) * sin(angle) + corner * (1 - cos(angle)))
         let fitted = (size.width - lean) / (0.5 + 0.5 * scale * cos(angle))
@@ -132,26 +136,26 @@ struct TabGroupHand {
     }
 
     /// Smaller with every card, and never taller than the tab once it leans.
-    private static func scale(behind: Int, size: CGSize, corner: CGFloat) -> CGFloat {
+    private static func scale(behind: Int, turn: CGFloat, size: CGSize, corner: CGFloat) -> CGFloat {
         let angle = turn * CGFloat(behind)
         let height = max(0, size.width - 2 * corner) * sin(angle)
             + max(0, size.height - 2 * corner) * cos(angle) + 2 * corner
         return min(1 - shrink * CGFloat(behind), size.height / max(height, 1))
     }
 
-    func scale(behind: Int) -> CGFloat { Self.scale(behind: behind, size: size, corner: corner) }
-    func angle(behind: Int) -> Angle { .radians(-Double(Self.turn) * Double(behind)) }
+    func scale(behind: Int) -> CGFloat { Self.scale(behind: behind, turn: turn, size: size, corner: corner) }
+    func angle(behind: Int) -> Angle { .radians(-Double(turn) * Double(behind)) }
 
     /// How far a card is raised, so its low corner stands on the tab's foot.
     func lift(behind: Int) -> CGFloat {
-        let angle = Self.turn * CGFloat(behind)
+        let angle = turn * CGFloat(behind)
         return scale(behind: behind) * ((width / 2 - corner) * sin(angle) + corner * (1 - cos(angle)))
     }
 
     /// On wide cards the reduction in height needed for rotation can hide
     /// the entire rear card. Slide it out to show at least 3% per layer.
     func shift(behind: Int) -> CGFloat {
-        let angle = Self.turn * CGFloat(behind)
+        let angle = turn * CGFloat(behind)
         let lean = (size.height - corner) * sin(angle) + corner * (1 - cos(angle))
         let visible = scale(behind: behind) * (lean + width / 2 * cos(angle)) - width / 2
         return min(0, visible - width * 0.03 * CGFloat(behind))
@@ -176,6 +180,60 @@ struct HandCrop: ViewModifier {
     }
 }
 
+/// One card of a group's hand, on its way out of it or in it.
+struct TabGroupHandCard: View {
+    let tab: OpenTab
+    let store: OpenPagesStore
+    let splitLayout: SplitCardLayout
+    let hand: TabGroupHand
+    /// How many cards lie on this one.
+    let behind: Int
+    let color: TabGroupColor?
+    /// The front card's place in the deck, from its focus.
+    var offset: CGFloat = 0
+    /// 0 for the deck's look, 1 for the grid's.
+    var gridShare: CGFloat = 1
+    /// 0 in the hand, 1 a card of its own that fills the tab's place.
+    var spread: CGFloat = 0
+    var loadsPictures = false
+
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: hand.corner, style: .continuous)
+        // An opening spring runs a little past its end; the card's cut must not.
+        let share = min(1, max(0, spread))
+        let held = 1 - share
+        TabPicture(
+            tab: tab, store: store, splitLayout: splitLayout, corner: hand.corner, loadsPictures: loadsPictures
+        )
+        .modifier(HandCrop(
+            fits: tab.fitsHand, size: hand.size, width: hand.width + (hand.size.width - hand.width) * share
+        ))
+        .clipShape(shape)
+        .overlay { TabGroupRing(color: color, shape: shape).opacity(Double(held)) }
+        .overlay {
+            Color.black
+                .modifier(DeckCardDim(
+                    offset: (offset - CGFloat(behind) * TabGroupHand.depth) * held, isDark: scheme == .dark
+                ))
+                .clipShape(shape)
+        }
+        .overlay {
+            if scheme == .dark, behind > 0 {
+                shape.strokeBorder(Color.white.opacity(0.14 * Double(held)), lineWidth: 0.75)
+            }
+            shape.strokeBorder(Color.primary.opacity(0.08 * Double(gridShare)), lineWidth: 0.5)
+        }
+        .compositingGroup()
+        .shadow(color: .black.opacity(0.26 * Double(held)), radius: 14 - 8 * gridShare, x: -3 + gridShare, y: 0)
+        .frame(width: hand.size.width, height: hand.size.height, alignment: .trailing)
+        .scaleEffect(1 + (hand.scale(behind: behind) - 1) * held, anchor: hand.anchor)
+        .rotationEffect(hand.angle(behind: behind) * Double(held), anchor: hand.anchor)
+        .offset(x: hand.shift(behind: behind) * held, y: -hand.lift(behind: behind) * held)
+    }
+}
+
 /// The cards behind a group's front one. A group of one tab has none.
 struct TabGroupFan: View {
     let tab: OpenTab
@@ -186,38 +244,18 @@ struct TabGroupFan: View {
     let corner: CGFloat
     /// The front card's place in the deck, from its focus.
     var offset: CGFloat = 0
-
-    @Environment(\.colorScheme) private var scheme
+    /// 0 for the deck's look, 1 for the grid's.
+    var gridShare: CGFloat = 0
 
     var body: some View {
         let cards = tab.members.dropLast().suffix(TabGroupHand.shown - 1)
-        let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
-        let hand = TabGroupHand(size: size, corner: corner, count: tab.members.count)
+        let hand = TabGroupHand(size: size, corner: corner, count: tab.members.count, gridShare: gridShare)
         ZStack {
             ForEach(Array(cards.enumerated()), id: \.element.id) { index, member in
-                let behind = cards.count - index
-                TabPicture(tab: member, store: store, splitLayout: splitLayout, corner: corner, loadsPictures: false)
-                    .modifier(HandCrop(
-                        fits: member.fitsHand, size: size, width: hand.width
-                    ))
-                    .clipShape(shape)
-                    .overlay { TabGroupRing(color: tab.group?.color, shape: shape) }
-                    .overlay {
-                        Color.black
-                            .modifier(DeckCardDim(
-                                offset: offset - CGFloat(behind) * TabGroupHand.depth, isDark: scheme == .dark
-                            ))
-                            .clipShape(shape)
-                    }
-                    .overlay {
-                        if scheme == .dark { shape.strokeBorder(Color.white.opacity(0.14), lineWidth: 0.75) }
-                    }
-                    .compositingGroup()
-                    .shadow(color: .black.opacity(0.26), radius: 14, x: -3, y: 0)
-                    .frame(width: size.width, height: size.height, alignment: .trailing)
-                    .scaleEffect(hand.scale(behind: behind), anchor: hand.anchor)
-                    .rotationEffect(hand.angle(behind: behind), anchor: hand.anchor)
-                    .offset(x: hand.shift(behind: behind), y: -hand.lift(behind: behind))
+                TabGroupHandCard(
+                    tab: member, store: store, splitLayout: splitLayout, hand: hand,
+                    behind: cards.count - index, color: tab.group?.color, offset: offset, gridShare: gridShare
+                )
             }
         }
         .allowsHitTesting(false)
@@ -254,25 +292,21 @@ struct GridGroupPicture: View {
         GeometryReader { geometry in
             let size = geometry.size
             let corner = OpenPagesOverview.gridCorner
-            let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
-            let hand = TabGroupHand(size: size, corner: corner, count: tab.members.count)
-            let face = tab.face
-            TabPicture(tab: face, store: store, splitLayout: splitLayout, corner: corner)
-                .modifier(HandCrop(
-                    fits: face.fitsHand, size: size,
-                    width: hidesFront ? size.width : hand.width
-                ))
-                .animation(.easeOut(duration: 0.2), value: hidesFront)
-                .clipShape(shape)
-                .overlay { TabGroupRing(color: tab.group?.color, shape: shape) }
-                .overlay { shape.strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5) }
-                .opacity(hidesFront ? 0 : 1)
-                .frame(width: size.width, height: size.height, alignment: .trailing)
-                .background {
-                    TabGroupFan(
-                        tab: tab, store: store, splitLayout: splitLayout, size: size, corner: corner
-                    )
-                }
+            TabGroupHandCard(
+                tab: tab.face, store: store, splitLayout: splitLayout,
+                hand: TabGroupHand(size: size, corner: corner, count: tab.members.count, gridShare: 1),
+                behind: 0, color: tab.group?.color, spread: hidesFront ? 1 : 0, loadsPictures: true
+            )
+            .animation(.easeOut(duration: 0.2), value: hidesFront)
+            .opacity(hidesFront ? 0 : 1)
+            .background {
+                TabGroupFan(
+                    tab: tab, store: store, splitLayout: splitLayout, size: size, corner: corner, gridShare: 1
+                )
+            }
+            // One picture: swiped aside, the hand fades without its front card
+            // letting those behind show through.
+            .compositingGroup()
         }
     }
 }
@@ -297,6 +331,24 @@ struct TabGroupFlight {
     let outerFocus: CGFloat
     let inner: [OpenTab]
     let innerFocus: CGFloat
+    /// The same way in the grid; nil in the deck.
+    var grid: Grid?
+    let id = UUID()
+
+    /// Where every card's picture is in the two grids, and how far each of
+    /// them is scrolled there.
+    struct Grid {
+        var outer: Level
+        var inner: Level
+
+        struct Level {
+            /// The cards' places with the grid scrolled to its top.
+            let unscrolled: [CGRect]
+            var offset: CGFloat
+
+            func slot(_ index: Int) -> CGRect { unscrolled[index].offsetBy(dx: 0, dy: -offset) }
+        }
+    }
 
     /// Where the group's card is in the deck.
     var place: CGFloat { CGFloat(outer.firstIndex { $0.id == groupID } ?? 0) }
@@ -362,6 +414,98 @@ struct TabGroupFlightPlacement: ViewModifier, Animatable {
             .offset(x: between(hand.shift(behind: behind), 0), y: between(-hand.lift(behind: behind), 0))
             .scaleEffect(between(place.width, rest.width) / max(hand.size.width, 1))
             .position(x: between(place.midX, rest.midX), y: between(place.midY, rest.midY))
+    }
+}
+
+/// One of a group's tabs between its hand in the grid and its own cell in the
+/// group's grid.
+struct TabGroupGridCard: View, Animatable {
+    let tab: OpenTab
+    let store: OpenPagesStore
+    let splitLayout: SplitCardLayout
+    /// The group's cell in the grid outside.
+    let place: CGRect
+    let count: Int
+    let behind: Int
+    let color: TabGroupColor?
+    let rest: CGRect
+    /// 0 in the hand, 1 in the group's grid.
+    var progress: CGFloat
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    var body: some View {
+        let p = progress
+        func between(_ from: CGFloat, _ to: CGFloat) -> CGFloat { from + (to - from) * p }
+        let size = CGSize(
+            width: max(1, between(place.width, rest.width)), height: max(1, between(place.height, rest.height))
+        )
+        return TabGroupHandCard(
+            tab: tab, store: store, splitLayout: splitLayout,
+            hand: TabGroupHand(size: size, corner: OpenPagesOverview.gridCorner, count: count, gridShare: 1),
+            behind: behind, color: color, spread: p
+        )
+        // The names change places: the tabs' come in the second half.
+        .gridLabel(tab, width: size.width, opacity: 2 * p - 1)
+        .position(x: between(place.midX, rest.midX), y: between(place.midY, rest.midY))
+    }
+}
+
+/// One of the other cards around a group in the grid. It makes room: away from
+/// the group's card and out of sight while the group opens.
+struct TabGroupGridNeighbour: View, Animatable {
+    let tab: OpenTab
+    let store: OpenPagesStore
+    let splitLayout: SplitCardLayout
+    /// The group's cell, and this card's own.
+    let place: CGRect
+    let slot: CGRect
+    /// 0 with the group closed, 1 with it open.
+    var progress: CGFloat
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    var body: some View {
+        let p = min(1, max(0, progress))
+        let corner = OpenPagesOverview.gridCorner
+        let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
+        return Group {
+            if tab.group != nil {
+                GridGroupPicture(tab: tab, store: store, splitLayout: splitLayout, hidesFront: false)
+            } else {
+                TabPicture(tab: tab, store: store, splitLayout: splitLayout, corner: corner, loadsPictures: false)
+                    .clipShape(shape)
+                    .overlay { shape.strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5) }
+            }
+        }
+        .frame(width: slot.width, height: slot.height)
+        .gridLabel(tab, width: slot.width, opacity: 1)
+        .compositingGroup()
+        .scaleEffect(1 - 0.08 * p)
+        // Gone before the group's cards lie where it was.
+        .opacity(Double(max(0, 1 - 1.6 * p)))
+        .position(
+            x: slot.midX + (slot.midX - place.midX) * 0.4 * p,
+            y: slot.midY + (slot.midY - place.midY) * 0.4 * p
+        )
+    }
+}
+
+extension View {
+    /// A grid card's icon and name where the grid itself has them.
+    func gridLabel(_ tab: OpenTab, width: CGFloat, opacity: CGFloat) -> some View {
+        overlay(alignment: .bottomLeading) {
+            GridPageLabel(tab: tab)
+                .frame(width: max(1, width), alignment: .leading)
+                .alignmentGuide(.bottom) { $0[.top] - PageGridGeometry.labelGap }
+                .opacity(Double(min(1, max(0, opacity))))
+        }
     }
 }
 
