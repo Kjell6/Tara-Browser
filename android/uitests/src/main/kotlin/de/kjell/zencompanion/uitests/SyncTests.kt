@@ -87,12 +87,12 @@ class SyncTests : BrowserTest() {
     fun aPinAndABookmarkArriveAtTheComputer() {
         launch()
         openPageMenu()
-        see("Pin Tab to Space")
+        see("Pin")
         sync.beforeNextWrite {
             putTab("tab-own", "Own", pages.e, "space-1")
             putSpace("space-1", "Work", listOf("tab-plan", "folder-1", "tab-own"))
         }
-        tap("Pin Tab to Space")
+        tap("Pin")
         waitUntil("The pin arrives", seconds = 60) { pinned(pages.b) != null }
         val id = pinned(pages.b)!!.getString("id")
         waitUntil("The space lists the pin") { id in children("space-1") }

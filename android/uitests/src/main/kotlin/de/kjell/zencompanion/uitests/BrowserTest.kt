@@ -55,6 +55,8 @@ abstract class BrowserTest {
         pages = LocalPages()
         device.setOrientationNatural()
         shell("pm clear $APP")
+        // Android still removes the old task, and would end a new process with it.
+        SystemClock.sleep(1_500)
         // "System UI isn't responding" on a busy emulator would cover the app.
         shell("settings put global hide_error_dialogs 1")
         // The system's own question, asked at the first download.
@@ -105,7 +107,8 @@ abstract class BrowserTest {
                 }
             } catch (_: DeadObjectException) {
             }
-            SystemClock.sleep(500)
+            shell("am force-stop $APP")
+            SystemClock.sleep(1_500)
         }
         error("The app does not answer as UITestSupport")
     }
