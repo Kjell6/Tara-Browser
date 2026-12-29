@@ -44,8 +44,9 @@ class BrowserDefaultsTests {
 
     @Test
     fun theZoomPickerOffersOneListOfLevels() {
-        assertEquals(BrowserSettings.PAGE_ZOOM_LEVELS, BrowserDefaults.zoomLevels)
-        assertEquals(9, BrowserDefaults.zoomLevels.size)
+        val levels = listOf(50, 75, 85, 100, 115, 125, 150, 175, 200)
+        assertEquals(levels, BrowserSettings.PAGE_ZOOM_LEVELS)
+        assertEquals(levels, BrowserDefaults.zoomLevels)
     }
 
     @Test

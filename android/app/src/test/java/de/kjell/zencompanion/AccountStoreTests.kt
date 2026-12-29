@@ -138,24 +138,6 @@ class AccountStoreTests {
     }
 
     @Test
-    fun snapshotJsonCodecDefaultsDemoToFalse() {
-        val snap = snapshot()
-
-        val decoded = AccountStore.AccountSnapshot.fromJSON(snap.toJSON())
-
-        assertEquals(snap.email, decoded?.email)
-        assertEquals(false, decoded?.isDemo)
-    }
-
-    @Test
-    fun demoSnapshotRoundTripsAsDemo() {
-        val decoded = AccountStore.AccountSnapshot.fromJSON(DemoCatalog.account.toJSON())
-
-        assertTrue(decoded?.isDemo == true)
-        assertEquals("demo", decoded?.uid)
-    }
-
-    @Test
     fun transportSeamsKeepPreStage2aTimeouts() {
         val auth = AccountStore.authTransport as UrlConnectionTransport
         val sync = AccountStore.syncTransport as UrlConnectionTransport

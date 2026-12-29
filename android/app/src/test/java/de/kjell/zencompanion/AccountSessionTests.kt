@@ -11,9 +11,9 @@ import de.kjell.zencompanion.sync.SyncHttpRequest
 import de.kjell.zencompanion.sync.SyncHttpResponse
 import de.kjell.zencompanion.sync.SyncHttpTransport
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -177,7 +177,7 @@ class AccountSessionTests {
             AppEvents.sessionExpired.collect { events.incrementAndGet() }
         }
         val error = runCatching { operation() }.exceptionOrNull()
-        delay(50)
+        yield()
         collector.cancel()
         error to events.get()
     }

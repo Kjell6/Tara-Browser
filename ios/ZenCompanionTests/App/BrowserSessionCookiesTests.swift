@@ -223,20 +223,22 @@ final class BrowserSessionCookiesTests: XCTestCase {
 
     func testAClearRacingACheckpointLeavesNothingBehind() async throws {
         let vault = MemoryVault()
+        vault.data = try SessionCookieArchive.encode([cookie(name: "login", value: "saved")])
         let store = WKWebsiteDataStore.nonPersistent()
         let session = BrowserSessionCookies(store: store, vault: vault)
         await session.restore()
-        await put(try cookie(name: "login", value: "saved"), in: store)
-        await session.checkpointNow()
+        let restored = await cookies(in: store)
+        XCTAssertEqual(restored.map(\.value), ["saved"])
         XCTAssertNotNil(vault.data)
 
-        // The checkpoint is already under way when the clear starts: whichever
-        // of the two finishes last, the sign-in must not be left in the vault.
-        let checkpoint = Task { await session.checkpointNow() }
-        await Task.yield()
-        await session.clear()
-        await checkpoint.value
+        // Queue the clear on the same actor, then enter the checkpoint before
+        // yielding to it. Task.yield() alone cannot guarantee which runs first.
+        let clearing = Task { @MainActor in await session.clear() }
+        await session.checkpointNow()
+        await clearing.value
 
+        let remaining = await cookies(in: store)
+        XCTAssertTrue(remaining.isEmpty)
         XCTAssertNil(vault.data)
     }
 }

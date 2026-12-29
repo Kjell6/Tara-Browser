@@ -294,7 +294,7 @@ final class MiniBrowserModelTests: XCTestCase {
     /// "Never translate" ends the tab's memory of translating the site, even
     /// when the page on screen has nothing to put back: a later "Default" must
     /// not bring the site's pages back translated on their own.
-    func testPickingNeverForgetsTheTabsMemoryOfTheSite() async {
+    func testPickingNeverForgetsTheTabsMemoryOfTheSite() async throws {
         let script = CountingTranslationScript()
         let translator = PageTranslator(
             script: script,
@@ -320,10 +320,7 @@ final class MiniBrowserModelTests: XCTestCase {
 
         await translator.translate()
         translator.receive(PageTranslationTextRequest(run: script.begins.last ?? 0, request: 1, texts: ["One"]), site: nil)
-        let wrote = ContinuousClock.now + .seconds(10)
-        while ContinuousClock.now < wrote, script.deliveries == 0 {
-            try? await Task.sleep(for: .milliseconds(5))
-        }
+        try await waitUntil("the text delivery") { script.deliveries > 0 }
         XCTAssertEqual(translator.rememberedSite, "example.com")
         // The page is its own again, so only the memory is left to clear.
         translator.reset(host: "example.com")
@@ -332,10 +329,7 @@ final class MiniBrowserModelTests: XCTestCase {
 
         rules.set(.never, for: "example.com")
         model.siteTranslationRuleChanged(.never)
-        let cleared = ContinuousClock.now + .seconds(10)
-        while ContinuousClock.now < cleared, translator.rememberedSite != nil {
-            try? await Task.sleep(for: .milliseconds(5))
-        }
+        try await waitUntil("the site's memory to clear") { translator.rememberedSite == nil }
 
         XCTAssertNil(translator.rememberedSite)
         XCTAssertEqual(translator.state, .idle)
@@ -1204,6 +1198,45 @@ final class MiniBrowserModelTests: XCTestCase {
         XCTAssertEqual(model.addressText, "wikipeida.org")
     }
 
+    func testAFailedLoadOnATabsFirstPageHasAWayBack() {
+        let (model, _) = makeModel(initialURL: nil)
+        let webView = FakeWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        webView.stubbedURL = URL(string: "https://first.example")
+        model.webView = webView
+        XCTAssertFalse(model.canStepBack)
+
+        model.loadDidFail(loadError(NSURLErrorCannotFindHost, failing: URL(string: "https://typo.example")!))
+        XCTAssertTrue(model.canStepBack)
+
+        model.goBack()
+        XCTAssertNil(model.pageError)
+        XCTAssertEqual(webView.wentBack, 0, "The page underneath never went")
+        XCTAssertFalse(model.canStepBack)
+    }
+
+    func testAGivenUpLoadKeepsThePagesTitle() {
+        let (model, _) = makeModel(initialURL: nil)
+        let webView = FakeWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        webView.stubbedTitle = "Files"
+        model.webView = webView
+        let page = URL(string: "https://files.example/list")!
+        model.updateCurrentURL(page)
+        model.adoptPageTitle("Files")
+
+        // A download starts as a load of its own and never becomes a page.
+        model.updateCurrentURL(URL(string: "https://files.example/notes.bin"))
+        XCTAssertEqual(model.pageTitle, "")
+        model.updateCurrentURL(page)
+        XCTAssertEqual(model.pageTitle, "Files")
+
+        // The next page did load: its title is not the old page's.
+        model.updateCurrentURL(URL(string: "https://files.example/next"))
+        webView.stubbedTitle = "Next"
+        model.adoptPageTitle("Next")
+        model.updateCurrentURL(page)
+        XCTAssertEqual(model.pageTitle, "", "Until the page before says it itself")
+    }
+
     func testCancelledLoadsShowNoPanel() {
         let (model, _) = makeModel(initialURL: nil)
         model.loadDidFail(loadError(NSURLErrorCancelled, failing: URL(string: "https://example.com")!))
@@ -1466,6 +1499,7 @@ final class MiniBrowserModelTests: XCTestCase {
         let (model, _) = makeModel(initialURL: url)
         model.appIsInBackground = { false }
         model.wake()
+        defer { model.sleep() }
         let webView = try XCTUnwrap(model.webView)
         webView.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
         try await waitUntil("first load") { model.currentURL == url && !webView.isLoading && server.requests == 1 }
@@ -1479,7 +1513,6 @@ final class MiniBrowserModelTests: XCTestCase {
         try await waitUntil("scroll position") { abs(webView.scrollView.contentOffset.y - 900) < 2 }
         XCTAssertNil(model.pageError)
         XCTAssertEqual(webView.url, url)
-        model.sleep()
     }
 
     private func waitUntil(_ what: String, _ condition: () -> Bool) async throws {
@@ -2174,6 +2207,7 @@ final class LocalPageServer: @unchecked Sendable {
 
 private final class FakeWebView: WKWebView {
     var stubbedURL: URL?
+    var stubbedTitle: String?
     var stubbedCanGoBack = false
     var stubbedIsLoading = false
     private(set) var loaded: [URL] = []
@@ -2193,6 +2227,7 @@ private final class FakeWebView: WKWebView {
     private(set) var reloads = 0
 
     override var url: URL? { stubbedURL }
+    override var title: String? { stubbedTitle }
     override var canGoBack: Bool { stubbedCanGoBack }
     override var isLoading: Bool { stubbedIsLoading }
 

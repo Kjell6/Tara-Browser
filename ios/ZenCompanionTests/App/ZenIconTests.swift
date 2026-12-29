@@ -5,6 +5,10 @@ import XCTest
 /// Covers the icon payloads Zen syncs for tabs and folders
 /// (`ZenEmojiPicker.mjs`, `ZenSpacesSyncModel.sys.mjs`).
 final class ZenIconDecoderTests: XCTestCase {
+    /// A 1×1 PNG, base64 as it travels in Zen icon payloads.
+    private static let pngBase64 =
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+
     /// Byte-for-byte the SVG `ZenEmojiPicker.#selectEmoji(emojiAsSVG:)` builds.
     private func emojiDataURL(_ emoji: String) -> String {
         let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 32\"><text y=\"28\" font-size=\"28\" x=\"0\">\(emoji)</text></svg>"
@@ -50,7 +54,7 @@ final class ZenIconDecoderTests: XCTestCase {
     }
 
     func testExtractsRasterNestedInSVG() {
-        let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")!
+        let png = Data(base64Encoded: Self.pngBase64)!
         let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\"><image xlink:href=\"data:image/png;base64,\(png.base64EncodedString())\"/></svg>"
         let nested = ZenIconDecoder.embeddedRaster(in: Data(svg.utf8))
         XCTAssertEqual(nested, png)
@@ -71,7 +75,7 @@ final class ZenIconDecoderTests: XCTestCase {
     }
 
     func testExtractsDataURLBytes() {
-        let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")!
+        let png = Data(base64Encoded: Self.pngBase64)!
         let base64URL = "data:image/png;base64,\(png.base64EncodedString())"
         XCTAssertEqual(ZenIconDecoder.dataURLBytes(base64URL), png)
         XCTAssertNotNil(ZenIconDecoder.dataURLBytes("data:image/svg+xml,%3Csvg%3E%3C/svg%3E"))

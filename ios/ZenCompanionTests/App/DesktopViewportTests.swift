@@ -18,6 +18,7 @@ final class DesktopViewportTests: XCTestCase {
         try XCTSkipUnless(DesktopViewportScript.isNeeded(on: UIDevice.current.userInterfaceIdiom), "phone only")
         let model = MiniBrowserModel(initialURL: nil, preferences: FakePreferences())
         let webView = MiniBrowserWebDriver.attach(to: model)
+        defer { model.sleep() }
 
         model.prepareBlocking(for: site)
         XCTAssertFalse(hasViewportScript(webView))
@@ -52,6 +53,10 @@ final class DesktopViewportTests: XCTestCase {
         let window = UIWindow(frame: webView.frame)
         window.addSubview(webView)
         window.isHidden = false
+        defer {
+            window.isHidden = true
+            webView.removeFromSuperview()
+        }
         webView.loadHTMLString("""
         <html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head>
         <body><script>
@@ -63,17 +68,20 @@ final class DesktopViewportTests: XCTestCase {
         """, baseURL: site)
 
         var width: Int?
-        for _ in 0..<50 where width != DesktopViewportScript.width {
-            try await Task.sleep(for: .milliseconds(100))
-            guard !webView.isLoading else { continue }
+        for _ in 0..<50 {
+            guard !webView.isLoading else {
+                try await Task.sleep(for: .milliseconds(100))
+                continue
+            }
             width = try? await webView.evaluateJavaScript("window.innerWidth") as? Int
+            if width == DesktopViewportScript.width { break }
+            try await Task.sleep(for: .milliseconds(100))
         }
         XCTAssertEqual(width, DesktopViewportScript.width)
         let contents = try await webView.evaluateJavaScript(
             "Array.from(document.querySelectorAll('meta[name=viewport]')).map(function (m) { return m.content; }).join(',')"
         ) as? String
         XCTAssertEqual(contents, "width=980,width=980")
-        withExtendedLifetime(window) {}
     }
 
     /// A page that swaps in a whole new head brings its viewport tag inside
@@ -90,6 +98,10 @@ final class DesktopViewportTests: XCTestCase {
         let window = UIWindow(frame: webView.frame)
         window.addSubview(webView)
         window.isHidden = false
+        defer {
+            window.isHidden = true
+            webView.removeFromSuperview()
+        }
         webView.loadHTMLString("""
         <html><head></head><body><script>
         var head = document.createElement('head');
@@ -99,15 +111,18 @@ final class DesktopViewportTests: XCTestCase {
         """, baseURL: site)
 
         var contents: String?
-        for _ in 0..<50 where contents != "width=980" {
-            try await Task.sleep(for: .milliseconds(100))
-            guard !webView.isLoading else { continue }
+        for _ in 0..<50 {
+            guard !webView.isLoading else {
+                try await Task.sleep(for: .milliseconds(100))
+                continue
+            }
             contents = try? await webView.evaluateJavaScript(
                 "Array.from(document.querySelectorAll('meta[name=viewport]')).map(function (m) { return m.content; }).join(',')"
             ) as? String
+            if contents == "width=980" { break }
+            try await Task.sleep(for: .milliseconds(100))
         }
         XCTAssertEqual(contents, "width=980")
-        withExtendedLifetime(window) {}
     }
 
     /// Two fingers zoom a page that forbids it, as in Safari.
@@ -115,10 +130,12 @@ final class DesktopViewportTests: XCTestCase {
         for lock in ["user-scalable=no", "maximum-scale=1"] {
             let model = MiniBrowserModel(initialURL: nil, preferences: FakePreferences())
             let webView = MiniBrowserWebDriver.attach(to: model)
+            defer { model.sleep() }
             webView.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
             let window = UIWindow(frame: webView.frame)
             window.addSubview(webView)
             window.isHidden = false
+            defer { window.isHidden = true }
             webView.loadHTMLString("""
             <html><head><meta name="viewport" content="width=device-width, initial-scale=1, \(lock)">
             <title>Locked</title></head><body><div style="height:2000px">Text</div></body></html>
@@ -133,7 +150,6 @@ final class DesktopViewportTests: XCTestCase {
             XCTAssertGreaterThan(webView.scrollView.maximumZoomScale, 1, lock)
             XCTAssertEqual(webView.scrollView.zoomScale, 1, accuracy: 0.001, lock)
             XCTAssertEqual(webView.scrollView.pinchGestureRecognizer?.isEnabled, true, lock)
-            withExtendedLifetime(window) {}
         }
     }
 }

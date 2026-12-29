@@ -53,6 +53,7 @@ final class WebKeyboardAccessoryTests: XCTestCase {
     /// that observer then raised and crashed the app.
     func testInstallingKeepsAnObserverOnTheContentView() throws {
         let window = try hostWindow()
+        defer { window.isHidden = true }
         let webView = MiniBrowserWebView(frame: window.bounds, configuration: WKWebViewConfiguration())
         let content = try contentView(of: webView)
         let observer = Observer()
@@ -67,6 +68,7 @@ final class WebKeyboardAccessoryTests: XCTestCase {
 
     func testOurBarOnlyOnTheBrowsersContentView() throws {
         let window = try hostWindow()
+        defer { window.isHidden = true }
         let webView = MiniBrowserWebView(frame: window.bounds, configuration: WKWebViewConfiguration())
         let plain = WKWebView(frame: window.bounds)
         window.rootViewController?.view.addSubview(webView)

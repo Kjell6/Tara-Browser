@@ -4,6 +4,8 @@ import XCTest
 final class AccountStoreTests: XCTestCase {
     private var secure: FakeSecureStore!
     private var files: FakeFileStore!
+    private var previousSecure: AccountSecureStore!
+    private var previousFiles: AccountFileStore!
 
     private var sessionURL: URL { AppGroup.container.appendingPathComponent("account-session.json") }
     private var legacyURL: URL { AppGroup.container.appendingPathComponent("account.json") }
@@ -15,6 +17,8 @@ final class AccountStoreTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
+        previousSecure = AccountStore.secureStore
+        previousFiles = AccountStore.fileStore
         secure = FakeSecureStore()
         files = FakeFileStore()
         AccountStore.secureStore = secure
@@ -26,6 +30,8 @@ final class AccountStoreTests: XCTestCase {
 
     override func tearDown() {
         AccountStore.clear()
+        AccountStore.secureStore = previousSecure
+        AccountStore.fileStore = previousFiles
         super.tearDown()
     }
 

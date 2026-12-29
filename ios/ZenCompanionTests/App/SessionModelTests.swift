@@ -253,6 +253,15 @@ final class SessionModelTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(
             atPath: folder.appendingPathComponent("history.json").path
         ))
+        let reopenedPages = OpenPagesStore(
+            directory: folder.appendingPathComponent("OpenPages", isDirectory: true),
+            preferences: preferences,
+            makeModel: { MiniBrowserModel(initialURL: $0, preferences: preferences) }
+        )
+        XCTAssertEqual(reopenedPages.page(page.id)?.url, address)
+        XCTAssertEqual(reopenedPages.page(page.id)?.isKept, true)
+        let reopenedHistory = BrowserHistoryStore(fileURL: folder.appendingPathComponent("history.json"))
+        XCTAssertTrue(reopenedHistory.visits.contains { $0.url == address.absoluteString })
     }
 
     /// Browser stores in a folder of their own, so a sign-out test never

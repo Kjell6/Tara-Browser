@@ -2666,7 +2666,7 @@ private fun BrowserPageScreen(
             state.menuPage != MiniBrowserViewModel.State.MenuPage.MAIN -> viewModel.backToMenu()
             state.menuExpanded -> viewModel.collapseMenu()
             state.readerArticle != null -> viewModel.closeReader()
-            else -> when (viewModel.onBackPressed(pageView?.canGoBack() == true)) {
+            else -> when (viewModel.onBackPressed(pageView?.canGoBack() == true || state.errorCoversPage)) {
                 MiniBrowserViewModel.BackAction.Handled -> Unit
                 // The edit ended: a new page nothing was typed into ends with
                 // it (see the effect below).
@@ -4792,7 +4792,7 @@ private fun peekBar(
     return PeekBar(
         url = page.url,
         title = page.title,
-        canGoBack = state?.canGoBack == true || page.openerId != null,
+        canGoBack = state?.canStepBack == true || page.openerId != null,
         canGoForward = state?.canGoForward == true,
     )
 }
@@ -6443,7 +6443,7 @@ private fun goBackPastError(pageView: PageView?, state: MiniBrowserViewModel.Sta
  * document would not: no new document arrives.
  */
 private fun uncoverPage(pageView: PageView?, state: MiniBrowserViewModel.State, viewModel: MiniBrowserViewModel) {
-    if (state.pageError != null) viewModel.revealPage(pageView?.url.orEmpty())
+    if (state.pageError != null) viewModel.revealPage(pageView?.url.orEmpty(), pageView?.title)
 }
 
 /**

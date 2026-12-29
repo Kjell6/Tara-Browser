@@ -267,6 +267,7 @@ final class BlockListTests: XCTestCase {
 
     func testExceptionSitesMustBePlainNames() throws {
         XCTAssertFalse(list.blocks(requestHost: "ads.example", pageHost: "shop2.example"))
+        XCTAssertTrue(list.blocks(requestHost: "ads.example", pageHost: "bad\"site.example"))
         XCTAssertFalse(list.contentRuleListJSON().contains("bad"))
         XCTAssertNoThrow(try JSONSerialization.jsonObject(with: Data(list.contentRuleListJSON().utf8)))
     }

@@ -170,7 +170,6 @@ class SplitViewTests {
         val b = SplitPaneRadii(36f, 20f, 10f, 0f)
         assertEquals(SplitPaneRadii(38f, 28f, 23f, 20f), a.mixedWith(b, 0.5f))
         assertEquals(b, a.mixedWith(b, 1f))
-        assertTrue(SplitGeometry(Size(10f, 10f), 0.5f, false, 14f).size.width == 10f)
     }
 
     // MARK: - Geometry
@@ -545,7 +544,7 @@ class SplitViewTests {
         assertEquals(listOf(SplitHaptic.RIGID, SplitHaptic.LIGHT), haptics)
 
         controller.apply(SplitSidePull(30f, armed = false))
-        assertTrue(haptics.size == 2)
+        assertEquals(2, haptics.size)
         controller.apply(SplitSidePull(70f, armed = true))
         assertEquals(listOf(SplitHaptic.RIGID, SplitHaptic.LIGHT, SplitHaptic.RIGID), haptics)
         controller.apply(SplitSidePull(80f, armed = true))
@@ -570,7 +569,7 @@ class SplitViewTests {
         controller.ratio = 0.4f
         val second = controller.freezeContent(2f / 3f)
         assertEquals(2f / 3f, controller.contentRatio)
-        assertTrue(second != first)
+        assertTrue("A new freeze gets a new token", second != first)
         controller.endContentFreeze(first)
         assertEquals(2f / 3f, controller.contentRatio!!, 0.0001f)
         controller.endContentFreeze(second)

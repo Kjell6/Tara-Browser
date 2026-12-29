@@ -193,7 +193,7 @@ class BrowserPagesSplitTests {
         assertFalse(secondSession.onScreen)
 
         // Opening other pages trims the split halves out of the live set.
-        val fresh = (1..5).map { pages.open("https://fresh$it.example/") }
+        (1..5).forEach { pages.open("https://fresh$it.example/") }
         liveIds = pages.live.map { it.id }.toSet()
         assertFalse(first.id in liveIds)
         assertFalse(second.id in liveIds)
@@ -206,7 +206,6 @@ class BrowserPagesSplitTests {
         assertTrue(pages.live.size <= BrowserPages.LIVE_LIMIT)
         assertEquals(first.id, store.activeId.value)
         assertEquals(first.id, pages.active?.id)
-        assertTrue(fresh.isNotEmpty())
     }
 
     @Test
@@ -244,7 +243,7 @@ class BrowserPagesSplitTests {
         assertTrue(store.splits.value.isEmpty())
         assertEquals(second.id, store.activeId.value)
         assertEquals(second.id, pages.active?.id)
-        assertTrue("The half not in front leaves the screen", !firstSession.onScreen)
+        assertFalse("The half not in front leaves the screen", firstSession.onScreen)
         assertTrue(secondSession.onScreen)
         assertEquals(3, store.tabs().size)
     }
