@@ -728,8 +728,8 @@ internal fun OpenPagesOverview(
     }
 
     /**
-     * After a flight both levels' cards had their pictures. Only those of the
-     * cells that are there keep them, once no other flight needs them.
+     * After the way back both levels' cards have their pictures. Only those of
+     * the cells that are there keep them, once no other flight needs them.
      */
     suspend fun dropGridShots() {
         delay(400)
@@ -767,14 +767,22 @@ internal fun OpenPagesOverview(
                 val screen = gridFrames.grid?.size
                 val slots = screen?.let { gridSlots(cards, Size(it.width.toFloat(), it.height.toFloat())) }
                 if (opens) grid.inner = slots else grid.outer = slots
-                withFrameNanos { }
+                // Both grids' cards come up in these frames. Started among
+                // them, a slow phone would be through before it shows any of it.
+                var last = withFrameNanos { it }
+                for (frame in 0 until 8) {
+                    val now = withFrameNanos { it }
+                    if (now - last < 40_000_000L) break
+                    last = now
+                }
                 if (flight !== way) return@launch
             }
             flightProgress.animateTo(if (opens) 1f else 0f, if (opens) GroupOpenSpring else GroupCloseSpring)
             // Not a later flight's: that one ends somewhere else.
             if (flight === way) {
                 flight = null
-                if (way.grid != null) dropGridShots()
+                // Inside a group the cards outside keep theirs for the way back.
+                if (way.grid != null && !opens) dropGridShots()
             }
         }
     }
