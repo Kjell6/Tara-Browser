@@ -36,6 +36,8 @@ internal data class PageMenuNames(
     /** Where Save can put a page. */
     val bookmarks: Boolean,
     val essentials: Boolean,
+    /** The page is an essential already: Save, with nowhere else to put it, takes it out. */
+    val isEssential: Boolean = false,
 ) {
     /** What Pin or its other way saves the tab as. */
     fun tabKind(item: PageMenuItem): SaveKind =
@@ -56,6 +58,7 @@ internal data class PageMenuNames(
         PageMenuItem.SAVE -> when {
             !essentials -> R.string.page_menu_save_bookmarks
             bookmarks -> R.string.page_menu_save_to
+            isEssential -> R.string.essentials_remove
             else -> R.string.essentials_add_page
         }
         PageMenuItem.PIN, PageMenuItem.PIN_OTHER ->

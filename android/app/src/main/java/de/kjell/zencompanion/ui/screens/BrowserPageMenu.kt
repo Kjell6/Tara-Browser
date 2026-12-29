@@ -1,5 +1,7 @@
 package de.kjell.zencompanion.ui.screens
 
+import android.content.Context
+import android.content.SharedPreferences
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerSize
@@ -63,7 +65,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -214,15 +218,16 @@ internal fun BrowserPageMenu(
         else -> state.menuPage
     }
     val context = LocalContext.current
-    // Settings cannot be open over the menu, so one reading lasts it.
-    val layout = remember { BrowserSettings.getPageMenuLayout(context) }
+    // Settings can open over the menu, from a widget: the menu follows it.
+    val layout by rememberSetting(BrowserSettings.KEY_PAGE_MENU_LAYOUT, BrowserSettings::getPageMenuLayout)
+    val saveKind by rememberSetting(BrowserSettings.KEY_SAVE_KIND, BrowserSettings::getSaveKind)
     val names = PageMenuNames(
         // Without the capability every save lands as a pin, whatever the
         // setting says.
-        tabKind = remember { BrowserSettings.getSaveKind(context) }
-            .takeIf { viewModel.allowsNormalTabs } ?: SaveKind.PINNED,
+        tabKind = saveKind.takeIf { viewModel.allowsNormalTabs } ?: SaveKind.PINNED,
         bookmarks = viewModel.canBookmark,
         essentials = canAddEssential,
+        isEssential = isEssential,
     )
     val entries = PageMenuEntries(
         layout = layout,
@@ -351,6 +356,22 @@ internal fun BrowserPageMenu(
     }
 }
 
+/** A value from the browser's settings that follows changes made while it is on screen. */
+@Composable
+private fun <T> rememberSetting(key: String, read: (Context) -> T): State<T> {
+    val context = LocalContext.current
+    val value = remember { mutableStateOf(read(context)) }
+    DisposableEffect(key) {
+        val settings = context.getSharedPreferences(BrowserSettings.PREFS_NAME, Context.MODE_PRIVATE)
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, changed ->
+            if (changed == key) value.value = read(context)
+        }
+        settings.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { settings.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    return value
+}
+
 /**
  * The menu's entries on this page: which have something to do here, and each
  * as a row or a tile, wherever [layout] has it. Both pages of the menu are
@@ -431,7 +452,7 @@ private class PageMenuEntries(
         val tiles = layout.items(PageMenuLayout.Zone.TOP).filter(::isOffered)
         if (tiles.isEmpty()) return
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            tiles.forEach { item -> key(item) { WideTile(tile(item, stringResource(names.title(item)))) } }
+            tiles.forEach { item -> key(item) { WideTile(tile(item, stringResource(title(item)))) } }
         }
     }
 
@@ -439,9 +460,27 @@ private class PageMenuEntries(
     fun BottomTiles() {
         val items = layout.items(PageMenuLayout.Zone.BOTTOM).filter(::isOffered)
         if (items.isEmpty()) return
-        val tiles = items.map { key(it) { tile(it, stringResource(names.shortTitle(it))) } }
+        val tiles = items.map { key(it) { tile(it, stringResource(shortTitle(it))) } }
         var next = 0
         ZenTileRows(PageMenuLayout.tileRows(tiles.size).map { count -> tiles.subList(next, next + count).also { next += count } })
+    }
+
+    /** What a tap on Translate does right now. */
+    private val translateTitle: Int
+        get() = when {
+            translation is PageTranslationState.Translated -> R.string.browser_translate_original
+            translation.isBusy -> R.string.browser_translate_cancel
+            else -> R.string.browser_translate_page
+        }
+
+    private fun title(item: PageMenuItem): Int =
+        if (item == PageMenuItem.TRANSLATE_PAGE) translateTitle else names.title(item)
+
+    private fun shortTitle(item: PageMenuItem): Int = when {
+        item != PageMenuItem.TRANSLATE_PAGE -> names.shortTitle(item)
+        translation is PageTranslationState.Translated -> R.string.page_menu_short_original
+        translation.isBusy -> R.string.common_cancel
+        else -> names.shortTitle(item)
     }
 
     private fun closing(action: () -> Unit): () -> Unit = {
@@ -505,13 +544,7 @@ private class PageMenuEntries(
             )
             PageMenuItem.TRANSLATE_PAGE -> MenuRow(
                 icon,
-                stringResource(
-                    when {
-                        translation is PageTranslationState.Translated -> R.string.browser_translate_original
-                        translation.isBusy -> R.string.browser_translate_cancel
-                        else -> R.string.browser_translate_page
-                    },
-                ),
+                stringResource(translateTitle),
                 onTranslateRow,
                 trailing = when {
                     translation.isBusy -> busy()

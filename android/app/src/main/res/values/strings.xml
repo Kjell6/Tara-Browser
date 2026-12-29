@@ -168,6 +168,7 @@
     <string name="page_menu_short_site">Site</string>
     <string name="page_menu_short_desktop">Desktop</string>
     <string name="page_menu_short_translate">Translate</string>
+    <string name="page_menu_short_original">Original</string>
     <string name="page_menu_short_keep">Keep</string>
     <string name="page_menu_short_split">Split</string>
     <string name="page_menu_short_block_ads">Block Ads</string>

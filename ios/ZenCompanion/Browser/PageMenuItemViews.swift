@@ -9,6 +9,8 @@ struct PageMenuNames {
     /// Where Save can put a page.
     var bookmarks = true
     var essentials = false
+    /// The page is an essential already: Save, with nowhere else to put it, takes it out.
+    var isEssential = false
 
     /// What `pin` or `pinOther` saves the tab as.
     func tabKind(of item: PageMenuItem) -> SaveKind {
@@ -29,7 +31,13 @@ struct PageMenuNames {
         case .find: Text("browser.find_on_page")
         case .share: Text("browser.share")
         case .save:
-            Text(verbatim: !essentials ? "Save to Bookmarks" : bookmarks ? "Save Page to…" : "Add to Essentials")
+            if !essentials {
+                Text(verbatim: "Save to Bookmarks")
+            } else if bookmarks {
+                Text(verbatim: "Save Page to…")
+            } else {
+                Text(isEssential ? "essentials.remove" : "essentials.add_page")
+            }
         case .pin, .pinOther:
             tabKind(of: item) == .pinned ? Text("browser.pin_to_space") : Text(verbatim: "Save Tab to Space")
         case .blockAds: Text("blocking.site.ads_and_trackers")

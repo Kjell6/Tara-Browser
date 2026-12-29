@@ -57,6 +57,7 @@ import de.kjell.zencompanion.sync.DesktopBrowser
 import de.kjell.zencompanion.ui.DesktopSyncText
 import de.kjell.zencompanion.ui.desktopsync.DesktopBrowserChoice
 import de.kjell.zencompanion.ui.LocalDesktopBrowser
+import de.kjell.zencompanion.data.BookmarksSaving
 import de.kjell.zencompanion.data.BookmarksSource
 import de.kjell.zencompanion.data.KeptPageLifetime
 import de.kjell.zencompanion.data.EssentialsColumns
@@ -340,7 +341,7 @@ fun SettingsSheet(
                             tabKind = preferences.saveKind
                                 .takeIf { normalTabsCapability == ZenSpaces.NormalTabsCapability.ENABLED }
                                 ?: SaveKind.PINNED,
-                            bookmarks = preferences.bookmarksCustomEnabled || preferences.bookmarksZenEnabled,
+                            bookmarks = BookmarksSaving.effectiveSources(context).isNotEmpty(),
                             essentials = essentials.acceptsAdditions(signedIn),
                         ),
                         scrollState = scrollStates.getValue(page),
