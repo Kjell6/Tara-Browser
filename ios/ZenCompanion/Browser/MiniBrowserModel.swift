@@ -1695,6 +1695,10 @@ final class MiniBrowserModel {
         webView?.stopLoading()
     }
 
+    /// Whether Back leads anywhere within this tab: a step in history, or from
+    /// an error panel to the page underneath, which a tab's first page has too.
+    var canStepBack: Bool { canGoBack || backReveals }
+
     func goBack() {
         if backReveals {
             clearPageError()
@@ -2502,10 +2506,19 @@ final class MiniBrowserModel {
         }
     }
 
+    /// The page before the current address, by the title it had.
+    @ObservationIgnored private var titleLeftBehind: (url: URL?, title: String) = (nil, "")
+
     /// Drops the previous page's title when the document changes.
     func updateCurrentURL(_ url: URL?) {
         if !PageTitle.sameDocument(currentURL, url) {
-            pageTitle = ""
+            let left = titleLeftBehind
+            titleLeftBehind = (currentURL, pageTitle)
+            // A load that was given up puts the page before it back. That one
+            // never went, and WebKit does not report its title again.
+            let isBack = PageTitle.sameDocument(left.url, url)
+                && PageTitle.usable(webView?.title ?? "", url: url) == left.title
+            pageTitle = isBack ? left.title : ""
             // A fresh document starts at the top with the bar in place, and
             // ends the reading view.
             scrollHidesBar = false

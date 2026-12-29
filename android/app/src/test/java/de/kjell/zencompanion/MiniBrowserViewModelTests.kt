@@ -511,6 +511,28 @@ class MiniBrowserViewModelTests {
         assertEquals("https://example.com/", vm.state.value.currentUrl)
     }
 
+    @Test
+    fun aFailedLoadOnATabsFirstPageHasAWayBackToIt() = runTest(mainDispatcherRule.testDispatcher) {
+        val vm = newViewModel(initialUrl = "https://first.example/")
+        vm.onCurrentTitleChange("First")
+        assertFalse(vm.state.value.canStepBack)
+
+        vm.onCurrentUrlChange("https://typo.example/")
+        vm.onPageLoadFailed(BrowserPageError.HOST_NOT_FOUND, "https://typo.example/", "https://first.example/")
+        assertTrue(vm.state.value.canStepBack)
+
+        vm.revealPage("https://first.example/", "First")
+        assertFalse(vm.state.value.canStepBack)
+        assertEquals("First", vm.state.value.currentTitle)
+    }
+
+    @Test
+    fun aFailedReloadHasNoPageToGoBackTo() = runTest(mainDispatcherRule.testDispatcher) {
+        val vm = newViewModel(initialUrl = "https://first.example/")
+        vm.onPageLoadFailed(BrowserPageError.NOT_RESPONDING, "https://first.example/", "https://first.example/")
+        assertFalse(vm.state.value.canStepBack)
+    }
+
 
     @Test
     fun submitAddressResolvesUrlsAndSearchQueries() = runTest(mainDispatcherRule.testDispatcher) {
