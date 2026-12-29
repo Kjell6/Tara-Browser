@@ -570,8 +570,8 @@ fun MiniBrowserScreen(
     var pinErrorRes by remember { mutableStateOf<Int?>(null) }
     /** A card's page whose bookmark sheet the overview hosts (not the page on screen). */
     var cardBookmarkSession by remember { mutableStateOf<PageSession?>(null) }
-    /** A card's page being sent to another device, address and title. */
-    var cardSendTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+    /** The page being sent to another device, address and title: a card's or the one on screen. */
+    var sendTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     /** Groups and Split Views whose save failed: another try writes the same records. */
     val failedSaves = remember { FailedSaves() }
     var confirmCloseAll by remember { mutableStateOf(false) }
@@ -1409,6 +1409,7 @@ fun MiniBrowserScreen(
                     onShowOverview = ::fadeOverviewIn,
                     onReturnToOverview = ::returnToOverview,
                     onOpenDownloads = { downloadsVisible = true },
+                    onSendToDevice = { url, title -> sendTarget = url to PageTitle.headline(title, url) },
                     onManageExtensions = onManageExtensions,
                     onLeave = ::leaveBrowser,
                 )
@@ -1519,7 +1520,7 @@ fun MiniBrowserScreen(
                             }
                         },
                         onSendToDevice = { page ->
-                            cardSendTarget = page.url to PageTitle.headline(page.title, page.url)
+                            sendTarget = page.url to PageTitle.headline(page.title, page.url)
                         },
                         onMenuShown = { cardMenuShown = it },
                     )
@@ -1698,13 +1699,13 @@ fun MiniBrowserScreen(
             }
         }
 
-        cardSendTarget?.let { target ->
+        sendTarget?.let { target ->
             SendToDeviceSheet(
                 provider = sendTabProvider,
                 url = target.first,
                 title = target.second,
-                onDismiss = { cardSendTarget = null },
-                onSent = { cardSendTarget = null },
+                onDismiss = { sendTarget = null },
+                onSent = { sendTarget = null },
             )
         }
 
@@ -1983,6 +1984,8 @@ private fun BrowserPageScreen(
     onReturnToOverview: (PageSession) -> Unit,
     /** The downloads sheet, shown over the browser, not over a page. */
     onOpenDownloads: () -> Unit,
+    /** Opens the list of devices for a page: its address and title. */
+    onSendToDevice: (String, String) -> Unit,
     onManageExtensions: () -> Unit,
     /** The way out of the browser; with the spaces behind it the page closes instead. */
     onLeave: () -> Unit,
@@ -2315,6 +2318,14 @@ private fun BrowserPageScreen(
     val effectiveUrl = state.failedUrl.takeIf { state.pageError != null && it.isNotEmpty() }
         ?: pageView?.url
         ?: state.currentUrl.ifEmpty { session.startUrl }
+
+    /** The share sheet offers "Send to Device", and so does the page menu for who put it there. */
+    val canSendToDevice = SendToDeviceMenu.isVisible(
+        signedIn = signedIn,
+        isPrivate = session.isPrivate,
+        url = effectiveUrl,
+        browser = desktopBrowser,
+    )
 
     // "Translate page" needs a web document to read: an empty new tab has
     // nothing to translate, and neither has a failed load, whose error panel
@@ -4435,6 +4446,7 @@ private fun BrowserPageScreen(
                             // is going translates all of it now.
                             session.translation.findInPageOpened()
                         },
+                        onSendToDevice = { onSendToDevice(effectiveUrl, state.currentTitle) }.takeIf { canSendToDevice },
                         onShare = {
                             // A shortcut would outlive the private page, and a
                             // failed load has no page to add.
@@ -4444,19 +4456,14 @@ private fun BrowserPageScreen(
                                 addable,
                                 effectiveUrl,
                                 state.currentTitle,
-                                offersSendToDevice = SendToDeviceMenu.isVisible(
-                                    signedIn = signedIn,
-                                    isPrivate = session.isPrivate,
-                                    url = effectiveUrl,
-                                    browser = desktopBrowser,
-                                ),
+                                offersSendToDevice = canSendToDevice,
                             )
                         },
                         onOpenDownloads = onOpenDownloads,
                         onManageExtensions = onManageExtensions.takeIf { runsExtensions && !pages.frontTabIsPrivate() },
-                        onPin = {
+                        onPin = { kind ->
                             Haptics.perform(context, Haptics.Kind.CONFIRM)
-                            viewModel.triggerPinBanner()
+                            viewModel.triggerPinBanner(kind)
                         },
                         blockingSettings = blockingSettings,
                         blockingHost = pageHost(effectiveUrl),

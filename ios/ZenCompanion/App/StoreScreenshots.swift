@@ -83,7 +83,7 @@ enum StoreScreenshots {
             PreferenceKeys.essentialsColumns, PreferenceKeys.pageZoom,
             PreferenceKeys.forceDark, PreferenceKeys.requestDesktopSite, PreferenceKeys.saveKind,
             PreferenceKeys.linkPreviews, PreferenceKeys.openLinksInSheet, PreferenceKeys.keptPageLifetime, PreferenceKeys.tabSortOrder,
-            PreferenceKeys.openSpaceLinksExternally,
+            PreferenceKeys.openSpaceLinksExternally, PreferenceKeys.pageMenuLayout,
             PreferenceKeys.openIntoSearch, PreferenceKeys.translationAuto, PreferenceKeys.searchEssentialsCustom
         ] {
             preferences.remove(key, scope: .standard)

@@ -1,0 +1,234 @@
+package de.kjell.zencompanion
+
+import androidx.compose.ui.geometry.Offset
+import de.kjell.zencompanion.data.PageMenuEditorGeometry
+import de.kjell.zencompanion.data.PageMenuEditorGeometry.Target
+import de.kjell.zencompanion.data.PageMenuItem
+import de.kjell.zencompanion.data.PageMenuItem.*
+import de.kjell.zencompanion.data.PageMenuLayout
+import de.kjell.zencompanion.data.PageMenuLayout.Place
+import de.kjell.zencompanion.data.PageMenuLayout.Refusal
+import de.kjell.zencompanion.data.PageMenuLayout.Zone
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+/** The same cases as iOS's `PageMenuLayoutTests.swift`. */
+class PageMenuLayoutTests {
+    private val standard = PageMenuLayout.STANDARD
+
+    private fun all(layout: PageMenuLayout) = Zone.entries.flatMap(layout::items)
+
+    private fun assertComplete(layout: PageMenuLayout, message: String = "") {
+        assertEquals(message, PageMenuItem.entries.toSet(), all(layout).toSet())
+        assertEquals(message, PageMenuItem.entries.size, all(layout).size)
+    }
+
+    private fun geometry(layout: PageMenuLayout) = PageMenuEditorGeometry(
+        layout,
+        370f,
+        PageMenuEditorGeometry.Metrics(
+            rowHeight = 50f, wideTileHeight = 52f, tileHeight = 64f, captionHeight = 28f, hintHeight = 20f,
+            gap = 10f, tileGap = 2f, sectionGap = 24f, edge = 6f,
+        ),
+    )
+
+    @Test
+    fun standardHoldsEveryEntryOnceAndSurvivesStoring() {
+        assertComplete(standard)
+        assertEquals(standard, PageMenuLayout.fromStorage(null))
+        assertEquals(standard, PageMenuLayout.fromStorage(standard.stored))
+        assertEquals(
+            "top:downloads,extensions;main:site_settings,desktop_site,page_zoom/reader,translate_page/" +
+                "keep_open,split_view;bottom:find,share,save,pin;site:block_ads,cookie_banners/translate_site;hidden:send_to_device,pin_other",
+            standard.stored,
+        )
+    }
+
+    @Test
+    fun minusSendsPageEntriesToSiteSettingsAndHidesTheRest() {
+        var layout = listOf(TRANSLATE_PAGE, PAGE_ZOOM, READER, DESKTOP_SITE).fold(standard) { l, i -> l.removed(i) }
+        assertEquals(
+            listOf(
+                listOf(BLOCK_ADS, COOKIE_BANNERS), listOf(TRANSLATE_SITE),
+                listOf(DESKTOP_SITE, PAGE_ZOOM), listOf(READER, TRANSLATE_PAGE),
+            ),
+            layout.groups(Zone.SITE),
+        )
+        val gone = listOf(KEEP_OPEN, SPLIT_VIEW, PIN, SAVE, DOWNLOADS, EXTENSIONS)
+        layout = gone.fold(layout) { l, i -> l.removed(i) }
+        assertEquals(listOf(SEND_TO_DEVICE, PIN_OTHER) + gone, layout.items(Zone.HIDDEN))
+        assertEquals(listOf(listOf(SITE_SETTINGS)), layout.removed(SITE_SETTINGS).groups(Zone.MAIN))
+        assertEquals(layout, PageMenuLayout.fromStorage(layout.stored))
+    }
+
+    @Test
+    fun plusPutsSiteEntriesUnderSiteSettingsAndOthersBackHome() {
+        var layout = standard.added(BLOCK_ADS).added(COOKIE_BANNERS)
+        assertEquals(
+            listOf(SITE_SETTINGS, BLOCK_ADS, COOKIE_BANNERS, DESKTOP_SITE, PAGE_ZOOM), layout.groups(Zone.MAIN)[0],
+        )
+        assertEquals(standard, layout.removed(COOKIE_BANNERS).removed(BLOCK_ADS))
+        layout = standard.removed(SHARE).removed(SPLIT_VIEW).removed(DOWNLOADS)
+        assertEquals(standard, layout.added(DOWNLOADS).added(SPLIT_VIEW).added(SHARE))
+    }
+
+    @Test
+    fun tileLimitsAndRowOnlyEntries() {
+        assertEquals(Refusal.NeedsRow, standard.refusal(PAGE_ZOOM, Zone.BOTTOM))
+        assertEquals(Refusal.Full(2), standard.refusal(READER, Zone.TOP))
+        val more = listOf(READER, TRANSLATE_PAGE, KEEP_OPEN, SPLIT_VIEW)
+        val full = more.fold(standard) { l, i -> l.moved(i, Place(Zone.BOTTOM)) }
+        assertEquals(8, full.items(Zone.BOTTOM).size)
+        assertEquals(Refusal.Full(8), full.refusal(DESKTOP_SITE, Zone.BOTTOM))
+        val few = (more + FIND + SHARE).fold(full) { l, i -> l.removed(i) }
+        assertEquals(listOf(SAVE, PIN), few.items(Zone.BOTTOM))
+        assertFalse(few.canRemove(PIN))
+        assertEquals(Refusal.TooFew(2), few.refusal(PIN, Zone.MAIN))
+        assertEquals(
+            listOf(listOf(1), listOf(2), listOf(3), listOf(4), listOf(2, 3), listOf(3, 3), listOf(3, 4), listOf(4, 4)),
+            (1..8).map(PageMenuLayout::tileRows),
+        )
+    }
+
+    @Test
+    fun damagedAndOlderStoredLayoutsKeepEveryEntry() {
+        for (stored in listOf(
+            "nonsense", "main:reader,reader/reader", "top:page_zoom,find,share,save;hidden:site_settings",
+            "bottom:find;site:site_settings;main:", "main:reader;main:reader,find", standard.stored + ";future:x",
+        )) assertComplete(PageMenuLayout.fromStorage(stored), stored)
+        // An entry an update brings goes beside its neighbour.
+        assertEquals(standard, PageMenuLayout.fromStorage(standard.stored.replace(",translate_page", "")))
+    }
+
+    /**
+     * Stored by the first version with this setting. It has to read the same
+     * for ever: a stored name that changes would throw the entry back to its
+     * default place for everyone who moved it.
+     */
+    @Test
+    fun aMenuStoredByTheFirstVersionStillReadsTheSame() {
+        val layout = PageMenuLayout.fromStorage(
+            "top:reader;main:block_ads,site_settings/share,page_zoom,cookie_banners;" +
+                "bottom:split_view,pin,desktop_site,downloads,find;site:translate_page/translate_site;" +
+                "hidden:keep_open,save,extensions",
+        )
+        assertEquals(READER, layout.items(Zone.TOP).first())
+        assertEquals(
+            listOf(listOf(BLOCK_ADS, SITE_SETTINGS), listOf(SHARE, PAGE_ZOOM, COOKIE_BANNERS)),
+            layout.groups(Zone.MAIN).take(2),
+        )
+        assertEquals(listOf(SPLIT_VIEW, PIN, DESKTOP_SITE, DOWNLOADS, FIND), layout.items(Zone.BOTTOM).take(5))
+        assertEquals(listOf(listOf(TRANSLATE_PAGE), listOf(TRANSLATE_SITE)), layout.groups(Zone.SITE).take(2))
+        assertEquals(listOf(KEEP_OPEN, SAVE, EXTENSIONS), layout.items(Zone.HIDDEN).take(3))
+    }
+
+    /**
+     * An update brings a control to a menu that was rearranged beyond
+     * recognition: it is there, once, where the standard layout has it, and
+     * nothing else moved. Every entry plays the new one, so this holds for the
+     * next one too.
+     */
+    @Test
+    fun aNewControlJoinsAnyRearrangedMenuWithoutMovingAnything() {
+        repeat(400) {
+            var layout = standard
+            repeat(60) {
+                val zone = Zone.entries.random()
+                val place = Place(zone, (0..4).random(), (0..8).random(), zone.hasCards && listOf(true, false).random())
+                layout = layout.moved(PageMenuItem.entries.random(), place)
+            }
+            assertEquals(layout, PageMenuLayout.fromStorage(layout.stored))
+            for (item in PageMenuItem.entries) {
+                val before = storedWithout(layout, item)
+                val after = PageMenuLayout.fromStorage(before)
+                assertEquals(before, 1, all(after).count { it == item })
+                assertEquals("$item moved something", before, storedWithout(after, item))
+                val home = standard.placeOf(item).zone
+                val limit = if (home == Zone.TOP) PageMenuLayout.TOP_LIMIT else PageMenuLayout.BOTTOM_LIMIT
+                val full = home.isTiles && (layout.items(home) - item).size >= limit
+                assertEquals(before, if (full) Zone.MAIN else home, after.placeOf(item).zone)
+            }
+        }
+    }
+
+    /** What a version that never heard of [item] would have stored. */
+    private fun storedWithout(layout: PageMenuLayout, item: PageMenuItem) = Zone.entries.joinToString(";") { zone ->
+        zone.storageValue + ":" + layout.groups(zone).map { it - item }.filter { it.isNotEmpty() }
+            .joinToString("/") { group -> group.joinToString(",") { it.storageValue } }
+    }
+
+    @Test
+    fun stepsLoseNothing() {
+        for (item in PageMenuItem.entries) for (delta in listOf(1, -1)) {
+            var layout = standard
+            repeat(60) {
+                layout = layout.stepped(item, delta)
+                assertComplete(layout)
+            }
+        }
+    }
+
+    /** A finger held still never makes the menu jump back and forth, wherever it is and whatever it holds. */
+    @Test
+    fun aHeldFingerSettles() {
+        for (item in PageMenuItem.entries) for (y in 0..1000 step 3) for (x in listOf(40f, 180f, 320f)) {
+            val seen = mutableListOf(standard)
+            while (true) {
+                val to = geometry(seen.last()).target(item, Offset(x, y.toFloat())) as? Target.To ?: break
+                val next = seen.last().moved(item, to.place)
+                if (next == seen.last()) break
+                assertFalse("$item jumps at $x, $y", next in seen)
+                seen += next
+            }
+        }
+    }
+
+    @Test
+    fun dropTargets() {
+        val geometry = geometry(standard)
+        val reader = geometry.items.getValue(READER)
+        assertEquals(
+            Target.To(Place(Zone.MAIN, group = 1)), geometry.target(BLOCK_ADS, Offset(100f, reader.center.y - 5)),
+        )
+        assertEquals(
+            Target.To(Place(Zone.MAIN, group = 1, newGroup = true)),
+            geometry.target(BLOCK_ADS, Offset(100f, reader.top - 5)),
+        )
+        val share = geometry.items.getValue(SHARE)
+        assertEquals(
+            Target.To(Place(Zone.BOTTOM, index = 1)), geometry.target(READER, Offset(share.left + 3, share.center.y)),
+        )
+        assertEquals(Target.Refused(Refusal.NeedsRow), geometry.target(PAGE_ZOOM, share.center))
+        assertNull(geometry.target(SHARE, share.center))
+    }
+
+    /**
+     * Send to Device starts out of sight, for new and for older menus, and the
+     * plus brings it to the end of the rows.
+     */
+    @Test
+    fun anExtraStartsHiddenAndThePlusBringsIt() {
+        assertEquals(listOf(SEND_TO_DEVICE, PIN_OTHER), standard.items(Zone.HIDDEN))
+        val older = PageMenuLayout.fromStorage("top:;main:site_settings/reader;hidden:pin")
+        assertEquals(listOf(PIN, SEND_TO_DEVICE, PIN_OTHER), older.items(Zone.HIDDEN))
+        val shown = standard.added(SEND_TO_DEVICE)
+        assertEquals(listOf(KEEP_OPEN, SPLIT_VIEW, SEND_TO_DEVICE), shown.groups(Zone.MAIN).last())
+        assertEquals(standard, shown.removed(SEND_TO_DEVICE))
+    }
+
+    /**
+     * Pin follows the choice in Settings. A reader who shows both ways, or
+     * only the other one, keeps what they see when that choice changes.
+     */
+    @Test
+    fun changingHowTabsAreSavedKeepsWhatTheReaderChose() {
+        assertEquals(standard, standard.afterSaveKindChange())
+        val both = standard.moved(PIN_OTHER, PageMenuLayout.Place(Zone.BOTTOM, index = 0)).afterSaveKindChange()
+        assertEquals(listOf(PIN, FIND, SHARE, SAVE, PIN_OTHER), both.items(Zone.BOTTOM))
+        val one = both.removed(PIN).afterSaveKindChange()
+        assertEquals(listOf(FIND, SHARE, SAVE, PIN), one.items(Zone.BOTTOM))
+        assertEquals(listOf(SEND_TO_DEVICE, PIN_OTHER), one.items(Zone.HIDDEN))
+    }
+}

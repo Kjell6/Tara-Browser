@@ -58,6 +58,14 @@ struct SettingsSheet: View {
         normalTabsCapability == .enabled ? model.saveKind : .pinned
     }
 
+    private var pageMenuNames: PageMenuNames {
+        PageMenuNames(
+            tabKind: displayedSaveKind,
+            bookmarks: model.bookmarksCustomEnabled || model.bookmarksZenEnabled,
+            essentials: SearchEssentialsStore.shared.acceptsAdditions(signedIn: account != nil)
+        )
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -453,6 +461,17 @@ struct SettingsSheet: View {
                     systemImage: "rectangle.on.rectangle",
                     scheme: scheme
                 ) {
+                    SettingsChevron(scheme: scheme)
+                }
+            }
+            .buttonStyle(PressedButtonStyle())
+
+            SettingsHairline(scheme: scheme)
+
+            NavigationLink {
+                PageMenuSettingsPage(model: model, names: pageMenuNames, scheme: scheme)
+            } label: {
+                SettingsRow(title: "Page Menu", systemImage: "ellipsis", scheme: scheme) {
                     SettingsChevron(scheme: scheme)
                 }
             }

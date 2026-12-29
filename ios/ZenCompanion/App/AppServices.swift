@@ -59,6 +59,8 @@ enum PreferenceKeys {
     static let tabLayout = "tab_layout"
     /// What the open tabs are sorted by: last use or creation date.
     static let tabSortOrder = "tab_sort_order"
+    /// Where the page menu's entries stand; missing is the standard layout.
+    static let pageMenuLayout = "page_menu_layout"
     /// The page zoom every site loads at, as a percentage.
     static let pageZoom = "page_zoom"
     /// Every site loads its desktop version.

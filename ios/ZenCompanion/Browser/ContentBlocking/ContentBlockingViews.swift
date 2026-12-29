@@ -252,23 +252,14 @@ struct RegionalFiltersList: View {
     }
 }
 
-/// "Site Settings" inside the browser menu: everything on this page is for one
-/// site, in the menu's own flat cards.
+/// What Site Settings shows besides the menu's own entries: the answers this
+/// site was given, its certificate exception, and what the page covers. These
+/// come and go with the site, so they are not part of the menu's layout.
 struct SiteSettingsControls: View {
     let host: String
     /// The page's answers: a private page's never reach the phone's.
     let permissions: SitePermissionStore
-    /// The site's own translation rule, in memory on a private page.
-    let rules: SiteTranslationRules
-    /// Only a page this app can translate is offered the choice.
-    let canTranslate: Bool
-    /// What blocking kept off this page, said under the switch.
-    let blockedCount: Int
     let scheme: ColorScheme
-    /// The site's new translation rule, for the page currently open.
-    var onTranslationRuleChange: (SiteTranslationRule) -> Void = { _ in }
-    /// The page reloads so a changed switch applies to it.
-    var onChange: () -> Void
 
     /// Only the kinds this site asked for, in their usual order.
     private var askedKinds: [SitePermission] {
@@ -276,23 +267,14 @@ struct SiteSettingsControls: View {
         return SitePermission.allCases.filter { asked.contains($0) }
     }
 
+    /// Whether this site has anything of its own to show.
+    @MainActor
+    static func hasContent(host: String, permissions: SitePermissionStore) -> Bool {
+        !permissions.askedKinds(for: host).isEmpty || permissions.hasCertificateException(host: host)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            SiteBlockingCard(
-                host: host,
-                blockedCount: blockedCount,
-                scheme: scheme,
-                onChange: onChange
-            )
-            // Only a page this app can translate has anything to say here.
-            if canTranslate {
-                SiteBehaviourCard(
-                    host: host,
-                    rules: rules,
-                    scheme: scheme,
-                    onTranslationRuleChange: onTranslationRuleChange
-                )
-            }
             if !askedKinds.isEmpty {
                 SitePermissionCard(host: host, kinds: askedKinds, scheme: scheme, store: permissions)
             }
@@ -301,103 +283,95 @@ struct SiteSettingsControls: View {
             if permissions.hasCertificateException(host: host) {
                 SiteCertificateCard(host: host, scheme: scheme, store: permissions)
             }
-            footer
+            Text("site_settings.footer \(blockingSiteKey(host))")
+                .zenFont(13, design: .rounded)
+                .foregroundStyle(Color.primary.opacity(0.6))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 4)
         }
-    }
-
-    private var footer: some View {
-        Text("site_settings.footer \(blockingSiteKey(host))")
-            .zenFont(13, design: .rounded)
-            .foregroundStyle(Color.primary.opacity(0.6))
-            .padding(.horizontal, 4)
     }
 }
 
-/// The site's blocking, in one card: ads and trackers behind one switch, with
-/// what it kept off the page, and how cookie banners are answered here.
-private struct SiteBlockingCard: View {
-    let host: String
-    let blockedCount: Int
-    let scheme: ColorScheme
-    let onChange: () -> Void
-
-    private var blocker: ContentBlocker { .shared }
-
-    /// The kinds Settings blocks everywhere. They are the only ones this switch
-    /// can move: a site turns off what Settings has on, never on what Settings
-    /// leaves off. Cookie banners keep their own row.
-    private var enabledCategories: [BlockCategory] {
-        [BlockCategory.ads, .trackers].filter { blocker.settings.isOn($0) }
+extension ContentBlocker {
+    /// The kinds Settings blocks everywhere. They are the only ones a site's
+    /// one switch can move: a site turns off what Settings has on, never on
+    /// what Settings leaves off. Cookie banners keep their own row.
+    private var adsAndTrackers: [BlockCategory] {
+        [BlockCategory.ads, .trackers].filter { settings.isOn($0) }
     }
 
-    /// The one switch covers every kind Settings blocks: it reads on while any
-    /// of them is still on here, and off only once all of them are off.
-    private var blocksHere: Bool {
-        enabledCategories.contains { blocker.settings.isOn($0, host: host) }
-    }
+    /// With both kinds off in Settings there is nothing to turn on or off.
+    var canBlockAdsOrTrackers: Bool { !adsAndTrackers.isEmpty }
 
-    /// With both kinds off in Settings there is nothing this switch could turn
-    /// on or off here.
-    private var canChange: Bool {
-        blocker.settings.ads || blocker.settings.trackers
-    }
-
-    /// What the switch did here, or why it cannot move.
-    private var detail: LocalizedStringKey {
-        canChange ? "blocking.site.blocked \(blockedCount)" : "blocking.off_in_settings"
-    }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Toggle(isOn: Binding(get: { blocksHere }, set: setBlocking)) {
-                Label {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("blocking.site.ads_and_trackers")
-                            .zenFont(16, weight: .medium, design: .rounded)
-                        Text(detail)
-                            .zenFont(13, design: .rounded)
-                            .foregroundStyle(Color.primary.opacity(0.6))
-                    }
-                    .menuRowText()
-                } icon: {
-                    Image(systemName: "checkmark.shield")
-                        .font(.system(size: 16, weight: .semibold))
-                }
-                .foregroundStyle(Color.primary)
-            }
-            // The system's switch colour: the browser's ink around it is white
-            // in dark mode, and so is the knob.
-            .tint(Palette.switchOn)
-            .disabled(!canChange)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 16)
-            // Two lines of text keep the same air above and below as the
-            // one-line rows: the row grows with its text, not into a fixed box.
-            .frame(minHeight: MiniBrowserChromeMetrics.menuRowMinHeight)
-
-            SiteCardDivider()
-
-            SiteCookieBannerRow(host: host, onChange: onChange)
-        }
-        .menuCard(scheme)
+    /// On while any kind Settings blocks is still on for the site, and off
+    /// only once all of them are off.
+    func blocksAdsOrTrackers(host: String) -> Bool {
+        adsAndTrackers.contains { settings.isOn($0, host: host) }
     }
 
     /// Every kind Settings blocks moves together, so the page never keeps one
     /// half on. A kind that is off everywhere keeps no site override at all.
-    private func setBlocking(_ on: Bool) {
-        var settings = blocker.settings
-        for category in enabledCategories {
+    func toggleAdsAndTrackers(host: String) {
+        let on = !blocksAdsOrTrackers(host: host)
+        var settings = settings
+        for category in adsAndTrackers {
             settings = settings.withSite(category, host: host, on: on)
         }
-        blocker.update(settings)
-        onChange()
+        update(settings)
+    }
+}
+
+/// The page menu's row for ads and trackers on this site: one switch, with
+/// what it kept off the page.
+struct SiteBlockingRow: View {
+    let host: String
+    /// What blocking kept off this page, said under the switch.
+    let blockedCount: Int
+    /// The page reloads so a changed switch applies to it.
+    let onChange: () -> Void
+
+    private var blocker: ContentBlocker { .shared }
+
+    /// What the switch did here, or why it cannot move.
+    private var detail: LocalizedStringKey {
+        blocker.canBlockAdsOrTrackers ? "blocking.site.blocked \(blockedCount)" : "blocking.off_in_settings"
+    }
+
+    var body: some View {
+        Toggle(isOn: Binding(
+            get: { blocker.blocksAdsOrTrackers(host: host) },
+            set: { _ in
+                blocker.toggleAdsAndTrackers(host: host)
+                onChange()
+            }
+        )) {
+            HStack(spacing: 12) {
+                PageMenuIcon(item: .blockAds)
+                VStack(alignment: .leading, spacing: 1) {
+                    PageMenuNames().title(.blockAds)
+                        .zenFont(16, weight: .medium, design: .rounded)
+                    Text(detail)
+                        .zenFont(13, design: .rounded)
+                        .foregroundStyle(Color.primary.opacity(0.6))
+                }
+                .menuRowText()
+            }
+            .foregroundStyle(Color.primary)
+        }
+        // The system's switch colour: the browser's ink around it is white
+        // in dark mode, and so is the knob.
+        .tint(Palette.switchOn)
+        .disabled(!blocker.canBlockAdsOrTrackers)
+        // Two lines of text keep the same air above and below as the
+        // one-line rows: the row grows with its text, not into a fixed box.
+        .frame(minHeight: MiniBrowserChromeMetrics.menuRowMinHeight)
     }
 }
 
 /// Cookie banners for this site: the app's answer (Decline or Accept, chosen
 /// in Settings) or Off for this site alone. The mode itself stays in Settings,
 /// so nothing here reaches other sites.
-private struct SiteCookieBannerRow: View {
+struct SiteCookieBannerRow: View {
     let host: String
     let onChange: () -> Void
 
@@ -409,10 +383,8 @@ private struct SiteCookieBannerRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: "checkmark.seal")
-                .font(.system(size: 16, weight: .semibold))
-                .frame(width: 24)
-            Text("blocking.cookie_banners")
+            PageMenuIcon(item: .cookieBanners)
+            PageMenuNames().title(.cookieBanners)
                 .zenFont(16, weight: .medium, design: .rounded)
                 .menuRowText()
             Spacer(minLength: 8)
@@ -434,7 +406,6 @@ private struct SiteCookieBannerRow: View {
             }
         }
         .foregroundStyle(Color.primary)
-        .padding(.horizontal, 16)
         .frame(minHeight: MiniBrowserChromeMetrics.menuRowMinHeight)
     }
 
@@ -452,34 +423,19 @@ private struct SiteCookieBannerRow: View {
     }
 }
 
-/// How this site's page is shown: its own translation rule.
-private struct SiteBehaviourCard: View {
-    let host: String
-    let rules: SiteTranslationRules
-    let scheme: ColorScheme
-    let onTranslationRuleChange: (SiteTranslationRule) -> Void
-
-    var body: some View {
-        VStack(spacing: 0) {
-            SiteTranslationRow(host: host, rules: rules, onRuleChange: onTranslationRuleChange)
-        }
-        .menuCard(scheme)
-    }
-}
-
 /// The hairline between the rows of a site's card.
 private struct SiteCardDivider: View {
     var body: some View {
         Rectangle()
             .fill(Color.primary.opacity(0.08))
             .frame(height: 0.5)
-            .padding(.leading, 44)
+            .padding(.leading, 36 + 14)
     }
 }
 
 /// Whether this site is translated on its own, in the same shape as the other
 /// rows of its card: Default follows the switch in Settings.
-private struct SiteTranslationRow: View {
+struct SiteTranslationRow: View {
     let host: String
     let rules: SiteTranslationRules
     let onRuleChange: (SiteTranslationRule) -> Void
@@ -487,10 +443,8 @@ private struct SiteTranslationRow: View {
     var body: some View {
         let current = rules.rule(for: host)
         HStack(spacing: 12) {
-            Image(systemName: "translate")
-                .font(.system(size: 16, weight: .semibold))
-                .frame(width: 24)
-            Text("browser.translate.site")
+            PageMenuIcon(item: .translateSite)
+            PageMenuNames().title(.translateSite)
                 .zenFont(16, weight: .medium, design: .rounded)
                 .menuRowText()
             Spacer(minLength: 8)
@@ -506,7 +460,6 @@ private struct SiteTranslationRow: View {
             .fixedSize()
         }
         .foregroundStyle(Color.primary)
-        .padding(.horizontal, 16)
         .frame(minHeight: MiniBrowserChromeMetrics.menuRowMinHeight)
     }
 
@@ -556,7 +509,7 @@ private struct SiteCertificateCard: View {
             .foregroundStyle(Color.primary.opacity(0.6))
         }
         .foregroundStyle(Color.primary)
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 14)
         .frame(minHeight: MiniBrowserChromeMetrics.menuRowMinHeight)
         .menuCard(scheme)
     }
@@ -610,7 +563,7 @@ private struct SitePermissionRow: View {
             .fixedSize()
         }
         .foregroundStyle(Color.primary)
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 14)
         .frame(minHeight: MiniBrowserChromeMetrics.menuRowMinHeight)
     }
 

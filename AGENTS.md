@@ -40,6 +40,13 @@ A feature a browser may lack ("Send to Device") is such a property, and the
 screens hide it where the answer is no. Signing out and cleaning up belong to
 the provider (`end`, `clearLeftovers`), not to the app's sign-out code.
 
+## Page menu
+
+The three-dots menu is drawn from `PageMenuLayout`, which the reader can
+rearrange in Settings. A new control goes into `PageMenuItem` and the standard
+layout, never straight into the menu's view: it then shows for everyone, also in
+a rearranged menu. Steps and rules: `docs/page-menu.md`.
+
 ## Test label
 
 Every build for the maintainer's iPhone or emulator shows in the tab switcher
