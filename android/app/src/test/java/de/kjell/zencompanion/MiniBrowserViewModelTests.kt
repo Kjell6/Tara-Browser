@@ -1025,6 +1025,13 @@ class MiniBrowserViewModelTests {
         assertEquals("Old page", vm.state.value.readerArticle?.title)
         assertEquals("Body", vm.state.value.readerArticle?.blocks?.single()?.text)
         assertFalse(vm.state.value.readerLoading)
+
+        // Left through the menu, the reader takes the menu along.
+        vm.toggleMenu()
+        assertTrue(vm.state.value.menuExpanded)
+        vm.toggleReader()
+        assertNull(vm.state.value.readerArticle)
+        assertFalse(vm.state.value.menuExpanded)
     }
 
     @Test
