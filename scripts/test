@@ -4,6 +4,7 @@
 import argparse
 import fcntl
 import json
+import os
 from pathlib import Path
 import signal
 import subprocess
@@ -12,6 +13,24 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 SIMCTL = ["xcrun", "simctl"]
+
+
+def run(command, **options):
+    # A group of its own, so that a cancelled run takes the workers of its
+    # tools along before the next one gets the lock.
+    process = subprocess.Popen(command, start_new_session=True, **options)
+    try:
+        return process.wait()
+    except BaseException:
+        for stop in (signal.SIGINT, signal.SIGKILL):
+            try:
+                os.killpg(process.pid, stop)
+                process.wait(timeout=20)
+            except subprocess.TimeoutExpired:
+                continue
+            except (ProcessLookupError, PermissionError):  # nobody left
+                break
+        raise
 
 
 def available_devices():
@@ -53,11 +72,11 @@ def ios(full):
         suite = ["xcodebuild", "test", *command, f"-skip-testing:{recovery}"]
         if not full:
             suite.append("-only-testing:ZenCompanionTests")
-        result = subprocess.call(suite, cwd=ROOT / "ios")
+        result = run(suite, cwd=ROOT / "ios")
         if result:
             return result
         print("Running WebKit recovery in a separate test host…", flush=True)
-        return subprocess.call(
+        return run(
             ["xcodebuild", "test-without-building", *command, f"-only-testing:{recovery}"],
             cwd=ROOT / "ios",
         )
@@ -68,7 +87,7 @@ def ios(full):
 
 
 def android():
-    return subprocess.call(
+    return run(
         ["./gradlew", ":app:testDebugUnitTest", "--max-workers=4"], cwd=ROOT / "android"
     )
 
@@ -76,10 +95,10 @@ def android():
 def js():
     page_translation = ROOT / "scripts/page-translation"
     if not (page_translation / "node_modules").exists():
-        result = subprocess.call(["npm", "ci", "--no-audit", "--no-fund"], cwd=page_translation)
+        result = run(["npm", "ci", "--no-audit", "--no-fund"], cwd=page_translation)
         if result:
             return result
-    return subprocess.call([
+    return run([
         "node", "--test", "--test-reporter=dot",
         *map(str, sorted((page_translation / "test").glob("*.test.js"))),
         str(ROOT / "scripts/mozilla-sign-in/bridge.test.mjs"),

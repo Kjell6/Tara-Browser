@@ -176,8 +176,7 @@ final class BrowsingUITests: BrowserUITestCase {
         let list = app.buttons.matching(NSPredicate(format: "label == 'Page B' AND NOT value BEGINSWITH 'Connection'"))
         XCTAssertTrue(list.firstMatch.existsWithin(5), app.debugDescription)
         attach("bookmarks")
-        // A run that broke off may have left one of the same name.
-        let before = list.allElementsBoundByIndex.filter { $0.frame.minX >= 0 }.count
+        XCTAssertEqual(list.allElementsBoundByIndex.filter { $0.frame.minX >= 0 }.count, 1, "Saved once")
         let saved = try XCTUnwrap(list.allElementsBoundByIndex.first { $0.frame.minX >= 0 }, app.debugDescription)
         saved.press(forDuration: 1.2)
         let delete = app.buttons["Delete"].firstMatch
@@ -185,7 +184,7 @@ final class BrowsingUITests: BrowserUITestCase {
         delete.tap()
         Thread.sleep(forTimeInterval: 1.5)
         let after = list.allElementsBoundByIndex.filter { $0.frame.minX >= 0 }.count
-        XCTAssertEqual(after, before - 1, "The bookmark is deleted")
+        XCTAssertEqual(after, 0, "The bookmark is deleted")
         app.buttons["Back to browser"].firstMatch.tap()
 
         openHistory()
