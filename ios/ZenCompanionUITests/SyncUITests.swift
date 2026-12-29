@@ -153,14 +153,17 @@ final class SyncUITests: BrowserUITestCase {
         XCTAssertFalse(app.buttons["Plan"].firstMatch.exists)
         attach("session-ended")
         app.buttons["Back to browser"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["2 open pages"].existsWithin(5) || app.buttons["Settings"].exists, app.debugDescription)
+        if !app.buttons["Settings"].firstMatch.existsWithin(5) { openSwitcher(count: 2) }
+        for page in ["Page A", "Page B"] {
+            XCTAssertTrue(app.staticTexts[page].firstMatch.existsWithin(5), app.debugDescription)
+        }
     }
 
     /// Signing out ends the session at Mozilla, takes the computer's tabs off
     /// the phone and changes nothing on the computer.
     func testSigningOutLeavesTheComputerAlone() throws {
         openSpaces()
-        let before = sync.records("spaces").count
+        let before = spacesRecords()
         app.buttons["Back to browser"].firstMatch.tap()
         if !app.buttons["Settings"].firstMatch.existsWithin(3) { openSwitcher(count: 2) }
         app.buttons["Settings"].firstMatch.tap()
@@ -182,11 +185,15 @@ final class SyncUITests: BrowserUITestCase {
         XCTAssertTrue(prompt.existsWithin(5), app.debugDescription)
         XCTAssertFalse(app.buttons["Plan"].firstMatch.exists)
         attach("signed-out")
-        XCTAssertEqual(sync.records("spaces").count, before)
-        XCTAssertFalse(sync.records("spaces").contains { $0["deleted"] as? Bool == true })
+        XCTAssertEqual(spacesRecords(), before)
     }
 
     // MARK: - Helpers
+
+    /// What the computer's spaces hold, to compare.
+    private func spacesRecords() -> NSDictionary {
+        Dictionary(uniqueKeysWithValues: sync.records("spaces").map { ($0["id"] as? String ?? "", $0) }) as NSDictionary
+    }
 
     /// Starts the app and slides its spaces in.
     private func openSpaces(line: UInt = #line) {
