@@ -448,8 +448,8 @@ final class ExtensionTests: XCTestCase {
             """
         ]))
         try center.install(try await center.candidate(for: probeID, archive: archive))
-        XCTAssertNotNil(center.icon(of: probeID, size: 22))
         try center.setOn(false, probeID)
+        XCTAssertNil(center.icon(of: probeID, size: 22))
         await center.loadRestingIcons()
         XCTAssertNotNil(center.icon(of: probeID, size: 22))
     }
