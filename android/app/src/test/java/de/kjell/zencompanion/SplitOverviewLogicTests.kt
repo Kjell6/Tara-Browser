@@ -9,7 +9,6 @@ import de.kjell.zencompanion.ui.screens.SplitCardLayout
 import de.kjell.zencompanion.ui.screens.cardMatchesId
 import de.kjell.zencompanion.ui.screens.overviewVisibleTabs
 import de.kjell.zencompanion.ui.screens.splitGridAspect
-import de.kjell.zencompanion.ui.screens.splitPickerChoices
 import de.kjell.zencompanion.ui.screens.splitPickerMetrics
 import de.kjell.zencompanion.ui.screens.tabCardTitle
 import de.kjell.zencompanion.ui.screens.tabGridAspect
@@ -122,18 +121,6 @@ class SplitOverviewLogicTests {
     }
 
     @Test
-    fun pickerOffersOtherOpenPagesNewestFirstWithoutTheFirstHalf() {
-        val a = page("a", lastUsedAt = 10)
-        val b = page("b", lastUsedAt = 30)
-        val c = page("c", lastUsedAt = 20)
-        val blank = page("blank", url = "", lastUsedAt = 99)
-
-        val choices = splitPickerChoices(listOf(a, b, c, blank), excluding = "c")
-
-        assertEquals(listOf("b", "a"), choices.map { it.id })
-    }
-
-    @Test
     fun pickerCardsUseTheDeckShapeOnAPortraitPane() {
         val metrics = splitPickerMetrics(
             width = 390f,
@@ -142,7 +129,7 @@ class SplitOverviewLogicTests {
         )
 
         assertEquals(20f, metrics.bottom, 0.01f)
-        assertEquals(24f, metrics.topPadding, 0.01f)
+        assertEquals(28f, metrics.topPadding, 0.01f)
         assertEquals(390f, metrics.contentWidth, 0.01f)
         assertEquals(246.24f, metrics.cardWidth, 0.01f)
         assertEquals(492.48f, metrics.cardHeight, 0.01f)
@@ -159,7 +146,7 @@ class SplitOverviewLogicTests {
         )
 
         assertEquals(16f, metrics.bottom, 0.01f)
-        assertEquals(24f, metrics.topPadding, 0.01f)
+        assertEquals(28f, metrics.topPadding, 0.01f)
         assertEquals(280f, metrics.cardWidth, 0.01f)
         assertEquals(280f / 2.16f, metrics.cardHeight, 0.01f)
     }
@@ -177,7 +164,7 @@ class SplitOverviewLogicTests {
         )
 
         assertEquals(16f, metrics.bottom, 0.01f)
-        assertEquals(36f, metrics.topPadding, 0.01f)
+        assertEquals(40f, metrics.topPadding, 0.01f)
         assertEquals(976f, metrics.contentWidth, 0.01f)
         assertEquals(280f, metrics.cardWidth, 0.01f)
         assertEquals(210f, metrics.cardHeight, 0.01f)
@@ -197,11 +184,11 @@ class SplitOverviewLogicTests {
     @Test
     fun pickerTopAndBottomPaddingFollowTheSafeAreaRules() {
         val free = splitPickerMetrics(390f, 844f, 0.5f)
-        assertEquals(24f, free.topPadding, 0.01f)
+        assertEquals(28f, free.topPadding, 0.01f)
         assertEquals(20f, free.bottom, 0.01f)
 
         val tight = splitPickerMetrics(390f, 844f, 0.5f, safeTop = 40f, safeBottom = 10f)
-        assertEquals(52f, tight.topPadding, 0.01f)
+        assertEquals(56f, tight.topPadding, 0.01f)
         assertEquals(16f, tight.bottom, 0.01f)
 
         val roomy = splitPickerMetrics(390f, 844f, 0.5f, safeBottom = 40f)

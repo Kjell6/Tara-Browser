@@ -476,6 +476,24 @@ class OpenPagesStore(
         }.asReversed()
     }
 
+    /**
+     * The tab switcher's cards as the split picker offers them beside this
+     * page, in the same order. A split's halves stand apart, since one page is
+     * picked.
+     */
+    fun splitChoices(besides: String, groupId: String? = null): List<OpenTab> {
+        fun offers(page: OpenPage) = page.id != besides && page.url.isNotEmpty()
+        return cards(groupId).flatMap { card ->
+            val group = card.group ?: return@flatMap card.pages.filter(::offers)
+                .sortedBy { it.lastUsedAt }
+                .map { OpenTab(id = it.id, split = null, pages = listOf(it)) }
+            // Its card holds its tabs as in the tab switcher, splits whole.
+            val members = card.members.filter { !it.contains(besides) && it.pages.any(::offers) }
+            if (members.isEmpty()) return@flatMap emptyList()
+            listOf(OpenTab(id = group.id, split = null, pages = members.flatMap { it.pages }, group = group, members = members))
+        }
+    }
+
     /** The pages the deck's tabs stand for, in the same order. */
     fun deckOrder(): List<OpenPage> = deckTabs().map(::representative)
 

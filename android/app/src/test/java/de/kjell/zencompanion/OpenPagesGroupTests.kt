@@ -92,6 +92,27 @@ class OpenPagesGroupTests {
     }
 
     @Test
+    fun `the split picker offers a group as one card with its tabs inside`() {
+        val store = store()
+        val (first, second, third, fourth) = listOf(a, b, c, d).map { store.add(it) }
+        store.add(null)
+        val group = store.makeGroup(store.tab(first))
+        store.addToGroup(store.tab(third), group.id)
+
+        val top = store.splitChoices(fourth.id)
+        // As in the tab switcher, the newest last.
+        assertEquals(listOf(second.id, group.id), top.ids())
+        assertEquals(third.id, top.last().face.id)
+        assertEquals(listOf(first.id, third.id), store.splitChoices(fourth.id, group.id).ids())
+
+        // The page the split starts from is never offered, nor shown on the group's card.
+        val beside = store.splitChoices(third.id)
+        assertEquals(listOf(second.id, group.id, fourth.id), beside.ids())
+        assertEquals(listOf(first.id), beside[1].members.ids())
+        assertEquals(listOf(first.id), store.splitChoices(third.id, group.id).ids())
+    }
+
+    @Test
     fun `a group is saved with its split but without private tabs and those without an address`() {
         val store = store()
         val (first, left, right) = listOf(a, b, c).map { store.add(it) }

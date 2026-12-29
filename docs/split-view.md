@@ -71,14 +71,26 @@ reference, `SplitView.kt`, `SplitGeometry.kt` and `SplitBrowser.kt` its port.
   the live pages, pull to refresh on the active page. `⋯` opens the real page
   menu sheet for the active page with its navigation row.
 - **Starting a split.** `Split View` puts the current page in the first pane
-  and a picker in the second: other open pages as picture cards, most recent
-  first, plus a search field (`Search…` (as the normal search)) and a close button that
+  and a picker in the second: other open pages as picture
+  cards, plus a search field (`Search…` (as the normal search)) and a close button that
   cancels. The field opens the browser's own address editor, empty, with its
   essentials and suggestions; what is typed or picked there opens in the
   second pane (`searchesForSplit`), and closing it goes back to the picker. The cards have the page's deck proportions (width / height of the
   page on this screen), the same 16 pt corner and icon-and-name row as the tab
-  switcher's cards, and a top-anchored fill crop. Picking a page or submitting
-  the field fills the second pane. A split started from a link preview has no
+  switcher's cards, and a top-anchored fill crop. A tab group is one card (its
+  hand, name and color); a tap flies its tabs from the hand to their places
+  as in the switcher's deck, with its name above them and the way back left of
+  the search field (the system back too on Android). Started from a page in a
+  group, the picker opens among that group's tabs. The cards stand in the tab
+  switcher's order: the row starts at its right end with the newest. A split's
+  halves stand apart, since one page is picked. Picking a page or submitting
+  the field fills the second pane. The picker is pulled shut with the handle
+  like a page's pane; its page then grows back into the whole screen, as with
+  the close button. The page itself cannot be pulled shut there. The search
+  field has the address bar's drags: sideways the whole stage goes and the
+  next tab comes in, upwards the page grows whole and is pulled to the tab
+  switcher. Either ends the picker once it goes through; let go too early, the
+  picker is back. A split started from a link preview has no
   picker: the preview becomes the second pane with its live web view, so
   nothing loads again and its reading spot stays.
 - **Transitions.** Entering a split shrinks the page from its full page frame

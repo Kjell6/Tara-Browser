@@ -175,7 +175,6 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -1659,11 +1658,13 @@ private fun Modifier.reachingUp(reach: Dp): Modifier = layout { measurable, cons
  * read where [allowsUp]. The chrome under the finger never moves itself.
  */
 @Composable
-private fun SwipeTouchArea(
+internal fun SwipeTouchArea(
     swipe: PageSwipe,
     allowsUp: Boolean,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    /** The area moves with the page, point for point under the finger. */
+    movesWithPage: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val current by rememberUpdatedState(swipe)
@@ -1694,7 +1695,7 @@ private fun SwipeTouchArea(
                     followSwipe(
                         kind, down.id, first, moved,
                         swipe = { current },
-                        scale = { current.span() / (width + gap).coerceAtLeast(1f) },
+                        scale = { if (movesWithPage) 1f else current.span() / (width + gap).coerceAtLeast(1f) },
                         inWindow = ::inWindow,
                     )
                 }
@@ -1759,7 +1760,9 @@ private suspend fun AwaitPointerEventScope.followSwipe(
             if (!ended) swipe().onPullEnd(PagePullEnd(last, 0f, cancelled = true))
         }
     } else {
-        velocity.addPosition(first.uptimeMillis, first.position)
+        // In the window as well: the split picker's field moves with the page.
+        var last = inWindow(first.position)
+        velocity.addPosition(first.uptimeMillis, last)
         swipe().onStart()
         swipe().onDrag(moved.x * scale())
         var ended = false
@@ -1777,15 +1780,17 @@ private suspend fun AwaitPointerEventScope.followSwipe(
                         swipe().onCancel()
                     } else {
                         // The way since the last move counts too.
-                        swipe().onDrag(change.positionChange().x * scale())
+                        swipe().onDrag((inWindow(change.position).x - last.x) * scale())
                         swipe().onEnd(velocity.calculateVelocity().x)
                     }
                     break
                 }
-                val amount = change.positionChange().x
+                val here = inWindow(change.position)
+                val amount = here.x - last.x
+                last = here
                 change.consume()
-                change.historical.forEach { velocity.addPosition(it.uptimeMillis, it.position) }
-                velocity.addPosition(change.uptimeMillis, change.position)
+                change.historical.forEach { velocity.addPosition(it.uptimeMillis, inWindow(it.position)) }
+                velocity.addPosition(change.uptimeMillis, here)
                 swipe().onDrag(amount * scale())
             }
         } finally {

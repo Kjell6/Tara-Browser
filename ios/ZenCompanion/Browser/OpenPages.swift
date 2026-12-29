@@ -680,6 +680,24 @@ final class OpenPagesStore: MiniBrowserPageHost {
     /// one first, as in its own menu.
     var ungroupedTabs: [OpenTab] { cards().filter { $0.group == nil } }
 
+    /// The tab switcher's cards as the split picker offers them beside this
+    /// page, in the same order. A split's halves stand apart, since one page is
+    /// picked.
+    func splitChoices(besides firstID: String, in groupID: String? = nil) -> [OpenTab] {
+        func offers(_ page: OpenPage) -> Bool { page.id != firstID && page.url != nil }
+        return cards(in: groupID).flatMap { card -> [OpenTab] in
+            guard let group = card.group else {
+                return card.pages.filter(offers)
+                    .sorted { $0.lastUsedAt < $1.lastUsedAt }
+                    .map { OpenTab(id: $0.id, split: nil, pages: [$0]) }
+            }
+            // Its card holds its tabs as in the tab switcher, splits whole.
+            let members = card.members.filter { !$0.contains(firstID) && $0.pages.contains(where: offers) }
+            guard !members.isEmpty else { return [] }
+            return [OpenTab(id: group.id, split: nil, pages: members.flatMap(\.pages), group: group, members: members)]
+        }
+    }
+
     private func card(of group: OpenTabGroup, among ordered: [OpenTab]) -> OpenTab {
         let members = ordered.filter { $0.groupID == group.id }
         return OpenTab(id: group.id, split: nil, pages: members.flatMap(\.pages), group: group, members: members)

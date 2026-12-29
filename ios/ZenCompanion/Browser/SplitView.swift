@@ -432,6 +432,17 @@ final class SplitController {
         return sideBySide ? CGSize(width: 0, height: offset) : CGSize(width: offset, height: 0)
     }
 
+    /// How far a pane being pulled shut has darkened, blurred and shrunk.
+    func squeeze(_ side: SplitPane) -> (dim: Double, blur: CGFloat, scale: CGFloat)? {
+        guard closingPane == side else { return nil }
+        return armed
+            ? (SplitStyle.closeArmedDim, SplitStyle.closeArmedBlur, SplitStyle.closeArmedScale)
+            : (
+                SplitStyle.closeDim * Double(closeProgress), SplitStyle.closeBlur * closeProgress,
+                1 - SplitStyle.closeScale * closeProgress
+            )
+    }
+
     func beginClosing() {
         guard let pane = closingPane else { return }
         closing = true
@@ -1110,12 +1121,8 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
                 ?? SplitStyle.paneRadii(side: side, sideBySide: sideBySide, expansion: expanding)
         )
         let active = activeID == page.id && second != nil
-        let closing = controller.closingPane == side
-        let progress = controller.closeProgress
+        let squeeze = controller.squeeze(side)
         let armed = controller.armed
-        let dim = armed ? SplitStyle.closeArmedDim : SplitStyle.closeDim * Double(progress)
-        let blur = closing ? (armed ? SplitStyle.closeArmedBlur : SplitStyle.closeBlur * progress) : 0
-        let scale = closing ? (armed ? SplitStyle.closeArmedScale : 1 - SplitStyle.closeScale * progress) : 1
         let pulled = controller.pullOffset(side, staying: morphPane, progress: morphProgress)
         let pullScale = controller.sideArmed
             ? 1 - (1 - SplitStyle.sideArmedScale) * (morphing ? 1 - morphProgress : 1)
@@ -1141,10 +1148,10 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
                     .allowsHitTesting(false)
             }
         }
-        .blur(radius: reduceMotion ? 0 : blur)
+        .blur(radius: reduceMotion ? 0 : squeeze?.blur ?? 0)
         .overlay {
-            if closing {
-                shape.fill(Color.black.opacity(dim)).allowsHitTesting(false)
+            if let squeeze {
+                shape.fill(Color.black.opacity(squeeze.dim)).allowsHitTesting(false)
             }
         }
         .clipShape(shape)
@@ -1155,7 +1162,7 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
                     .allowsHitTesting(false)
             }
         }
-        .scaleEffect(scale, anchor: anchor)
+        .scaleEffect(squeeze?.scale ?? 1, anchor: anchor)
         .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.62), value: armed)
         .scaleEffect(reduceMotion ? 1 : pullScale)
         .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.62), value: controller.sideArmed)
@@ -1171,9 +1178,20 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
     private func pickerPane(_ geo: SplitGeometry) -> some View {
         let frame = geo.paneFrame(.second)
         let shape = SplitStyle.paneRadii(side: .second, sideBySide: geo.sideBySide).shape
+        let squeeze = controller.squeeze(.second)
         return picker()
             .frame(width: max(0, frame.width), height: max(0, frame.height))
+            .blur(radius: reduceMotion ? 0 : squeeze?.blur ?? 0)
+            .overlay {
+                if let squeeze {
+                    shape.fill(Color.black.opacity(squeeze.dim)).allowsHitTesting(false)
+                }
+            }
             .clipShape(shape)
+            .scaleEffect(squeeze?.scale ?? 1, anchor: geo.sideBySide ? .leading : .top)
+            .animation(
+                reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.62), value: controller.armed
+            )
             .contentShape(shape)
             .position(x: frame.midX, y: frame.midY)
             .accessibilityElement(children: .contain)
@@ -1289,11 +1307,15 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
             // The active page comes back into place and grows into the
             // whole screen while the other leaves it.
             onSeparate()
-        } else if controller.armed, let side = controller.closingPane, let second {
+        } else if controller.armed, let side = controller.closingPane {
             controller.axis = nil
             controller.beginClosing()
             // The browser grows the other pane over this one.
-            onPullShut(side == .first ? first : second)
+            if let second {
+                onPullShut(side == .first ? first : second)
+            } else {
+                onClosePicker()
+            }
         } else {
             settleHandle()
         }
@@ -1302,12 +1324,10 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
     private func resize(by move: CGFloat, geo: SplitGeometry) {
         let usable = geo.usable
         let raw = controller.dragStartRatio + move / max(usable, 1)
-        guard second != nil else {
-            // While picking there is no pane to pull shut: the picker just resizes.
-            controller.ratio = min(max(raw, SplitStyle.minRatio), 1 - SplitStyle.minRatio)
-            return
-        }
-        controller.apply(SplitHandleDrag.compute(rawRatio: raw, usable: usable))
+        // While picking only the picker can be pulled shut: the page stays.
+        controller.apply(SplitHandleDrag.compute(
+            rawRatio: second == nil ? max(raw, SplitStyle.minRatio) : raw, usable: usable
+        ))
     }
 
     /// The finger let go without separating anything: back to rest.
@@ -1344,151 +1364,455 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
     }
 }
 
-/// The picker for a split's second pane: other open pages as picture cards,
-/// newest first, and a field for a new address or search. The cards are the
-/// tab switcher's cards: the page's own proportions, top-cropped picture,
-/// rounded corners and its icon and name below.
+/// The picker for a split's second pane: the other open pages as picture
+/// cards in the tab switcher's order, the newest at the right where the row
+/// starts, and a field for a new address or search. The cards are the tab
+/// switcher's cards: the page's own proportions, top-cropped picture, rounded
+/// corners and its icon and name below. A tab group is one card, which opens
+/// to its tabs.
 struct SplitPagePicker: View {
     let pages: OpenPagesStore
     let excluding: String
     let scheme: ColorScheme
     let safeBottom: CGFloat
     /// The status bar over this half: an iPad held sideways has one there.
-    var safeTop: CGFloat = 0
+    let safeTop: CGFloat
     /// The page shape of the screen the split sits on (width / height).
     let pageAspect: CGFloat
     /// The side safe-area strip where the pane meets the screen edge.
-    var safeLeading: CGFloat = 0
-    var safeTrailing: CGFloat = 0
+    let safeLeading: CGFloat
+    let safeTrailing: CGFloat
+    let splitLayout: SplitCardLayout
     var onPickPage: (OpenPage) -> Void
     /// Opens the browser's address editor for this half.
     var onSearch: () -> Void
     var onCancel: () -> Void
+    /// The address bar's drags, for a search field of this width.
+    var searchDrag: (CGFloat) -> PageBarDragTarget
+
+    /// The group whose tabs show. As in the tab switcher, a page in a group
+    /// starts among that group's tabs.
+    @State private var groupID: String?
+    /// The group's tabs on their way between its card and their own places.
+    @State private var flight: Flight?
+    /// 0 with the tabs in the group's hand, 1 with them in their places.
+    @State private var progress: CGFloat = 0
+    /// By page: a tab can show in both rows at once.
+    @State private var cells = MountedCells()
+    @State private var frames = CardFrames()
+    @State private var drag = PageBarDrag()
+    @State private var searchWidth: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private struct Flight {
+        let card: OpenTab
+        let place: CGRect
+        let tabs: [OpenTab]
+        let rests: [CGRect]
+    }
+
+    /// Where the mounted cards' pictures are. Read when a flight starts only.
+    private final class CardFrames {
+        var outer: [String: CGRect] = [:]
+        var inner: [String: CGRect] = [:]
+    }
+
+    /// The row's measures for the room it has.
+    private struct Metrics {
+        let room: CGSize
+        let card: CGSize
+        let top: CGFloat
+        let leading: CGFloat
+        let trailing: CGFloat
+
+        /// Where a card stands before the row has been scrolled.
+        func rest(_ index: Int, of count: Int) -> CGRect {
+            let step = card.width + SplitPagePicker.spacing
+            let row = step * CGFloat(count) - SplitPagePicker.spacing
+            let fits = row + leading + trailing <= room.width
+            let start = fits
+                ? leading + (room.width - leading - trailing - row) / 2
+                : room.width - trailing - row
+            return CGRect(x: start + step * CGFloat(index), y: top, width: card.width, height: card.height)
+        }
+    }
+
+    private static let controlSide: CGFloat = 46
+    private static let spacing: CGFloat = 14
+    private static let space = "split-picker"
+
+    init(
+        pages: OpenPagesStore, excluding: String, scheme: ColorScheme, safeBottom: CGFloat, safeTop: CGFloat,
+        pageAspect: CGFloat, safeLeading: CGFloat, safeTrailing: CGFloat, splitLayout: SplitCardLayout,
+        onPickPage: @escaping (OpenPage) -> Void, onSearch: @escaping () -> Void, onCancel: @escaping () -> Void,
+        searchDrag: @escaping (CGFloat) -> PageBarDragTarget
+    ) {
+        self.pages = pages
+        self.excluding = excluding
+        self.scheme = scheme
+        self.safeBottom = safeBottom
+        self.safeTop = safeTop
+        self.pageAspect = pageAspect
+        self.safeLeading = safeLeading
+        self.safeTrailing = safeTrailing
+        self.splitLayout = splitLayout
+        self.onPickPage = onPickPage
+        self.onSearch = onSearch
+        self.onCancel = onCancel
+        self.searchDrag = searchDrag
+        _groupID = State(initialValue: pages.page(excluding)?.groupID)
+    }
 
     private var ink: Color { Palette.ink(scheme) }
+    private var corner: CGFloat { OpenPagesOverview.gridCorner }
 
-    private var choices: [OpenPage] {
-        pages.pages
-            .filter { $0.id != excluding && $0.url != nil }
-            .sorted { $0.lastUsedAt > $1.lastUsedAt }
+    /// Nil at the top, and once the group has nothing left to offer.
+    private var shownGroup: OpenTabGroup? {
+        guard let groupID, !pages.splitChoices(besides: excluding, in: groupID).isEmpty else { return nil }
+        return pages.tabGroup(groupID)
     }
 
     var body: some View {
+        let group = shownGroup
         GeometryReader { proxy in
             let bottom = max(16, safeBottom > 0 ? safeBottom - 8 : 20)
-            let searchHeight: CGFloat = 46
-            let topPadding = max(24, safeTop + 12)
-            let titleHeight: CGFloat = 18
-            let titleGap: CGFloat = 8
-            let aspect = max(0.25, min(3, pageAspect))
-            let contentWidth = max(0, proxy.size.width - safeLeading - safeTrailing)
-            let maxImageHeight = max(72, proxy.size.height - searchHeight - 12 - bottom - topPadding - 4 - titleGap - titleHeight)
-            let widthLimit = min(280, max(96, (contentWidth - 48) * 0.72))
-            let imageHeight = max(72, min(maxImageHeight, widthLimit / aspect))
-            let imageWidth = max(72, imageHeight * aspect)
-            VStack(spacing: 12) {
-                if choices.isEmpty {
-                    Spacer(minLength: 0)
-                } else {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(alignment: .top, spacing: 14) {
-                            ForEach(choices) { page in
-                                card(page, width: imageWidth, height: imageHeight)
-                            }
-                        }
-                        .padding(.leading, 18 + safeLeading)
-                        .padding(.trailing, 18 + safeTrailing)
-                        .padding(.top, topPadding)
-                        .padding(.bottom, 4)
-                    }
-                    .frame(maxHeight: .infinity, alignment: .top)
+            VStack(spacing: 0) {
+                GeometryReader { room in
+                    cards(group, metrics: metrics(room.size))
                 }
-
-                HStack(spacing: 10) {
-                    Button(action: onSearch) {
-                        HStack(spacing: 8) {
-                            Image(systemName: "magnifyingglass")
-                                .font(.system(size: 15, weight: .semibold))
-                                .opacity(0.6)
-                            Text(verbatim: SplitViewText.searchPlaceholder)
-                                .lineLimit(1)
-                                .opacity(0.6)
-                            Spacer(minLength: 0)
-                        }
-                        .foregroundStyle(ink)
-                        .padding(.horizontal, 16)
-                        .frame(height: 46)
-                        .contentShape(Capsule())
-                        .floatingGlassCapsule()
-                    }
-                    .buttonStyle(GlassPressStyle())
-                    .accessibilityLabel(Text(verbatim: SplitViewText.searchPlaceholder))
-
-                    Button(action: onCancel) {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 17, weight: .semibold))
-                            .foregroundStyle(ink)
-                            .frame(width: 46, height: 46)
-                            .contentShape(Capsule())
-                            .floatingGlassCapsule()
-                    }
-                    .buttonStyle(GlassPressStyle())
-                    .accessibilityLabel(Text("common.cancel"))
-                }
-                .padding(.leading, 18 + safeLeading)
-                .padding(.trailing, 18 + safeTrailing)
-                .padding(.bottom, bottom)
+                controls(group)
+                    .padding(.leading, 18 + safeLeading)
+                    .padding(.trailing, 18 + safeTrailing)
+                    .padding(.bottom, bottom)
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
         }
-        .background(
+        .background {
             LinearGradient(
                 colors: [Palette.background(scheme), Palette.paper(scheme)],
                 startPoint: .top,
                 endPoint: .bottom
             )
+        }
+    }
+
+    private func metrics(_ room: CGSize) -> Metrics {
+        let top = max(28, safeTop + 16)
+        let aspect = max(0.25, min(3, pageAspect))
+        // Below the picture its icon and name, and air to the controls.
+        let tallest = max(72, room.height - top - 16 - 8 - 18)
+        let widest = min(280, max(96, (room.width - safeLeading - safeTrailing - 48) * 0.72))
+        let height = max(72, min(tallest, widest / aspect))
+        return Metrics(
+            room: room, card: CGSize(width: max(72, height * aspect), height: height), top: top,
+            leading: 18 + safeLeading, trailing: 18 + safeTrailing
         )
     }
 
-    private func card(_ page: OpenPage, width: CGFloat, height: CGFloat) -> some View {
+    /// Both levels in one place: the row outside stays where it was scrolled
+    /// to while a group is open.
+    private func cards(_ group: OpenTabGroup?, metrics: Metrics) -> some View {
+        ZStack(alignment: .topLeading) {
+            row(pages.splitChoices(besides: excluding), inside: false, metrics: metrics)
+                .opacity(flight == nil ? (group == nil ? 1 : 0) : 1 - Double(min(1, max(0, progress))))
+                .allowsHitTesting(group == nil && flight == nil)
+                .accessibilityHidden(group != nil)
+            if let group {
+                row(pages.splitChoices(besides: excluding, in: group.id), inside: true, metrics: metrics)
+                    .id(group.id)
+                    .opacity(flight == nil ? 1 : 0)
+                    .allowsHitTesting(flight == nil)
+                    .transition(.opacity)
+            }
+            if let flight { flyingCards(flight, metrics: metrics) }
+            if let group {
+                groupName(group)
+                    .frame(width: metrics.room.width, height: metrics.top)
+                    .transition(.opacity)
+            }
+        }
+        .frame(width: metrics.room.width, height: metrics.room.height, alignment: .topLeading)
+        .coordinateSpace(.named(Self.space))
+    }
+
+    /// The open group, in the air above its cards.
+    private func groupName(_ group: OpenTabGroup) -> some View {
+        HStack(spacing: 6) {
+            TabGroupIcon(side: 13, color: group.color)
+            Text(verbatim: group.name)
+                .font(.system(size: 13, weight: .semibold))
+                .lineLimit(1)
+        }
+        .foregroundStyle(group.color?.ink(scheme) ?? ink)
+        .padding(.horizontal, 18)
+        .padding(.top, safeTop > 0 ? safeTop - 6 : 0)
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    private func controls(_ group: OpenTabGroup?) -> some View {
+        HStack(spacing: 10) {
+            if group != nil {
+                roundButton("chevron.left", action: closeGroup)
+                    .accessibilityLabel(Text("common.back"))
+                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+            }
+            searchField
+            roundButton("xmark", action: onCancel)
+                .accessibilityLabel(Text("common.cancel"))
+        }
+        .animation(reduceMotion ? .easeOut(duration: 0.14) : TabGroupFlight.closing, value: group == nil)
+    }
+
+    private var searchField: some View {
         Button {
-            onPickPage(page)
+            guard !drag.isActive else { return }
+            onSearch()
         } label: {
-            VStack(alignment: .leading, spacing: 8) {
-                Group {
-                    // A private page keeps its site to itself, as in the tab switcher.
-                    if page.model.isPrivate {
-                        PrivatePageCover()
-                    } else {
-                        OpenPageShot(page: page, store: pages, fitsWidth: pages.split(containing: page.id) != nil)
-                    }
-                }
-                    .frame(width: width, height: height)
-                    .clipShape(RoundedRectangle(cornerRadius: OpenPagesOverview.gridCorner, style: .continuous))
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 15, weight: .semibold))
+                    .opacity(0.6)
+                Text(verbatim: SplitViewText.searchPlaceholder)
+                    .lineLimit(1)
+                    .opacity(0.6)
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(ink)
+            .padding(.horizontal, 16)
+            .frame(height: Self.controlSide)
+            .contentShape(Capsule())
+            .floatingGlassCapsule()
+        }
+        .buttonStyle(GlassPressStyle())
+        .accessibilityLabel(Text(verbatim: SplitViewText.searchPlaceholder))
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { searchWidth = $0 }
+        .modifier(PageBarDragGesture(drag: drag, target: searchDrag(searchWidth)))
+    }
+
+    private func roundButton(_ symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(ink)
+                .frame(width: Self.controlSide, height: Self.controlSide)
+                .contentShape(Capsule())
+                .floatingGlassCapsule()
+        }
+        .buttonStyle(GlassPressStyle())
+    }
+
+    // MARK: - Groups
+
+    private func open(_ tab: OpenTab, metrics: Metrics) {
+        guard tab.group != nil else {
+            onPickPage(tab.primary)
+            return
+        }
+        guard flight == nil else { return }
+        frames.inner = [:]
+        let inner = pages.splitChoices(besides: excluding, in: tab.id)
+        let place = frames.outer[tab.id]
+        changeLevel(to: tab.id, flight: place.map { place in
+            Flight(
+                card: tab, place: place, tabs: inner,
+                rests: inner.indices.map { metrics.rest($0, of: inner.count) }
+            )
+        })
+    }
+
+    private func closeGroup() {
+        guard let group = shownGroup else { return }
+        // Still on the way in: the same cards turn round.
+        if let flight {
+            changeLevel(to: nil, flight: flight)
+            return
+        }
+        let inner = pages.splitChoices(besides: excluding, in: group.id)
+        guard let card = pages.splitChoices(besides: excluding).first(where: { $0.id == group.id }),
+              let place = frames.outer[group.id],
+              // The row may be scrolled: one card's place gives the others'.
+              let known = inner.indices.first(where: { frames.inner[inner[$0].id] != nil }),
+              let frame = frames.inner[inner[known].id] else {
+            changeLevel(to: nil, flight: nil)
+            return
+        }
+        let step = frame.width + Self.spacing
+        changeLevel(to: nil, flight: Flight(
+            card: card, place: place, tabs: inner,
+            rests: inner.indices.map { frame.offsetBy(dx: step * CGFloat($0 - known), dy: 0) }
+        ))
+    }
+
+    private func changeLevel(to id: String?, flight next: Flight?) {
+        guard let next, !reduceMotion else {
+            withAnimation(.easeInOut(duration: 0.2)) {
+                flight = nil
+                groupID = id
+            }
+            return
+        }
+        let opens = id != nil
+        let turnsRound = flight != nil
+        var cut = Transaction()
+        cut.disablesAnimations = true
+        withTransaction(cut) {
+            flight = next
+            if !turnsRound { progress = opens ? 0 : 1 }
+        }
+        withAnimation(.easeOut(duration: 0.2)) { groupID = id }
+        // The cards are on screen where they were first, and go from there.
+        DispatchQueue.main.async {
+            guard flight != nil else { return }
+            withAnimation(
+                opens ? TabGroupFlight.opening : TabGroupFlight.closing, completionCriteria: .logicallyComplete
+            ) {
+                progress = opens ? 1 : 0
+            } completion: {
+                // Not after the way back has begun: that one ends elsewhere.
+                guard progress == (opens ? 1 : 0) else { return }
+                var cut = Transaction()
+                cut.disablesAnimations = true
+                withTransaction(cut) { flight = nil }
+            }
+        }
+    }
+
+    private func flyingCards(_ flight: Flight, metrics: Metrics) -> some View {
+        let size = metrics.card
+        let hand = TabGroupHand(size: size, corner: corner, count: flight.card.members.count)
+        let last = max(0, min(TabGroupHand.shown, flight.card.members.count) - 1)
+        let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
+        return ZStack(alignment: .topLeading) {
+            ForEach(Array(flight.tabs.enumerated()), id: \.element.id) { index, tab in
+                let rest = flight.rests[index]
+                page(tab)
+                    .modifier(HandCrop(
+                        fits: tab.fitsHand, size: size, width: hand.width + (size.width - hand.width) * progress
+                    ))
+                    .clipShape(shape)
                     .overlay {
-                        RoundedRectangle(cornerRadius: OpenPagesOverview.gridCorner, style: .continuous)
-                            .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                        TabGroupRing(color: flight.card.group?.color, shape: shape)
+                            .opacity(1 - Double(min(1, max(0, progress))))
                     }
+                    .overlay { shape.strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5) }
+                    .compositingGroup()
                     .shadow(color: .black.opacity(0.2), radius: 10, y: 4)
-                HStack(spacing: 6) {
-                    if page.model.isPrivate {
+                    .frame(width: size.width, height: size.height, alignment: .trailing)
+                    .modifier(TabGroupFlightPlacement(
+                        place: flight.place, hand: hand, behind: min(last, flight.tabs.count - 1 - index),
+                        rest: rest, progress: progress
+                    ))
+                    .zIndex(Double(index))
+                // The names change places: the group's goes in the first half
+                // of the way in, its tabs' come in the second.
+                label(tab)
+                    .frame(width: size.width)
+                    .opacity(Double(min(1, max(0, 2 * progress - 1))))
+                    .offset(x: rest.minX, y: rest.maxY + 8)
+            }
+            label(flight.card)
+                .frame(width: size.width)
+                .opacity(Double(min(1, max(0, 1 - 2 * progress))))
+                .offset(x: flight.place.minX, y: flight.place.maxY + 8)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    // MARK: - Cards
+
+    private func row(_ choices: [OpenTab], inside: Bool, metrics: Metrics) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack(alignment: .top, spacing: Self.spacing) {
+                ForEach(choices) { tab in card(tab, inside: inside, metrics: metrics) }
+            }
+            .padding(.leading, metrics.leading)
+            .padding(.trailing, metrics.trailing)
+            .padding(.top, metrics.top)
+            .padding(.bottom, 16)
+            // Few cards stand in the middle.
+            .frame(minWidth: metrics.room.width)
+        }
+        // The newest tabs are the last ones, as in the tab switcher.
+        .defaultScrollAnchor(.trailing)
+    }
+
+    private func card(_ tab: OpenTab, inside: Bool, metrics: Metrics) -> some View {
+        Button { open(tab, metrics: metrics) } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                picture(tab)
+                    .frame(width: metrics.card.width, height: metrics.card.height)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { frame in
+                        if inside { frames.inner[tab.id] = frame } else { frames.outer[tab.id] = frame }
+                    }
+                label(tab)
+            }
+            .frame(width: metrics.card.width)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(GlassPressStyle())
+        // Its hand is in the air.
+        .opacity(flight?.card.id == tab.id ? 0 : 1)
+        .accessibilityLabel(Text(verbatim: tab.spokenTitle))
+        .accessibilityValue(tab.staysOpen ? Text("kept.kept_open") : Text(verbatim: ""))
+        .task(id: tab.pages.map(\.id)) {
+            for page in tab.shownPages where !Task.isCancelled { await pages.loadShot(of: page) }
+        }
+        .onAppear { for page in tab.shownPages { cells.appeared(page.id) } }
+        .onDisappear {
+            if inside { frames.inner[tab.id] = nil } else { frames.outer[tab.id] = nil }
+            // Scrolled away: its pictures go, unless the other row shows them.
+            for page in tab.shownPages where cells.disappeared(page.id) { pages.dropShot(of: page) }
+        }
+    }
+
+    @ViewBuilder
+    private func picture(_ tab: OpenTab) -> some View {
+        if tab.group != nil {
+            GridGroupPicture(tab: tab, store: pages, splitLayout: splitLayout, hidesFront: false)
+        } else {
+            let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
+            page(tab)
+                .clipShape(shape)
+                .overlay { shape.strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5) }
+                .shadow(color: .black.opacity(0.2), radius: 10, y: 4)
+        }
+    }
+
+    /// A private page keeps its site to itself, as in the tab switcher.
+    @ViewBuilder
+    private func page(_ tab: OpenTab) -> some View {
+        if tab.primary.model.isPrivate {
+            PrivatePageCover()
+        } else {
+            OpenPageShot(page: tab.primary, store: pages, fitsWidth: pages.split(containing: tab.id) != nil)
+        }
+    }
+
+    private func label(_ tab: OpenTab) -> some View {
+        HStack(spacing: 6) {
+            if let group = tab.group {
+                TabGroupIcon(side: 14, color: group.color)
+            } else {
+                KeptOpenGroup(staysOpen: tab.staysOpen, iconSide: 14) {
+                    if tab.primary.model.isPrivate {
                         Image("incognito")
                             .resizable()
                             .scaledToFit()
                             .frame(width: 14, height: 11)
-                    } else if let url = page.url {
+                    } else if let url = tab.primary.url {
                         Favicon(urlString: url.absoluteString, size: 14)
                     }
-                    Text(verbatim: page.model.isPrivate ? String(localized: "kept.private_tab") : page.title)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(ink)
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
                 }
-                .frame(width: width)
             }
+            Text(verbatim: tab.cardTitle)
+                .font(.system(size: 13, weight: .semibold))
+                .lineLimit(1)
+            Spacer(minLength: 0)
         }
-        .buttonStyle(GlassPressStyle())
-        .task { await pages.loadShot(of: page) }
+        .foregroundStyle(tab.group?.color?.ink(scheme) ?? ink)
+        .frame(height: 18)
     }
 }
