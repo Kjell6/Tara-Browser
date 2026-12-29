@@ -83,6 +83,9 @@ enum MiniBrowserChromeMetrics {
     /// grows by that line and keeps the same air.
     static let menuRowTextInset: CGFloat = 12
     static let menuRowMinHeight: CGFloat = 44
+    /// Downloads and Extensions on top of the menu: a touch taller than a row,
+    /// well below the quick actions' 60.
+    static let menuDestinationTileHeight: CGFloat = 48
     /// The sheet's cards: its top corner less the inset, so the first card
     /// is concentric with it, and every other card takes the same corner.
     static let menuSheetCardRadius: CGFloat = 26
@@ -1020,18 +1023,13 @@ struct MiniBrowserChrome<NavBar: View>: View {
         .padding(14)
     }
 
-    private var currentMenuPage: MiniBrowserModel.MenuPage {
-        if model.menuPage == .siteSettings && model.blockingHost == nil { return .main }
-        return model.menuPage
-    }
-
     @ViewBuilder
     private var menuPage: some View {
-        if currentMenuPage == .siteSettings, let host = model.blockingHost {
-            siteSettingsPage(host: host)
-        } else if #available(iOS 18.4, *), currentMenuPage == .extensions {
+        if model.menuPage == .siteSettings {
+            siteSettingsPage(host: model.blockingHost)
+        } else if #available(iOS 18.4, *), model.menuPage == .extensions {
             VStack(spacing: 8) {
-                menuPageHeader(host: nil)
+                menuPageHeader(Text(verbatim: "Extensions"))
                 ExtensionActionRows(closeMenu: closeMenu(then:))
             }
         } else {
@@ -1061,9 +1059,9 @@ struct MiniBrowserChrome<NavBar: View>: View {
             // move. The pages overlap while they pass, so the column is never
             // both of them stacked.
             ZStack(alignment: .top) {
-                menuSheetPage(currentMenuPage) { menuPage }
-                    .id(currentMenuPage)
-                    .transition(.move(edge: currentMenuPage == .main ? .leading : .trailing))
+                menuSheetPage(model.menuPage) { menuPage }
+                    .id(model.menuPage)
+                    .transition(.move(edge: model.menuPage == .main ? .leading : .trailing))
             }
         }
         .scrollBounceBehavior(.basedOnSize)
@@ -1120,7 +1118,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
     /// The page, the air above the row and the row. Below it the sheet keeps
     /// its own safe area.
     private var menuSheetHeight: CGFloat {
-        let page = menuSheetPageHeights[currentMenuPage] ?? menuSheetPageHeights[.main] ?? 0
+        let page = menuSheetPageHeights[model.menuPage] ?? menuSheetPageHeights[.main] ?? 0
         return page
             + MiniBrowserChromeMetrics.menuSheetNavSpacing
             + MiniBrowserChromeMetrics.menuNavBarHeight
@@ -1282,6 +1280,10 @@ struct MiniBrowserChrome<NavBar: View>: View {
                 withAnimation(motion) { model.collapseMenu() }
             },
             offersReloadWithoutBlocking: model.offersReloadWithoutBlocking,
+            onCopy: model.effectiveURL == nil ? nil : {
+                guard model.copyCurrentLink() else { return }
+                withAnimation(motion) { model.collapseMenu() }
+            },
             height: MiniBrowserChromeMetrics.menuNavBarHeight
         )
         // Inside the panel's inset, so the pill sits a little narrower than
@@ -1292,36 +1294,49 @@ struct MiniBrowserChrome<NavBar: View>: View {
     /// The menu's second page. Its header is a quiet inline nav bar: the
     /// chevron at the leading edge, title and site centred, both a touch
     /// smaller so the row still belongs to the panel. Its groups are the
-    /// menu's own flat cards.
-    private func siteSettingsPage(host: String) -> some View {
+    /// menu's own flat cards. Without a web host, as on a blob: document, there
+    /// is only how the page is shown.
+    private func siteSettingsPage(host: String?) -> some View {
         VStack(spacing: 8) {
-            menuPageHeader(host: host)
-            SiteSettingsControls(
-                host: host,
-                permissions: model.sitePermissions,
-                rules: model.siteTranslationRules,
-                canTranslate: model.canTranslatePage,
-                blockedCount: model.blockedCount,
-                scheme: scheme,
-                onTranslationRuleChange: { model.siteTranslationRuleChanged($0) },
-                onChange: {
-                    // A moved switch ends a page loaded without blocking, so
-                    // the switch never reads on over an unblocked page.
-                    model.endBlockingBypass()
-                    model.blockingSettingsDidChange()
-                }
-            )
+            menuPageHeader(Text("browser.site_settings"), site: host.map(blockingSiteKey))
+            // How this page is shown, first: per tab and session-only, unlike
+            // the site's own settings below. The page stays open while the
+            // zoom moves, so each step shows on the page above.
+            VStack(spacing: 0) {
+                zoomRow
+                rowDivider
+                desktopRow
+            }
+            .padding(.horizontal, 16)
+            .menuCard(scheme)
+            if let host {
+                SiteSettingsControls(
+                    host: host,
+                    permissions: model.sitePermissions,
+                    rules: model.siteTranslationRules,
+                    canTranslate: model.canTranslatePage,
+                    blockedCount: model.blockedCount,
+                    scheme: scheme,
+                    onTranslationRuleChange: { model.siteTranslationRuleChanged($0) },
+                    onChange: {
+                        // A moved switch ends a page loaded without blocking, so
+                        // the switch never reads on over an unblocked page.
+                        model.endBlockingBypass()
+                        model.blockingSettingsDidChange()
+                    }
+                )
+            }
         }
     }
 
-    private func menuPageHeader(host: String?) -> some View {
+    private func menuPageHeader(_ title: Text, site: String? = nil) -> some View {
         ZStack {
             VStack(spacing: 0) {
-                (host == nil ? Text(verbatim: "Extensions") : Text("browser.site_settings"))
+                title
                     .zenFont(16, weight: .semibold, design: .rounded)
                     .foregroundStyle(Color.primary)
-                if let host {
-                    Text(blockingSiteKey(host))
+                if let site {
+                    Text(site)
                         .zenFont(12, design: .rounded)
                         .foregroundStyle(Color.primary.opacity(0.55))
                         .lineLimit(1)
@@ -1354,53 +1369,28 @@ struct MiniBrowserChrome<NavBar: View>: View {
         .frame(minHeight: 44)
     }
 
-    /// The menu's first page: the page's destinations, its tools, the quick
-    /// actions and the save row. Everything inside shares the panel's single
-    /// outer inset, so rows, tiles and the pin row start on the same edge on
-    /// every side.
+    /// The menu's first page: what belongs to the app, the page's settings and
+    /// tools, what concerns the tab, the quick actions and the save row.
+    /// Everything inside shares the panel's single outer inset, so rows, tiles
+    /// and the pin row start on the same edge on every side. Copy Link is in
+    /// the navigation row, beside the reload.
     private var expandedContent: some View {
         VStack(spacing: 8) {
-            // Downloads, Site Settings and Extensions: one destination each,
-            // in one card.
+            destinationTiles
+
             VStack(spacing: 0) {
-                downloadsRow
-                rowDivider
                 siteSettingsRow
-                if BrowserExtensions.hasRunning, !model.isPrivate {
-                    rowDivider
-                    extensionsRow
-                }
-            }
-            .menuCard(scheme)
-
-            if canSendToDevice {
-                sendToDeviceRow
-                    .menuCard(scheme)
-            }
-
-            // The page tools, grouped into one card. The rows keep their
-            // dividers inside it, so the card reads as a list rather than
-            // three chips.
-            VStack(spacing: 0) {
-                copyRow
-                rowDivider
-                desktopRow
-                rowDivider
-                zoomRow
-                rowDivider
-                readerRow
                 if model.canTranslatePage {
                     rowDivider
                     translateRow
                 }
+                rowDivider
+                readerRow
             }
             .padding(.horizontal, 14)
             .menuCard(scheme)
 
-            // The tab's own card: keeping it open, and starting a split or
-            // acting on the one that is on screen.
-            // The link sheet's page is no tab yet.
-            if onKeepTab == nil { splitSection }
+            tabSection
 
             actionRow
 
@@ -1642,8 +1632,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
         .menuCard(scheme)
     }
 
-    /// The page's own desktop request, first of the page tools. Per tab and
-    /// session-only, moved here from Site Settings.
+    /// The page's own desktop request. Per tab and session-only.
     private var desktopRow: some View {
         HStack(spacing: 12) {
             Image(systemName: "laptopcomputer")
@@ -1670,8 +1659,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// The page's own zoom, under its desktop request. Per tab and
-    /// session-only, moved here from Site Settings.
+    /// The page's own zoom. Per tab and session-only.
     private var zoomRow: some View {
         HStack(spacing: 12) {
             Image(systemName: "textformat.size")
@@ -1716,30 +1704,43 @@ struct MiniBrowserChrome<NavBar: View>: View {
         .frame(minHeight: 44)
     }
 
-    /// What concerns the tab, separate from the page tools: Keep tab open, then
-    /// one row to start a split, or the split's Swap and Separate Tabs rows
-    /// while the active tab is one.
+    /// What concerns the tab, apart from the page's own tools: Send to Device,
+    /// Keep tab open, then one row to start a split, or the split's Swap and
+    /// Separate Tabs rows while the active tab is one. The link sheet's page is
+    /// no tab yet: it can only be sent.
     @ViewBuilder
-    private var splitSection: some View {
-        VStack(spacing: 0) {
-            if let tab = pages.activeTab, pages.offersKeepOpen(for: tab) {
-                keepOpenRow(tab)
-                rowDivider
-            }
-            if activePageAlreadySplit {
-                splitRow(SplitViewText.swap, systemImage: "arrow.up.arrow.down") {
-                    onSwapSplit()
+    private var tabSection: some View {
+        let isTab = onKeepTab == nil
+        if canSendToDevice || isTab {
+            VStack(spacing: 0) {
+                if canSendToDevice {
+                    sendToDeviceRow
+                    if isTab { rowDivider }
                 }
-                rowDivider
-                splitRow(SplitViewText.separateTabs, systemImage: "rectangle.split.2x1") {
-                    onSeparateSplit()
-                }
-            } else {
-                splitViewRow
+                if isTab { splitRows }
             }
+            .padding(.horizontal, 14)
+            .menuCard(scheme)
         }
-        .padding(.horizontal, 14)
-        .menuCard(scheme)
+    }
+
+    @ViewBuilder
+    private var splitRows: some View {
+        if let tab = pages.activeTab, pages.offersKeepOpen(for: tab) {
+            keepOpenRow(tab)
+            rowDivider
+        }
+        if activePageAlreadySplit {
+            splitRow(SplitViewText.swap, systemImage: "arrow.up.arrow.down") {
+                onSwapSplit()
+            }
+            rowDivider
+            splitRow(SplitViewText.separateTabs, systemImage: "rectangle.split.2x1") {
+                onSeparateSplit()
+            }
+        } else {
+            splitViewRow
+        }
     }
 
     /// The tab switcher's "Keep tab open", for the tab on screen: a check while
@@ -1832,29 +1833,6 @@ struct MiniBrowserChrome<NavBar: View>: View {
         .accessibilityLabel(Text(label))
     }
 
-    private var copyRow: some View {
-        Button {
-            guard model.copyCurrentLink() else { return }
-            withAnimation(motion) { model.collapseMenu() }
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "link")
-                    .font(.system(size: 16, weight: .semibold))
-                    .frame(width: 24)
-                    .foregroundStyle(Color.primary)
-                Text("browser.copy_link")
-                    .zenFont(16, weight: .medium, design: .rounded)
-                    .menuRowText()
-                    .foregroundStyle(Color.primary)
-                Spacer(minLength: 0)
-            }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(CardPressStyle())
-        .disabled(model.effectiveURL == nil)
-    }
-
     /// Lifts the article out of the page. Same shape as the other rows.
     private var readerRow: some View {
         Button {
@@ -1935,6 +1913,8 @@ struct MiniBrowserChrome<NavBar: View>: View {
         }
     }
 
+    /// Opens Site & Display Settings, and says when this page is shown
+    /// differently from usual: its zoom, and the desktop site.
     private var siteSettingsRow: some View {
         Button {
             withAnimation(motion) { model.openSiteSettings() }
@@ -1948,46 +1928,76 @@ struct MiniBrowserChrome<NavBar: View>: View {
                     .zenFont(16, weight: .medium, design: .rounded)
                     .menuRowText()
                     .foregroundStyle(Color.primary)
-                Spacer(minLength: 8)
+                    // Not a spacer: its own gaps would push the title onto a
+                    // second line beside "Desktop, 125%".
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let summary = MiniBrowserTools.displaySummary(
+                    zoom: model.pageZoom,
+                    // An iPad gets desktop sites anyway: nothing to point out.
+                    desktop: model.showsDesktopSite && !DesktopSiteSetting.isDefault
+                ) {
+                    Text(verbatim: summary)
+                        .zenFont(15, design: .rounded)
+                        .monospacedDigit()
+                        .foregroundStyle(Color.primary.opacity(0.6))
+                        .lineLimit(1)
+                }
                 Image(systemName: "chevron.right")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Color.primary.opacity(0.35))
             }
-            .padding(.horizontal, 14)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(CardPressStyle())
-        .disabled(model.blockingHost == nil)
     }
 
-    private var extensionsRow: some View {
-        Button {
-            withAnimation(motion) { model.menuPage = .extensions }
-        } label: {
+    /// Downloads and Extensions belong to the app, not to the page: two flat
+    /// tiles side by side, lower than the quick actions at the bottom, with
+    /// their icons in line with the rows below. Without extensions, Downloads
+    /// has the row to itself.
+    private var destinationTiles: some View {
+        HStack(spacing: 8) {
+            // Leaving the menu first keeps the sheet off a panel that is
+            // collapsing under it.
+            destinationTile(systemName: "arrow.down.circle", title: Text("browser.downloads.title")) {
+                closeMenu(then: onOpenDownloads)
+            }
+            if BrowserExtensions.hasRunning, !model.isPrivate {
+                destinationTile(systemName: "puzzlepiece.extension", title: Text(verbatim: "Extensions")) {
+                    withAnimation(motion) { model.menuPage = .extensions }
+                }
+            }
+        }
+    }
+
+    private func destinationTile(
+        systemName: String,
+        title: Text,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
             HStack(spacing: 12) {
-                Image(systemName: "puzzlepiece.extension")
+                Image(systemName: systemName)
                     .font(.system(size: 16, weight: .semibold))
                     .frame(width: 24)
-                    .foregroundStyle(Color.primary)
-                Text(verbatim: "Extensions")
+                title
                     .zenFont(16, weight: .medium, design: .rounded)
-                    .menuRowText()
-                    .foregroundStyle(Color.primary)
-                Spacer(minLength: 8)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Color.primary.opacity(0.35))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                Spacer(minLength: 0)
             }
+            .foregroundStyle(Color.primary)
             .padding(.horizontal, 14)
-            .frame(minHeight: 44)
+            .frame(minHeight: MiniBrowserChromeMetrics.menuDestinationTileHeight)
+            .menuCard(scheme)
             .contentShape(Rectangle())
         }
-        .buttonStyle(CardPressStyle())
+        .buttonStyle(TilePressStyle())
     }
 
-    /// Sends this page to another of the account's devices. Its own card, like
-    /// Site Settings: one destination, and the device list opens over the page.
+    /// Sends this page to another of the account's devices: the device list
+    /// opens over the page.
     private var sendToDeviceRow: some View {
         Button {
             closeMenu(then: onSendToDevice)
@@ -2006,7 +2016,6 @@ struct MiniBrowserChrome<NavBar: View>: View {
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Color.primary.opacity(0.35))
             }
-            .padding(.horizontal, 14)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
@@ -2018,33 +2027,6 @@ struct MiniBrowserChrome<NavBar: View>: View {
             .fill(Color.primary.opacity(0.08))
             .frame(height: 0.5)
             .padding(.leading, 36)
-    }
-
-    /// The finished downloads, and the files still arriving. Leaving the menu
-    /// first keeps the sheet off a panel that is collapsing under it.
-    private var downloadsRow: some View {
-        Button {
-            closeMenu(then: onOpenDownloads)
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "arrow.down.circle")
-                    .font(.system(size: 16, weight: .semibold))
-                    .frame(width: 24)
-                    .foregroundStyle(Color.primary)
-                Text("browser.downloads.title")
-                    .zenFont(16, weight: .medium, design: .rounded)
-                    .menuRowText()
-                    .foregroundStyle(Color.primary)
-                Spacer(minLength: 8)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Color.primary.opacity(0.35))
-            }
-            .padding(.horizontal, 14)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(CardPressStyle())
     }
 }
 
@@ -2291,6 +2273,8 @@ struct BrowserNavigationControls: View {
     /// Whether this site has blocking on, so the second reload has something
     /// to lift. Hidden when it does not.
     var offersReloadWithoutBlocking = false
+    /// Copy Link, left of the reload. Only while the page menu is open.
+    var onCopy: (() -> Void)?
     /// The row's height: the bar's own, or taller in the menu, where the
     /// buttons fill the row instead of sitting in a fixed slot.
     var height: CGFloat = MiniBrowserChromeMetrics.navBarHeight
@@ -2315,8 +2299,10 @@ struct BrowserNavigationControls: View {
         barPadding + CGFloat((back ? 1 : 0) + (forward ? 1 : 0)) * (glyphSlot + glyphSpacing)
     }
 
-    /// The reload; the menu lives in the dock.
-    static let trailingInset: CGFloat = barPadding + glyphSlot + glyphSpacing
+    /// The reload, and Copy Link while it shows; the menu lives in the dock.
+    static func trailingInset(copy: Bool = false) -> CGFloat {
+        barPadding + (copy ? 2 : 1) * (glyphSlot + glyphSpacing)
+    }
 
     var body: some View {
         HStack(spacing: Self.glyphSpacing) {
@@ -2345,6 +2331,11 @@ struct BrowserNavigationControls: View {
             // where the reader is, while the eye gets the domain.
             .accessibilityLabel(Text(addressTitle))
 
+            if let onCopy {
+                iconButton(systemName: "link", label: "browser.copy_link", action: onCopy)
+                    .transition(.opacity)
+            }
+
             // A long press on the reload opens its two alternatives; a tap,
             // the system's primary action, reloads as it always did. While a
             // load runs the slot is Stop, a plain button with no menu.
@@ -2356,6 +2347,7 @@ struct BrowserNavigationControls: View {
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: canGoBack)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: canGoForward)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: onCopy != nil)
     }
 
     /// Tap reloads, long press offers Hard Reload and Reload without Blocking.
@@ -2473,6 +2465,8 @@ struct BrowserNavigationBar: View {
     var onHardReload: () -> Void = {}
     var onReloadWithoutBlocking: () -> Void = {}
     var offersReloadWithoutBlocking = false
+    /// Copy Link, left of the reload. Only while the page menu is open.
+    var onCopy: (() -> Void)?
     /// The pill's height: the bar's own 44, or a touch taller as the page
     /// menu's last row in minimal mode, where the pill should read as its
     /// own row rather than a copy of the bar above.
@@ -2718,6 +2712,7 @@ struct BrowserNavigationBar: View {
                     onHardReload: onHardReload,
                     onReloadWithoutBlocking: onReloadWithoutBlocking,
                     offersReloadWithoutBlocking: offersReloadWithoutBlocking,
+                    onCopy: onCopy,
                     height: height
                 )
                 .transition(.opacity)
@@ -2749,7 +2744,7 @@ struct BrowserNavigationBar: View {
                 leadingInset: labelOnly ? labelInset : BrowserNavigationControls.leadingInset(
                     back: canGoBack, forward: canGoForward
                 ),
-                trailingInset: labelOnly ? labelInset : BrowserNavigationControls.trailingInset,
+                trailingInset: labelOnly ? labelInset : BrowserNavigationControls.trailingInset(copy: onCopy != nil),
                 dimmed: addressDimmed
             )
             // The text answers the finger too, a touch paler while pressed.
@@ -2759,6 +2754,7 @@ struct BrowserNavigationBar: View {
             .opacity(splitPlace == .newPage ? 0 : 1)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: canGoBack)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: canGoForward)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: onCopy != nil)
         }
     }
 }
@@ -2878,6 +2874,12 @@ struct MiniBrowserTopBar: View {
                 onHardReload: { model.hardReload() },
                 onReloadWithoutBlocking: { model.reloadWithoutBlocking() },
                 offersReloadWithoutBlocking: model.offersReloadWithoutBlocking,
+                // iPad: the menu opens over the bar, which stays in reach. On
+                // iPhone the sheet covers it and brings a row of its own.
+                onCopy: menuOpen && !MiniBrowserChromeMetrics.menuInSheet && model.effectiveURL != nil ? {
+                    guard model.copyCurrentLink() else { return }
+                    model.collapseMenu()
+                } : nil,
                 minimized: minimized,
                 onExpand: onExpand,
                 onPillDrag: onPillDrag,
@@ -3178,7 +3180,7 @@ struct MiniBrowserTopBar: View {
         BrowserNavigationControls.leadingInset(back: back, forward: forward)
     }
     /// The reload; the menu lives in the dock.
-    static let trailingInset = BrowserNavigationControls.trailingInset
+    static let trailingInset = BrowserNavigationControls.trailingInset()
 
     /// The domain, the way Safari prints it, or the prompt on an empty page.
     private var addressText: String {

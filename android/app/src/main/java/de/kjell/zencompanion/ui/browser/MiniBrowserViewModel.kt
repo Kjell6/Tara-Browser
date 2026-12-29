@@ -67,6 +67,15 @@ object MiniBrowserZoom {
     fun canReset(value: Float): Boolean = kotlin.math.abs(value - default) > 0.001f
 
     /**
+     * What the page menu says about a page shown differently from usual, or
+     * null for a page at 100% as phones get it.
+     */
+    fun displaySummary(zoom: Float, desktop: Boolean): String? = listOfNotNull(
+        "Desktop".takeIf { desktop },
+        percentLabel(zoom).takeIf { canReset(zoom) },
+    ).joinToString(", ").ifEmpty { null }
+
+    /**
      * The next 10% step from [value], up or down. A page can sit off this
      * ladder, at a Settings level such as 115%: zooming in from there goes to
      * the next ladder value up (120%), not 10 points along (125%).

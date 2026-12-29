@@ -400,7 +400,6 @@
     <string name="browser_incognito_note">You’re browsing privately</string>
     <string name="browser_find_next">Next</string>
     <string name="browser_find_previous">Previous</string>
-    <string name="browser_print">Print page</string>
     <string name="browser_translate_page">Translate page</string>
     <string name="browser_translate_original">Show original</string>
     <string name="browser_translate_cancel">Cancel translation</string>
@@ -479,7 +478,7 @@
 
 
     <!-- Content blocking -->
-    <string name="browser_site_settings">Site Settings</string>
+    <string name="browser_site_settings">Site &amp; Display Settings</string>
     <string name="site_settings_block_ads_trackers">Block ads and trackers</string>
     <string name="site_settings_blocked">%1$d blocked on this page</string>
     <string name="browser_cookie_banners">Cookie banners</string>
