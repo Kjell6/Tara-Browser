@@ -1,0 +1,10 @@
+// "Tara Test": the branch being tried out, installed next to Tara and sharing
+// nothing with it. Never goes to a store; archives are built as Release.
+#include "Signing.xcconfig"
+
+TARA_NAME = Tara Test
+TARA_APP_ID = de.kjell.zencompanion.test
+// tara:// and zsync:// belong to Tara.
+TARA_LINK_SUFFIX = -test
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = TARA_TEST
+EXCLUDED_SOURCE_FILE_NAMES =
