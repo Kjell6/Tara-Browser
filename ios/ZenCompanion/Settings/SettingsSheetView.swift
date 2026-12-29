@@ -1844,7 +1844,7 @@ private struct ControlsModePicker: View {
                 .accessibilityAddTraits(mode == option ? .isSelected : [])
             }
         }
-        .padding(.top, 6)
+        .padding(.top, 10)
     }
 }
 
@@ -1856,42 +1856,49 @@ private struct PhoneControlsPreview: View {
     let isSelected: Bool
     let scheme: ColorScheme
 
-    private static let barHeight: CGFloat = 15
+    private static let barHeight: CGFloat = 13
     /// From the outline to the bar, the same on the sides and below.
-    private static let inset: CGFloat = 7
+    private static let inset: CGFloat = 6
     /// The outline's corners share their centre with the round buttons in them.
     private static let corner = barHeight / 2 + inset
 
     private var tint: Color { isSelected ? Palette.accent(scheme) : Palette.ink(scheme).opacity(0.6) }
 
     var body: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: 3) {
             if mode == .standard {
                 address
             }
-            HStack(spacing: 4) {
-                button { RoundedRectangle(cornerRadius: 2).strokeBorder(glyph, lineWidth: 1).frame(width: 7, height: 7) }
+            HStack(spacing: 3) {
+                button { RoundedRectangle(cornerRadius: 1.75).strokeBorder(glyph, lineWidth: 1).frame(width: 6, height: 6) }
                 if mode == .compact {
                     address
                 } else {
                     Spacer(minLength: 0)
-                    Capsule().fill(tint).frame(width: 22, height: Self.barHeight).overlay {
-                        Image(systemName: "plus").font(.system(size: 7.5, weight: .semibold)).foregroundStyle(glyph)
+                    Capsule().fill(tint).frame(width: 19, height: Self.barHeight).overlay {
+                        Image(systemName: "plus").font(.system(size: 6.5, weight: .semibold)).foregroundStyle(glyph)
                     }
                     Spacer(minLength: 0)
                 }
-                button { Image(systemName: "ellipsis").font(.system(size: 7.5, weight: .semibold)).foregroundStyle(glyph) }
+                button { Image(systemName: "ellipsis").font(.system(size: 6.5, weight: .semibold)).foregroundStyle(glyph) }
             }
         }
         .padding(.horizontal, Self.inset)
         .padding(.bottom, Self.inset)
-        .frame(width: 88, height: 58, alignment: .bottom)
+        .frame(width: 76, height: 62, alignment: .bottom)
         .background {
             // The screen goes on upwards: its outline fades out there.
             UnevenRoundedRectangle(bottomLeadingRadius: Self.corner, bottomTrailingRadius: Self.corner, style: .circular)
                 .strokeBorder(tint, lineWidth: 4 / 3)
                 .padding(.top, -4)
-                .mask(LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .init(x: 0.5, y: 0.45)))
+                .mask(LinearGradient(
+                    stops: [
+                        .init(color: .clear, location: 0),
+                        .init(color: .black.opacity(0.35), location: 0.35),
+                        .init(color: .black, location: 0.75),
+                    ],
+                    startPoint: .top, endPoint: .bottom
+                ))
         }
         .accessibilityHidden(true)
     }
@@ -1911,10 +1918,10 @@ private struct PhoneControlsPreview: View {
                 // Part of the picture, so it does not grow with the text size.
                 // Short enough for 6pt of air on each side in the narrow capsule.
                 Text(verbatim: "kjell.cc")
-                    .font(.system(size: 6.5, weight: .semibold, design: .rounded))
+                    .font(.system(size: 5.5, weight: .semibold, design: .rounded))
                     .foregroundStyle(glyph)
                     .fixedSize()
-                    .offset(y: -1 / 3)
+                    .offset(y: 1 / 3)
             }
     }
 }

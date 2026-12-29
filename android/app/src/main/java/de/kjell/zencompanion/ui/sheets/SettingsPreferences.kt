@@ -1045,14 +1045,14 @@ private fun PhoneControlsPreview(mode: BrowserControlsMode, tint: Color, ground:
     // Part of the picture, so it does not grow with the font size. Short enough
     // for 6 dp of air on each side in the narrow capsule.
     val site = remember(measurer, density, ground) {
-        val size = with(density) { 6.5.dp.toSp() }
+        val size = with(density) { 5.5.dp.toSp() }
         measurer.measure("kjell.cc", TextStyle(color = ground, fontSize = size, fontWeight = FontWeight.SemiBold))
     }
-    Canvas(Modifier.size(width = 88.dp, height = 58.dp)) {
+    Canvas(Modifier.size(width = 76.dp, height = 62.dp)) {
         val line = 1.33.dp.toPx()
-        val bar = 15.dp.toPx()
+        val bar = 13.dp.toPx()
         // From the outline to the bar, the same on the sides and below.
-        val side = 7.dp.toPx()
+        val side = 6.dp.toPx()
         // The outline's corners share their centre with the round buttons in
         // them; the line is drawn along its own middle.
         val centre = side + bar / 2
@@ -1068,7 +1068,7 @@ private fun PhoneControlsPreview(mode: BrowserControlsMode, tint: Color, ground:
         }
         drawPath(
             outline,
-            Brush.verticalGradient(0f to tint.copy(alpha = 0f), 0.45f to tint),
+            Brush.verticalGradient(0f to tint.copy(alpha = 0f), 0.35f to tint.copy(alpha = 0.35f), 0.75f to tint),
             style = Stroke(line),
         )
         val round = CornerRadius(bar / 2)
@@ -1085,27 +1085,27 @@ private fun PhoneControlsPreview(mode: BrowserControlsMode, tint: Color, ground:
         }
         // The open tabs.
         val tabs = Offset(side + bar / 2, dockMiddle)
-        val badge = 6.dp.toPx()
+        val badge = 5.dp.toPx()
         drawCircle(tint, bar / 2, tabs)
         drawRoundRect(
             ground, tabs - Offset(badge / 2, badge / 2), Size(badge, badge),
-            CornerRadius(2.dp.toPx()), style = Stroke(stroke),
+            CornerRadius(1.75.dp.toPx()), style = Stroke(stroke),
         )
         // The page menu, upright as in the real bar.
         val menu = Offset(size.width - side - bar / 2, dockMiddle)
         drawCircle(tint, bar / 2, menu)
-        for (step in -1..1) drawCircle(ground, 0.85.dp.toPx(), menu + Offset(0f, step * 2.8.dp.toPx()))
+        for (step in -1..1) drawCircle(ground, 0.75.dp.toPx(), menu + Offset(0f, step * 2.4.dp.toPx()))
         if (mode == BrowserControlsMode.STANDARD) {
-            address(side, size.width - side, dockTop - 4.dp.toPx() - bar)
+            address(side, size.width - side, dockTop - 3.dp.toPx() - bar)
         }
         if (mode == BrowserControlsMode.COMPACT) {
-            val gap = bar + 4.dp.toPx()
+            val gap = bar + 3.dp.toPx()
             address(side + gap, size.width - side - gap, dockTop)
         } else {
-            val width = 22.dp.toPx()
+            val width = 19.dp.toPx()
             drawRoundRect(tint, Offset((size.width - width) / 2, dockTop), Size(width, bar), round)
             val middle = Offset(size.width / 2, dockMiddle)
-            val arm = 3.dp.toPx()
+            val arm = 2.6.dp.toPx()
             drawLine(ground, middle - Offset(arm, 0f), middle + Offset(arm, 0f), stroke, StrokeCap.Round)
             drawLine(ground, middle - Offset(0f, arm), middle + Offset(0f, arm), stroke, StrokeCap.Round)
         }
