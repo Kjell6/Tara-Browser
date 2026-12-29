@@ -29,15 +29,6 @@ enum MiniBrowserTools {
         "\(Int((plainZoom(value) * 100).rounded()))%"
     }
 
-    /// What the page menu says about a page shown differently from usual, or
-    /// nil for a page at 100 % as phones get it.
-    static func displaySummary(zoom: Double, desktop: Bool) -> String? {
-        var parts: [String] = []
-        if desktop { parts.append("Desktop") }
-        if abs(zoom - defaultZoom) > 0.001 { parts.append(zoomPercentLabel(zoom)) }
-        return parts.isEmpty ? nil : parts.joined(separator: ", ")
-    }
-
     /// The next level on the menu's 10 % ladder in [direction], whatever the
     /// page sits on now. A settings level between two rungs (85 %, 115 %, ...)
     /// steps onto the next one (90 % / 80 %, 120 % / 110 %), so both buttons
@@ -2253,8 +2244,9 @@ final class MiniBrowserModel {
 
     /// The system share sheet for the page. A printable page also hands its
     /// print formatter and job name over, so the sheet offers Print the way
-    /// Safari's does.
-    func presentShare() {
+    /// Safari's does. [offersSendToDevice] puts Send to Device among its
+    /// actions.
+    func presentShare(offersSendToDevice: Bool = false) {
         guard let url = effectiveURL else { return }
         var items: [Any] = [url]
         if canPrint, let webView {
@@ -2270,7 +2262,16 @@ final class MiniBrowserModel {
             items.append(webView)
         }
         guard let presenter = BrowserDownloads.topViewController() else { return }
-        let sheet = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        var actions: [UIActivity] = []
+        if offersSendToDevice, let provider = SendTabProviders.current() {
+            actions.append(SendToDeviceActivity(provider: provider, url: url, title: pageTitle) { [weak self, weak presenter] in
+                // Everything goes in one move. The menu's own sheet takes what
+                // stands on it along; without one, the share sheet goes.
+                if !MiniBrowserChromeMetrics.menuInSheet { presenter?.dismiss(animated: true) }
+                self?.collapseMenu()
+            })
+        }
+        let sheet = UIActivityViewController(activityItems: items, applicationActivities: actions)
         // iPad shows the sheet as a popover; it points at the bottom bar.
         if let popover = sheet.popoverPresentationController {
             popover.sourceView = presenter.view
@@ -2293,11 +2294,11 @@ final class MiniBrowserModel {
     }
 
     /// Copies the current page URL. Returns false when there is nothing to copy.
+    /// The button that asked gives the feedback.
     @discardableResult
     func copyCurrentLink() -> Bool {
         guard let url = effectiveURL else { return false }
         UIPasteboard.general.url = url
-        haptics.selectionChanged()
         return true
     }
 

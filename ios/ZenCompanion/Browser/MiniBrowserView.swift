@@ -606,18 +606,10 @@ struct MiniBrowserView: View {
 
     private var privateChrome: Bool { model.isPrivate && (!overviewControls || searchLeaves) }
 
-    /// Whether the page menu offers "Send to Device": the same signed-in flag
+    /// Whether the page's share sheet offers "Send to Device": the same signed-in flag
     /// that unlocks saving, a web page, never a private one.
     private var canSendToDevice: Bool {
         SendToDeviceMenu.isVisible(signedIn: canSave, isPrivate: model.isPrivate, url: model.effectiveURL)
-    }
-
-    /// Opens the device list for the page that is on screen now.
-    private func presentSendToDevice() {
-        guard let url = model.effectiveURL else { return }
-        let title = model.pageTitle
-        withAnimation(barMotion) { model.collapseMenu() }
-        sendTabTarget = SendTabTarget(url: url, title: title)
     }
 
     /// The pill was tapped: the bar opens out of it with the scroll's own
@@ -883,7 +875,6 @@ struct MiniBrowserView: View {
                 onOpenPages: openOverview,
                 overviewShown: overviewControls,
                 canSendToDevice: canSendToDevice,
-                onSendToDevice: presentSendToDevice,
                 onNewPage: { overviewControls ? openNewPage() : openNewPageFromBar() },
                 onOpenHistory: openHistory,
                 onOpenDownloads: openDownloads,

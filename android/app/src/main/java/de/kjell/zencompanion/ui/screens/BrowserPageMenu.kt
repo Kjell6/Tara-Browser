@@ -191,8 +191,6 @@ internal fun BrowserPageMenu(
     canTranslatePage: Boolean,
     onTranslationRuleChange: (SiteTranslationRule) -> Unit,
     signedIn: Boolean,
-    canSendToDevice: Boolean,
-    onSendToDevice: () -> Unit,
     canPin: Boolean,
     /** Signed in with spaces: the Pin tile is there (enabled by [canPin]). */
     pinAvailable: Boolean = false,
@@ -231,6 +229,7 @@ internal fun BrowserPageMenu(
     var dragOffset by remember { mutableFloatStateOf(0f) }
     val dismissDistance = with(density) { 96.dp.toPx() }
     val page = when (state.menuPage) {
+        MenuPage.SITE_SETTINGS -> if (host != null) MenuPage.SITE_SETTINGS else MenuPage.MAIN
         MenuPage.EXTENSIONS -> if (onManageExtensions != null) MenuPage.EXTENSIONS else MenuPage.MAIN
         else -> state.menuPage
     }
@@ -285,22 +284,21 @@ internal fun BrowserPageMenu(
                         .verticalScroll(rememberScrollState())
                         .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
                 ) {
-                    if (shown == MenuPage.SITE_SETTINGS) {
+                    if (shown == MenuPage.SITE_SETTINGS && host != null) {
                         val blockedCount by viewModel.blockedCount.collectAsState()
-                        SiteSettingsPage(
-                            state = state,
-                            viewModel = viewModel,
-                            host = host,
-                            blockedCount = blockedCount,
-                            settings = blockingSettings,
-                            onAdsTrackersChange = onAdsTrackersChange,
-                            onCookieBannersChange = onCookieBannersChange,
-                            permissions = permissions,
-                            translationRules = translationRules,
-                            showsTranslation = canTranslatePage,
-                            onTranslationRuleChange = onTranslationRuleChange,
-                            onBack = onBackToMenu,
-                        )
+                        SiteSettingsPage(host = host, onBack = onBackToMenu) {
+                            SiteControls(
+                                host = host,
+                                blockedCount = blockedCount,
+                                settings = blockingSettings,
+                                onAdsTrackersChange = onAdsTrackersChange,
+                                onCookieBannersChange = onCookieBannersChange,
+                                permissions = permissions,
+                                translationRules = translationRules,
+                                showsTranslation = canTranslatePage,
+                                onTranslationRuleChange = onTranslationRuleChange,
+                            )
+                        }
                     } else if (shown == MenuPage.EXTENSIONS) {
                         ExtensionsPage(
                             onDismiss = onDismiss,
@@ -312,8 +310,7 @@ internal fun BrowserPageMenu(
                             state = state,
                             viewModel = viewModel,
                             signedIn = signedIn,
-                            canSendToDevice = canSendToDevice,
-                            onSendToDevice = onSendToDevice,
+                            hasSiteSettings = host != null,
                             canPin = canPin,
                             pinAvailable = pinAvailable,
                             onFind = onFind,
@@ -352,8 +349,8 @@ private fun MainPage(
     state: MiniBrowserViewModel.State,
     viewModel: MiniBrowserViewModel,
     signedIn: Boolean,
-    canSendToDevice: Boolean,
-    onSendToDevice: () -> Unit,
+    /** A page without a web host, such as an extension's options, has none. */
+    hasSiteSettings: Boolean,
     canPin: Boolean,
     /** Signed in with spaces: the Pin tile is there (enabled by [canPin]). */
     pinAvailable: Boolean = false,
@@ -403,23 +400,53 @@ private fun MainPage(
             }
         }
 
-        // The page's settings and tools. Copy Link is in the bar, beside the
-        // reload.
+        // How the page is shown. Desktop site and zoom are per tab. The menu
+        // stays open while the zoom moves, so each step shows on the page above.
         ZenListGroup {
-            val summary = MiniBrowserZoom.displaySummary(state.pageZoom, state.requestsDesktopSite)
+            if (hasSiteSettings) {
+                MenuRow(
+                    icon = Icons.Outlined.Tune,
+                    title = stringResource(R.string.browser_site_settings),
+                    trailing = chevron(),
+                    onClick = { onOpenPage(MenuPage.SITE_SETTINGS) },
+                )
+            }
+            ZenSwitchListItem(
+                headline = stringResource(R.string.browser_desktop_site),
+                checked = state.requestsDesktopSite,
+                onCheckedChange = { viewModel.toggleDesktopSite() },
+                icon = Icons.Outlined.DesktopWindows,
+            )
+            CompositionLocalProvider(LocalZenListRowSize provides ZoomRowSize) {
+                ZenListItem(
+                    headline = stringResource(R.string.browser_page_zoom),
+                    leadingContent = { Icon(Icons.Outlined.FormatSize, contentDescription = null) },
+                    trailingContent = {
+                        ZoomStepper(
+                            zoom = state.pageZoom,
+                            onZoomIn = viewModel::zoomIn,
+                            onZoomOut = viewModel::zoomOut,
+                            onReset = viewModel::resetPageZoom,
+                        )
+                    },
+                )
+            }
+        }
+
+        // The page's tools. Copy Link is in the bar, beside the reload.
+        ZenListGroup {
+            val readerTrailing: (@Composable () -> Unit)? = when {
+                state.readerLoading -> { { Busy() } }
+                state.readerArticle != null -> { { Icon(Icons.Outlined.Check, contentDescription = null) } }
+                else -> null
+            }
             MenuRow(
-                icon = Icons.Outlined.Tune,
-                title = stringResource(R.string.browser_site_settings),
-                trailing = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        if (summary != null) Text(summary, style = MaterialTheme.typography.labelLarge, maxLines = 1)
-                        chevron()()
-                    }
-                },
-                onClick = { onOpenPage(MenuPage.SITE_SETTINGS) },
+                icon = Icons.Outlined.Description,
+                title = stringResource(R.string.browser_reader),
+                trailing = readerTrailing,
+                // Same as iOS: off while the article is being read or no page shows.
+                enabled = !state.readerLoading && state.currentUrl.isNotEmpty(),
+                onClick = viewModel::toggleReader,
             )
             if (canTranslatePage) {
                 val translateTrailing: (@Composable () -> Unit)? = when {
@@ -442,35 +469,12 @@ private fun MainPage(
                     onClick = onTranslateRow,
                 )
             }
-            val readerTrailing: (@Composable () -> Unit)? = when {
-                state.readerLoading -> { { Busy() } }
-                state.readerArticle != null -> { { Icon(Icons.Outlined.Check, contentDescription = null) } }
-                else -> null
-            }
-            MenuRow(
-                icon = Icons.Outlined.Description,
-                title = stringResource(R.string.browser_reader),
-                trailing = readerTrailing,
-                // Same as iOS: off while the article is being read or no page shows.
-                enabled = !state.readerLoading && state.currentUrl.isNotEmpty(),
-                onClick = viewModel::toggleReader,
-            )
         }
 
-        // What concerns the tab, in a card of its own, apart from the page's
-        // tools: Send to Device, Keep tab open and the split actions. The link
-        // sheet's page is no tab yet: it can only be sent.
-        val isTab = LocalLinkSheet.current == null
-        if (canSendToDevice || isTab) ZenListGroup {
-            if (canSendToDevice) {
-                MenuRow(
-                    icon = Icons.Outlined.Devices,
-                    title = stringResource(R.string.send_tab_title),
-                    trailing = chevron(),
-                    onClick = onSendToDevice,
-                )
-            }
-            if (isTab && keepOpen != null) {
+        // The tab's own card: keeping it open and the split actions. The link
+        // sheet's page is no tab yet.
+        if (LocalLinkSheet.current == null) ZenListGroup {
+            if (keepOpen != null) {
                 val check: (@Composable () -> Unit)? =
                     if (keepOpen) { { Icon(Icons.Outlined.Check, contentDescription = stringResource(R.string.kept_kept_open)) } } else null
                 MenuRow(
@@ -483,7 +487,6 @@ private fun MainPage(
                     },
                 )
             }
-            if (!isTab) return@ZenListGroup
             if (splitActive) {
                 MenuRow(
                     icon = Icons.Outlined.SwapHoriz,
@@ -596,67 +599,16 @@ private fun ExtensionsPage(onDismiss: () -> Unit, onManage: () -> Unit, onBack: 
     }
 }
 
-/**
- * How the page is shown, and below it the site's own switches. A page without
- * a web host, such as an extension's options, has only the first.
- */
+/** What is set for this site, under a header with the way back. */
 @Composable
 private fun SiteSettingsPage(
-    state: MiniBrowserViewModel.State,
-    viewModel: MiniBrowserViewModel,
-    host: String?,
-    blockedCount: Int,
-    settings: ContentBlockingSettings,
-    onAdsTrackersChange: (Boolean) -> Unit,
-    onCookieBannersChange: (Boolean) -> Unit,
-    permissions: SitePermissionStore,
-    translationRules: SiteTranslationRules,
-    showsTranslation: Boolean,
-    onTranslationRuleChange: (SiteTranslationRule) -> Unit,
+    host: String,
     onBack: () -> Unit,
+    controls: @Composable () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(MenuGroupGap)) {
-        MenuPageHeader(stringResource(R.string.browser_site_settings), host?.let(::blockingSiteKey), onBack)
-
-        // How this page is shown, first: per tab and session-only, unlike the
-        // site's own settings below. The sheet stays open while the zoom moves,
-        // so each step shows on the page above.
-        ZenListGroup {
-            CompositionLocalProvider(LocalZenListRowSize provides ZoomRowSize) {
-                ZenListItem(
-                    headline = stringResource(R.string.browser_page_zoom),
-                    leadingContent = { Icon(Icons.Outlined.FormatSize, contentDescription = null) },
-                    trailingContent = {
-                        ZoomStepper(
-                            zoom = state.pageZoom,
-                            onZoomIn = viewModel::zoomIn,
-                            onZoomOut = viewModel::zoomOut,
-                            onReset = viewModel::resetPageZoom,
-                        )
-                    },
-                )
-            }
-            ZenSwitchListItem(
-                headline = stringResource(R.string.browser_desktop_site),
-                checked = state.requestsDesktopSite,
-                onCheckedChange = { viewModel.toggleDesktopSite() },
-                icon = Icons.Outlined.DesktopWindows,
-            )
-        }
-
-        if (host != null) {
-            SiteControls(
-                host = host,
-                blockedCount = blockedCount,
-                settings = settings,
-                onAdsTrackersChange = onAdsTrackersChange,
-                onCookieBannersChange = onCookieBannersChange,
-                permissions = permissions,
-                translationRules = translationRules,
-                showsTranslation = showsTranslation,
-                onTranslationRuleChange = onTranslationRuleChange,
-            )
-        }
+        MenuPageHeader(stringResource(R.string.browser_site_settings), blockingSiteKey(host), onBack)
+        controls()
     }
 }
 

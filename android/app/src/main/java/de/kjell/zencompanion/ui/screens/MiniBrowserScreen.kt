@@ -1381,7 +1381,6 @@ fun MiniBrowserScreen(
                     minimalChrome = minimalChrome,
                     showsLockCover = !showOverview || pageFloats,
                     linkPreviews = linkPreviews,
-                    sendTabProvider = sendTabProvider,
                     essentials = essentials,
                     chromeAlpha = { chromeAlpha.value },
                     chromeDrop = { searchDrop.value },
@@ -1957,8 +1956,6 @@ private fun BrowserPageScreen(
     showsLockCover: Boolean,
     /** A long press on a link previews it; off falls back to the plain menu. */
     linkPreviews: Boolean,
-    /** Sends the current page to another device of this account. */
-    sendTabProvider: SendTabProvider,
     /** The essentials row of the search layer, resolved from its source. */
     essentials: List<SearchEssential>,
     /** The bar's opacity: it goes as the page becomes a card. */
@@ -2134,8 +2131,7 @@ private fun BrowserPageScreen(
     val pageGapPx = with(LocalDensity.current) { PageGap.toPx() }
     /** The link or image a long press is asking about. */
     var hitMenu by remember { mutableStateOf<BrowserHitMenu?>(null) }
-    /** The page being sent to another device, address and title. */
-    var sendTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val desktopBrowser = LocalDesktopBrowser.current
     // One set for the screen: a page's file bridge and its download must match.
     val requests = rememberBrowserPageRequests(pages)
     // Keyed: a collector carried over to another page reads the old page's
@@ -4276,17 +4272,6 @@ private fun BrowserPageScreen(
                             }
                         },
                         onNewPage = openNewPageFromBar,
-                        canSendToDevice = SendToDeviceMenu.isVisible(
-                            signedIn = signedIn,
-                            isPrivate = session.isPrivate,
-                            url = effectiveUrl,
-                            browser = LocalDesktopBrowser.current,
-                        ),
-                        onSendToDevice = {
-                            Haptics.perform(context, Haptics.Kind.SELECTION)
-                            viewModel.collapseMenu()
-                            sendTarget = effectiveUrl to state.currentTitle
-                        },
                         pageCount = tabCount,
                         onOpenPages = onOpenOverview,
                         canReturnToOpener = pages.canReturnToOpener(session.id),
@@ -4438,12 +4423,12 @@ private fun BrowserPageScreen(
                                 session.blockingReload++
                             }
                         },
-                        onCopyLink = {
-                            if (effectiveUrl.isNotEmpty()) {
-                                copyLink(context, effectiveUrl)
-                                viewModel.collapseMenu()
-                            }
-                        },
+                        onCopyLink = CopyLinkAction(
+                            menuOpen = state.menuExpanded,
+                            // The button taps itself, once its check stands.
+                            copy = { copyLink(context, effectiveUrl, haptic = false) },
+                            done = viewModel::collapseMenu,
+                        ),
                         onFind = {
                             viewModel.openFind()
                             // A match can be anywhere on the page: a run that
@@ -4454,7 +4439,18 @@ private fun BrowserPageScreen(
                             // A shortcut would outlive the private page, and a
                             // failed load has no page to add.
                             val addable = pageView.takeUnless { session.isPrivate || state.pageError != null }
-                            sharePage(context, addable, effectiveUrl, state.currentTitle)
+                            sharePage(
+                                context,
+                                addable,
+                                effectiveUrl,
+                                state.currentTitle,
+                                offersSendToDevice = SendToDeviceMenu.isVisible(
+                                    signedIn = signedIn,
+                                    isPrivate = session.isPrivate,
+                                    url = effectiveUrl,
+                                    browser = desktopBrowser,
+                                ),
+                            )
                         },
                         onOpenDownloads = onOpenDownloads,
                         onManageExtensions = onManageExtensions.takeIf { runsExtensions && !pages.frontTabIsPrivate() },
@@ -4670,16 +4666,6 @@ private fun BrowserPageScreen(
 
     // The page's title, where it goes, and one check to save or move it.
     BrowserBookmarkSheetHost(viewModel, locked)
-
-    sendTarget?.let { target ->
-        SendToDeviceSheet(
-            provider = sendTabProvider,
-            url = target.first,
-            title = target.second,
-            onDismiss = { sendTarget = null },
-            onSent = { sendTarget = null },
-        )
-    }
 
     // Keep the find bar's matches in sync with the query.
     LaunchedEffect(state.findVisible, state.findQuery) {

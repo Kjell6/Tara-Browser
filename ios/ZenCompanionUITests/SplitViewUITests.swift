@@ -268,7 +268,7 @@ final class SplitViewUITests: XCTestCase {
         dismissKeyboardIfNeeded()
 
         // Search from the left pane's address bar.
-        app.staticTexts["Page B"].tap()
+        tapPage(below: leftField)
         XCTAssertTrue(waitForActive("Page B", timeout: 4))
         app.buttons["Page B"].tap()
         let editor = app.textViews.firstMatch
@@ -283,7 +283,7 @@ final class SplitViewUITests: XCTestCase {
         attach("landscape-searched-left")
 
         // Search from the right pane's address bar.
-        app.staticTexts["Page A"].tap()
+        tapPage(below: rightField)
         XCTAssertTrue(waitForActive("Page A", timeout: 4))
         app.buttons["Page A"].tap()
         XCTAssertTrue(editor.waitForExistence(timeout: 5), app.debugDescription)
@@ -889,6 +889,13 @@ final class SplitViewUITests: XCTestCase {
             if key.exists, app.frame.contains(key.frame) { key.tap(); return }
         }
         app.typeText("\n")
+    }
+
+    /// Taps the empty page to the right of the button under [field]. The
+    /// keyboard leaves the page scrolled with its heading out of sight, and a
+    /// tap on that races the scroll XCTest does to reach it.
+    private func tapPage(below field: XCUIElement) {
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 2)).tap()
     }
 
     private func dismissKeyboardIfNeeded() {

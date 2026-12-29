@@ -17,7 +17,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 /**
- * Whether the page menu offers "Send to Device": only for a signed-in account
+ * Whether a page offers "Send to Device": only for a signed-in account
  * (demo included) with a browser that takes pages, on an http(s) page, and
  * never in private browsing.
  */
@@ -33,7 +33,7 @@ object SendToDeviceMenu {
 }
 
 /**
- * The device list's state machine, shared by the page menu's sheet and the
+ * The device list's state machine, shared by the browser's sheet and the
  * share screen. One send at a time: taps are ignored while a send is in
  * flight and after it succeeded, and the sheet closes a moment after the
  * checkmark appears ([onFinished]).

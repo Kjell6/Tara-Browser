@@ -1,8 +1,10 @@
 import Foundation
 import Observation
 import os
+import SwiftUI
+import UIKit
 
-/// Whether the page menu offers "Send to Device": a signed-in account (demo
+/// Whether a page offers "Send to Device": a signed-in account (demo
 /// included) with a browser that takes pages, an http(s) page, and never in
 /// private browsing.
 enum SendToDeviceMenu {
@@ -15,6 +17,69 @@ enum SendToDeviceMenu {
         guard signedIn, browser.sendsTabs, !isPrivate, let scheme = url?.scheme?.lowercased() else { return false }
         return scheme == "http" || scheme == "https"
     }
+}
+
+/// "Send to Device" in a page's share sheet. The device list comes up straight
+/// over the share sheet, which would otherwise have to close first, and the
+/// menu under it.
+final class SendToDeviceActivity: UIActivity {
+    private let provider: any SendTabProviding
+    private let url: URL
+    private let title: String
+    private let onSent: () -> Void
+
+    /// [onSent] closes what is still open once the page is on its way.
+    init(provider: any SendTabProviding, url: URL, title: String, onSent: @escaping () -> Void) {
+        self.provider = provider
+        self.url = url
+        self.title = title
+        self.onSent = onSent
+        super.init()
+    }
+
+    override class var activityCategory: UIActivity.Category { .action }
+    override var activityType: UIActivity.ActivityType? { .sendToDevice }
+    override var activityTitle: String? { String(localized: "send_tab.title") }
+    override var activityImage: UIImage? { UIImage(systemName: "laptopcomputer.and.iphone") }
+    override func canPerform(withActivityItems activityItems: [Any]) -> Bool { true }
+
+    private lazy var devices: UIViewController = {
+        var sent = false
+        var gone = false
+        let list = DeviceListController(rootView: SendToDeviceSheet(
+            provider: provider, url: url, title: title
+        ) { [onSent] in
+            sent = true
+            // The send reports a moment after its check. A reader who closed
+            // the list meanwhile may be in another menu by now.
+            if !gone { onSent() }
+        })
+        list.onGone = { [weak self] in
+            gone = true
+            self?.activityDidFinish(sent)
+        }
+        list.modalPresentationStyle = .pageSheet
+        list.sheetPresentationController?.detents = [.medium(), .large()]
+        list.sheetPresentationController?.prefersGrabberVisible = true
+        return list
+    }()
+
+    override var activityViewController: UIViewController? { devices }
+
+    /// Sent, closed or swiped away: the share sheet waits to hear of each.
+    private final class DeviceListController: UIHostingController<SendToDeviceSheet> {
+        var onGone: () -> Void = {}
+
+        override func viewDidDisappear(_ animated: Bool) {
+            super.viewDidDisappear(animated)
+            onGone()
+            onGone = {}
+        }
+    }
+}
+
+extension UIActivity.ActivityType {
+    static let sendToDevice = UIActivity.ActivityType("tara.send-to-device")
 }
 
 /// The short line after tabs arrive. One tab names its sender; several from
