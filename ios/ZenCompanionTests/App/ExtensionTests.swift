@@ -435,6 +435,25 @@ final class ExtensionTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appendingPathComponent(filename).path))
     }
 
+    /// Settings shows extensions that are off, or that no page has started yet.
+    @available(iOS 18.4, *)
+    func testAnExtensionThatDoesNotRunStillHasItsIcon() async throws {
+        let center = makeCenter()
+        let archive = try file(zip([
+            "manifest.json": """
+            {"manifest_version":3,"name":"Icon","version":"1.0","description":"Probe","icons":{"32":"icon.svg"}}
+            """,
+            "icon.svg": """
+            <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="red"/></svg>
+            """
+        ]))
+        try center.install(try await center.candidate(for: probeID, archive: archive))
+        XCTAssertNotNil(center.icon(of: probeID, size: 22))
+        try center.setOn(false, probeID)
+        await center.loadRestingIcons()
+        XCTAssertNotNil(center.icon(of: probeID, size: 22))
+    }
+
     @available(iOS 18.4, *)
     func testPersistentBackgroundIsRejectedBeforeInstall() async throws {
         let center = makeCenter()

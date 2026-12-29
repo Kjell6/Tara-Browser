@@ -102,6 +102,12 @@ struct PageMenuNames {
     }
 }
 
+extension PageMenuItem {
+    /// How far a name may shrink to fit. An extension's can be of any length:
+    /// it keeps its size and is cut off instead.
+    func shrinks(to scale: CGFloat) -> CGFloat { isExtension ? 1 : scale }
+}
+
 /// An entry's icon in a row, in the column every row shares.
 struct PageMenuIcon: View {
     let item: PageMenuItem
@@ -143,7 +149,7 @@ struct PageMenuTileLabel: View {
                     (title ?? names.title(item))
                         .zenFont(16, weight: .medium, design: .rounded)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.7)
+                        .minimumScaleFactor(item.shrinks(to: 0.7))
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 14)
@@ -155,7 +161,8 @@ struct PageMenuTileLabel: View {
                     (title ?? names.shortTitle(item))
                         .zenFont(11, weight: .semibold, design: .rounded)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.75)
+                        .minimumScaleFactor(item.shrinks(to: 0.75))
+                        .padding(.horizontal, item.isExtension ? 6 : 0)
                 }
                 .frame(maxWidth: .infinity)
                 .frame(height: MiniBrowserChromeMetrics.menuTileHeight)

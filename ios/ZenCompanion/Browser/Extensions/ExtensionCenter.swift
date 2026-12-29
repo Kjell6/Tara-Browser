@@ -183,6 +183,8 @@ final class ExtensionCenter: NSObject {
     private(set) var updateNotice: String?
     /// Bumped when an extension changes its icon, badge or title.
     private(set) var actionChanges = 0
+    /// Icons of extensions that do not run, by ID.
+    private var restingIcons: [String: UIImage] = [:]
     var sheet: ExtensionSheet?
     /// An options page opened from Settings, over that sheet.
     var settingsPage: ExtensionPage?
@@ -301,7 +303,16 @@ final class ExtensionCenter: NSObject {
     }
 
     func icon(of id: String, size: CGFloat) -> UIImage? {
-        context(of: id)?.webExtension.icon(for: CGSize(width: size, height: size))
+        context(of: id)?.webExtension.icon(for: CGSize(width: size, height: size)) ?? restingIcons[id]
+    }
+
+    /// Reads the icons of extensions that do not run: turned off, or not yet
+    /// started because no page has been open.
+    func loadRestingIcons() async {
+        for entry in installed where context(of: entry.id) == nil && restingIcons[entry.id] == nil {
+            let webExtension = try? await WKWebExtension(resourceBaseURL: archive(of: entry))
+            restingIcons[entry.id] = webExtension?.icon(for: CGSize(width: 32, height: 32))
+        }
     }
 
     /// What WebKit reports the running extension cannot do here.
@@ -1204,6 +1215,11 @@ enum BrowserExtensions {
     static func isRunning(_ id: String) -> Bool {
         guard #available(iOS 18.4, *) else { return false }
         return ExtensionCenter.shared.enabled.contains { $0.id == id }
+    }
+
+    static func loadIcons() async {
+        guard #available(iOS 18.4, *) else { return }
+        await ExtensionCenter.shared.loadRestingIcons()
     }
 
     /// The button's icon on the page in front, as the extension changes it.

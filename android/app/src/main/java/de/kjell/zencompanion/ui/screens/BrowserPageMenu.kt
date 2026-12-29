@@ -1007,7 +1007,11 @@ private fun RowScope.WideTile(tile: ZenTile) {
                 .semantics { role = Role.Button }
                 .zenTileSemantics(tile.checked),
         ) {
-            WideTileLabel(tile.label, Modifier.graphicsLayer { alpha = if (tile.enabled) 1f else 0.38f }) {
+            WideTileLabel(
+                tile.label,
+                Modifier.graphicsLayer { alpha = if (tile.enabled) 1f else 0.38f },
+                shrinks = tile.picture == null,
+            ) {
                 tile.Icon(MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -1017,7 +1021,13 @@ private fun RowScope.WideTile(tile: ZenTile) {
 
 /** A wide tile's icon and name, the same in the menu and on its settings page. */
 @Composable
-internal fun WideTileLabel(title: String, modifier: Modifier = Modifier, icon: @Composable () -> Unit) {
+internal fun WideTileLabel(
+    title: String,
+    modifier: Modifier = Modifier,
+    /** An extension's name can be of any length: it keeps its size and is cut off instead. */
+    shrinks: Boolean = true,
+    icon: @Composable () -> Unit,
+) {
     val style = MaterialTheme.typography.bodyLarge
     Box(modifier.heightIn(min = DestinationTileHeight), contentAlignment = Alignment.CenterStart) {
         Row(
@@ -1032,7 +1042,8 @@ internal fun WideTileLabel(title: String, modifier: Modifier = Modifier, icon: @
                 text = title,
                 style = style,
                 maxLines = 1,
-                autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = style.fontSize),
+                overflow = TextOverflow.Ellipsis,
+                autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = style.fontSize).takeIf { shrinks },
             )
         }
     }

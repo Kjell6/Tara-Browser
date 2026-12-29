@@ -68,6 +68,7 @@ struct PageMenuSettingsPage: View {
             .opacity(model.pageMenuLayout == .standard ? 0.5 : 1)
         }
         .onChange(of: installed, initial: true) { model.pageMenuLayout.keepExtensions(installed) }
+        .task(id: installed) { await BrowserExtensions.loadIcons() }
     }
 
     // MARK: The menu
@@ -194,7 +195,7 @@ struct PageMenuSettingsPage: View {
         .opacity(drag?.item == item ? 0.25 : 1)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(names.title(item))
-        .accessibilityValue(Text(verbatim: Self.name(of: place.zone)))
+        .accessibilityValue(Text(verbatim: Self.name(of: place.zone) + (isOff(item) ? ", Off" : "")))
         .accessibilityActions {
             Button("Move Up") { change { $0.step(item, by: -1) } }
             Button("Move Down") { change { $0.step(item, by: 1) } }
@@ -225,9 +226,9 @@ struct PageMenuSettingsPage: View {
             names.title(item)
                 .zenFont(16, weight: .medium, design: .rounded)
                 .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                .minimumScaleFactor(item.shrinks(to: 0.7))
             Spacer(minLength: 6)
-            if case .webExtension(let id) = item, !BrowserExtensions.isRunning(id) {
+            if isOff(item) {
                 // It has a place, but shows in the menu only while it is on.
                 Text(verbatim: "Off")
                     .zenFont(15, design: .rounded)
@@ -255,6 +256,11 @@ struct PageMenuSettingsPage: View {
 
     /// How far the extensions stand in from the row that lists them.
     private static let listInset: CGFloat = 8
+
+    private func isOff(_ item: PageMenuItem) -> Bool {
+        if case .webExtension(let id) = item { return !BrowserExtensions.isRunning(id) }
+        return false
+    }
 
     /// An extension without a place, in the list under Not Shown.
     private func isResting(_ item: PageMenuItem) -> Bool {
@@ -343,7 +349,7 @@ struct PageMenuSettingsPage: View {
             names.title(drag.item)
                 .zenFont(16, weight: .medium, design: .rounded)
                 .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                .minimumScaleFactor(drag.item.shrinks(to: 0.7))
             Spacer(minLength: 0)
         }
         .foregroundStyle(Palette.ink(scheme))

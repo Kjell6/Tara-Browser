@@ -2023,6 +2023,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
             PageMenuIcon(item: item, names: menuNames)
             (title ?? menuNames.title(item))
                 .zenFont(16, weight: .medium, design: .rounded)
+                .lineLimit(item.isExtension ? 1 : nil)
                 .menuRowText()
             Spacer(minLength: 8)
             switch trailing {

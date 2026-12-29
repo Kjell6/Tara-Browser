@@ -387,6 +387,9 @@ private fun Entry(
             Zone.HIDDEN -> R.string.page_menu_hidden
         },
     )
+    // It has a place, but shows in the menu only while it is on.
+    val note = stringResource(R.string.extension_state_off)
+        .takeIf { item is PageMenuExtension && names.extension(item)?.isOn == false }
     val adds = place.zone == Zone.SITE || place.zone == Zone.HIDDEN
     val actions = listOfNotNull(
         R.string.page_menu_move_up to { layout.stepped(item, -1) },
@@ -408,7 +411,7 @@ private fun Entry(
     Box(
         modifier.clearAndSetSemantics {
             contentDescription = title
-            stateDescription = zoneName
+            stateDescription = listOfNotNull(zoneName, note).joinToString(", ")
             // The list of extensions follows the row that opens it.
             traversalIndex = if (resting) 2900f + geometry.restingExtensions.indexOf(item) else order.toFloat()
             customActions = actions
@@ -437,7 +440,7 @@ private fun Entry(
         when {
             place.zone.isTiles && PageMenuLayout.tilesAreWide(tiles) -> {
                 Surface(shape = ZenListCardShape, color = zenListSegmentColor(), modifier = Modifier.fillMaxSize()) {
-                    WideTileLabel(title) { names.Icon(item, MaterialTheme.colorScheme.onSurfaceVariant) }
+                    WideTileLabel(title, shrinks = item is PageMenuItem) { names.Icon(item, MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
                 badge(Modifier.absoluteOffset(x = (-10).dp, y = (-12).dp))
             }
@@ -472,9 +475,7 @@ private fun Entry(
                 index = if (resting) hidden + 1 + geometry.restingExtensions.indexOf(item) else place.index,
                 count = if (place.zone == Zone.HIDDEN) geometry.hiddenRows else layout.groups(place.zone)[place.group].size,
                 inset = if (resting) ListInset else 0.dp,
-                // It has a place, but shows in the menu only while it is on.
-                note = stringResource(R.string.extension_state_off)
-                    .takeIf { item is PageMenuExtension && names.extension(item)?.isOn == false },
+                note = note,
                 icon = { names.Icon(item, MaterialTheme.colorScheme.onSurfaceVariant) },
                 badge = badge,
             )
