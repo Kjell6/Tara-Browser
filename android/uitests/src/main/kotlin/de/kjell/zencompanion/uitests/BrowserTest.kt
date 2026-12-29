@@ -5,6 +5,7 @@ import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Intent
 import android.graphics.Rect
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
@@ -87,7 +88,9 @@ abstract class BrowserTest {
 
     /** Asks `UITestSupport`, which only this build of the app has. */
     protected fun support(method: String, argument: String, extras: Bundle? = null) {
-        instrumentation.context.contentResolver.call(Uri.parse("content://$APP.support"), method, argument, extras)
+        // Unstable: with a lasting hold on the provider, ending the app would end the test too.
+        val client = instrumentation.context.contentResolver.acquireUnstableContentProviderClient("$APP.support")
+        checkNotNull(client) { "The app has no UITestSupport" }.use { it.call(method, argument, extras) }
     }
 
     /** Starts the app with these addresses open, the last one on screen. */
@@ -122,14 +125,15 @@ abstract class BrowserTest {
     // Looking
 
     /** Something on screen as it was at that moment. */
-    protected class Node(info: AccessibilityNodeInfo) {
+    protected class Node(info: AccessibilityNodeInfo, parent: Node?) {
         val text = info.text?.toString().orEmpty()
         val description = info.contentDescription?.toString().orEmpty()
         val hint = info.hintText?.toString().orEmpty()
         val bounds = Rect().also(info::getBoundsInScreen)
         val isField = info.isEditable
-        val isOn = info.isChecked
-        val isSelected = info.isSelected
+
+        /** Switched on or chosen. A label says so through the control it lies in. */
+        val isOn: Boolean = info.isChecked || info.isSelected || parent?.isOn == true
 
         fun isNamed(name: String) = text == name || description == name || hint == name
         fun has(part: String) = part in text || part in description
@@ -142,23 +146,25 @@ abstract class BrowserTest {
             if (hint.isNotEmpty()) append(" hint=$hint")
             if (isField) append(" field")
             if (isOn) append(" on")
-            if (isSelected) append(" selected")
         }
     }
 
     /** Everything the app shows, the topmost window first. */
     protected fun nodes(): List<Node> {
+        // What was read before may be out of date while something moves.
+        if (Build.VERSION.SDK_INT >= 34) automation.clearCache()
         val found = mutableListOf<Node>()
-        fun walk(info: AccessibilityNodeInfo?) {
+        fun walk(info: AccessibilityNodeInfo?, parent: Node? = null) {
             if (info == null || !info.isVisibleToUser) return
-            found += Node(info)
-            for (index in 0 until info.childCount) walk(info.getChild(index))
+            val node = Node(info, parent)
+            found += node
+            for (index in 0 until info.childCount) walk(info.getChild(index), node)
         }
         automation.windows
             .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
             .mapNotNull { it.root }
             .filter { it.packageName == APP }
-            .forEach(::walk)
+            .forEach { walk(it) }
         return found.filterNot { it.bounds.isEmpty }
     }
 
@@ -229,9 +235,10 @@ abstract class BrowserTest {
         )
     }
 
-    /** Types like a keyboard into what has the focus. */
+    /** Types like a keyboard into what has the focus. One word: there is no shell here to quote for. */
     protected fun type(text: String) {
-        shell("input text '$text'")
+        require(' ' !in text)
+        shell("input text $text")
     }
 
     // Ways through the app

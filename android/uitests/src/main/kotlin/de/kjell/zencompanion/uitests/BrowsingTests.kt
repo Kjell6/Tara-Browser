@@ -92,7 +92,7 @@ class BrowsingTests : BrowserTest() {
         launch()
         openSwitcher(count = 2)
         tap("New Page")
-        tap("Private")
+        tap("Private") { it.startsWith("Private. ") }
         see("You’re browsing privately")
         type(pages.c)
         device.pressEnter()
@@ -112,15 +112,15 @@ class BrowsingTests : BrowserTest() {
         launch()
         openSwitcher(count = 2)
         openTabSettings()
-        assertTrue(see("Grid").isSelected || see("Grid").isOn)
+        assertTrue(see("Grid").isOn)
         tap("App Switcher")
-        waitUntil("App Switcher is chosen") { find { it.isNamed("App Switcher") && (it.isSelected || it.isOn) } != null }
+        waitUntil("App Switcher is chosen") { see("App Switcher").isOn }
 
         restart()
         see("Settings", seconds = 60)
         see("Page A") { it.startsWith("Page A") }
         openTabSettings()
-        waitUntil("The choice was kept") { find { it.isNamed("App Switcher") && (it.isSelected || it.isOn) } != null }
+        waitUntil("The choice was kept") { see("App Switcher").isOn }
         device.pressBack()
         device.pressBack()
         openCard("Page B")
