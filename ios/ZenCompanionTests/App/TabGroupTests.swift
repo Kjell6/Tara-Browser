@@ -647,6 +647,20 @@ final class TabGroupTests: XCTestCase {
         }
     }
 
+    func testOnlyASwipeFromTheLeftEdgeLeadsOutOfAGroup() {
+        XCTAssertTrue(TabGroupBackSwipe.starts(at: 5, translation: CGSize(width: 12, height: 3)))
+        XCTAssertFalse(TabGroupBackSwipe.starts(at: 120, translation: CGSize(width: 12, height: 3)))
+        XCTAssertFalse(TabGroupBackSwipe.starts(at: 5, translation: CGSize(width: -12, height: 3)))
+        XCTAssertFalse(TabGroupBackSwipe.starts(at: 5, translation: CGSize(width: 6, height: -12)))
+
+        XCTAssertTrue(TabGroupBackSwipe.closes(travel: 200, velocity: 0, width: 400))
+        XCTAssertTrue(TabGroupBackSwipe.closes(travel: 60, velocity: 900, width: 400))
+        XCTAssertFalse(TabGroupBackSwipe.closes(travel: 60, velocity: 0, width: 400))
+        XCTAssertFalse(TabGroupBackSwipe.closes(travel: 200, velocity: -900, width: 400))
+        XCTAssertEqual(TabGroupBackSwipe.openShare(travel: 100, width: 400), 0.75)
+        XCTAssertEqual(TabGroupBackSwipe.openShare(travel: -20, width: 400), 1)
+    }
+
     func testTheArchivesLimitNeverCutsAGroup() {
         let group = ClosedTabGroup(id: UUID(), name: "Japan")
         let now = Date()

@@ -1326,6 +1326,14 @@ fun MiniBrowserScreen(
                             alpha = barOverDeck.value
                             shape = BottomStrip(bottomBand)
                             clip = true
+                        } else if (
+                            showOverview && !pageFloats && expandingCardId == null && excludedCardId == null &&
+                            overviewReveal.value >= 1f && (drawer?.progress ?: 0f) > 0.001f
+                        ) {
+                            // Whole under the deck's fog. The drawer card's round
+                            // corners soften every layer's edge by itself, so a
+                            // white page would show there as a thin bright line.
+                            alpha = 0f
                         }
                         if (pageFloats) {
                             transformOrigin = TransformOrigin(0.5f, 1f)
