@@ -2370,10 +2370,9 @@ struct BrowserNavigationControls: View {
     /// What VoiceOver reads on the address: the page's title, else the host.
     var addressTitle: String
     var connectionLabel: String?
-    var onBack: () -> Void
-    var onForward: () -> Void
-    /// What a long press on Back and Forward offers.
-    var history = PageHistoryMenu()
+    /// Back or Forward is under a finger. Their touch targets lie over the
+    /// bar's glass (`BrowserHistoryButtons`); here are only the glyphs.
+    var pressedStep: BrowserHistoryButtons.Step?
     var onAddress: () -> Void
     /// A finger went down on the address, or let go.
     var onAddressPressChange: (Bool) -> Void = { _ in }
@@ -2404,8 +2403,6 @@ struct BrowserNavigationControls: View {
 
     private var barHeight: CGFloat { height }
 
-    @State private var historyIcons = PageHistoryIcons()
-
     /// Back and forward, each only when it is shown.
     static func leadingInset(back: Bool, forward: Bool) -> CGFloat {
         barPadding + CGFloat((back ? 1 : 0) + (forward ? 1 : 0)) * (glyphSlot + glyphSpacing)
@@ -2419,13 +2416,11 @@ struct BrowserNavigationControls: View {
     var body: some View {
         HStack(spacing: Self.glyphSpacing) {
             if canGoBack {
-                stepButton(systemName: "chevron.backward", label: "browser.back", entries: history.back, action: onBack)
+                stepGlyph(systemName: "chevron.backward", pressed: pressedStep == .back)
                     .transition(.opacity)
             }
             if canGoForward {
-                stepButton(
-                    systemName: "chevron.forward", label: "browser.forward", entries: history.forward, action: onForward
-                )
+                stepGlyph(systemName: "chevron.forward", pressed: pressedStep == .forward)
                     .transition(.opacity)
             }
 
@@ -2491,31 +2486,10 @@ struct BrowserNavigationControls: View {
         .accessibilityLabel(Text("browser.reload"))
     }
 
-    /// Back or Forward: a tap goes one step, a long press lists the pages that
-    /// way, the nearest one next to the finger.
-    private func stepButton(
-        systemName: String,
-        label: LocalizedStringKey,
-        entries: [PageHistoryEntry],
-        action: @escaping () -> Void
-    ) -> some View {
-        Menu {
-            PageHistoryRows(
-                entries: entries, isPrivate: history.isPrivate, icons: historyIcons, onPick: history.onPick
-            )
-        } label: {
-            glyphLabel(systemName: systemName)
-        } primaryAction: {
-            action()
-        }
-        .menuOrder(.priority)
-        .menuStyle(.button)
-        .buttonStyle(GlyphPressStyle { pressed in
-            guard pressed else { return }
-            history.onPress()
-            if !history.isPrivate { historyIcons.load(entries) }
-        })
-        .accessibilityLabel(Text(label))
+    private func stepGlyph(systemName: String, pressed: Bool) -> some View {
+        glyphLabel(systemName: systemName)
+            .pressedFeedback(isPressed: pressed, reduceMotion: reduceMotion)
+            .accessibilityHidden(true)
     }
 
     private func iconButton(
@@ -2539,6 +2513,58 @@ struct BrowserNavigationControls: View {
             .frame(width: 32, height: barHeight - 8)
             .frame(minWidth: 44, minHeight: barHeight)
             .contentShape(Rectangle())
+    }
+}
+
+/// The touch targets of Back and Forward, laid over the bar's glass at their
+/// glyphs' slots: a tap goes one step, a long press lists the pages that way.
+struct BrowserHistoryButtons: View {
+    enum Step { case back, forward }
+
+    var canGoBack: Bool
+    var canGoForward: Bool
+    var history: PageHistoryMenu
+    var onBack: () -> Void
+    var onForward: () -> Void
+    @Binding var pressed: Step?
+
+    @State private var icons = PageHistoryIcons()
+
+    var body: some View {
+        HStack(spacing: BrowserNavigationControls.glyphSpacing) {
+            if canGoBack {
+                button(.back, label: String(localized: "browser.back"), entries: history.back, action: onBack)
+            }
+            if canGoForward {
+                button(
+                    .forward, label: String(localized: "browser.forward"), entries: history.forward, action: onForward
+                )
+            }
+        }
+        .padding(.leading, BrowserNavigationControls.barPadding)
+        .onDisappear { pressed = nil }
+    }
+
+    private func button(
+        _ step: Step, label: String, entries: [PageHistoryEntry], action: @escaping () -> Void
+    ) -> some View {
+        PageHistoryButton(
+            entries: entries, isPrivate: history.isPrivate, icons: icons, label: label,
+            onPressChange: { down in
+                guard down else {
+                    if pressed == step { pressed = nil }
+                    return
+                }
+                pressed = step
+                history.onPress()
+                if !history.isPrivate { icons.load(entries) }
+            },
+            onTap: action, onPick: history.onPick
+        )
+        .frame(width: BrowserNavigationControls.glyphSlot)
+        .frame(maxHeight: .infinity)
+        // A button that goes takes its press with it.
+        .onDisappear { if pressed == step { pressed = nil } }
     }
 }
 
@@ -2621,6 +2647,8 @@ struct BrowserNavigationBar: View {
     /// swells under it as a whole. Back, forward and reload keep their own
     /// feedback; only the address between them presses the bar.
     @State private var addressPressed = false
+    /// Back or Forward is under a finger.
+    @State private var pressedStep: BrowserHistoryButtons.Step?
 
     /// How far the full bar swells under the finger: a few points, like a
     /// glass button, not the pill's share, which would be far too much on
@@ -2724,6 +2752,14 @@ struct BrowserNavigationBar: View {
             .opacity(splitPlace == .newPage ? 0 : 1)
         }
         .floatingGlassCapsule()
+        .overlay(alignment: .leading) {
+            if !labelOnly {
+                BrowserHistoryButtons(
+                    canGoBack: canGoBack, canGoForward: canGoForward, history: history,
+                    onBack: onBack, onForward: onForward, pressed: $pressedStep
+                )
+            }
+        }
         // Minimized, the pill is a glass button: it swells under the finger
         // and a short tap brings the full bar back. A long press does
         // nothing, and never reaches the page behind.
@@ -2817,9 +2853,7 @@ struct BrowserNavigationBar: View {
                     isLoading: isLoading,
                     addressTitle: addressTitle,
                     connectionLabel: connectionLabel,
-                    onBack: onBack,
-                    onForward: onForward,
-                    history: history,
+                    pressedStep: pressedStep,
                     onAddress: onAddress,
                     onAddressPressChange: { addressPressed = $0 },
                     onReload: onReload,

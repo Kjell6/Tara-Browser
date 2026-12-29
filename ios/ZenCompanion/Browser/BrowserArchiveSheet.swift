@@ -17,6 +17,8 @@ struct BrowserArchiveSheet: View {
     var onOpen: (BrowserVisit) -> Void
     var onOpenClosed: (ClosedPage) -> Void
     var onOpenClosedGroup: (ClosedEntry) -> Void
+    var onRestoreClosed: (ClosedPage) -> Void
+    var onRestoreClosedGroup: (ClosedEntry) -> Void
     var onOpenURL: (URL, ZenSpace) -> Void
 
     @State private var showsHistory = false
@@ -24,7 +26,12 @@ struct BrowserArchiveSheet: View {
 
     var body: some View {
         NavigationStack {
-            ClosedPagesView(onOpen: openClosed, onOpenGroup: openClosedGroup)
+            ClosedPagesView(
+                onOpen: openClosed,
+                onOpenGroup: openClosedGroup,
+                onRestore: onRestoreClosed,
+                onRestoreGroup: onRestoreClosedGroup
+            )
                 .background(Palette.groupedBackground(scheme).ignoresSafeArea())
                 .navigationBarTitleDisplayMode(.inline)
                 .navigationTitle(Text("archive.title"))
