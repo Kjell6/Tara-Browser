@@ -3533,8 +3533,8 @@ private fun ImageActionRows(
     }
 }
 
-internal fun copyLink(context: Context, url: String) {
+internal fun copyLink(context: Context, url: String, haptic: Boolean = true) {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
     clipboard.setPrimaryClip(ClipData.newPlainText("URL", url))
-    Haptics.perform(context, Haptics.Kind.SELECTION)
+    if (haptic) Haptics.perform(context, Haptics.Kind.SELECTION)
 }

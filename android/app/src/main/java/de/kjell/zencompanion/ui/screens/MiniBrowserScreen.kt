@@ -4312,12 +4312,11 @@ private fun BrowserPageScreen(
                                 session.blockingReload++
                             }
                         },
-                        onCopyLink = {
-                            if (effectiveUrl.isNotEmpty()) {
-                                copyLink(context, effectiveUrl)
-                                viewModel.collapseMenu()
-                            }
-                        },
+                        onCopyLink = CopyLinkAction(
+                            // The button taps itself, once its check stands.
+                            copy = { copyLink(context, effectiveUrl, haptic = false) },
+                            done = viewModel::collapseMenu,
+                        ),
                         onFind = {
                             viewModel.openFind()
                             // A match can be anywhere on the page: a run that

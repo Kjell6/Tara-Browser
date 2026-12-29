@@ -44,11 +44,12 @@ final class SendTabUITests: XCTestCase {
     // MARK: - Share sheet
 
     func testTheShareSheetActionIsNamedAndTakesThePage() {
-        let action = SendToDeviceActivity()
+        let action = ZenCompanion.SendToDeviceActivity(provider: ZenCompanion.DemoSendTabProvider(), url: url, title: "Page") {}
         XCTAssertEqual(action.activityType, .sendToDevice)
         XCTAssertEqual(action.activityTitle, "Send to Device")
         XCTAssertNotNil(action.activityImage)
         XCTAssertTrue(action.canPerform(withActivityItems: [url]))
+        XCTAssertNotNil(action.activityViewController)
     }
 
     // MARK: - Where it is offered

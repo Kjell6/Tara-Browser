@@ -244,7 +244,6 @@ struct MiniBrowserChrome<NavBar: View>: View {
     /// Whether the page's share sheet offers "Send to Device": signed in, on a web
     /// page, never in private browsing.
     var canSendToDevice = false
-    var onSendToDevice: (URL, String) -> Void = { _, _ in }
     /// Whether a page is open behind the overview, so there is a browser to leave.
     var onNewPage: () -> Void = {}
     /// Opens the browser's own history from the overview.
@@ -1280,10 +1279,10 @@ struct MiniBrowserChrome<NavBar: View>: View {
                 withAnimation(motion) { model.collapseMenu() }
             },
             offersReloadWithoutBlocking: model.offersReloadWithoutBlocking,
-            onCopy: model.effectiveURL == nil ? nil : {
-                guard model.copyCurrentLink() else { return }
-                withAnimation(motion) { model.collapseMenu() }
-            },
+            onCopy: model.effectiveURL == nil ? nil : CopyLinkAction(
+                copy: model.copyCurrentLink,
+                done: { withAnimation(motion) { model.collapseMenu() } }
+            ),
             height: MiniBrowserChromeMetrics.menuNavBarHeight
         )
         // Inside the panel's inset, so the pill sits a little narrower than
@@ -1591,9 +1590,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
     private var shareTile: some View {
         if model.effectiveURL != nil {
             Button {
-                model.presentShare(onSendToDevice: canSendToDevice ? { url, title in
-                    closeMenu { onSendToDevice(url, title) }
-                } : nil)
+                model.presentShare(offersSendToDevice: canSendToDevice)
             } label: {
                 tileLabel(systemName: "square.and.arrow.up", title: "browser.share")
             }
@@ -2199,6 +2196,48 @@ private struct LoadingFill: View {
 
 // MARK: - Navigation row
 
+/// Copy Link in the navigation row: `copy` puts the address on the clipboard,
+/// `done` closes the menu once the button has shown that it did.
+struct CopyLinkAction {
+    var copy: () -> Bool
+    var done: () -> Void
+}
+
+/// The link turns into a check, the phone taps as the check stands, and only
+/// then the menu goes: closing at once would hide that anything happened.
+private struct CopyLinkButton<Glyph: View>: View {
+    var action: CopyLinkAction
+    @ViewBuilder var glyph: (Bool) -> Glyph
+
+    @State private var copied = false
+
+    static var morph: Duration { .milliseconds(150) }
+    static var hold: Duration { .milliseconds(100) }
+
+    var body: some View {
+        Button {
+            guard !copied, action.copy() else { return }
+            withAnimation(.snappy(duration: 0.15)) { copied = true }
+        } label: {
+            glyph(copied)
+                .contentTransition(.symbolEffect(.replace, options: .speed(2.5)))
+        }
+        .buttonStyle(GlyphPressStyle())
+        .accessibilityLabel(Text("browser.copy_link"))
+        // Ends with the button: a menu closed by hand meanwhile stays the
+        // reader's own business.
+        .task(id: copied) {
+            guard copied else { return }
+            do {
+                try await Task.sleep(for: Self.morph)
+                AppServices.haptics.pinSucceeded()
+                try await Task.sleep(for: Self.hold)
+            } catch { return }
+            action.done()
+        }
+    }
+}
+
 /// Back, forward, the address and reload: the row the top bar shows, and the
 /// last row of the page menu when minimal mode takes the top bar away. One
 /// implementation, so the two can never drift apart.
@@ -2226,7 +2265,7 @@ struct BrowserNavigationControls: View {
     /// to lift. Hidden when it does not.
     var offersReloadWithoutBlocking = false
     /// Copy Link, left of the reload. Only while the page menu is open.
-    var onCopy: (() -> Void)?
+    var onCopy: CopyLinkAction?
     /// The row's height: the bar's own, or taller in the menu, where the
     /// buttons fill the row instead of sitting in a fixed slot.
     var height: CGFloat = MiniBrowserChromeMetrics.navBarHeight
@@ -2284,8 +2323,10 @@ struct BrowserNavigationControls: View {
             .accessibilityLabel(Text(addressTitle))
 
             if let onCopy {
-                iconButton(systemName: "link", label: "browser.copy_link", action: onCopy)
-                    .transition(.opacity)
+                CopyLinkButton(action: onCopy) { copied in
+                    glyphLabel(systemName: copied ? "checkmark" : "link")
+                }
+                .transition(.opacity)
             }
 
             // A long press on the reload opens its two alternatives; a tap,
@@ -2418,7 +2459,7 @@ struct BrowserNavigationBar: View {
     var onReloadWithoutBlocking: () -> Void = {}
     var offersReloadWithoutBlocking = false
     /// Copy Link, left of the reload. Only while the page menu is open.
-    var onCopy: (() -> Void)?
+    var onCopy: CopyLinkAction?
     /// The pill's height: the bar's own 44, or a touch taller as the page
     /// menu's last row in minimal mode, where the pill should read as its
     /// own row rather than a copy of the bar above.
@@ -2828,10 +2869,8 @@ struct MiniBrowserTopBar: View {
                 offersReloadWithoutBlocking: model.offersReloadWithoutBlocking,
                 // iPad: the menu opens over the bar, which stays in reach. On
                 // iPhone the sheet covers it and brings a row of its own.
-                onCopy: menuOpen && !MiniBrowserChromeMetrics.menuInSheet && model.effectiveURL != nil ? {
-                    guard model.copyCurrentLink() else { return }
-                    model.collapseMenu()
-                } : nil,
+                onCopy: menuOpen && !MiniBrowserChromeMetrics.menuInSheet && model.effectiveURL != nil
+                    ? CopyLinkAction(copy: model.copyCurrentLink, done: model.collapseMenu) : nil,
                 minimized: minimized,
                 onExpand: onExpand,
                 onPillDrag: onPillDrag,

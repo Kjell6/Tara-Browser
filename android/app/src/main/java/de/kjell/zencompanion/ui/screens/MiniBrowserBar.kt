@@ -45,6 +45,9 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
+import kotlinx.coroutines.delay
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.fadeOut
@@ -439,7 +442,7 @@ internal fun MiniBrowserBar(
     onHardReload: () -> Unit,
     /** Long press Reload: show the page once with blocking off. */
     onReloadWithoutBlocking: () -> Unit,
-    onCopyLink: () -> Unit,
+    onCopyLink: CopyLinkAction,
     onFind: () -> Unit,
     onShare: () -> Unit,
     /** The browser's downloads list. */
@@ -1969,7 +1972,7 @@ private fun NavBar(
     /** Long press on Reload: show the page once with blocking off, or null. */
     onReloadWithoutBlocking: (() -> Unit)? = null,
     /** Copy Link, left of the reload. Only while the page menu is open; null hides it. */
-    onCopyLink: (() -> Unit)? = null,
+    onCopyLink: CopyLinkAction? = null,
     onBeginAddressEdit: () -> Unit,
     barColor: Color,
     modifier: Modifier = Modifier,
@@ -2170,7 +2173,7 @@ private fun NavControls(
     onHardReload: (() -> Unit)? = null,
     onReloadWithoutBlocking: (() -> Unit)? = null,
     /** Copy Link, left of the reload. Only while the page menu is open; null hides it. */
-    onCopyLink: (() -> Unit)? = null,
+    onCopyLink: CopyLinkAction? = null,
     onBeginAddressEdit: () -> Unit,
     modifier: Modifier = Modifier,
     /** Toward the pill: the glyphs fade, the domain shrinks. Read while drawing. */
@@ -2259,12 +2262,7 @@ private fun NavControls(
                 exit = androidx.compose.animation.shrinkHorizontally(tween(200)) +
                     androidx.compose.animation.fadeOut(tween(200)),
             ) {
-                NavGlyph(
-                    icon = Icons.Outlined.ContentCopy,
-                    description = stringResource(R.string.browser_copy_link),
-                    enabled = onCopyLink != null,
-                    onClick = { onCopyLink?.invoke() },
-                )
+                CopyLinkGlyph(onCopyLink)
             }
 
             NavGlyph(
@@ -2438,6 +2436,69 @@ private fun connectionDescription(
     effectiveUrl.startsWith("https://") -> stringResource(R.string.browser_connection_secure)
     effectiveUrl.startsWith("http://") -> stringResource(R.string.browser_connection_insecure)
     else -> null
+}
+
+/**
+ * Copy Link in the navigation row: [copy] puts the address on the clipboard,
+ * [done] closes the menu once the button has shown that it did.
+ */
+internal class CopyLinkAction(val copy: () -> Unit, val done: () -> Unit)
+
+/** How long the check takes to stand, and how long it stays before the menu goes. */
+private const val CopyMorphMs = 150
+private const val CopyHoldMs = 100L
+
+/**
+ * The copy icon turns into a check, the phone taps as the check stands, and
+ * only then the menu goes: closing at once would hide that anything happened.
+ * Null while the glyph is on its way out.
+ */
+@Composable
+private fun CopyLinkGlyph(action: CopyLinkAction?) {
+    val context = LocalContext.current
+    val reducedMotion = rememberReducedMotion()
+    var copied by remember { mutableStateOf(false) }
+    val latest by rememberUpdatedState(action)
+    // Ends with the menu: one closed by hand meanwhile is not closed again.
+    LaunchedEffect(copied, action != null) {
+        if (!copied || action == null) return@LaunchedEffect
+        delay(CopyMorphMs.toLong())
+        Haptics.perform(context, Haptics.Kind.CONFIRM)
+        delay(CopyHoldMs)
+        latest?.done?.invoke()
+    }
+    IconButton(
+        onClick = {
+            if (!copied) {
+                latest?.copy?.invoke()
+                copied = true
+            }
+        },
+        shapes = IconButtonDefaults.shapes(shape = CircleShape),
+        modifier = Modifier.size(GlyphWidth),
+        enabled = action != null,
+        colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
+    ) {
+        androidx.compose.animation.AnimatedContent(
+            targetState = copied,
+            transitionSpec = {
+                if (reducedMotion) {
+                    fadeIn(tween(CopyMorphMs)) togetherWith fadeOut(tween(CopyMorphMs))
+                } else {
+                    (scaleIn(tween(CopyMorphMs), initialScale = 0.4f) + fadeIn(tween(CopyMorphMs)))
+                        .togetherWith(scaleOut(tween(CopyMorphMs / 2), targetScale = 0.4f) + fadeOut(tween(CopyMorphMs / 2)))
+                }
+            },
+            contentAlignment = Alignment.Center,
+            label = "copyLink",
+        ) { done ->
+            Icon(
+                imageVector = if (done) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                contentDescription = stringResource(R.string.browser_copy_link),
+                modifier = Modifier.size(NavIcon),
+            )
+        }
+    }
 }
 
 /**

@@ -858,7 +858,6 @@ struct MiniBrowserView: View {
                 onOpenPages: openOverview,
                 overviewShown: overviewControls,
                 canSendToDevice: canSendToDevice,
-                onSendToDevice: { url, title in sendTabTarget = SendTabTarget(url: url, title: title) },
                 onNewPage: { overviewControls ? openNewPage() : openNewPageFromBar() },
                 onOpenHistory: openHistory,
                 onOpenDownloads: openDownloads,

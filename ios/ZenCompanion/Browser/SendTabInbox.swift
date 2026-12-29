@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import os
+import SwiftUI
 import UIKit
 
 /// Whether a page offers "Send to Device": a signed-in account (demo
@@ -18,15 +19,57 @@ enum SendToDeviceMenu {
     }
 }
 
-/// "Send to Device" in a page's share sheet. It does nothing itself: the sheet
-/// closes, and whoever presented it opens the device list.
+/// "Send to Device" in a page's share sheet. The device list comes up straight
+/// over the share sheet, which would otherwise have to close first, and the
+/// menu under it.
 final class SendToDeviceActivity: UIActivity {
+    private let provider: any SendTabProviding
+    private let url: URL
+    private let title: String
+    private let onSent: () -> Void
+
+    /// [onSent] closes what is still open once the page is on its way.
+    init(provider: any SendTabProviding, url: URL, title: String, onSent: @escaping () -> Void) {
+        self.provider = provider
+        self.url = url
+        self.title = title
+        self.onSent = onSent
+        super.init()
+    }
+
     override class var activityCategory: UIActivity.Category { .action }
     override var activityType: UIActivity.ActivityType? { .sendToDevice }
     override var activityTitle: String? { String(localized: "send_tab.title") }
     override var activityImage: UIImage? { UIImage(systemName: "laptopcomputer.and.iphone") }
     override func canPerform(withActivityItems activityItems: [Any]) -> Bool { true }
-    override func perform() { activityDidFinish(true) }
+
+    private lazy var devices: UIViewController = {
+        var sent = false
+        let list = DeviceListController(rootView: SendToDeviceSheet(
+            provider: provider, url: url, title: title
+        ) { [onSent] in
+            sent = true
+            onSent()
+        })
+        list.onGone = { [weak self] in self?.activityDidFinish(sent) }
+        list.modalPresentationStyle = .pageSheet
+        list.sheetPresentationController?.detents = [.medium(), .large()]
+        list.sheetPresentationController?.prefersGrabberVisible = true
+        return list
+    }()
+
+    override var activityViewController: UIViewController? { devices }
+
+    /// Sent, closed or swiped away: the share sheet waits to hear of each.
+    private final class DeviceListController: UIHostingController<SendToDeviceSheet> {
+        var onGone: () -> Void = {}
+
+        override func viewDidDisappear(_ animated: Bool) {
+            super.viewDidDisappear(animated)
+            onGone()
+            onGone = {}
+        }
+    }
 }
 
 extension UIActivity.ActivityType {
