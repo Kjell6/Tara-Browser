@@ -31,6 +31,7 @@ final class PageHostFullscreenTests: XCTestCase {
         XCTAssertEqual(webView.scrollView.contentInset.bottom, 0)
 
         try await leaveFullscreen(webView)
+        try await wait("the page returns to its host") { webView.superview === host }
 
         XCTAssertTrue(webView.superview === host)
         XCTAssertEqual(webView.frame.width, 390)
@@ -44,6 +45,9 @@ final class PageHostFullscreenTests: XCTestCase {
         host.show(current: other, previous: nil, next: nil, slidingColor: nil, topOverflow: 0)
 
         try await leaveFullscreen(webView)
+        // A page that must not come back: give WebKit's teardown a turn to
+        // prove it stays out of the host.
+        try await Task.sleep(for: .milliseconds(200))
 
         XCTAssertFalse(webView.superview === host)
         XCTAssertTrue(other.superview === host)
@@ -55,6 +59,7 @@ final class PageHostFullscreenTests: XCTestCase {
         host.pageWidthDidChange = { widths.append($0) }
 
         try await leaveFullscreen(webView)
+        try await wait("the page's width report") { !widths.isEmpty }
 
         XCTAssertEqual(widths, [402])
     }
@@ -67,7 +72,7 @@ final class PageHostFullscreenTests: XCTestCase {
         webView.closeAllMediaPresentations(completionHandler: nil)
 
         try await wait("fullscreen ends") { webView.fullscreenState == .notInFullscreen }
-        try await Task.sleep(for: .milliseconds(200))
+        try await wait("the page returns to its host") { webView.superview === host }
         XCTAssertTrue(webView.superview === host)
     }
 
@@ -97,8 +102,6 @@ final class PageHostFullscreenTests: XCTestCase {
     private func leaveFullscreen(_ webView: WKWebView) async throws {
         _ = try? await webView.evaluateJavaScript("document.exitFullscreen(); true")
         try await wait("fullscreen ends") { webView.fullscreenState == .notInFullscreen }
-        // What follows the state change runs a turn later.
-        try await Task.sleep(for: .milliseconds(200))
     }
 
     private func wait(_ what: String, until done: () -> Bool) async throws {

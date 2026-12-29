@@ -103,7 +103,10 @@ class WebViewHistoryTests {
         fun int(value: Int) = out.write(ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(value).array())
         fun long(value: Long) = out.write(ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putLong(value).array())
 
-        fun text(value: String) = padded(value.toByteArray(), value.toByteArray().size)
+        fun text(value: String) {
+            val bytes = value.toByteArray()
+            padded(bytes, bytes.size)
+        }
 
         private fun padded(bytes: ByteArray, count: Int) {
             int(count)

@@ -61,12 +61,16 @@ final class FaviconResolverTests: XCTestCase {
         XCTAssertNil(FaviconResolver.usableDataURL(nil))
     }
 
-    func testDataIconTabIsRequestedEvenWhenMarkedStatic() {
+    func testDataIconTabIsRequestedWhileStaticDataIconIsSkipped() {
         let data = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
         let dataTab = ZenTab(id: "a", url: "http://localhost:3456/?cols=5", title: "Board", icon: data, hasStaticIcon: false)
         let emojiTab = ZenTab(id: "b", url: "https://emoji.example", title: "Emoji", icon: "📱", hasStaticIcon: true)
+        let staticDataTab = ZenTab(
+            id: "c", url: "https://static-data.example", title: "Static data",
+            icon: data, hasStaticIcon: true
+        )
         let snapshot = ZenSnapshot(
-            spaces: [ZenSpace(id: "s1", name: "Work", pinned: [.tab(dataTab), .tab(emojiTab)])],
+            spaces: [ZenSpace(id: "s1", name: "Work", pinned: [.tab(dataTab), .tab(emojiTab), .tab(staticDataTab)])],
             essentials: [:],
             fetchedAt: Date()
         )

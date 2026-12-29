@@ -40,6 +40,18 @@ function setup(body, options) {
   dom.window.Element.prototype.getBoundingClientRect = function () {
     return { top: 0, left: 0, width: 300, height: 20, right: 300, bottom: 20 };
   };
+  // The script's only timers are the debounced mutation scan and the resize
+  // rebuild. Keep them pending until a test flushes them instead of paying
+  // the 400 ms debounce in real time.
+  const timers = [];
+  dom.window.setTimeout = function (callback) {
+    const timer = { callback: callback, active: true };
+    timers.push(timer);
+    return timer;
+  };
+  dom.window.clearTimeout = function (timer) {
+    if (timer) timer.active = false;
+  };
   const observers = [];
   if (!settings.noIO) {
     dom.window.IntersectionObserver = class FakeIntersectionObserver {
@@ -77,6 +89,7 @@ function setup(body, options) {
     posted: posted,
     api: dom.window.__zTranslate,
     observers: observers,
+    timers: timers,
     run: 0
   };
 }
@@ -92,10 +105,18 @@ function setRect(element, top, left, width, height) {
   };
 }
 
-function delay(ms) {
-  return new Promise(function (resolve) {
-    setTimeout(resolve, ms);
+// Let MutationObserver callbacks schedule their debounce timer, then run the
+// pending timers as one debounce period would after its delay.
+async function flushTimers(page) {
+  await Promise.resolve();
+  await Promise.resolve();
+  const pending = page.timers.splice(0);
+  pending.forEach(function (timer) {
+    if (!timer.active) return;
+    timer.active = false;
+    timer.callback();
   });
+  await Promise.resolve();
 }
 
 // Arrays built inside the jsdom window have a different prototype, so copy
@@ -555,14 +576,14 @@ test("an answer without a marker falls back to runs until the text changes", asy
   const other = page.doc.createElement("p");
   other.textContent = "Elsewhere";
   page.doc.body.appendChild(other);
-  await delay(500);
+  await flushTimers(page);
   const again = messagesOf(page.posted, "units");
   assert.equal(again.length, 2);
   assert.deepEqual(textsOf(again[1].units), ["Elsewhere"]);
 
   // Changing the block's text does.
   page.doc.getElementById("p").firstChild.nodeValue = "Read on ";
-  await delay(500);
+  await flushTimers(page);
   const last = messagesOf(page.posted, "units")[2];
   assert.equal(last.units.length, 1);
   assert.match(last.units[0].text, /<span id="m1">more<\/span>/);
@@ -622,7 +643,7 @@ test("writing a marked block does not echo units", async function () {
     answer(page, units[0], 'Eigen <span id="m1">schrijf</span> test'),
     1
   );
-  await delay(500);
+  await flushTimers(page);
   assert.deepEqual(requestsOf(page), []);
 });
 
@@ -640,7 +661,7 @@ test("a run whose own write emptied an inline element is not offered again", asy
 
   // That emptied element is the script's own write, not a boundary the page
   // added: the pieces must not go out as new units.
-  await delay(500);
+  await flushTimers(page);
   assert.deepEqual(requestsOf(page), []);
   assert.equal(paragraph.textContent, "Vergelijk 1 < 2 vandaag en meer");
 
@@ -662,7 +683,7 @@ test("a run keeps its trailing whitespace inline element intact", async function
 
   // Whitespace the script wrote is still its own write: the element is no
   // boundary and the pieces are not offered again.
-  await delay(500);
+  await flushTimers(page);
   assert.deepEqual(requestsOf(page), []);
   assert.equal(paragraph.textContent, "Vergelijk 1 < 2 vandaag ");
 
@@ -680,7 +701,7 @@ test("an emptied inline element splits a run again after the page edits it", asy
 
   // One scan reads the written run and records that the emptied element is its
   // own write, so nothing is offered again.
-  await delay(500);
+  await flushTimers(page);
   assert.deepEqual(requestsOf(page), []);
 
   // The page then replaces the run's write and adds text after the emptied
@@ -689,7 +710,7 @@ test("an emptied inline element splits a run again after the page edits it", asy
   // instead of keeping it as one unit.
   paragraph.firstChild.nodeValue = "Nieuw begin";
   paragraph.appendChild(page.doc.createTextNode(" extra"));
-  await delay(500);
+  await flushTimers(page);
 
   const again = requestsOf(page);
   assert.equal(again.length, 1);
@@ -859,13 +880,13 @@ test("new page content is posted and own writes are not echoed", async function 
   const page = setup("<p>Hello</p>");
   const started = start(page);
   answer(page, started.units[0], "Hallo");
-  await delay(500);
+  await flushTimers(page);
   assert.deepEqual(requestsOf(page), []);
 
   const paragraph = page.doc.createElement("p");
   paragraph.textContent = "New words";
   page.doc.body.appendChild(paragraph);
-  await delay(500);
+  await flushTimers(page);
 
   const messages = messagesOf(page.posted, "units");
   assert.equal(messages.length, 1);
@@ -878,7 +899,7 @@ test("the page replacing translated text re-posts that unit", async function () 
   answer(page, started.units[0], "Hallo");
 
   page.doc.querySelector("p").firstChild.nodeValue = "Changed by page";
-  await delay(500);
+  await flushTimers(page);
 
   const messages = messagesOf(page.posted, "units");
   assert.equal(messages.length, 1);
@@ -894,7 +915,7 @@ test("a page change inside a marked block re-posts the block", async function ()
   answer(page, started.units[0], 'Neu <span id="m1">Link</span> Ende');
 
   page.doc.getElementById("p").firstChild.nodeValue = "Page says ";
-  await delay(500);
+  await flushTimers(page);
 
   const units = messagesOf(page.posted, "units");
   assert.equal(units.length, 1);
@@ -910,7 +931,7 @@ test("removed nodes are pruned and their answers are ignored", async function ()
   const unit = started.units[0];
 
   page.doc.querySelector("p").remove();
-  await delay(500);
+  await flushTimers(page);
 
   assert.equal(answer(page, unit, "Hallo"), 0);
 });
@@ -920,7 +941,7 @@ test("a pushState route change is reported on the next flush", async function ()
   start(page);
   page.window.history.pushState({}, "", "/next-page");
   page.doc.querySelector("p").appendChild(page.doc.createTextNode(" more"));
-  await delay(500);
+  await flushTimers(page);
 
   const route = messagesOf(page.posted, "route")[0];
   assert.ok(route, "expected a route message");
@@ -985,7 +1006,7 @@ test("restore disconnects the observers and ends the run", async function () {
   const paragraph = page.doc.createElement("p");
   paragraph.textContent = "Later text";
   page.doc.body.appendChild(paragraph);
-  await delay(500);
+  await flushTimers(page);
   assert.deepEqual(page.posted, []);
   assert.equal(answer(page, started.units[0], "Spät"), 0);
 });
@@ -1054,7 +1075,7 @@ test("split nodes of a plain block still restore their own originals", async fun
 
   // The page splits the translated block with a break between its own nodes.
   paragraph.insertBefore(page.doc.createElement("br"), second);
-  await delay(500);
+  await flushTimers(page);
 
   // The mutation scan must have read the split before restore: the two
   // letter-bearing pieces are pending work of their own now.
@@ -1079,13 +1100,13 @@ test("a pending unit whose subtree is excluded is offered again when it is not",
   // The paragraph gains notranslate while its answer is pending: the script
   // rejects the reply.
   paragraph.classList.add("notranslate");
-  await delay(500);
+  await flushTimers(page);
   assert.equal(answer(page, unit, "Hallo"), 0);
 
   // The page lifts the exclusion again. The text and its anchor never changed,
   // but the offer was taken back, so it has to come once more.
   paragraph.classList.remove("notranslate");
-  await delay(500);
+  await flushTimers(page);
 
   const units = messagesOf(page.posted, "units");
   assert.equal(units.length, 1);
@@ -1100,7 +1121,7 @@ test("a reply rejected while excluded does not suppress the next offer", async f
   // sent: the rejected reply below has an emission to forget.
   const host = page.doc.getElementById("host");
   host.innerHTML = '<p id="p">Hello</p>';
-  await delay(500);
+  await flushTimers(page);
   const offered = messagesOf(page.posted, "units");
   assert.equal(offered.length, 1);
   const unit = offered[0].units[0];
@@ -1112,7 +1133,7 @@ test("a reply rejected while excluded does not suppress the next offer", async f
   paragraph.classList.add("notranslate");
   assert.equal(answer(page, unit, "Hallo"), 0);
   paragraph.classList.remove("notranslate");
-  await delay(500);
+  await flushTimers(page);
 
   // The text never changed, so it has to be offered once more.
   const again = messagesOf(page.posted, "units");
@@ -1153,7 +1174,7 @@ test("a letterless fragment split off a written range still restores its text", 
   // letters, so it is never a unit of its own, but its own text still has to
   // come back with the rest.
   paragraph.insertBefore(page.doc.createElement("br"), second);
-  await delay(500);
+  await flushTimers(page);
 
   // The scan has run: only the letter-bearing piece is requested again, and the
   // "!" fragment is kept for the undo alone.
@@ -1179,7 +1200,7 @@ test("a node the page appends keeps the translated range restorable", async func
 
   // The page extends the paragraph; the translated range is untouched.
   paragraph.appendChild(doc.createTextNode(" more"));
-  await delay(500);
+  await flushTimers(page);
 
   const units = messagesOf(page.posted, "units");
   assert.equal(units.length, 1);
@@ -1210,7 +1231,7 @@ test("text the page appends inside a marker is never lost to an old answer", asy
   );
   assert.equal(link.textContent, "link more");
 
-  await delay(500);
+  await flushTimers(page);
   const messages = messagesOf(page.posted, "units");
   assert.equal(messages.length, 1);
   assert.equal(
@@ -1234,7 +1255,7 @@ test("a node the page appends next to a translated plain block is its own unit",
 
   // The page extends the paragraph; the translated range is untouched.
   paragraph.appendChild(doc.createTextNode(" more"));
-  await delay(500);
+  await flushTimers(page);
 
   const units = messagesOf(page.posted, "units");
   assert.equal(units.length, 1);
@@ -1319,7 +1340,7 @@ test("a page that removes a separator keeps both written ranges restorable", asy
   // The page removes the separator only. Both ranges are still exactly what
   // this script wrote, so neither is offered again and neither is merged.
   paragraph.querySelector("br").remove();
-  await delay(500);
+  await flushTimers(page);
   assert.deepEqual(messagesOf(page.posted, "units"), []);
 
   page.api.restore();
@@ -1476,7 +1497,7 @@ test("a viewport change rebuilds the near observer", async function () {
     configurable: true
   });
   page.window.dispatchEvent(new page.window.Event("resize"));
-  await delay(500);
+  await flushTimers(page);
 
   const rebuilt = page.observers[page.observers.length - 2];
   assert.notEqual(rebuilt, before);
@@ -1529,7 +1550,7 @@ test("a pending unit moved into the viewport is classified again", async functio
   // The page moves the farthest paragraph's text into the visible one, leaving
   // its words alone: the source did not change, but its place did.
   doc.getElementById("near").appendChild(doc.getElementById("p0").firstChild);
-  await delay(500);
+  await flushTimers(page);
 
   assert.deepEqual(requestsOf(page)[0].texts, ["W0"]);
 });
@@ -1567,7 +1588,7 @@ test("a lazy run sends no far work once the near work is done", async function (
   const started = start(page, { maxInFlight: 4, keep: true });
   assert.deepEqual(textsOf(started.units), ["Near"]);
   assert.equal(translate(page, started.units, shout), 1);
-  await delay(500);
+  await flushTimers(page);
 
   // The visible text is answered and nothing more is sent: the far units stay
   // pending, however much room the request budget would give them.
@@ -1594,7 +1615,7 @@ test("eager makes the rest of the page go out", async function () {
 
   const started = start(page, { maxInFlight: 4, keep: true });
   assert.equal(translate(page, started.units, shout), 1);
-  await delay(500);
+  await flushTimers(page);
   assert.equal(requestsOf(page).length, 1);
 
   // Find-in-page asks for the whole page to be translated.
@@ -1638,7 +1659,7 @@ test("a text change while a unit is in flight queues it again", async function (
   const stale = started.units[0];
 
   page.doc.getElementById("p").firstChild.nodeValue = "Hello again";
-  await delay(500);
+  await flushTimers(page);
 
   // The answer was made from the old text: it writes nothing.
   assert.equal(answer(page, stale, "HALLO"), 0);
@@ -1661,9 +1682,9 @@ test("a late answer for an older request does not drop the block", async functio
   // The block's text changes away and back while its first request is open, so
   // the unit id and the text are the same again, but a newer request owns it.
   paragraph.firstChild.nodeValue = "Open ";
-  await delay(500);
+  await flushTimers(page);
   paragraph.firstChild.nodeValue = "Read ";
-  await delay(500);
+  await flushTimers(page);
   const requests = messagesOf(page.posted, "units");
   assert.equal(requests.length, 2);
   const current = requests[1].units[0];
@@ -1683,11 +1704,11 @@ test("failed units are not retried until their text changes", async function () 
   const page = setup("<p id=\"p\">Hello</p>");
   const started = start(page);
   assert.equal(answer(page, started.units[0], null), 0);
-  await delay(500);
+  await flushTimers(page);
   assert.deepEqual(requestsOf(page), []);
 
   page.doc.getElementById("p").firstChild.nodeValue = "Hello again";
-  await delay(500);
+  await flushTimers(page);
   assert.deepEqual(textsOf(messagesOf(page.posted, "units")[0].units), [
     "Hello again"
   ]);
@@ -1816,7 +1837,7 @@ test("a visible unit that becomes stale leaves ready without a failure", async f
   const page = setup("<p id=\"p\">Hello</p>");
   const started = start(page);
   page.doc.getElementById("p").firstChild.nodeValue = "Changed";
-  await delay(500);
+  await flushTimers(page);
 
   const ready = readyOf(page);
   assert.equal(ready.length, 1);
@@ -1844,7 +1865,7 @@ test("a null reply for text the page replaced is stale, not failed", async funct
   assert.equal(ready[0].failed, 0);
 
   // The rescan asks for the new text, which is then written.
-  await delay(500);
+  await flushTimers(page);
   const units = messagesOf(page.posted, "units");
   assert.equal(units.length, 1);
   assert.deepEqual(textsOf(units[0].units), ["New text"]);
@@ -1865,7 +1886,7 @@ test("a stale reply does not hide a source that collapses to the same text", asy
 
   // The reply was stale, so it is not written; the rescan offers the same text
   // again because the failed source intactness took the emission record back.
-  await delay(500);
+  await flushTimers(page);
   const units = messagesOf(page.posted, "units");
   assert.equal(units.length, 1);
   assert.deepEqual(textsOf(units[0].units), ["Hello world"]);
@@ -1921,7 +1942,7 @@ test("a visible unit the page removes does not block ready", async function () {
   const page = setup("<p>Hello</p>");
   start(page);
   page.doc.querySelector("p").remove();
-  await delay(500);
+  await flushTimers(page);
 
   const ready = readyOf(page);
   assert.equal(ready.length, 1);
@@ -1934,7 +1955,7 @@ test("a visible unit that becomes ineligible does not block ready", async functi
   const image = page.doc.getElementById("i");
   start(page);
   image.setAttribute("alt", longText(5001, "w"));
-  await delay(500);
+  await flushTimers(page);
 
   const ready = readyOf(page);
   assert.equal(ready.length, 1);
@@ -1999,7 +2020,7 @@ test("only one far-only request is outstanding at a time", async function () {
   const paragraph = page.doc.createElement("p");
   paragraph.textContent = "New on screen";
   page.doc.body.appendChild(paragraph);
-  await delay(500);
+  await flushTimers(page);
   const requests = requestsOf(page);
   assert.equal(requests[requests.length - 1].texts[0], "New on screen");
 });
@@ -2211,7 +2232,7 @@ test("background work added before the read cursor is still selected", async fun
   extra.textContent = "Extra";
   doc.body.appendChild(extra);
   setRect(extra, 11000);
-  await delay(500);
+  await flushTimers(page);
 
   failAll(page, requestsOf(page)[0]);
   assert.deepEqual(requestsOf(page)[1].texts, [
@@ -2233,7 +2254,7 @@ test("restore stops the pump", async function () {
   const paragraph = page.doc.createElement("p");
   paragraph.textContent = "Later";
   page.doc.body.appendChild(paragraph);
-  await delay(500);
+  await flushTimers(page);
 
   assert.equal(page.posted.length, before);
   assert.equal(answer(page, unit, "Hallo"), 0);
@@ -2250,7 +2271,7 @@ test("an answer is not written when the page changed the title meanwhile", async
   assert.equal(page.doc.title, "Bestellung storniert");
 
   // The next scan offers the new title, which is then written normally.
-  await delay(500);
+  await flushTimers(page);
   const units = messagesOf(page.posted, "units");
   const retried = units.filter(function (message) {
     return message.units[0].text === "Bestellung storniert";
@@ -2269,7 +2290,7 @@ test("an answer is not written when the page changed the text meanwhile", async 
   assert.equal(answer(page, started.units[0], "Hallo"), 0);
   assert.equal(paragraph.textContent, "Hello again");
 
-  await delay(500);
+  await flushTimers(page);
   const units = messagesOf(page.posted, "units");
   assert.equal(units.length, 1);
   assert.equal(units[0].units[0].text, "Hello again");
@@ -2281,17 +2302,17 @@ test("a source that becomes eligible again is offered again", async function () 
   assert.equal(translate(page, started.units, function (text) {
     return text === "Ready" ? "Bereit" : "Hallo";
   }), 2);
-  await delay(500);
+  await flushTimers(page);
   assert.deepEqual(messagesOf(page.posted, "units"), []);
 
   // Too long to send: not offered, and its emission record is forgotten.
   page.doc.title = longText(5001, "a");
-  await delay(500);
+  await flushTimers(page);
   assert.deepEqual(messagesOf(page.posted, "units"), []);
 
   // Back to the previous valid text, which was already sent once.
   page.doc.title = "Ready";
-  await delay(500);
+  await flushTimers(page);
   const units = messagesOf(page.posted, "units");
   assert.equal(units.length, 1);
   assert.equal(units[0].units[0].text, "Ready");
@@ -2310,7 +2331,7 @@ test("an appended angle node does not discard the written translation", async fu
   // The page appends a text node carrying "<", which used to send the whole
   // paragraph to the runs fallback and throw the marked translation away.
   paragraph.appendChild(doc.createTextNode(" < more"));
-  await delay(500);
+  await flushTimers(page);
 
   const messages = messagesOf(page.posted, "units");
   assert.equal(messages.length, 1);
@@ -2525,7 +2546,7 @@ test("fallback runs stay runs when an unrelated change rescans them", async func
   const other = page.doc.createElement("p");
   other.textContent = "Elsewhere";
   page.doc.body.appendChild(other);
-  await delay(500);
+  await flushTimers(page);
 
   const again = messagesOf(page.posted, "units");
   assert.equal(again.length, 2);
@@ -2566,7 +2587,7 @@ test("a translated range whose marker lost its letters keeps its saved tree", as
   const extra = doc.createElement("p");
   extra.textContent = "Other";
   doc.body.appendChild(extra);
-  await delay(500);
+  await flushTimers(page);
 
   // The written range was neither re-emitted nor rebuilt...
   const texts = [];
@@ -2600,7 +2621,7 @@ test("a translated link that becomes excluded keeps its saved original", async f
   // The next scan splits the paragraph around it, but the written range is
   // still exactly what this script put there.
   doc.querySelector("a").classList.add("notranslate");
-  await delay(500);
+  await flushTimers(page);
 
   // Nothing of it is offered again, and the saved tree is still there.
   assert.deepEqual(messagesOf(page.posted, "units"), []);
@@ -2664,9 +2685,9 @@ test("a title the page replaced after a write is not put back over it", async fu
   // The page takes the title over, and then writes the value this script wrote
   // before, by itself.
   page.doc.title = "Loading";
-  await delay(500);
+  await flushTimers(page);
   page.doc.title = "Bereit";
-  await delay(500);
+  await flushTimers(page);
 
   // The title is the page's now: Show original leaves it alone.
   page.api.restore();
@@ -2682,9 +2703,9 @@ test("an attribute the page replaced after a write is not put back over it", asy
   assert.equal(image.getAttribute("alt"), "Bereit");
 
   image.setAttribute("alt", "Loading");
-  await delay(500);
+  await flushTimers(page);
   image.setAttribute("alt", "Bereit");
-  await delay(500);
+  await flushTimers(page);
 
   page.api.restore();
   assert.equal(image.getAttribute("alt"), "Bereit");
@@ -2697,9 +2718,9 @@ test("text the page replaced after a write is not put back over it", async funct
   assert.equal(answer(page, started.units[0], "Bereit"), 1);
 
   paragraph.firstChild.nodeValue = "Loading";
-  await delay(500);
+  await flushTimers(page);
   paragraph.firstChild.nodeValue = "Bereit";
-  await delay(500);
+  await flushTimers(page);
 
   page.api.restore();
   assert.equal(paragraph.textContent, "Bereit");
@@ -2714,7 +2735,7 @@ test("the page putting the original text back offers the unit again", async func
   // The page restores the same text this script last asked to translate: the
   // unit is still the page's now and has to be offered once more.
   paragraph.firstChild.nodeValue = "Hello";
-  await delay(500);
+  await flushTimers(page);
 
   const units = messagesOf(page.posted, "units");
   assert.equal(units.length, 1);
@@ -2747,13 +2768,13 @@ test("an ineligible revision is not requested", async function () {
   // The alt becomes far too long while the unit waits in the background.
   const image = page.doc.getElementById("i6");
   image.setAttribute("alt", longText(5001, "w"));
-  await delay(500);
+  await flushTimers(page);
   failAll(page, requestsOf(page)[0]);
   assert.deepEqual(requestsOf(page)[1].texts, ["W8", "W9"]);
 
   // Valid text that returns is offered again once the background slot is free.
   image.setAttribute("alt", "W6");
-  await delay(500);
+  await flushTimers(page);
   failAll(page, requestsOf(page)[1]);
   assert.deepEqual(requestsOf(page)[2].texts, ["W6"]);
 });
@@ -2765,7 +2786,7 @@ test("a subtree switched on by translate is collected without a text change", as
   assert.deepEqual(messagesOf(page.posted, "units"), []);
 
   page.doc.getElementById("p").setAttribute("translate", "yes");
-  await delay(500);
+  await flushTimers(page);
 
   const units = messagesOf(page.posted, "units");
   assert.equal(units.length, 1);
@@ -2788,7 +2809,7 @@ test("an ancestor that gains notranslate rejects a pending attribute answer", as
   // The same input under a normal ancestor stays translatable, and the offer
   // comes again once the exclusion is gone.
   wrap.classList.remove("notranslate");
-  await delay(500);
+  await flushTimers(page);
   const again = messagesOf(page.posted, "units");
   assert.equal(again.length, 1);
   assert.equal(answer(page, again[0].units[0], "Name eintragen"), 1);
@@ -2806,13 +2827,13 @@ test("an alt excluded while pending is offered again when the exclusion lifts", 
 
   // The exclusion holds while the answer is pending: it is not written.
   wrap.classList.add("notranslate");
-  await delay(500);
+  await flushTimers(page);
   assert.equal(answer(page, unit, "Woerter"), 0);
   const before = messagesOf(page.posted, "units").length;
 
   // The exclusion goes: the unchanged alt is offered again.
   wrap.classList.remove("notranslate");
-  await delay(500);
+  await flushTimers(page);
 
   const units = messagesOf(page.posted, "units");
   assert.equal(units.length, before + 1);
@@ -2829,12 +2850,12 @@ test("a title excluded while pending is offered again when the exclusion lifts",
 
   // The whole document turns translation off while the title is pending.
   page.doc.documentElement.setAttribute("translate", "no");
-  await delay(500);
+  await flushTimers(page);
   const before = messagesOf(page.posted, "units").length;
 
   // The exclusion goes: the unchanged title is offered again.
   page.doc.documentElement.removeAttribute("translate");
-  await delay(500);
+  await flushTimers(page);
 
   const units = messagesOf(page.posted, "units");
   assert.equal(units.length, before + 1);
@@ -2870,7 +2891,7 @@ test("an excluded unit stops being watched", async function () {
 
   // The exclusion takes the pending offer back and stops watching the anchor.
   wrap.classList.add("notranslate");
-  await delay(500);
+  await flushTimers(page);
   assert.equal(page.observers[0].elements.has(img), false);
   const before = messagesOf(page.posted, "units").length;
 
@@ -2881,7 +2902,7 @@ test("an excluded unit stops being watched", async function () {
 
   // Lifting the exclusion makes the scan classify and track it again.
   wrap.classList.remove("notranslate");
-  await delay(500);
+  await flushTimers(page);
   const units = messagesOf(page.posted, "units");
   assert.equal(units.length, before + 1);
   assert.equal(units[units.length - 1].units[0].text, "Words");
@@ -2902,7 +2923,7 @@ test("a title write with collapsed whitespace is still ours to restore", async f
   const before = messagesOf(page.posted, "units").length;
 
   // A scan must not take our own write for a page edit.
-  await delay(500);
+  await flushTimers(page);
   assert.equal(messagesOf(page.posted, "units").length, before);
 
   page.api.restore();
@@ -2916,12 +2937,12 @@ test("a pending paragraph that becomes blank is offered again when its text retu
   assert.equal(unit.text, "Ready");
 
   node.nodeValue = "";
-  await delay(500);
+  await flushTimers(page);
   assert.equal(answer(page, unit, "Bereit"), 0);
   const before = messagesOf(page.posted, "units").length;
 
   node.nodeValue = "Ready";
-  await delay(500);
+  await flushTimers(page);
   const units = messagesOf(page.posted, "units");
   assert.equal(units.length, before + 1);
   assert.equal(units[units.length - 1].units[0].text, "Ready");
@@ -2956,7 +2977,7 @@ test("a pending paragraph that becomes digits-only is offered again when its tex
   // W3..W0 wait behind the background request. W0 turns into digits only, so
   // the background read skips its order entry and moves the cursor past it.
   doc.getElementById("p0").firstChild.nodeValue = "123";
-  await delay(500);
+  await flushTimers(page);
   failAll(page, requestsOf(page)[0]);
   assert.deepEqual(requestsOf(page)[1].texts, ["W3", "W2", "W1"]);
 
@@ -2964,7 +2985,7 @@ test("a pending paragraph that becomes digits-only is offered again when its tex
   // and order entry did not change. The cached background order is invalidated,
   // so it goes out as soon as the far slot is free.
   doc.getElementById("p0").firstChild.nodeValue = "W0";
-  await delay(500);
+  await flushTimers(page);
   failAll(page, requestsOf(page)[1]);
   const requests = requestsOf(page);
   assert.equal(requests.length, 3);
@@ -3047,7 +3068,7 @@ test("finished units do not change the next request", async function () {
   const fresh = page.doc.createElement("p");
   fresh.textContent = "Fresh";
   page.doc.body.appendChild(fresh);
-  await delay(500);
+  await flushTimers(page);
 
   const units = messagesOf(page.posted, "units");
   assert.equal(units.length, 1);
@@ -3061,12 +3082,12 @@ test("a tracked alt that becomes blank is offered again when its text returns", 
   assert.equal(unit.text, "Ready");
 
   img.setAttribute("alt", " ");
-  await delay(500);
+  await flushTimers(page);
   assert.equal(answer(page, unit, "Bereit"), 0);
   const before = messagesOf(page.posted, "units").length;
 
   img.setAttribute("alt", "Ready");
-  await delay(500);
+  await flushTimers(page);
   const units = messagesOf(page.posted, "units");
   assert.equal(units.length, before + 1);
   assert.equal(units[units.length - 1].units[0].text, "Ready");

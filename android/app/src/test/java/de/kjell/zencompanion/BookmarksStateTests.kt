@@ -1,8 +1,5 @@
 package de.kjell.zencompanion
 
-import android.content.Context
-import android.content.ContextWrapper
-import android.content.SharedPreferences
 import de.kjell.zencompanion.data.AccountStore
 import de.kjell.zencompanion.data.BookmarkDestination
 import de.kjell.zencompanion.data.BookmarksSource
@@ -62,7 +59,7 @@ class BookmarksStateTests {
     @get:Rule
     val temporary = TemporaryFolder()
 
-    private lateinit var context: StateContext
+    private lateinit var context: TestFilesContext
 
     /** The transports a signed-in test replaced, put back after it. */
     private var previousAuth: SyncHttpTransport? = null
@@ -73,7 +70,7 @@ class BookmarksStateTests {
         // Signed out: the live source is the app's own list.
         AccountStore.resetForTests()
         AccountStore.secureStoreFactory = { null }
-        context = StateContext(temporary.newFolder("files"))
+        context = TestFilesContext(temporary.newFolder("files"))
         BookmarksExpansion.set(BookmarksSource.LOCAL, emptySet())
         BookmarksExpansion.set(BookmarksSource.ZEN, emptySet())
     }
@@ -479,7 +476,7 @@ class BookmarksStateTests {
 
         val file = LocalBookmarksFile(File(context.filesDir, "bookmarks.json"))
         assertEquals(listOf("Recipes"), file.children(outer.id).map { it.title })
-        assertTrue("the folder stays at the top level", file.children(null).map { it.id } == listOf(outer.id))
+        assertEquals("the folder stays at the top level", listOf(outer.id), file.children(null).map { it.id })
 
         state.toggleExpanded(outer.id)
         assertEquals(listOf("Reading", "Recipes"), state.state.value.rows.map { it.title })
@@ -1176,73 +1173,4 @@ class BookmarksStateTests {
         ),
     )
 
-    private class StateContext(private val dir: File) : ContextWrapper(null) {
-        private val prefs = StatePreferences()
-
-        override fun getApplicationContext(): Context = this
-
-        override fun getFilesDir(): File = dir
-
-        override fun getNoBackupFilesDir(): File = dir
-
-        override fun getSharedPreferences(name: String?, mode: Int): SharedPreferences = prefs
-    }
-
-    private class StatePreferences : SharedPreferences {
-        private val values = mutableMapOf<String, Any?>()
-
-        override fun getAll(): MutableMap<String, *> = values
-
-        override fun getString(key: String?, defValue: String?): String? =
-            values[key] as? String ?: defValue
-
-        override fun getStringSet(key: String?, defValues: MutableSet<String>?): MutableSet<String>? =
-            defValues
-
-        override fun getInt(key: String?, defValue: Int): Int = values[key] as? Int ?: defValue
-
-        override fun getLong(key: String?, defValue: Long): Long = values[key] as? Long ?: defValue
-
-        override fun getFloat(key: String?, defValue: Float): Float = values[key] as? Float ?: defValue
-
-        override fun getBoolean(key: String?, defValue: Boolean): Boolean =
-            values[key] as? Boolean ?: defValue
-
-        override fun contains(key: String?): Boolean = values.containsKey(key)
-
-        override fun edit(): SharedPreferences.Editor = StateEditor(values)
-
-        override fun registerOnSharedPreferenceChangeListener(
-            listener: SharedPreferences.OnSharedPreferenceChangeListener?,
-        ) = Unit
-
-        override fun unregisterOnSharedPreferenceChangeListener(
-            listener: SharedPreferences.OnSharedPreferenceChangeListener?,
-        ) = Unit
-    }
-
-    private class StateEditor(private val values: MutableMap<String, Any?>) :
-        SharedPreferences.Editor {
-        override fun putString(key: String?, value: String?) = apply { values[key ?: ""] = value }
-
-        override fun putStringSet(key: String?, values: MutableSet<String>?) = apply {
-            this.values[key ?: ""] = values
-        }
-
-        override fun putInt(key: String?, value: Int) = apply { values[key ?: ""] = value }
-
-        override fun putLong(key: String?, value: Long) = apply { values[key ?: ""] = value }
-
-        override fun putFloat(key: String?, value: Float) = apply { values[key ?: ""] = value }
-
-        override fun putBoolean(key: String?, value: Boolean) = apply { values[key ?: ""] = value }
-
-        override fun remove(key: String?) = apply { values.remove(key) }
-
-        override fun clear() = apply { values.clear() }
-
-        override fun commit(): Boolean = true
-
-        override fun apply() = Unit
-    }
 }

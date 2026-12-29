@@ -2959,6 +2959,9 @@ private extension MiniBrowserView {
             expandingCardID = nil
             cardExpansion = 0
             pageFloats = false
+            // Cut off while the page was landing: left set, the tab button would
+            // never open the overview again.
+            committingPull = false
             pagePose = .identity
             hiddenCardID = nil
             aheadReveal = 1
@@ -3261,6 +3264,8 @@ private extension MiniBrowserView {
     /// and on the same fog: what the overview has on it fades away, the ground
     /// stays as it is, and the new page's search comes up.
     private func openNewPage() {
+        // Tapped while the page was still landing.
+        if pageFloats { settleFloatingPage() }
         transitionEpoch += 1
         let epoch = transitionEpoch
         // A cover held for the page the deck faded in over is not the new page's.

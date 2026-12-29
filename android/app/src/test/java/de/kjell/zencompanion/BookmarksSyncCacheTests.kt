@@ -1,8 +1,5 @@
 package de.kjell.zencompanion
 
-import android.content.Context
-import android.content.ContextWrapper
-import android.content.SharedPreferences
 import de.kjell.zencompanion.data.AccountStore
 import de.kjell.zencompanion.sync.BookmarkNode
 import de.kjell.zencompanion.sync.BookmarkNodeKind
@@ -41,7 +38,7 @@ class BookmarksSyncCacheTests {
     @get:Rule
     val temporary = TemporaryFolder()
 
-    private lateinit var context: CacheContext
+    private lateinit var context: TestFilesContext
 
     private val keys = SyncCrypto.KeyBundle(ByteArray(32) { 0x07 }, ByteArray(32) { 0x09 })
 
@@ -58,7 +55,7 @@ class BookmarksSyncCacheTests {
         // Signed out: the cache can only be the one this test writes.
         AccountStore.resetForTests()
         AccountStore.secureStoreFactory = { null }
-        context = CacheContext(temporary.newFolder("files"))
+        context = TestFilesContext(temporary.newFolder("files"))
         // The service is a singleton: the ordering state of a previous test
         // (a cached version and read id) must not decide this one.
         BookmarksSyncService.clearCache(context)
@@ -352,7 +349,8 @@ class BookmarksSyncCacheTests {
     private class BookmarkPageTransport(
         private val keys: SyncCrypto.KeyBundle,
         private val pages: List<Page> = listOf(Page("One", "100.00")),
-    ) : SyncHttpTransport {        /** The bookmark's title and the collection version this page reports. */
+    ) : SyncHttpTransport {
+        /** The bookmark's title and the collection version this page reports. */
         data class Page(val title: String, val version: String)
 
         private val lock = Any()
@@ -400,73 +398,4 @@ class BookmarksSyncCacheTests {
         }
     }
 
-    /** A files dir plus empty preferences, so AccountStore reads as signed out. */
-    private class CacheContext(private val dir: File) : ContextWrapper(null) {
-        private val prefs = EmptyPreferences()
-
-        override fun getApplicationContext(): Context = this
-
-        override fun getFilesDir(): File = dir
-
-        override fun getNoBackupFilesDir(): File = dir
-
-        override fun getSharedPreferences(name: String?, mode: Int): SharedPreferences = prefs
-    }
-
-    private class EmptyPreferences : SharedPreferences {
-        private val values = mutableMapOf<String, Any?>()
-
-        override fun getAll(): MutableMap<String, *> = values
-
-        override fun getString(key: String?, defValue: String?): String? =
-            values[key] as? String ?: defValue
-
-        override fun getStringSet(key: String?, defValues: MutableSet<String>?): MutableSet<String>? =
-            defValues
-
-        override fun getInt(key: String?, defValue: Int): Int = values[key] as? Int ?: defValue
-
-        override fun getLong(key: String?, defValue: Long): Long = values[key] as? Long ?: defValue
-
-        override fun getFloat(key: String?, defValue: Float): Float = values[key] as? Float ?: defValue
-
-        override fun getBoolean(key: String?, defValue: Boolean): Boolean =
-            values[key] as? Boolean ?: defValue
-
-        override fun contains(key: String?): Boolean = values.containsKey(key)
-
-        override fun edit(): SharedPreferences.Editor = EmptyEditor(values)
-
-        override fun registerOnSharedPreferenceChangeListener(
-            listener: SharedPreferences.OnSharedPreferenceChangeListener?,
-        ) = Unit
-
-        override fun unregisterOnSharedPreferenceChangeListener(
-            listener: SharedPreferences.OnSharedPreferenceChangeListener?,
-        ) = Unit
-    }
-
-    private class EmptyEditor(private val values: MutableMap<String, Any?>) : SharedPreferences.Editor {
-        override fun putString(key: String?, value: String?) = apply { values[key ?: ""] = value }
-
-        override fun putStringSet(key: String?, values: MutableSet<String>?) = apply {
-            this.values[key ?: ""] = values
-        }
-
-        override fun putInt(key: String?, value: Int) = apply { values[key ?: ""] = value }
-
-        override fun putLong(key: String?, value: Long) = apply { values[key ?: ""] = value }
-
-        override fun putFloat(key: String?, value: Float) = apply { values[key ?: ""] = value }
-
-        override fun putBoolean(key: String?, value: Boolean) = apply { values[key ?: ""] = value }
-
-        override fun remove(key: String?) = apply { values.remove(key) }
-
-        override fun clear() = apply { values.clear() }
-
-        override fun commit(): Boolean = true
-
-        override fun apply() = Unit
-    }
 }

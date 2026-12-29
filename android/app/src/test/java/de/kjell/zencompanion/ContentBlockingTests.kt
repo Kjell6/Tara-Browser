@@ -195,6 +195,9 @@ class ContentBlockingTests {
         assertFalse(answers(url = "https://b.example/"))
         assertFalse(answers(url = "https://a.example@b.example/"))
         assertFalse(answers(url = null))
+        now -= 1
+        assertFalse("a click in the future is not the app's", answers())
+        now += 1
         now += 5_000
         assertTrue(answers())
         // One click answers one confirm.

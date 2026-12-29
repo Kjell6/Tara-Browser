@@ -906,20 +906,25 @@ class MiniBrowserViewModelTests {
 
     @Test
     fun customEngineDoesNotRequestSuggestions() = runTest(mainDispatcherRule.testDispatcher) {
+        val previous = SearchEngines.current
         SearchEngines.current = SearchEngine(
             id = "kagi",
             displayName = "Kagi",
             template = "https://kagi.com/search?q={query}",
             isBuiltIn = false,
         )
-        val client = RecordingSuggestionClient()
-        val vm = newViewModel(initialUrl = null, suggestionClient = client)
-        vm.onAddressFocusChange(true)
-        vm.onAddressTextChange(TextFieldValue("hello"))
-        advanceTimeBy(1_000)
-        runCurrent()
+        try {
+            val client = RecordingSuggestionClient()
+            val vm = newViewModel(initialUrl = null, suggestionClient = client)
+            vm.onAddressFocusChange(true)
+            vm.onAddressTextChange(TextFieldValue("hello"))
+            advanceTimeBy(1_000)
+            runCurrent()
 
-        assertTrue(client.requested.isEmpty())
+            assertTrue(client.requested.isEmpty())
+        } finally {
+            SearchEngines.current = previous
+        }
     }
 
     @Test

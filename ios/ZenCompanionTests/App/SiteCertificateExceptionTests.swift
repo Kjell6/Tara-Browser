@@ -76,15 +76,15 @@ final class SiteCertificateExceptionTests: XCTestCase {
         XCTAssertTrue(store.isCertificateTrusted(host: "www.example.com", fingerprint: accepted))
     }
 
-    func testAnOldHostOnlyEntryGrantsNoTrust() {
+    func testAnOldHostOnlyEntryGrantsNoTrust() throws {
         let (_, file) = makeStore()
         let certificateFile = file.appendingPathExtension("certificates")
-        try? FileManager.default.createDirectory(
+        try FileManager.default.createDirectory(
             at: certificateFile.deletingLastPathComponent(),
             withIntermediateDirectories: true
         )
         // The earlier version saved a bare list of hosts, with no certificate.
-        try? Data(#"["expired.badssl.com"]"#.utf8).write(to: certificateFile)
+        try Data(#"["expired.badssl.com"]"#.utf8).write(to: certificateFile)
 
         let store = SitePermissionStore(fileURL: file)
 

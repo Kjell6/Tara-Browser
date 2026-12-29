@@ -260,19 +260,29 @@ final class SendTabUITests: XCTestCase {
     }
 
     func testOneSendPerTap() async {
+        let started = expectation(description: "First send reached the device provider")
+        let gate = AsyncStream<Void>.makeStream()
         let provider = FakeSendTabProvider(
             devices: [AppDevice(id: "mac", name: "Zen on MacBook Pro", type: "desktop", keysBlob: "a")],
-            sendDelay: .milliseconds(100)
+            onFirstSend: {
+                started.fulfill()
+                for await _ in gate.stream {}
+            }
         )
         let model = AppDeviceModel(provider: provider, url: url, title: "Example", sleep: { _ in })
         await model.start()
         let device = model.devices[0]
 
-        // Both taps arrive before either send finishes: whichever claims the
-        // row first, the other one is ignored.
-        async let first: Void = model.send(device)
-        async let second: Void = model.send(device)
-        _ = await (first, second)
+        // Hold the first request open until the second tap has been handled.
+        let first = Task { await model.send(device) }
+        await fulfillment(of: [started], timeout: 5)
+        if model.sendingDeviceID == device.id {
+            await model.send(device)
+        } else {
+            XCTFail("The first send should still be in flight")
+        }
+        gate.continuation.finish()
+        await first.value
 
         let sent = await provider.sendCount
         XCTAssertEqual(sent, 1)
@@ -286,7 +296,7 @@ private actor FakeSendTabProvider: AppSendTabProviding {
     private let devicesError: Error?
     private let receiveError: Error?
     private let sendError: Error?
-    private let sendDelay: Duration
+    private let onFirstSend: (@Sendable () async -> Void)?
     private(set) var sendCount = 0
 
     init(
@@ -295,14 +305,14 @@ private actor FakeSendTabProvider: AppSendTabProviding {
         devicesError: Error? = nil,
         receiveError: Error? = nil,
         sendError: Error? = nil,
-        sendDelay: Duration = .zero
+        onFirstSend: (@Sendable () async -> Void)? = nil
     ) {
         self.devicesAnswer = devices
         self.inboxAnswer = inbox
         self.devicesError = devicesError
         self.receiveError = receiveError
         self.sendError = sendError
-        self.sendDelay = sendDelay
+        self.onFirstSend = onFirstSend
     }
 
     func registerIfNeeded() async throws {}
@@ -314,7 +324,7 @@ private actor FakeSendTabProvider: AppSendTabProviding {
 
     func send(url: URL, title: String, to device: AppDevice) async throws {
         sendCount += 1
-        if sendDelay > .zero { try? await Task.sleep(for: sendDelay) }
+        if sendCount == 1 { await onFirstSend?() }
         if let sendError { throw sendError }
     }
 

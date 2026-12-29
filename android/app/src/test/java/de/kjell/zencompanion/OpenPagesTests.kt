@@ -480,48 +480,30 @@ class OpenPagesTests {
 
     @Test
     fun pagesCloseAfterTheChosenPeriod() {
-        val pages = store()
-        pages.open(a)
-        pages.endSession { exit }
-
-        clock += KeptPageLifetime.DAY.millis!! - 1
-        pages.closeExpired(KeptPageLifetime.DAY)
-        assertEquals(1, pages.pages.value.size)
-
-        clock += 1
-        pages.closeExpired(KeptPageLifetime.DAY)
-        assertTrue(pages.pages.value.isEmpty())
-        assertTrue(store().pages.value.isEmpty())
+        assertClosesAfter(KeptPageLifetime.DAY, 24 * 60 * 60 * 1000L)
     }
 
     @Test
     fun pagesCloseAfterTwelveHoursWhenThatIsChosen() {
-        val pages = store()
-        pages.open(a)
-        pages.endSession { exit }
-
-        clock += 12 * 60 * 60 * 1000L - 1
-        pages.closeExpired(KeptPageLifetime.TWELVE_HOURS)
-        assertEquals(1, pages.pages.value.size)
-
-        clock += 1
-        pages.closeExpired(KeptPageLifetime.TWELVE_HOURS)
-        assertTrue(pages.pages.value.isEmpty())
-        assertTrue(store().pages.value.isEmpty())
+        assertClosesAfter(KeptPageLifetime.TWELVE_HOURS, 12 * 60 * 60 * 1000L)
     }
 
     @Test
     fun pagesCloseAfterThreeDaysWhenThatIsChosen() {
+        assertClosesAfter(KeptPageLifetime.THREE_DAYS, 3 * 24 * 60 * 60 * 1000L)
+    }
+
+    private fun assertClosesAfter(lifetime: KeptPageLifetime, millis: Long) {
         val pages = store()
         pages.open(a)
         pages.endSession { exit }
 
-        clock += 3 * 24 * 60 * 60 * 1000L - 1
-        pages.closeExpired(KeptPageLifetime.THREE_DAYS)
+        clock += millis - 1
+        pages.closeExpired(lifetime)
         assertEquals(1, pages.pages.value.size)
 
         clock += 1
-        pages.closeExpired(KeptPageLifetime.THREE_DAYS)
+        pages.closeExpired(lifetime)
         assertTrue(pages.pages.value.isEmpty())
         assertTrue(store().pages.value.isEmpty())
     }

@@ -21,6 +21,7 @@ import de.kjell.zencompanion.ui.browser.safeDownloadName
 import de.kjell.zencompanion.ui.browser.sitePermissionsFor
 import de.kjell.zencompanion.ui.screens.systemAccessGranted
 import de.kjell.zencompanion.ui.screens.waitingAnswer
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -34,6 +35,11 @@ class BrowserPageRequestsTests {
 
     @Before
     fun forgetSavedPermissions() {
+        SitePermissions.clear()
+    }
+
+    @After
+    fun forgetSavedPermissionsAfter() {
         SitePermissions.clear()
     }
 
@@ -186,6 +192,7 @@ class BrowserPageRequestsTests {
         val answers = mutableListOf<Boolean>()
         val prompt = BrowserPrompt.Permission("example.com", listOf(SitePermission.CAMERA), onDismiss = {}) { answers += it }
         prompt.send(true)
+        prompt.send(false)
         prompt.dismiss()
         assertEquals(listOf(true), answers)
     }
