@@ -52,6 +52,8 @@ internal fun BrowserArchiveSheet(
     onOpenClosed: (ClosedPage) -> Unit,
     /** A tab group from there, reopened with all its tabs. */
     onOpenClosedGroup: (ClosedEntry) -> Unit,
+    /** A page or group from there, open again without coming on screen. */
+    onRestoreClosed: (ClosedEntry) -> Unit,
     /** When unused tabs are archived: the archive's top row, as in Settings. */
     keptPageLifetime: KeptPageLifetime,
     onSetKeptPageLifetime: (KeptPageLifetime) -> Unit,
@@ -110,6 +112,7 @@ internal fun BrowserArchiveSheet(
                         onSetLifetime = onSetKeptPageLifetime,
                         onOpen = onOpenClosed,
                         onOpenGroup = onOpenClosedGroup,
+                        onRestore = onRestoreClosed,
                     )
                 }
             }

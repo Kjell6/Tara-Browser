@@ -1748,6 +1748,17 @@ fun MiniBrowserScreen(
                 historyVisible = false
                 if (showOverview && reopened != null) closeOverview(reopened)
             },
+            onRestoreClosed = { entry ->
+                // Out of the list first: a swipe may report itself twice.
+                if (ClosedPages.remove(entry)) {
+                    val group = entry.group
+                    if (group != null) {
+                        pages.store.addGroup(group.name, entry.pages.asReversed().map { it.address }, group.color)
+                    } else {
+                        pages.store.restoreTab(entry.pages[0])
+                    }
+                }
+            },
             keptPageLifetime = keptPageLifetime,
             onSetKeptPageLifetime = onSetKeptPageLifetime,
             onClose = { historyVisible = false },

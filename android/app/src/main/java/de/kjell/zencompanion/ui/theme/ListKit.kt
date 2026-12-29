@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Search
@@ -36,6 +37,8 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -167,51 +170,66 @@ internal fun ZenListSectionLabel(text: String, modifier: Modifier = Modifier, sp
  * A row that leaves its list with a swipe to the start, Material's
  * swipe-to-dismiss with the error colour behind it. The row underneath gets
  * the segment's own opaque fill, so the red never shows through at rest, and
- * TalkBack gets the same delete as an action.
+ * TalkBack gets the same delete as an action. With [onRestore] a swipe to the
+ * end takes the row out of the list the other way, back to where it came from.
  */
 @Composable
 internal fun ZenSwipeToDelete(
     deleteLabel: String,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
+    restoreLabel: String = "",
+    onRestore: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
+    // The state keeps the first callback it was given, and a row can change under its key.
+    val delete by rememberUpdatedState(onDelete)
+    val restore by rememberUpdatedState(onRestore)
     val state = rememberSwipeToDismissBoxState(
         confirmValueChange = { value ->
-            if (value == SwipeToDismissBoxValue.EndToStart) {
-                onDelete()
-                true
-            } else {
-                false
+            when (value) {
+                SwipeToDismissBoxValue.EndToStart -> delete()
+                SwipeToDismissBoxValue.StartToEnd -> restore?.invoke()
+                SwipeToDismissBoxValue.Settled -> return@rememberSwipeToDismissBoxState false
             }
+            true
         },
     )
     SwipeToDismissBox(
         state = state,
         modifier = modifier.semantics {
-            customActions = listOf(
+            customActions = listOfNotNull(
+                onRestore?.let {
+                    CustomAccessibilityAction(restoreLabel) {
+                        it()
+                        true
+                    }
+                },
                 CustomAccessibilityAction(deleteLabel) {
                     onDelete()
                     true
                 },
             )
         },
-        enableDismissFromStartToEnd = false,
+        enableDismissFromStartToEnd = onRestore != null,
         backgroundContent = {
-            // Only while a swipe is under way: drawn at rest, the red bled
+            // Only while a swipe is under way: drawn at rest, the colour bled
             // through the anti-aliased rounded corners as a thin rim.
-            if (state.dismissDirection != SwipeToDismissBoxValue.EndToStart) return@SwipeToDismissBox
+            val direction = state.dismissDirection
+            if (direction == SwipeToDismissBoxValue.Settled) return@SwipeToDismissBox
+            val restores = direction == SwipeToDismissBoxValue.StartToEnd
+            val colors = MaterialTheme.colorScheme
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.error),
-                contentAlignment = Alignment.CenterEnd,
+                    .background(if (restores) colors.primary else colors.error),
+                contentAlignment = if (restores) Alignment.CenterStart else Alignment.CenterEnd,
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.Delete,
+                    imageVector = if (restores) Icons.AutoMirrored.Outlined.Undo else Icons.Outlined.Delete,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onError,
-                    modifier = Modifier.padding(end = 24.dp),
+                    tint = if (restores) colors.onPrimary else colors.onError,
+                    modifier = Modifier.padding(horizontal = 24.dp),
                 )
             }
         },

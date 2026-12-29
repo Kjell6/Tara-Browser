@@ -975,26 +975,31 @@ final class OpenPagesStore: MiniBrowserPageHost {
 
     /// Brings a closed group back with all its pages, given in their order, and
     /// puts the last one on screen. The others load once they are looked at.
+    /// With `activates` false none comes on screen.
     @discardableResult
-    func openGroup(name: String, color: TabGroupColor? = nil, pages addresses: [ClosedAddress]) -> OpenPage? {
+    func openGroup(
+        name: String, color: TabGroupColor? = nil, pages addresses: [ClosedAddress], activates: Bool = true
+    ) -> OpenPage? {
         let addresses = addresses.filter { $0.url != nil }
         guard !addresses.isEmpty else { return nil }
         let group = OpenTabGroup(id: UUID().uuidString, name: name, color: color)
         groups.append(group)
-        return restore(addresses, groupID: group.id)
+        return restore(addresses, groupID: group.id, activates: activates)
     }
 
     /// An expired tab never creates a group or joins an unrelated open group.
-    func restoreTab(_ tab: ClosedPage) -> OpenPage? {
+    /// With `activates` false it only joins the open tabs.
+    @discardableResult
+    func restoreTab(_ tab: ClosedPage, activates: Bool = true) -> OpenPage? {
         guard let url = URL(string: tab.url) else { return nil }
         var addresses = [ClosedAddress(url: url, title: tab.title, split: tab.split)]
         if let second = tab.secondURL.flatMap(URL.init(string:)), let split = tab.split {
             addresses.append(ClosedAddress(url: second, title: tab.secondTitle, split: split))
         }
-        return restore(addresses, groupID: tab.originGroupID.flatMap(tabGroup)?.id)
+        return restore(addresses, groupID: tab.originGroupID.flatMap(tabGroup)?.id, activates: activates)
     }
 
-    private func restore(_ addresses: [ClosedAddress], groupID: String?) -> OpenPage? {
+    private func restore(_ addresses: [ClosedAddress], groupID: String?, activates: Bool) -> OpenPage? {
         let start = now().addingTimeInterval(-0.001 * Double(addresses.count))
         var last: OpenPage?
         for (index, address) in addresses.enumerated() {
@@ -1013,7 +1018,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
             }
             last = insert(page, after: nil, activates: false)
         }
-        if let last { activate(last.id) }
+        if activates, let last { activate(last.id) }
         return last
     }
 
