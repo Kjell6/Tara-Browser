@@ -271,6 +271,13 @@ private val BarHeight = 38.dp
 private val PageDockSide = 40.dp
 /** The search field keeps M3's full 48: it is typed into, not glanced at. */
 private val ComposerHeight = 48.dp
+
+/** The way back and the clear button inside the composer. */
+private val ComposerButtonSize = 32.dp
+
+/** Under those buttons: centres them on a one-line composer. */
+private val ComposerButtonInset = (ComposerHeight - ComposerButtonSize) / 2
+
 /** A long address wraps instead of scrolling sideways, up to this many lines;
  *  past them the field scrolls inside itself. */
 private const val ComposerMaxLines = 5
@@ -3340,8 +3347,8 @@ private fun ComposerBar(
             .pane(ComposerShape, barColor, onGlass = true)
             .padding(horizontal = 6.dp)
             .heightIn(min = ComposerHeight),
-        // The buttons stay in the middle of the field, however many lines the
-        // address runs to.
+        // One line sits in the middle; with more, the buttons stay at the
+        // bottom, level with the last line (see [ComposerButtonInset]).
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // Left: leave the field. Android browsers put the way back here, and
@@ -3349,7 +3356,10 @@ private fun ComposerBar(
         IconButton(
             onClick = onCancel,
             shapes = IconButtonDefaults.shapes(shape = CircleShape),
-            modifier = Modifier.size(32.dp),
+            modifier = Modifier
+                .align(Alignment.Bottom)
+                .padding(bottom = ComposerButtonInset)
+                .size(ComposerButtonSize),
             colors = IconButtonDefaults.iconButtonColors(
                 containerColor = Color.Transparent,
                 contentColor = zen.ink.copy(alpha = 0.8f),
@@ -3457,7 +3467,10 @@ private fun ComposerBar(
                     }
                 },
                 shapes = IconButtonDefaults.shapes(shape = CircleShape),
-                modifier = Modifier.size(32.dp),
+                modifier = Modifier
+                    .align(Alignment.Bottom)
+                    .padding(bottom = ComposerButtonInset)
+                    .size(ComposerButtonSize),
                 colors = IconButtonDefaults.iconButtonColors(
                     containerColor = Color.Transparent,
                     contentColor = zen.ink.copy(alpha = 0.55f),

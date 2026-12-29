@@ -34,9 +34,6 @@ struct SearchSheetGlass: View {
 /// The way out of editing. Safari keeps it outside the field, as a circle.
 struct AddressCloseCircle: View {
     var ink: Color
-    /// Grows with the field beside it: one line is the circle, more lines
-    /// stretch it into an upright pill as tall as the field.
-    var stretches = false
     var action: () -> Void
 
     private let size = MiniBrowserChromeMetrics.navBarHeight
@@ -46,9 +43,8 @@ struct AddressCloseCircle: View {
             Image(systemName: "xmark")
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(ink.opacity(0.8))
-                .frame(width: size)
-                .frame(minHeight: size, maxHeight: stretches ? .infinity : size)
-                .contentShape(Capsule())
+                .frame(width: size, height: size)
+                .contentShape(Circle())
                 .floatingGlassCapsule()
         }
         .buttonStyle(GlassPressStyle())
