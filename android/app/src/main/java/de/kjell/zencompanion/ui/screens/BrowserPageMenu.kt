@@ -59,6 +59,8 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.outlined.LayersClear
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -108,6 +110,7 @@ import de.kjell.zencompanion.R
 import de.kjell.zencompanion.data.BlockCategory
 import de.kjell.zencompanion.data.BrowserSettings
 import de.kjell.zencompanion.data.ContentBlockingSettings
+import de.kjell.zencompanion.data.OpenTabGroup
 import de.kjell.zencompanion.data.PageMenuItem
 import de.kjell.zencompanion.data.PageMenuLayout
 import de.kjell.zencompanion.data.SaveKind
@@ -181,6 +184,7 @@ internal fun BrowserPageMenu(
     /** Null where the page cannot go to another device. */
     onSendToDevice: (() -> Unit)?,
     onOpenDownloads: () -> Unit,
+    extras: PageMenuExtras,
     /** Null while no extension could do anything here: none is on, or the page is private. */
     onManageExtensions: (() -> Unit)?,
     onPin: (SaveKind) -> Unit,
@@ -262,6 +266,7 @@ internal fun BrowserPageMenu(
         onShare = onShare,
         onSendToDevice = onSendToDevice,
         onOpenDownloads = onOpenDownloads,
+        extras = extras,
         onOpenPage = onOpenPage,
         onPin = onPin,
         onTranslateRow = onTranslateRow,
@@ -356,6 +361,28 @@ internal fun BrowserPageMenu(
     }
 }
 
+/** What the entries that start under Not Shown need from the browser. */
+internal class PageMenuExtras(
+    /** Null where the page is no tab. */
+    val tabGroup: MenuTabGroup?,
+    /** The switch in Settings, not one of the page's own. */
+    val forceDark: Boolean,
+    val onForceDarkChange: (Boolean) -> Unit,
+    val onOpenHistory: () -> Unit,
+    val canPrint: Boolean,
+    val onPrint: () -> Unit,
+)
+
+/** The tab's group, and the ones it can go to. */
+internal class MenuTabGroup(
+    val inGroup: Boolean,
+    /** The newest first. */
+    val groups: List<OpenTabGroup>,
+    /** Into the group, or into a new one for null. */
+    val onJoin: (OpenTabGroup?) -> Unit,
+    val onLeave: () -> Unit,
+)
+
 /** A value from the browser's settings that follows changes made while it is on screen. */
 @Composable
 private fun <T> rememberSetting(key: String, read: (Context) -> T): State<T> {
@@ -404,6 +431,7 @@ private class PageMenuEntries(
     private val onShare: () -> Unit,
     private val onSendToDevice: (() -> Unit)?,
     private val onOpenDownloads: () -> Unit,
+    private val extras: PageMenuExtras,
     private val onOpenPage: (MenuPage) -> Unit,
     private val onPin: (SaveKind) -> Unit,
     private val onTranslateRow: () -> Unit,
@@ -433,6 +461,9 @@ private class PageMenuEntries(
         PageMenuItem.BLOCK_ADS, PageMenuItem.COOKIE_BANNERS -> host != null
         PageMenuItem.TRANSLATE_SITE -> host != null && canTranslatePage
         PageMenuItem.SEND_TO_DEVICE -> onSendToDevice != null
+        PageMenuItem.TAB_GROUP -> isTab && extras.tabGroup != null
+        PageMenuItem.HISTORY -> isTab
+        PageMenuItem.FORCE_DARK, PageMenuItem.PRINT -> true
     }
 
     /** The zone's cards, without the entries this page has no use for. */
@@ -596,6 +627,25 @@ private class PageMenuEntries(
             PageMenuItem.COOKIE_BANNERS -> CookieBannerRow(icon, title)
             PageMenuItem.TRANSLATE_SITE -> TranslateSiteRow(icon, title)
             PageMenuItem.SEND_TO_DEVICE -> onSendToDevice?.let { MenuRow(icon, title, closing(it)) }
+            PageMenuItem.TAB_GROUP -> extras.tabGroup?.let { group ->
+                if (group.inGroup) {
+                    MenuRow(icon, stringResource(R.string.page_menu_tab_group_leave), closing(group.onLeave))
+                } else {
+                    val tile = tabGroupTile(group, icon, title)
+                    Box {
+                        MenuRow(icon, title, tile.onClick)
+                        tile.anchored?.invoke()
+                    }
+                }
+            }
+            PageMenuItem.FORCE_DARK -> ZenSwitchListItem(
+                headline = title,
+                checked = extras.forceDark,
+                onCheckedChange = extras.onForceDarkChange,
+                icon = icon,
+            )
+            PageMenuItem.HISTORY -> MenuRow(icon, title, closing(extras.onOpenHistory))
+            PageMenuItem.PRINT -> MenuRow(icon, title, closing(extras.onPrint), enabled = extras.canPrint)
         }
     }
 
@@ -663,9 +713,67 @@ private class PageMenuEntries(
             PageMenuItem.BLOCK_ADS ->
                 ZenTile(icon, label, { onAdsTrackersChange(!blockingOn) }, blockingEnabled, checked = blockingOn)
             PageMenuItem.SEND_TO_DEVICE -> ZenTile(icon, label, closing(requireNotNull(onSendToDevice)))
+            PageMenuItem.TAB_GROUP -> tabGroupTile(requireNotNull(extras.tabGroup), icon, label)
+            PageMenuItem.FORCE_DARK ->
+                ZenTile(icon, label, { extras.onForceDarkChange(!extras.forceDark) }, checked = extras.forceDark)
+            PageMenuItem.HISTORY -> ZenTile(icon, label, closing(extras.onOpenHistory))
+            PageMenuItem.PRINT -> ZenTile(icon, label, closing(extras.onPrint), extras.canPrint)
             PageMenuItem.PAGE_ZOOM, PageMenuItem.COOKIE_BANNERS, PageMenuItem.TRANSLATE_SITE ->
                 error("$item needs a row")
         }
+    }
+
+    /** Opens a menu of the groups, or of the way out of the tab's own. */
+    @Composable
+    private fun tabGroupTile(group: MenuTabGroup, icon: ImageVector, label: String): ZenTile {
+        var open by remember { mutableStateOf(false) }
+        fun choose(action: () -> Unit) {
+            open = false
+            closing(action)()
+        }
+        return ZenTile(
+            icon = icon,
+            label = label,
+            onClick = { open = true },
+            checked = group.inGroup,
+            anchored = {
+                ZenMenu(
+                    expanded = open,
+                    onDismissRequest = { open = false },
+                    positionProvider = rememberAnchoredMenuPositionProvider(),
+                ) {
+                    ZenMenuGroup(index = 0, count = 1) {
+                        if (group.inGroup) {
+                            ZenMenuItem(
+                                text = { Text(stringResource(R.string.group_remove)) },
+                                onClick = { choose(group.onLeave) },
+                                index = 0,
+                                count = 1,
+                                leadingIcon = { Icon(Icons.Outlined.LayersClear, contentDescription = null) },
+                            )
+                        } else {
+                            val count = group.groups.size + 1
+                            ZenMenuItem(
+                                text = { Text(stringResource(R.string.group_new)) },
+                                onClick = { choose { group.onJoin(null) } },
+                                index = 0,
+                                count = count,
+                                leadingIcon = { Icon(Icons.Outlined.Add, contentDescription = null) },
+                            )
+                            group.groups.forEachIndexed { index, existing ->
+                                ZenMenuItem(
+                                    text = { Text(existing.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    onClick = { choose { group.onJoin(existing) } },
+                                    index = index + 1,
+                                    count = count,
+                                    leadingIcon = { Icon(icon, contentDescription = null) },
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+        )
     }
 
     /** A split has two things to do and the tile one place: it opens a menu. */

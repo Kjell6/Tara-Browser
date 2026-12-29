@@ -4,14 +4,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Anchor
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Cookie
+import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.DesktopWindows
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.FormatSize
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.MoveToInbox
+import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
@@ -67,6 +71,10 @@ internal data class PageMenuNames(
         PageMenuItem.COOKIE_BANNERS -> R.string.browser_cookie_banners
         PageMenuItem.TRANSLATE_SITE -> R.string.browser_translate_site
         PageMenuItem.SEND_TO_DEVICE -> R.string.send_tab_title
+        PageMenuItem.TAB_GROUP -> R.string.page_menu_tab_group
+        PageMenuItem.FORCE_DARK -> R.string.page_menu_force_dark
+        PageMenuItem.HISTORY -> R.string.archive_history
+        PageMenuItem.PRINT -> R.string.page_menu_print
     }
 
     /** One word for a small tile; the entries that never are one keep their title. */
@@ -82,6 +90,8 @@ internal data class PageMenuNames(
             if (tabKind(item) == SaveKind.PINNED) R.string.browser_pin_short else R.string.page_menu_short_save_tab
         PageMenuItem.BLOCK_ADS -> R.string.page_menu_short_block_ads
         PageMenuItem.SEND_TO_DEVICE -> R.string.page_menu_short_send
+        PageMenuItem.TAB_GROUP -> R.string.page_menu_short_tab_group
+        PageMenuItem.FORCE_DARK -> R.string.page_menu_short_dark
         else -> title(item)
     }
 
@@ -105,5 +115,9 @@ internal data class PageMenuNames(
         PageMenuItem.BLOCK_ADS -> Icons.Outlined.Shield
         PageMenuItem.COOKIE_BANNERS -> Icons.Outlined.Cookie
         PageMenuItem.SEND_TO_DEVICE -> Icons.Outlined.Devices
+        PageMenuItem.TAB_GROUP -> Icons.Outlined.Layers
+        PageMenuItem.FORCE_DARK -> Icons.Outlined.DarkMode
+        PageMenuItem.HISTORY -> Icons.Outlined.History
+        PageMenuItem.PRINT -> Icons.Outlined.Print
     }
 }

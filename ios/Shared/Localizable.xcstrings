@@ -737,7 +737,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Block ads and trackers"
+            "value": "Block Ads and Trackers"
           }
         }
       }
@@ -5465,7 +5465,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cancel translation"
+            "value": "Cancel Translation"
           }
         }
       }
@@ -5475,7 +5475,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Translate page"
+            "value": "Translate Page"
           }
         }
       }
@@ -5485,7 +5485,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Show original"
+            "value": "Show Original"
           }
         }
       }
@@ -5685,7 +5685,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Keep tab open"
+            "value": "Keep Tab Open"
           }
         }
       }
@@ -5927,7 +5927,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Auto-translate site"
+            "value": "Auto-Translate Site"
           }
         }
       }

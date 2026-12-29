@@ -360,6 +360,8 @@ fun MiniBrowserScreen(
     browserRepository: BrowserRepository,
     /** Darken every page through Dark Reader, when [forceDarkSchedule] says. */
     forceDark: Boolean,
+    /** The page menu's own switch for it. */
+    onSetForceDark: (Boolean) -> Unit,
     /** Always, or only while the device is dark. */
     forceDarkSchedule: ForceDarkSchedule,
     /** Minimal controls: the page keeps only the dock, with the rest in the menu. */
@@ -397,6 +399,8 @@ fun MiniBrowserScreen(
     /** The browser's own history is up. It belongs to the browser, not to a
      *  page: the overview opened from home has no page behind it. */
     var historyVisible by rememberSaveable { mutableStateOf(false) }
+    // The archive comes up on its history page, not on the closed tabs.
+    var archiveShowsVisits by rememberSaveable { mutableStateOf(false) }
     /** The downloads list, kept the same way as the history beside it. */
     var downloadsVisible by rememberSaveable { mutableStateOf(false) }
     // Still set after the process died: the page to come back to is then the
@@ -1377,6 +1381,7 @@ fun MiniBrowserScreen(
                     allSpaces = allSpaces,
                     browserRepository = browserRepository,
                     forceDark = forceDark,
+                    onSetForceDark = onSetForceDark,
                     forceDarkSchedule = forceDarkSchedule,
                     minimalChrome = minimalChrome,
                     showsLockCover = !showOverview || pageFloats,
@@ -1409,6 +1414,10 @@ fun MiniBrowserScreen(
                     onShowOverview = ::fadeOverviewIn,
                     onReturnToOverview = ::returnToOverview,
                     onOpenDownloads = { downloadsVisible = true },
+                    onOpenHistory = {
+                        archiveShowsVisits = true
+                        historyVisible = true
+                    },
                     onSendToDevice = { url, title -> sendTarget = url to PageTitle.headline(title, url) },
                     onManageExtensions = onManageExtensions,
                     onLeave = ::leaveBrowser,
@@ -1611,7 +1620,10 @@ fun MiniBrowserScreen(
                     .align(Alignment.BottomCenter)
                     .zIndex(if (underSearch) 1.5f else 3f)
                     .graphicsLayer { alpha = dockAlpha },
-                onOpenHistory = { historyVisible = true },
+                onOpenHistory = {
+                    archiveShowsVisits = false
+                    historyVisible = true
+                },
                 onNewPage = ::openNewPage,
                 // Tabs kept open are closed one by one.
                 onArchiveLongPress = { if (pages.store.tabs().any { !it.staysOpen }) archiveMenuOpen = true },
@@ -1763,6 +1775,7 @@ fun MiniBrowserScreen(
             keptPageLifetime = keptPageLifetime,
             onSetKeptPageLifetime = onSetKeptPageLifetime,
             onClose = { historyVisible = false },
+            startsWithHistory = archiveShowsVisits,
         )
     }
 
@@ -1958,6 +1971,7 @@ private fun BrowserPageScreen(
     allSpaces: List<ZenSpaces.ZenSpace>,
     browserRepository: BrowserRepository,
     forceDark: Boolean,
+    onSetForceDark: (Boolean) -> Unit,
     forceDarkSchedule: ForceDarkSchedule,
     /** Minimal controls: the page keeps only the dock, with the rest in the menu. */
     minimalChrome: Boolean,
@@ -1995,6 +2009,7 @@ private fun BrowserPageScreen(
     onReturnToOverview: (PageSession) -> Unit,
     /** The downloads sheet, shown over the browser, not over a page. */
     onOpenDownloads: () -> Unit,
+    onOpenHistory: () -> Unit,
     /** Opens the list of devices for a page: its address and title. */
     onSendToDevice: (String, String) -> Unit,
     onManageExtensions: () -> Unit,
@@ -4471,6 +4486,16 @@ private fun BrowserPageScreen(
                             )
                         },
                         onOpenDownloads = onOpenDownloads,
+                        menuExtras = PageMenuExtras(
+                            tabGroup = activeTab?.let { tab -> menuTabGroup(tab, pages, viewModel, context) },
+                            forceDark = forceDark,
+                            onForceDarkChange = onSetForceDark,
+                            onOpenHistory = onOpenHistory,
+                            // As on iOS: a failed load and the reader have no page to print.
+                            canPrint = state.currentUrl.isNotEmpty() && state.pageError == null &&
+                                state.readerArticle == null,
+                            onPrint = { pageView?.page?.printPageContent() },
+                        ),
                         onManageExtensions = onManageExtensions.takeIf { runsExtensions && !pages.frontTabIsPrivate() },
                         onPin = { kind ->
                             Haptics.perform(context, Haptics.Kind.CONFIRM)
@@ -6511,3 +6536,34 @@ private suspend fun unlockFront(activity: FragmentActivity, pages: BrowserPages,
 
 private fun lerpFloat(start: Float, stop: Float, fraction: Float): Float =
     start + (stop - start) * fraction
+
+/** The page menu's group entry for [tab]. A notice says where the tab went: the page shows nothing of its group. */
+private fun menuTabGroup(
+    tab: OpenTab,
+    pages: BrowserPages,
+    viewModel: MiniBrowserViewModel,
+    context: Context,
+) = MenuTabGroup(
+    inGroup = tab.groupId != null,
+    groups = pages.store.cards().asReversed().mapNotNull { it.group },
+    onJoin = { existing ->
+        // The group can have gone while the menu was open: the tab stays.
+        if (existing == null || pages.store.group(existing.id) != null) {
+            val group = existing?.also { pages.store.addToGroup(tab, it.id) } ?: pages.store.makeGroup(tab)
+            Haptics.perform(context, Haptics.Kind.SELECTION)
+            viewModel.showActionNotice(
+                message = context.getString(R.string.page_menu_tab_group_added, group.name),
+                onAction = {
+                    pages.store.tabContaining(tab.primary.id)
+                        ?.takeIf { it.groupId == group.id }
+                        ?.let(pages.store::removeFromGroup)
+                },
+                actionLabel = context.getString(R.string.common_undo),
+            )
+        }
+    },
+    onLeave = {
+        Haptics.perform(context, Haptics.Kind.SELECTION)
+        pages.store.removeFromGroup(tab)
+    },
+)

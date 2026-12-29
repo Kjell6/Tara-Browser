@@ -34,6 +34,9 @@ class PageMenuLayoutTests {
         ),
     )
 
+    /** What stands under Not Shown from the start. */
+    private val extras = listOf(SEND_TO_DEVICE, PIN_OTHER, TAB_GROUP, FORCE_DARK, HISTORY, PRINT)
+
     @Test
     fun standardHoldsEveryEntryOnceAndSurvivesStoring() {
         assertComplete(standard)
@@ -41,7 +44,8 @@ class PageMenuLayoutTests {
         assertEquals(standard, PageMenuLayout.fromStorage(standard.stored))
         assertEquals(
             "top:downloads,extensions;main:site_settings,desktop_site,page_zoom/reader,translate_page/" +
-                "keep_open,split_view;bottom:find,share,save,pin;site:block_ads,cookie_banners/translate_site;hidden:send_to_device,pin_other",
+                "keep_open,split_view;bottom:find,share,save,pin;site:block_ads,cookie_banners/translate_site;" +
+                "hidden:send_to_device,pin_other,tab_group,force_dark,history,print",
             standard.stored,
         )
     }
@@ -58,7 +62,7 @@ class PageMenuLayoutTests {
         )
         val gone = listOf(KEEP_OPEN, SPLIT_VIEW, PIN, SAVE, DOWNLOADS, EXTENSIONS)
         layout = gone.fold(layout) { l, i -> l.removed(i) }
-        assertEquals(listOf(SEND_TO_DEVICE, PIN_OTHER) + gone, layout.items(Zone.HIDDEN))
+        assertEquals(extras + gone, layout.items(Zone.HIDDEN))
         assertEquals(listOf(listOf(SITE_SETTINGS)), layout.removed(SITE_SETTINGS).groups(Zone.MAIN))
         assertEquals(layout, PageMenuLayout.fromStorage(layout.stored))
     }
@@ -205,17 +209,19 @@ class PageMenuLayoutTests {
     }
 
     /**
-     * Send to Device starts out of sight, for new and for older menus, and the
-     * plus brings it to the end of the rows.
+     * Extras start out of sight, for new and for older menus, and the plus
+     * brings one to the end of the rows.
      */
     @Test
     fun anExtraStartsHiddenAndThePlusBringsIt() {
-        assertEquals(listOf(SEND_TO_DEVICE, PIN_OTHER), standard.items(Zone.HIDDEN))
+        assertEquals(extras, standard.items(Zone.HIDDEN))
         val older = PageMenuLayout.fromStorage("top:;main:site_settings/reader;hidden:pin")
-        assertEquals(listOf(PIN, SEND_TO_DEVICE, PIN_OTHER), older.items(Zone.HIDDEN))
-        val shown = standard.added(SEND_TO_DEVICE)
-        assertEquals(listOf(KEEP_OPEN, SPLIT_VIEW, SEND_TO_DEVICE), shown.groups(Zone.MAIN).last())
-        assertEquals(standard, shown.removed(SEND_TO_DEVICE))
+        assertEquals(listOf(PIN) + extras, older.items(Zone.HIDDEN))
+        for (extra in extras) {
+            val shown = standard.added(extra)
+            assertEquals(listOf(KEEP_OPEN, SPLIT_VIEW, extra), shown.groups(Zone.MAIN).last())
+            assertEquals(standard, shown.removed(extra))
+        }
     }
 
     /**
@@ -229,6 +235,6 @@ class PageMenuLayoutTests {
         assertEquals(listOf(PIN, FIND, SHARE, SAVE, PIN_OTHER), both.items(Zone.BOTTOM))
         val one = both.removed(PIN).afterSaveKindChange()
         assertEquals(listOf(FIND, SHARE, SAVE, PIN), one.items(Zone.BOTTOM))
-        assertEquals(listOf(SEND_TO_DEVICE, PIN_OTHER), one.items(Zone.HIDDEN))
+        assertEquals(extras, one.items(Zone.HIDDEN))
     }
 }

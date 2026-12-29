@@ -142,6 +142,8 @@ struct MiniBrowserView: View {
     /// The browser's own history is up. It belongs to the browser, not to a
     /// page: the overview has no page behind it when it is opened from home.
     @State private var historyShown = false
+    /// The archive comes up on its history page, not on the closed tabs.
+    @State private var archiveShowsVisits = false
     /// The browser's downloads are up, in the same way the history is: they
     /// belong to the browser, not to a page.
     @State private var downloadsShown = false
@@ -880,6 +882,7 @@ struct MiniBrowserView: View {
                 },
                 onNewPage: { overviewControls ? openNewPage() : openNewPageFromBar() },
                 onOpenHistory: openHistory,
+                onOpenVisits: openVisits,
                 onOpenDownloads: openDownloads,
                 onCloseAll: { confirmCloseAll = true },
                 onToggleMenu: toggleMenu,
@@ -1412,6 +1415,7 @@ struct MiniBrowserView: View {
             .modifier(BrowserDialogPresenter(model: model, held: spacesDrawer?.isOpen == true))
             .modifier(BrowserArchivePresenter(
                 isPresented: $historyShown,
+                startsWithHistory: archiveShowsVisits,
                 allSpaces: allSpaces,
                 scheme: scheme,
                 canSave: canSave,
@@ -3110,6 +3114,13 @@ private extension MiniBrowserView {
 
     /// The browser's own archive, opened from the overview's dock.
     private func openHistory() {
+        archiveShowsVisits = false
+        historyShown = true
+    }
+
+    /// The history itself, from the page menu's own entry.
+    private func openVisits() {
+        archiveShowsVisits = true
         historyShown = true
     }
 
@@ -4233,6 +4244,7 @@ struct BrowserPlainNoticeView: View {
 /// type checker can still read.
 private struct BrowserArchivePresenter: ViewModifier {
     @Binding var isPresented: Bool
+    var startsWithHistory: Bool
     var allSpaces: [ZenSpace]
     var scheme: ColorScheme
     var canSave: Bool
@@ -4254,7 +4266,8 @@ private struct BrowserArchivePresenter: ViewModifier {
                 onOpenClosedGroup: onOpenClosedGroup,
                 onRestoreClosed: onRestoreClosed,
                 onRestoreClosedGroup: onRestoreClosedGroup,
-                onOpenURL: { url, _ in onOpenURL(url) }
+                onOpenURL: { url, _ in onOpenURL(url) },
+                showsHistory: startsWithHistory
             )
             .presentationDragIndicator(.visible)
         }
