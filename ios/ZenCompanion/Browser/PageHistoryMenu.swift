@@ -135,6 +135,9 @@ final class HistoryMenuButton: UIButton {
     var onTap: () -> Void = {}
     private var onPick: (PageHistoryEntry) -> Void = { _ in }
     private var rows: [Row] = []
+    /// The menu for `rows`, on the button as soon as none is open.
+    private var listed: UIMenu?
+    private var isMenuOpen = false
     private let impact = UIImpactFeedbackGenerator(style: .medium)
 
     override var isHighlighted: Bool {
@@ -162,9 +165,20 @@ final class HistoryMenuButton: UIButton {
                 image: row.isPrivate ? UIImage(named: "incognito") : row.icon ?? UIImage(systemName: "globe")
             ) { [weak self] _ in self?.onPick(row.entry) }
         })
-        self.menu = rows.isEmpty ? nil : menu
-        isContextMenuInteractionEnabled = !rows.isEmpty
-        contextMenuInteraction?.updateVisibleMenu { _ in menu }
+        listed = rows.isEmpty ? nil : menu
+        guard isMenuOpen else { return applyMenu() }
+        // A new `menu` on the button would close the open one, so that waits.
+        if rows.isEmpty {
+            // Locked meanwhile: the titles are private.
+            contextMenuInteraction?.dismissMenu()
+        } else {
+            contextMenuInteraction?.updateVisibleMenu { _ in menu }
+        }
+    }
+
+    private func applyMenu() {
+        menu = listed
+        isContextMenuInteractionEnabled = listed != nil
     }
 
     /// Where the menu grows from: a spot above the bar.
@@ -179,7 +193,22 @@ final class HistoryMenuButton: UIButton {
         animator: UIContextMenuInteractionAnimating?
     ) {
         super.contextMenuInteraction(interaction, willDisplayMenuFor: configuration, animator: animator)
+        isMenuOpen = true
         impact.impactOccurred()
+    }
+
+    override func contextMenuInteraction(
+        _ interaction: UIContextMenuInteraction, willEndFor configuration: UIContextMenuConfiguration,
+        animator: UIContextMenuInteractionAnimating?
+    ) {
+        super.contextMenuInteraction(interaction, willEndFor: configuration, animator: animator)
+        // Not before the picked row has done its work.
+        let closed = { [weak self] in
+            guard let self else { return }
+            isMenuOpen = false
+            applyMenu()
+        }
+        if let animator { animator.addCompletion(closed) } else { closed() }
     }
 
     override func contextMenuInteraction(
