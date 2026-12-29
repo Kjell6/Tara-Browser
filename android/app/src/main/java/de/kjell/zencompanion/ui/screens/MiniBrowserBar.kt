@@ -45,6 +45,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.animation.togetherWith
@@ -2440,9 +2441,10 @@ private fun connectionDescription(
 
 /**
  * Copy Link in the navigation row: [copy] puts the address on the clipboard,
- * [done] closes the menu once the button has shown that it did.
+ * [done] closes the menu once the button has shown that it did. [menuOpen] is
+ * false while the menu, and the button with it, is on its way out.
  */
-internal class CopyLinkAction(val copy: () -> Unit, val done: () -> Unit)
+internal class CopyLinkAction(val menuOpen: Boolean, val copy: () -> Unit, val done: () -> Unit)
 
 /** How long the check takes to stand, and how long it stays before the menu goes. */
 private const val CopyMorphMs = 150
@@ -2459,19 +2461,25 @@ private fun CopyLinkGlyph(action: CopyLinkAction?) {
     val reducedMotion = rememberReducedMotion()
     var copied by remember { mutableStateOf(false) }
     val latest by rememberUpdatedState(action)
-    // Ends with the menu: one closed by hand meanwhile is not closed again.
-    LaunchedEffect(copied, action != null) {
-        if (!copied || action == null) return@LaunchedEffect
-        delay(CopyMorphMs.toLong())
-        Haptics.perform(context, Haptics.Kind.CONFIRM)
-        delay(CopyHoldMs)
-        latest?.done?.invoke()
+    val scope = rememberCoroutineScope()
+    var closing by remember { mutableStateOf<Job?>(null) }
+    // The button outlives the menu by its exit. A menu closed by hand meanwhile
+    // is not closed again, and one reopened by then starts with the link.
+    val menuOpen = action?.menuOpen == true
+    LaunchedEffect(menuOpen) {
+        if (menuOpen) copied = false else closing?.cancel()
     }
     IconButton(
         onClick = {
             if (!copied) {
                 latest?.copy?.invoke()
                 copied = true
+                closing = scope.launch {
+                    delay(CopyMorphMs.toLong())
+                    Haptics.perform(context, Haptics.Kind.CONFIRM)
+                    delay(CopyHoldMs)
+                    latest?.done?.invoke()
+                }
             }
         },
         shapes = IconButtonDefaults.shapes(shape = CircleShape),

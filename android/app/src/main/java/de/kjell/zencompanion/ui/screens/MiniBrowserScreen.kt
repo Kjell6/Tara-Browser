@@ -4313,6 +4313,7 @@ private fun BrowserPageScreen(
                             }
                         },
                         onCopyLink = CopyLinkAction(
+                            menuOpen = state.menuExpanded,
                             // The button taps itself, once its check stands.
                             copy = { copyLink(context, effectiveUrl, haptic = false) },
                             done = viewModel::collapseMenu,

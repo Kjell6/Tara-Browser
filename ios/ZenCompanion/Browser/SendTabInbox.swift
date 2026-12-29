@@ -45,13 +45,19 @@ final class SendToDeviceActivity: UIActivity {
 
     private lazy var devices: UIViewController = {
         var sent = false
+        var gone = false
         let list = DeviceListController(rootView: SendToDeviceSheet(
             provider: provider, url: url, title: title
         ) { [onSent] in
             sent = true
-            onSent()
+            // The send reports a moment after its check. A reader who closed
+            // the list meanwhile may be in another menu by now.
+            if !gone { onSent() }
         })
-        list.onGone = { [weak self] in self?.activityDidFinish(sent) }
+        list.onGone = { [weak self] in
+            gone = true
+            self?.activityDidFinish(sent)
+        }
         list.modalPresentationStyle = .pageSheet
         list.sheetPresentationController?.detents = [.medium(), .large()]
         list.sheetPresentationController?.prefersGrabberVisible = true
