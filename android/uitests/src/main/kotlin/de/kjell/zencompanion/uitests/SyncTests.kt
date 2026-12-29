@@ -5,6 +5,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.kjell.zencompanion.uitests.SyncServer.Companion.json
 import de.kjell.zencompanion.uitests.SyncServer.Trouble
 import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -150,14 +151,16 @@ class SyncTests : BrowserTest() {
         see("the notice") { it.startsWith("Your Mozilla account sign-in ended") }
         assertFalse(shows("Plan"))
         tap("Back to browser")
-        waitUntil("The pages are there") { shows("2 open pages") || find(card("Page A")) != null }
+        if (!showsWithin(5, "Settings")) openSwitcher(count = 2)
+        see("the card Page A", matches = card("Page A"))
+        see("the card Page B", matches = card("Page B"))
     }
 
     /** Signing out ends the session at Mozilla, takes the computer's tabs off the phone and changes nothing there. */
     @Test
     fun signingOutLeavesTheComputerAlone() {
         openSpaces()
-        val before = sync.records("spaces").size
+        val before = sync.records("spaces").map(JSONObject::toString).toSet()
         tap("Back to browser")
         if (!showsWithin(3, "Settings")) openSwitcher(count = 2)
         tap("Settings")
@@ -170,8 +173,7 @@ class SyncTests : BrowserTest() {
         see("Sign out?")
         tap("Sign out")
         waitUntil("The session ends at Mozilla", seconds = 60) { "POST /v1/session/destroy" in sync.received }
-        assertEquals(before, sync.records("spaces").size)
-        assertFalse(sync.records("spaces").any { it.optBoolean("deleted") })
+        assertEquals(before, sync.records("spaces").map(JSONObject::toString).toSet())
 
         restart()
         showSpaces()

@@ -115,12 +115,15 @@ class BrowsingTests : BrowserTest() {
         assertTrue(see("Grid").isOn)
         tap("App Switcher")
         waitUntil("App Switcher is chosen") { see("App Switcher").isOn }
+        // Without a stored choice it would be the App Switcher again.
+        tap("Grid")
+        waitUntil("Grid is chosen") { see("Grid").isOn && !see("App Switcher").isOn }
 
         restart()
         see("Settings", seconds = 60)
         see("Page A") { it.startsWith("Page A") }
         openTabSettings()
-        waitUntil("The choice was kept") { see("App Switcher").isOn }
+        waitUntil("The choice was kept") { see("Grid").isOn }
         device.pressBack()
         device.pressBack()
         openCard("Page B")
