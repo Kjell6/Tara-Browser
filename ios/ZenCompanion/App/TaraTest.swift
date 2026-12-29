@@ -26,7 +26,8 @@ enum TaraTest {
         } catch { return }
         clear(keepingAccount: isSignedIn)
         if !isSignedIn {
-            try? AccountStore.save(DemoCatalog.account)
+            // Without the sample spaces the next launch tries again.
+            do { try AccountStore.save(DemoCatalog.account) } catch { return }
             SpacesSyncService.cache(DemoCatalog.snapshot)
         }
         fill()
@@ -273,7 +274,7 @@ enum TaraTest {
                 guard page.shot == nil, let url = page.url else { continue }
                 guard let image = await picture(of: url, in: webView) else { complete = false; continue }
                 // Opened or closed meanwhile: it has its own, or needs none.
-                guard page.shot == nil, page.isKept, store.page(page.id) != nil else { continue }
+                guard page.shot == nil, page.url == url, page.isKept, store.page(page.id) != nil else { continue }
                 page.shot = image
                 store.writeShot(image, of: page)
             }

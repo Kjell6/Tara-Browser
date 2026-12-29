@@ -15,8 +15,8 @@ import subprocess, sys, tempfile, threading, time
 from pathlib import Path
 from urllib.parse import unquote
 
-VERSION = 2  # Raise it with every change: the newest one becomes the service.
-DEVICE = os.environ.get("TARA_TEST_DEVICE", "00008150-000225560250C01C")
+VERSION = 3  # Raise it with every change: the newest one becomes the service.
+DEVICE = "00008150-000225560250C01C"
 BUNDLE = "de.kjell.zencompanion.test"
 PORT = 8377
 HOME = Path.home()
@@ -114,9 +114,11 @@ def tell_app_where():
                          "--source", file, "--destination", "Library/tara-test-mac.json", timeout=20).returncode == 0
 
 
-def install(identifier, launch, tell):
+def install(identifier, launch, tell, only_pending=False):
     """None when it worked, otherwise what went wrong."""
     with lock("iphone"):
+        if only_pending and state().get("pending") != identifier:
+            return None  # Another build was chosen meanwhile.
         app = STORE / identifier / "Tara Test.app"
         if not app.exists():
             return "This build is no longer on your Mac."
@@ -271,6 +273,9 @@ def clean(dry=False):
         with lock(branch_lock(info["branch"]), wait=False) as free, lock("iphone", wait=False) as quiet:
             if not (free and quiet):
                 continue
+            info = read_json(folder / "build.json")  # A build may have ended just now.
+            if not info.get("branch"):
+                continue
             reason = why_gone(info)
             cache = folder / "Build cache"
             if reason:
@@ -381,7 +386,8 @@ def serve():
                 if not name:
                     state(untold=not tell_app_where())
                 # The reader may be in another app by now: nothing comes to the front.
-                elif not (STORE / name / "Tara Test.app").exists() or install(name, launch=False, tell=True) is None:
+                elif not (STORE / name / "Tara Test.app").exists() or install(
+                        name, launch=False, tell=True, only_pending=True) is None:
                     if state().get("pending") == name:
                         state(pending=None)
                 else:
@@ -414,6 +420,7 @@ def setup(only_if_newer=False):
     shutil.copy(Path(__file__).resolve(), script)
     write_json(SUPPORT / "service.json", {"version": VERSION, "main": str(Path(common).parent)})
     log = str(HOME / "Library/Logs/tara-test.log")
+    AGENT.parent.mkdir(parents=True, exist_ok=True)
     AGENT.write_bytes(plistlib.dumps({
         "Label": AGENT.stem, "ProgramArguments": ["/usr/bin/python3", str(script), "serve"],
         "RunAtLoad": True, "KeepAlive": True, "StandardOutPath": log, "StandardErrorPath": log}))
