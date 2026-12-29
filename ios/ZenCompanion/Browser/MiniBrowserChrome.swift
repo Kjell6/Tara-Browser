@@ -2996,9 +2996,9 @@ struct MiniBrowserTopBar: View {
         if addressEditing {
             // Safari's editing state: the field is one capsule and the close
             // control is its own circle beside it, not a glyph inside the field.
-            // A long address grows the field, and the close control grows
-            // with it, from the circle to an upright pill of the same height.
-            HStack(spacing: 8) {
+            // A long address grows the field upwards; the close control stays
+            // the same circle, level with the last line.
+            HStack(alignment: .bottom, spacing: 8) {
                 editor
                 closeCircle
             }
@@ -3319,9 +3319,9 @@ struct MiniBrowserTopBar: View {
     }
 
     private var editor: some View {
-        // The clear button stays in the middle of the field, however many
-        // lines the address runs to.
-        HStack(spacing: 0) {
+        // The clear button stays at the bottom of the field, level with the
+        // close circle, however many lines the address runs to.
+        HStack(alignment: .bottom, spacing: 0) {
             NativeAddressField(
                 text: Binding(get: { model.addressText }, set: { model.addressText = $0 }),
                 placeholder: String(localized: "browser.search_placeholder"),
@@ -3376,7 +3376,8 @@ struct MiniBrowserTopBar: View {
         } label: {
             Image(systemName: "xmark.circle.fill")
                 .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(ink.opacity(0.35))
+                // Full ink, like the system's clear button on glass.
+                .foregroundStyle(ink)
                 // A full-height slot in the capsule's round end: 44pt of
                 // target, with the glyph in the middle of it.
                 .frame(width: barHeight, height: barHeight)
@@ -3427,7 +3428,7 @@ struct MiniBrowserTopBar: View {
 
     /// The way out of editing. Safari keeps it outside the field, as a circle.
     private var closeCircle: some View {
-        AddressCloseCircle(ink: ink, stretches: true, action: onCancel)
+        AddressCloseCircle(ink: ink, action: onCancel)
     }
 }
 
