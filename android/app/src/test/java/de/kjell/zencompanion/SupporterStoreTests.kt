@@ -317,11 +317,10 @@ class SupporterStoreTests {
 
     @Test
     fun restoreFailureShowsTheMessage() = runTest {
-        val billing = object : FakeBillingBase() {
-            override suspend fun ownedTips(): OwnedTips =
-                throw TipBillingException("Google Play isn't reachable right now. Please try again.")
+        val billing = FakeTipBilling().apply {
+            ownedError = TipBillingException("Google Play isn't reachable right now. Please try again.")
         }
-        val store = SupporterStore(billing, FakeIconSwitcher(), FakeSupporterPreferences(), allowDebug = false)
+        val store = store(billing = billing)
 
         store.restore()
 
@@ -509,13 +508,5 @@ class SupporterStoreTests {
         debug.debugResetTip()
         assertFalse(debug.state.value.isSupporter)
         assertFalse(debug.state.value.debugUnlocked)
-    }
-
-    private open class FakeBillingBase : TipBilling {
-        override val updates: Flow<OwnedTips> = MutableSharedFlow()
-        override suspend fun loadTips(productIds: List<String>): List<TipOption> = emptyList()
-        override suspend fun purchase(activity: Activity?, productId: String): PurchaseOutcome =
-            PurchaseOutcome.Cancelled
-        override suspend fun ownedTips(): OwnedTips = OwnedTips()
     }
 }

@@ -101,6 +101,8 @@ final class LinkCleaningTests: XCTestCase {
     func testABlockedCleaningIsJudgedAnew() {
         var cleaner = LinkCleaner()
         XCTAssertEqual(cleaner.cleaned(tracked, now: start) { _ in true }, clean)
+        // The cleaned load itself is not cleaned a second time.
+        XCTAssertNil(cleaner.cleaned(clean, now: start) { _ in true })
         cleaner.forget()
         XCTAssertEqual(cleaner.cleaned(tracked, now: start) { _ in true }, clean)
     }

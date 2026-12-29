@@ -57,7 +57,7 @@ final class ExtensionTests: XCTestCase {
     @available(iOS 18.4, *)
     func testLocalFileReload() async throws {
         let center = makeCenter()
-        let source = try chromeExtension(version: "1.0")
+        let source = try chromeExtension(version: "1.0", runs: false)
         let bytes = try Data(contentsOf: source)
         let first = try await center.localCandidate(from: source)
         XCTAssertTrue(ExtensionStore.isLocal(first.id))
@@ -74,7 +74,7 @@ final class ExtensionTests: XCTestCase {
         try await waitUntil { center.installed.first?.recovery == nil }
         XCTAssertEqual(center.installed.count, 1)
         XCTAssertNil(center.installed[0].failedUpdateVersion)
-        let replacement = try chromeExtension(version: "1.0", permissions: ["tabs"])
+        let replacement = try chromeExtension(version: "1.0", permissions: ["tabs"], runs: false)
         let update = try await center.localCandidate(from: replacement, replacing: first.id)
         try center.install(update)
         try await waitUntil { center.installed.first?.recovery == nil }
@@ -413,6 +413,9 @@ final class ExtensionTests: XCTestCase {
         try center.controller.unload(XCTUnwrap(center.context(of: probeID)))
         let relaunched = ExtensionCenter(directory: directory, configuration: .nonPersistent())
         relaunched.follow(makePages())
+        // Longer than the five seconds after which WebKit calls whatever a
+        // controller loads newly installed: the controller must not be made
+        // before it is needed, or welcome pages open on every launch.
         try await Task.sleep(for: .seconds(6))
         await relaunched.start()
         let second = try await titleOfPage(in: relaunched)
@@ -422,7 +425,7 @@ final class ExtensionTests: XCTestCase {
     @available(iOS 18.4, *)
     func testTurnedOffItNoLongerRuns() async throws {
         let center = makeCenter()
-        try center.install(await center.candidate(for: probeID, archive: try chromeExtension(version: "1.0")))
+        try center.install(await center.candidate(for: probeID, archive: try chromeExtension(version: "1.0", runs: false)))
         try await waitUntil { center.context(of: self.probeID) != nil }
         try center.setOn(false, probeID)
         XCTAssertNil(center.context(of: probeID))
@@ -461,19 +464,19 @@ final class ExtensionTests: XCTestCase {
     func testMozillaUpdateCannotSwitchIdentityOrSilentlyGainAccess() async throws {
         let center = makeCenter()
         let id = "amo-probe"
-        var initial = try await center.candidate(for: id, archive: chromeExtension(version: "1.0"))
+        var initial = try await center.candidate(for: id, archive: chromeExtension(version: "1.0", runs: false))
         initial.mozillaGUID = "probe@example.org"
         try center.install(initial)
         try await waitUntil { center.isReady(id) }
 
-        var other = try await center.candidate(for: id, archive: chromeExtension(version: "1.1"))
+        var other = try await center.candidate(for: id, archive: chromeExtension(version: "1.1", runs: false))
         other.mozillaGUID = "other@example.org"
         XCTAssertThrowsError(try center.install(other)) { error in
             XCTAssertEqual(error as? ExtensionInstallError, .damaged)
         }
         center.discard(other)
         var update = try await center.candidate(
-            for: id, archive: chromeExtension(version: "2.0", permissions: ["storage", "cookies"])
+            for: id, archive: chromeExtension(version: "2.0", permissions: ["storage", "cookies"], runs: false)
         )
         update.mozillaGUID = initial.mozillaGUID
         center.applyUpdate(update)
@@ -491,14 +494,14 @@ final class ExtensionTests: XCTestCase {
     @available(iOS 18.4, *)
     func testAnUpdateThatWantsMoreWaitsForTheReader() async throws {
         let center = makeCenter()
-        try center.install(await center.candidate(for: probeID, archive: try chromeExtension(version: "1.0")))
+        try center.install(await center.candidate(for: probeID, archive: try chromeExtension(version: "1.0", runs: false)))
 
-        center.applyUpdate(try await center.candidate(for: probeID, archive: try chromeExtension(version: "1.1")))
+        center.applyUpdate(try await center.candidate(for: probeID, archive: try chromeExtension(version: "1.1", runs: false)))
         XCTAssertEqual(center.installed[0].version, "1.1")
         XCTAssertNil(center.installed[0].heldVersion)
 
         center.applyUpdate(try await center.candidate(
-            for: probeID, archive: try chromeExtension(version: "2.0", permissions: ["storage", "cookies"])
+            for: probeID, archive: try chromeExtension(version: "2.0", permissions: ["storage", "cookies"], runs: false)
         ))
         XCTAssertEqual(center.installed[0].version, "1.1")
         XCTAssertEqual(center.installed[0].heldVersion, "2.0")
@@ -533,12 +536,12 @@ final class ExtensionTests: XCTestCase {
     @available(iOS 18.4, *)
     func testFailedSaveDoesNotChangeTheRunningExtension() async throws {
         let center = makeCenter()
-        try center.install(await center.candidate(for: probeID, archive: try chromeExtension(version: "1.0")))
+        try center.install(await center.candidate(for: probeID, archive: try chromeExtension(version: "1.0", runs: false)))
         try await waitUntil { center.isReady(self.probeID) }
         let registry = directory.appendingPathComponent("installed.json")
         try FileManager.default.moveItem(at: registry, to: directory.appendingPathComponent("backup.json"))
         try FileManager.default.createDirectory(at: registry, withIntermediateDirectories: false)
-        let update = try await center.candidate(for: probeID, archive: try chromeExtension(version: "1.1"))
+        let update = try await center.candidate(for: probeID, archive: try chromeExtension(version: "1.1", runs: false))
         XCTAssertEqual(center.applyUpdate(update), .failed)
         XCTAssertEqual(center.installed.first?.version, "1.0")
         XCTAssertThrowsError(try center.setOn(false, probeID))
@@ -571,7 +574,7 @@ final class ExtensionTests: XCTestCase {
     @available(iOS 18.4, *)
     func testWebsiteAccessCanBeRevokedAndRestored() async throws {
         let center = makeCenter()
-        try center.install(await center.candidate(for: probeID, archive: try chromeExtension(version: "1.0")))
+        try center.install(await center.candidate(for: probeID, archive: try chromeExtension(version: "1.0", runs: false)))
         try await waitUntil { center.isReady(self.probeID) }
         let site = try XCTUnwrap(center.installed.first?.sites.first)
         let pattern = try WKWebExtension.MatchPattern(string: site)
@@ -598,7 +601,7 @@ final class ExtensionTests: XCTestCase {
         )
         try JSONEncoder().encode([entry]).write(to: directory.appendingPathComponent("installed.json"))
         try FileManager.default.moveItem(
-            at: chromeExtension(version: "1.0"), to: directory.appendingPathComponent("\(probeID).zip")
+            at: chromeExtension(version: "1.0", runs: false), to: directory.appendingPathComponent("\(probeID).zip")
         )
         let center = makeCenter()
         await center.start()
@@ -610,7 +613,7 @@ final class ExtensionTests: XCTestCase {
         }
         XCTAssertEqual(makeCenter().installed, center.installed)
         let update = try await center.candidate(
-            for: probeID, archive: try chromeExtension(version: "1.1", permissions: ["storage", "cookies"])
+            for: probeID, archive: try chromeExtension(version: "1.1", permissions: ["storage", "cookies"], runs: false)
         )
         XCTAssertEqual(center.applyUpdate(update), .held)
         try center.remove(probeID)
@@ -673,9 +676,9 @@ final class ExtensionTests: XCTestCase {
     @available(iOS 18.4, *)
     func testDisableDuringUpdateRestoresDisabledOriginal() async throws {
         let center = makeCenter()
-        try center.install(await center.candidate(for: probeID, archive: try chromeExtension(version: "1.0")))
+        try center.install(await center.candidate(for: probeID, archive: try chromeExtension(version: "1.0", runs: false)))
         try await waitUntil { center.isReady(self.probeID) }
-        try center.install(await center.candidate(for: probeID, archive: try chromeExtension(version: "2.0")))
+        try center.install(await center.candidate(for: probeID, archive: try chromeExtension(version: "2.0", runs: false)))
         try center.setOn(false, probeID)
         XCTAssertEqual(center.installed.first?.version, "1.0")
         XCTAssertNil(center.installed.first?.recovery)
@@ -689,11 +692,11 @@ final class ExtensionTests: XCTestCase {
             directory: directory, configuration: .nonPersistent(), newAfter: .zero,
             deleteArchive: { _ in throw CocoaError(.fileWriteNoPermission) }
         )
-        try center.install(await center.candidate(for: probeID, archive: try chromeExtension(version: "1.0")))
+        try center.install(await center.candidate(for: probeID, archive: try chromeExtension(version: "1.0", runs: false)))
         try await waitUntil { center.isReady(self.probeID) }
         let old = try XCTUnwrap(center.installed.first?.archiveID)
         let file = directory.appendingPathComponent(old.uuidString + ".zip")
-        try center.install(await center.candidate(for: probeID, archive: try chromeExtension(version: "2.0")))
+        try center.install(await center.candidate(for: probeID, archive: try chromeExtension(version: "2.0", runs: false)))
         try await waitUntil { center.installed.first?.recovery == nil }
         XCTAssertEqual(center.installed.first?.retiredArchiveIDs, [old])
         try center.setOn(false, probeID)
@@ -717,9 +720,9 @@ final class ExtensionTests: XCTestCase {
     @available(iOS 18.4, *)
     func testRollbackRunsEvenIfRegistryCannotBeWritten() async throws {
         let center = makeCenter()
-        try center.install(await center.candidate(for: probeID, archive: try chromeExtension(version: "1.0")))
+        try center.install(await center.candidate(for: probeID, archive: try chromeExtension(version: "1.0", runs: false)))
         try await waitUntil { center.isReady(self.probeID) }
-        try center.install(await center.candidate(for: probeID, archive: try chromeExtension(version: "2.0")))
+        try center.install(await center.candidate(for: probeID, archive: try chromeExtension(version: "2.0", runs: false)))
         let registry = directory.appendingPathComponent("installed.json")
         let manager = FileManager.default
         let staged = try Data(contentsOf: registry)
@@ -753,7 +756,7 @@ final class ExtensionTests: XCTestCase {
         try center.install(await center.candidate(for: probeID, archive: first))
         try await waitUntil { center.isReady(self.probeID) }
         let original = try XCTUnwrap(center.installed.first?.archiveID)
-        let update = try await center.candidate(for: probeID, archive: chromeExtension(version: "2.0"))
+        let update = try await center.candidate(for: probeID, archive: chromeExtension(version: "2.0", runs: false))
         try center.install(update)
         // No suspension between staging, revocation and damage to the
         // replacement. Its asynchronous archive read has not started yet.
@@ -773,11 +776,11 @@ final class ExtensionTests: XCTestCase {
     @available(iOS 18.4, *)
     func testBrokenUpdateRestoresLastWorkingArchiveAndRights() async throws {
         let center = makeCenter()
-        try center.install(await center.candidate(for: probeID, archive: try chromeExtension(version: "1.0")))
+        try center.install(await center.candidate(for: probeID, archive: try chromeExtension(version: "1.0", runs: false)))
         try await waitUntil { center.isReady(self.probeID) }
         let previous = try XCTUnwrap(center.installed.first)
         let update = try await center.candidate(
-            for: probeID, archive: try chromeExtension(version: "2.0", permissions: ["storage", "cookies"])
+            for: probeID, archive: try chromeExtension(version: "2.0", permissions: ["storage", "cookies"], runs: false)
         )
         try center.install(update)
         let staged = try XCTUnwrap(center.installed.first)
@@ -790,15 +793,15 @@ final class ExtensionTests: XCTestCase {
         XCTAssertEqual(center.installed.first?.heldVersion, "2.0")
         XCTAssertEqual(center.installed.first?.failedUpdateVersion, "2.0")
         XCTAssertEqual(makeCenter().installed, center.installed)
-        let stale = try await center.candidate(for: probeID, archive: try chromeExtension(version: "0.9"))
+        let stale = try await center.candidate(for: probeID, archive: try chromeExtension(version: "0.9", runs: false))
         XCTAssertThrowsError(try center.install(stale))
         center.discard(stale)
-        try center.install(await center.candidate(for: probeID, archive: try chromeExtension(version: "3.0")))
+        try center.install(await center.candidate(for: probeID, archive: try chromeExtension(version: "3.0", runs: false)))
         try center.setOn(false, probeID)
         XCTAssertEqual(makeCenter().installed.first?.failedUpdateVersion, "2.0")
         try center.setOn(true, probeID)
         try await waitUntil { center.isReady(self.probeID) }
-        try center.install(await center.candidate(for: probeID, archive: try chromeExtension(version: "3.0")))
+        try center.install(await center.candidate(for: probeID, archive: try chromeExtension(version: "3.0", runs: false)))
         try await waitUntil { center.installed.first?.recovery == nil && center.isReady(self.probeID) }
         let confirmed = await center.didStart(try XCTUnwrap(center.installed.first))
         XCTAssertTrue(confirmed)
@@ -848,9 +851,7 @@ final class ExtensionTests: XCTestCase {
     @available(iOS 18.4, *)
     func testClosingPreviewFromExtensionKeepsOpener() async throws {
         let center = makeCenter()
-        let candidate = try await center.candidate(for: probeID, archive: chromeExtension(version: "1"))
-        let context = WKWebExtensionContext(for: candidate.webExtension)
-        defer { center.discard(candidate) }
+        let context = try await webExtensionContext()
         let pages = makePages()
         center.follow(pages)
         let opener = pages.open(url: nil)
@@ -883,9 +884,7 @@ final class ExtensionTests: XCTestCase {
     @available(iOS 18.4, *)
     func testExtensionReloadWakesSleepingTabWithoutActivatingIt() async throws {
         let center = makeCenter()
-        try center.install(await center.candidate(for: probeID, archive: try chromeExtension(version: "1.0")))
-        try await waitUntil { center.isReady(self.probeID) }
-        let context = try XCTUnwrap(center.context(of: probeID))
+        let context = try await webExtensionContext()
         let pages = makePages()
         center.follow(pages)
         for fromOrigin in [false, true] {
@@ -1081,16 +1080,20 @@ final class ExtensionTests: XCTestCase {
     }
 
     private func chromeExtension(version: String, permissions: [String] = ["storage"],
-                                 host: String = "*://*.example/*", match: String = "*://*.example/*") throws -> URL {
+                                 host: String = "*://*.example/*", match: String = "*://*.example/*",
+                                 runs: Bool = true) throws -> URL {
         let list = permissions.map { "\"\($0)\"" }.joined(separator: ",")
-        return try file(zip([
+        let runtime = runs
+            ? ",\n \"background\":{\"service_worker\":\"worker.js\"},\n \"content_scripts\":[{\"matches\":[\"\(match)\"],\"js\":[\"page.js\"]}]"
+            : ""
+        var files = [
             "manifest.json": """
             {"manifest_version":3,"name":"Probe","version":"\(version)","description":"Probe",
-             "permissions":[\(list)],"host_permissions":["\(host)"],
-             "background":{"service_worker":"worker.js"},
-             "content_scripts":[{"matches":["\(match)"],"js":["page.js"]}]}
-            """,
-            "worker.js": """
+             "permissions":[\(list)],"host_permissions":["\(host)"]\(runtime)}
+            """
+        ]
+        if runs {
+            files["worker.js"] = """
             let told = "nothing";
             chrome.runtime.onInstalled.addListener(details => { told = details.reason; });
             chrome.runtime.onMessage.addListener((m, sender, reply) => {
@@ -1100,9 +1103,19 @@ final class ExtensionTests: XCTestCase {
               setTimeout(answer, 300);
               return true;
             });
-            """,
-            "page.js": "document.title = 'injected'; chrome.runtime.sendMessage('hi', answer => { document.title = answer; });",
+            """
+            files["page.js"] = "document.title = 'injected'; chrome.runtime.sendMessage('hi', answer => { document.title = answer; });"
+        }
+        return try file(zip(files))
+    }
+
+    /// A context only where a tab callback needs one; no installed extension runs.
+    @available(iOS 18.4, *)
+    private func webExtensionContext() async throws -> WKWebExtensionContext {
+        let archive = try file(zip([
+            "manifest.json": #"{"manifest_version":3,"name":"Probe","version":"1"}"#,
         ]))
+        return WKWebExtensionContext(for: try await WKWebExtension(resourceBaseURL: archive))
     }
 
     /// The title the extension's script gives a page in a browser tab.

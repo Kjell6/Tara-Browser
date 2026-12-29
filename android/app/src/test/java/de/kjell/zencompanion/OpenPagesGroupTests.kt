@@ -555,11 +555,11 @@ class OpenPagesGroupTests {
         val pages = (0 until MAX_CLOSED_PAGES + 5).map { index ->
             ClosedPage(
                 "$index", "https://a.example/$index", null, now - index, ClosedPageReason.MANUAL,
-                group.takeIf { index in 98..102 },
+                group.takeIf { index in (MAX_CLOSED_PAGES - 2)..(MAX_CLOSED_PAGES + 2) },
             )
         }
         val kept = prunedClosedPages(pages, now)
-        assertEquals(103, kept.size)
+        assertEquals(MAX_CLOSED_PAGES + 3, kept.size)
         assertEquals(5, closedEntries(kept).single { it.group != null }.pages.size)
     }
 

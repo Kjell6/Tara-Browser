@@ -56,6 +56,7 @@ class TabLayoutPinchTests {
             assertEquals(expected.left, slot.left, 0.1f)
             assertEquals(expected.top, slot.top, 0.1f)
         }
+        assertEquals(1080f - PageGridGeometry.Margin * 3f, slots[1].right, 0.1f)
     }
 
     @Test

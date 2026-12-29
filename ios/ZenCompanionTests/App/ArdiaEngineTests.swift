@@ -258,8 +258,13 @@ final class ArdiaEngineTests: XCTestCase {
         do {
             _ = try await engine.sync(account, deviceName: "Phone")
             XCTFail("a sign-in that ended must not sync")
-        } catch {
+        } catch let error as SyncError {
+            guard case .notSignedIn = error else {
+                return XCTFail("expected SyncError.notSignedIn, got \(error)")
+            }
             XCTAssertEqual(storedFiles(), [])
+        } catch {
+            XCTFail("expected SyncError.notSignedIn, got \(error)")
         }
     }
 

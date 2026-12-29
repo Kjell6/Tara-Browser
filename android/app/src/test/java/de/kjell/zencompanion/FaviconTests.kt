@@ -86,7 +86,7 @@ class FaviconResolverTests {
     }
 
     @Test
-    fun dataIconTabIsFetchedEvenWhenMarkedStatic() {
+    fun dataIconTabIsFetchedWhileStaticDataIconIsSkipped() {
         val data =
             "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
         val dataTab = ZenSpaces.ZenTab(
@@ -103,6 +103,13 @@ class FaviconResolverTests {
             icon = "📱",
             hasStaticIcon = true,
         )
+        val staticDataTab = ZenSpaces.ZenTab(
+            id = "c",
+            url = "https://static-data.example",
+            title = "Static data",
+            icon = data,
+            hasStaticIcon = true,
+        )
         val snapshot = ZenSpaces.ZenSnapshot(
             spaces = listOf(
                 ZenSpaces.ZenSpace(
@@ -111,7 +118,11 @@ class FaviconResolverTests {
                     icon = null,
                     containerGuid = null,
                     theme = null,
-                    pinned = listOf(ZenSpaces.ZenItem.Tab(dataTab), ZenSpaces.ZenItem.Tab(emojiTab)),
+                    pinned = listOf(
+                        ZenSpaces.ZenItem.Tab(dataTab),
+                        ZenSpaces.ZenItem.Tab(emojiTab),
+                        ZenSpaces.ZenItem.Tab(staticDataTab),
+                    ),
                 ),
             ),
             essentials = emptyMap(),

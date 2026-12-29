@@ -165,6 +165,8 @@ final class TabGroupTests: XCTestCase {
         _ = try XCTUnwrap(pages.makeSplit(firstID: left.id, secondID: right.id))
         pages.add(try tab(left, in: pages), toGroup: group.id)
         _ = pages.open(url: URL(string: "about:blank")!, groupID: group.id)
+        let secret = pages.open(url: URL(string: "https://secret.example")!, groupID: group.id)
+        secret.model.makePrivate(UUID())
 
         let save = try XCTUnwrap(ZenCompanion.TabsToSave(group: group, members: pages.cards(in: group.id)))
         XCTAssertEqual(save.folder?.name, group.name)
@@ -683,11 +685,13 @@ final class TabGroupTests: XCTestCase {
         let pages = (0..<ClosedPagesStore.maxEntries + 5).map { index in
             ClosedPage(
                 id: UUID(), url: "https://a.example/\(index)", closedAt: now.addingTimeInterval(-Double(index)),
-                reason: .manual, group: (98...102).contains(index) ? group : nil
+                reason: .manual,
+                group: ((ClosedPagesStore.maxEntries - 2)...(ClosedPagesStore.maxEntries + 2)).contains(index)
+                    ? group : nil
             )
         }
         let kept = ClosedPagesStore.pruned(pages, now: now)
-        XCTAssertEqual(kept.count, 103)
+        XCTAssertEqual(kept.count, ClosedPagesStore.maxEntries + 3)
         XCTAssertEqual(kept.filter { $0.group == group }.count, 5)
     }
 

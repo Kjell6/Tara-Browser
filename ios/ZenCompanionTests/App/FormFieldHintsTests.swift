@@ -7,15 +7,31 @@ import XCTest
 /// iOS can offer the reader's contact data above the keyboard.
 @MainActor
 final class FormFieldHintsTests: XCTestCase {
+    /// One web view for every form: each load is a fresh document, and a new
+    /// web process per form took most of this suite's time.
+    private static var sharedWebView: WKWebView?
+    private static var loads = 0
+
+    override class func tearDown() {
+        MainActor.assumeIsolated { sharedWebView = nil }
+        super.tearDown()
+    }
+
     /// Loads a form, puts a finger on the first field and reads every field's
     /// `autocomplete` by id (an empty string where there is none).
     private func hints(_ form: String) async throws -> [String: String] {
-        let configuration = WKWebViewConfiguration()
-        FormFieldHints.addScript(to: configuration.userContentController)
-        let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 600), configuration: configuration)
-        webView.loadHTMLString("<!doctype html><body>\(form)<p id=ready></p>", baseURL: URL(string: "https://example.com"))
+        let webView = Self.sharedWebView ?? {
+            let configuration = WKWebViewConfiguration()
+            FormFieldHints.addScript(to: configuration.userContentController)
+            return WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 600), configuration: configuration)
+        }()
+        Self.sharedWebView = webView
+        // The form before this one is still there until the new one commits.
+        Self.loads += 1
+        let ready = "ready\(Self.loads)"
+        webView.loadHTMLString("<!doctype html><body>\(form)<p id=\(ready)></p>", baseURL: URL(string: "https://example.com"))
         for _ in 0 ..< 100 {
-            if (try? await webView.evaluateJavaScript("!!document.getElementById('ready')")) as? Bool == true { break }
+            if (try? await webView.evaluateJavaScript("!!document.getElementById('\(ready)')")) as? Bool == true { break }
             try await Task.sleep(for: .milliseconds(50))
         }
         let result = try await webView.evaluateJavaScript("""

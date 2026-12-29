@@ -276,7 +276,8 @@ final class BrowserModelTests: XCTestCase {
         let newer = Task { await model.reload() }
 
         // Let the pause expire so the retry path runs; the gate keeps the
-        // newer fetch in flight until then.
+        // newer fetch in flight until then. Waiting for the second fetch
+        // instead would miss a retry that starts alongside it.
         try? await Task.sleep(for: .milliseconds(1_500))
         repo.blockRefresh = false
         repo.releaseRefresh()

@@ -441,6 +441,13 @@
 		BE7FEBFC198EBE355107F18F /* FaviconDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4457DD7508DE68B268E278B7 /* FaviconDiscovery.swift */; };
 		BF05983F1F01CD069ECF3ADE /* SplitViewUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B1AEEEA84CC0126775C8F8F /* SplitViewUITests.swift */; };
 		59165326A387E7749534844D /* TabGroupUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42BE8E1A65CA69922E4BDCEF /* TabGroupUITests.swift */; };
+		B7D4484359477E783A623561 /* BrowsingUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7FECDB4E22996AC56A1E8EB /* BrowsingUITests.swift */; };
+		B7D4484359477E783A623564 /* SyncServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7FECDB4E22996AC56A1E8EE /* SyncServer.swift */; };
+		B7D4484359477E783A623565 /* SyncUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7FECDB4E22996AC56A1E8EF /* SyncUITests.swift */; };
+		B7D4484359477E783A623566 /* SyncCrypto.swift in Sources */ = {isa = PBXBuildFile; fileRef = 332AC724C935A1FE9C4BD018 /* SyncCrypto.swift */; };
+		B7D4484359477E783A623567 /* FxACrypto.swift in Sources */ = {isa = PBXBuildFile; fileRef = 763B5462ECF65032DC123576 /* FxACrypto.swift */; };
+		B7D4484359477E783A623563 /* InterplayUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7FECDB4E22996AC56A1E8ED /* InterplayUITests.swift */; };
+		B7D4484359477E783A623562 /* BrowserUITestCase.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7FECDB4E22996AC56A1E8EC /* BrowserUITestCase.swift */; };
 		BF66AAFE86774FB112867786 /* SendTabStateLock.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF8D58DFA4D6E6A94C138E63 /* SendTabStateLock.swift */; };
 		BF779AA83D616F8F74A8A658 /* bookmarks-write-add-mobile-occupied.json in Resources */ = {isa = PBXBuildFile; fileRef = 09F28F5F5D175833A01D9B3C /* bookmarks-write-add-mobile-occupied.json */; };
 		C07B997D37AFFB46749AAB3E /* FriendlyError.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2416B928630841280B065B18 /* FriendlyError.swift */; };
@@ -653,6 +660,11 @@
 		1AD0D24BA7A85522A3F2A03E /* http-get-stuck-offset.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "http-get-stuck-offset.json"; sourceTree = "<group>"; };
 		1B1AEEEA84CC0126775C8F8F /* SplitViewUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SplitViewUITests.swift; sourceTree = "<group>"; };
 		42BE8E1A65CA69922E4BDCEF /* TabGroupUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TabGroupUITests.swift; sourceTree = "<group>"; };
+		B7FECDB4E22996AC56A1E8EB /* BrowsingUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowsingUITests.swift; sourceTree = "<group>"; };
+		B7FECDB4E22996AC56A1E8EE /* SyncServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncServer.swift; sourceTree = "<group>"; };
+		B7FECDB4E22996AC56A1E8EF /* SyncUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncUITests.swift; sourceTree = "<group>"; };
+		B7FECDB4E22996AC56A1E8ED /* InterplayUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InterplayUITests.swift; sourceTree = "<group>"; };
+		B7FECDB4E22996AC56A1E8EC /* BrowserUITestCase.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserUITestCase.swift; sourceTree = "<group>"; };
 		1B39440ACF3F4DABE3B81F39 /* bookmarks-write-add-duplicate.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "bookmarks-write-add-duplicate.json"; sourceTree = "<group>"; };
 		1B67FA1F9288A8F67CC014C1 /* ContainerCornerCompat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContainerCornerCompat.swift; sourceTree = "<group>"; };
 		1B7EB7F5DFB9EB6B5C63F378 /* FxAClientAuthTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FxAClientAuthTests.swift; sourceTree = "<group>"; };
@@ -1092,6 +1104,11 @@
 			children = (
 				1B1AEEEA84CC0126775C8F8F /* SplitViewUITests.swift */,
 				42BE8E1A65CA69922E4BDCEF /* TabGroupUITests.swift */,
+				B7FECDB4E22996AC56A1E8EB /* BrowsingUITests.swift */,
+				B7FECDB4E22996AC56A1E8ED /* InterplayUITests.swift */,
+				B7FECDB4E22996AC56A1E8EE /* SyncServer.swift */,
+				B7FECDB4E22996AC56A1E8EF /* SyncUITests.swift */,
+				B7FECDB4E22996AC56A1E8EC /* BrowserUITestCase.swift */,
 			);
 			path = ZenCompanionUITests;
 			sourceTree = "<group>";
@@ -2190,6 +2207,13 @@
 			files = (
 				BF05983F1F01CD069ECF3ADE /* SplitViewUITests.swift in Sources */,
 				59165326A387E7749534844D /* TabGroupUITests.swift in Sources */,
+				B7D4484359477E783A623561 /* BrowsingUITests.swift in Sources */,
+				B7D4484359477E783A623563 /* InterplayUITests.swift in Sources */,
+				B7D4484359477E783A623564 /* SyncServer.swift in Sources */,
+				B7D4484359477E783A623565 /* SyncUITests.swift in Sources */,
+				B7D4484359477E783A623566 /* SyncCrypto.swift in Sources */,
+				B7D4484359477E783A623567 /* FxACrypto.swift in Sources */,
+				B7D4484359477E783A623562 /* BrowserUITestCase.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

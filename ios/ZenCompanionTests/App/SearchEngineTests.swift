@@ -47,14 +47,22 @@ final class SearchEngineTests: XCTestCase {
     func testImageSearchPostsThePictureAsAForm() throws {
         let jpeg = Data([0xFF, 0xD8, 0x00, 0xFF])
         let google = ImageSearch(engine: .google, jpeg: jpeg).request(boundary: "b")
+        XCTAssertEqual(google.url?.absoluteString, "https://lens.google.com/v3/upload?ep=ccm&s=&st=1")
         XCTAssertEqual(google.httpMethod, "POST")
         XCTAssertEqual(google.value(forHTTPHeaderField: "Content-Type"), "multipart/form-data; boundary=b")
         let body = try XCTUnwrap(google.httpBody)
         XCTAssertNotNil(body.range(of: Data("name=\"encoded_image\"".utf8)))
         XCTAssertNotNil(body.range(of: jpeg))
         XCTAssertTrue(body.suffix(9) == Data("\r\n--b--\r\n".utf8))
-        let bing = try XCTUnwrap(ImageSearch(engine: .bing, jpeg: jpeg).request(boundary: "b").httpBody)
+        let bingRequest = ImageSearch(engine: .bing, jpeg: jpeg).request(boundary: "b")
+        XCTAssertEqual(
+            bingRequest.url?.absoluteString,
+            "https://www.bing.com/images/search?view=detailv2&iss=sbiupload&FORM=SBIHMP&sbisrc=ImgPicker"
+        )
+        let bing = try XCTUnwrap(bingRequest.httpBody)
+        XCTAssertNotNil(bing.range(of: Data("name=\"imageBin\"\r\n\r\n".utf8)))
         XCTAssertNotNil(bing.range(of: jpeg.base64EncodedData()))
+        XCTAssertNil(bing.range(of: Data("encoded_image".utf8)))
     }
 
     func testImageSearchScalesDownAndDropsThePlace() throws {

@@ -100,10 +100,11 @@ class SearchSuggestionTests {
         val raw = SearchSuggestions.requestUrl("AT&T c++ a=b", SearchEngine.GOOGLE)!!
         val pairs = (URI(raw).rawQuery ?: "").split("&")
         assertEquals(2, pairs.size)
-        assertTrue(URI(raw).rawQuery, pairs.contains("q=AT%26T+c%2B%2B+a%3Db"))
+        val encoded = pairs.single { it.startsWith("q=") }
+        assertEquals("q=AT%26T+c%2B%2B+a%3Db", encoded)
         assertEquals(
             "AT&T c++ a=b",
-            URLDecoder.decode("AT%26T+c%2B%2B+a%3Db", StandardCharsets.UTF_8),
+            URLDecoder.decode(encoded.substringAfter("="), StandardCharsets.UTF_8),
         )
     }
 

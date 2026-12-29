@@ -21,7 +21,9 @@ import de.kjell.zencompanion.sync.ardia.ardia
 import de.kjell.zencompanion.ui.desktopsync.ArdiaJoining
 import de.kjell.zencompanion.ui.desktopsync.ArdiaPhraseProblem
 import de.kjell.zencompanion.ui.desktopsync.ArdiaSetupViewModel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -318,16 +320,12 @@ class ArdiaEngineTests {
         }
     }
 
-    private fun awaitIdle(model: ArdiaSetupViewModel) {
-        repeat(200) {
-            if (!model.state.value.isConnecting) return
-            Thread.sleep(25)
-        }
-        fail("still connecting")
+    private suspend fun awaitIdle(model: ArdiaSetupViewModel) {
+        withTimeout(5_000) { model.state.first { !it.isConnecting } }
     }
 
     @Test
-    fun setupConnects() {
+    fun setupConnects() = runBlocking {
         val joining = Joining(engine())
         val model = ArdiaSetupViewModel(joining, pause = {})
         assertFalse(model.state.value.canConnect)
@@ -346,7 +344,7 @@ class ArdiaEngineTests {
     }
 
     @Test
-    fun setupExplainsWhatIsWrong() {
+    fun setupExplainsWhatIsWrong() = runBlocking {
         val joining = Joining(engine())
         val model = ArdiaSetupViewModel(joining, mostTries = 2, pause = {})
         model.picked(temp.newFolder("other").path)

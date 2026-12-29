@@ -795,7 +795,9 @@ final class ShareModelTests: XCTestCase {
 
         model.startBookmark()
         model.selectBookmarkDestination(ZenCompanion.BookmarkDestination(source: .zen, folderId: "f-work"))
-        try? await Task.sleep(for: .milliseconds(30))
+        await awaitUntil("the empty refresh clears the lost folder") {
+            session.zenRefreshFinishes == 1 && model.bookmarkDestination == nil
+        }
 
         XCTAssertNil(model.bookmarkDestination)
         XCTAssertFalse(model.canSaveBookmark)
@@ -840,7 +842,8 @@ final class ShareModelTests: XCTestCase {
     }
 
     /// A folder the refresh still has stays selected.
-    func testARefreshKeepsAStillValidZenFolder() async {        let session = FakeShareSession(signedIn: false, cached: nil, fresh: snapshot([]))
+    func testARefreshKeepsAStillValidZenFolder() async {
+        let session = FakeShareSession(signedIn: false, cached: nil, fresh: snapshot([]))
         session.sources = [.local, .zen]
         session.trees[.zen] = [zenFolder("f-work", title: "Work")]
         session.zenRefreshResults = [[zenFolder("f-work", title: "Work")]]
@@ -848,7 +851,7 @@ final class ShareModelTests: XCTestCase {
 
         model.startBookmark()
         model.selectBookmarkDestination(ZenCompanion.BookmarkDestination(source: .zen, folderId: "f-work"))
-        try? await Task.sleep(for: .milliseconds(30))
+        await awaitUntil("the refresh keeps the folder") { session.zenRefreshFinishes == 1 }
 
         XCTAssertEqual(
             model.bookmarkDestination,
@@ -869,17 +872,18 @@ final class ShareModelTests: XCTestCase {
 
         model.startBookmark()
         // The first opening's refresh is in flight (and blocked).
-        try? await Task.sleep(for: .milliseconds(30))
+        await awaitUntil("the first refresh starts") { session.zenRefreshStarts == 1 }
         XCTAssertEqual(session.zenRefreshStarts, 1)
 
         model.cancelBookmark()
         session.zenRefreshResults = [[zenFolder("f-new", title: "New")]]
         model.startBookmark()
-        try? await Task.sleep(for: .milliseconds(30))
-        XCTAssertEqual(model.bookmarkTrees[.zen], [zenFolder("f-new", title: "New")])
+        await awaitUntil("the newer refresh lands") {
+            model.bookmarkTrees[.zen] == [self.zenFolder("f-new", title: "New")]
+        }
 
         session.releaseZenRefresh()
-        try? await Task.sleep(for: .milliseconds(30))
+        await awaitUntil("both refreshes finish") { session.zenRefreshFinishes == 2 }
 
         XCTAssertEqual(
             model.bookmarkTrees[.zen],
@@ -1065,6 +1069,7 @@ private final class FakeShareSession: ZenCompanion.ShareSessioning {
     /// The next refresh waits for `releaseZenRefresh()` before answering.
     var blocksNextZenRefresh = false
     private(set) var zenRefreshStarts = 0
+    private(set) var zenRefreshFinishes = 0
     private var zenRefreshWaiters: [CheckedContinuation<Void, Never>] = []
     func refreshZenBookmarks() async -> [ZenCompanion.BookmarkNode]? {
         zenRefreshStarts += 1
@@ -1073,6 +1078,7 @@ private final class FakeShareSession: ZenCompanion.ShareSessioning {
             blocksNextZenRefresh = false
             await withCheckedContinuation { zenRefreshWaiters.append($0) }
         }
+        zenRefreshFinishes += 1
         return result
     }
     func releaseZenRefresh() {

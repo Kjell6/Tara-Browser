@@ -719,8 +719,7 @@ final class BookmarksModelTests: XCTestCase {
         XCTAssertTrue(model.rows.isEmpty)
     }
 
-    /// A folder title that is only spaces (the decoder keeps it) still gets
-    /// a readable name, and the stored title is left as it is.
+    /// The tree marks the records it only appends under `unfiled` (rule 2).
     func testAnOrphanAppendedUnderUnfiledIsMarked() {
         let tree = ZenBookmarksTree.build([
             [

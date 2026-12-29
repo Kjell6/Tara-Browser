@@ -58,11 +58,12 @@ final class DemoCatalogTests: XCTestCase {
         BookmarksSyncService.cacheURLOverride = cacheDirectory.appendingPathComponent("cache.json")
         BookmarksSyncService.resetDemoTree()
         BookmarksSyncService.cache(DemoCatalog.bookmarks)
+        let previousSecureStore = AccountStore.secureStore
         AccountStore.secureStore = DemoBookmarkSecureStore()
         AccountStore.clear()
         defer {
             AccountStore.clear()
-            AccountStore.secureStore = KeychainSecureStore()
+            AccountStore.secureStore = previousSecureStore
             BookmarksSyncService.resetDemoTree()
             BookmarksSyncService.clearCache()
             BookmarksSyncService.cacheURLOverride = nil

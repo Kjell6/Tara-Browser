@@ -282,11 +282,6 @@ class AppViewModelTests {
     }
 
     /**
-     * Sign-out clears the account before Send Tab's reset takes the service
-     * mutex: a registration already in flight either lands before the reset
-     * (which then clears it) or fails its post-network account check.
-     */
-    /**
      * A demo account has nothing with a desktop browser that could end.
      */
     @Test
@@ -314,6 +309,11 @@ class AppViewModelTests {
         }
     }
 
+    /**
+     * Sign-out clears the account before Send Tab's reset takes the service
+     * mutex: a registration already in flight either lands before the reset
+     * (which then clears it) or fails its post-network account check.
+     */
     @Test
     fun signOutClearsTheAccountBeforeSendTabReset() = runTest(mainDispatcherRule.testDispatcher) {
         AccountStore.save(context, snapshot())
@@ -476,23 +476,7 @@ class AppViewModelTests {
         assertEquals(LaunchDestination.SEARCH, vm.launchPending.value)
         vm.consumeLaunchDestination()
 
-        // A config change or a second start without leaving: no new tab.
-        vm.appCameToForeground()
-        assertNull(vm.launchPending.value)
-    }
-
-    @Test
-    fun leavingAndReturningDoesNotAskAgain() = runTest(mainDispatcherRule.testDispatcher) {
-        val vm = newViewModel(browser = oneSpaceBrowser(), preferences = launchPreferences(LaunchDestination.SEARCH))
-        vm.completeSignIn(snapshot())
-        advanceUntilIdle()
-
-        vm.appCameToForeground()
-        assertEquals(LaunchDestination.SEARCH, vm.launchPending.value)
-        vm.consumeLaunchDestination()
-
-        // Back from the background is not a cold start: the app stays where
-        // the reader left it.
+        // Another foreground notification, including a return from the background, is not a cold start.
         vm.appCameToForeground()
         assertNull(vm.launchPending.value)
     }
@@ -912,11 +896,14 @@ class AppViewModelTests {
 
     @Test
     fun reviewPromptSkippedInDemo() = runTest(mainDispatcherRule.testDispatcher) {
+        AccountStore.save(context, snapshot(isDemo = true))
         val browser = FakeBrowserRepository(snapshot = snapshotWithPinnedTab())
         browser.demo = true
         val vm = newViewModel(browser = browser)
+        assertTrue("the demo guard is reached with synced tabs", vm.browser.value.snapshot.hasSyncedTabs)
         val received = mutableListOf<Unit>()
         backgroundScope.launch { vm.reviewRequests.collect { received += it } }
+        runCurrent()
 
         vm.requestReviewIfEligible()
         runCurrent()

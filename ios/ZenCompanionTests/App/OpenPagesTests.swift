@@ -784,15 +784,27 @@ final class OpenPagesTests: XCTestCase {
     // MARK: - Closing by themselves
 
     func testKeptPagesCloseAfterTheChosenPeriod() {
+        assertClosesAfter(.day, seconds: 86_400)
+    }
+
+    func testKeptPagesCloseAfterTwelveHours() {
+        assertClosesAfter(.twelveHours, seconds: 43_200)
+    }
+
+    func testKeptPagesCloseAfterThreeDays() {
+        assertClosesAfter(.threeDays, seconds: 259_200)
+    }
+
+    private func assertClosesAfter(_ lifetime: KeptPageLifetime, seconds: TimeInterval) {
         let preferences = FakePreferences()
-        preferences.setString(KeptPageLifetime.day.rawValue, PreferenceKeys.keptPageLifetime, scope: .standard)
+        preferences.setString(lifetime.rawValue, PreferenceKeys.keptPageLifetime, scope: .standard)
         var clock = Date(timeIntervalSince1970: 1_000_000)
         let directory = tempDirectory()
         let pages = store(directory: directory, preferences: preferences, now: { clock })
         _ = pages.open(url: a)
         pages.endBrowserSession()
 
-        clock += 86_400 - 1
+        clock += seconds - 1
         pages.closeExpired()
         XCTAssertEqual(pages.pages.count, 1)
 
@@ -800,44 +812,6 @@ final class OpenPagesTests: XCTestCase {
         pages.closeExpired()
         XCTAssertTrue(pages.pages.isEmpty)
         XCTAssertTrue(store(directory: directory, preferences: preferences, now: { clock }).pages.isEmpty)
-    }
-
-    func testKeptPagesCloseAfterTwelveHours() {
-        let preferences = FakePreferences()
-        preferences.setString(
-            KeptPageLifetime.twelveHours.rawValue, PreferenceKeys.keptPageLifetime, scope: .standard
-        )
-        var clock = Date(timeIntervalSince1970: 1_000_000)
-        let pages = store(preferences: preferences, now: { clock })
-        _ = pages.open(url: a)
-        pages.endBrowserSession()
-
-        clock += 43_200 - 1
-        pages.closeExpired()
-        XCTAssertEqual(pages.pages.count, 1)
-
-        clock += 1
-        pages.closeExpired()
-        XCTAssertTrue(pages.pages.isEmpty)
-    }
-
-    func testKeptPagesCloseAfterThreeDays() {
-        let preferences = FakePreferences()
-        preferences.setString(
-            KeptPageLifetime.threeDays.rawValue, PreferenceKeys.keptPageLifetime, scope: .standard
-        )
-        var clock = Date(timeIntervalSince1970: 1_000_000)
-        let pages = store(preferences: preferences, now: { clock })
-        _ = pages.open(url: a)
-        pages.endBrowserSession()
-
-        clock += 259_200 - 1
-        pages.closeExpired()
-        XCTAssertEqual(pages.pages.count, 1)
-
-        clock += 1
-        pages.closeExpired()
-        XCTAssertTrue(pages.pages.isEmpty)
     }
 
     /// What an earlier build stored still means what it did.
@@ -851,6 +825,18 @@ final class OpenPagesTests: XCTestCase {
 
         preferences.setString("three_days", PreferenceKeys.keptPageLifetime, scope: .standard)
         XCTAssertEqual(KeptPageLifetime.stored(in: preferences), .threeDays)
+
+        preferences.setString("week", PreferenceKeys.keptPageLifetime, scope: .standard)
+        XCTAssertEqual(KeptPageLifetime.stored(in: preferences), .week)
+
+        preferences.setString("month", PreferenceKeys.keptPageLifetime, scope: .standard)
+        XCTAssertEqual(KeptPageLifetime.stored(in: preferences), .month)
+
+        preferences.setString("never", PreferenceKeys.keptPageLifetime, scope: .standard)
+        XCTAssertEqual(KeptPageLifetime.stored(in: preferences), .never)
+
+        preferences.setString("nonsense", PreferenceKeys.keptPageLifetime, scope: .standard)
+        XCTAssertEqual(KeptPageLifetime.stored(in: preferences), .month)
     }
 
     /// The order of the cases is the order of the menu.
@@ -1090,8 +1076,14 @@ final class OpenPagesTests: XCTestCase {
 
     /// Each private page has its own store: a sign-in in one never shows in another.
     func testPrivatePagesGetStoresOfTheirOwn() {
-        let first = PrivateBrowsing.dataStore(UUID())
-        let second = PrivateBrowsing.dataStore(UUID())
+        let firstID = UUID()
+        let secondID = UUID()
+        addTeardownBlock {
+            PrivateBrowsing.discard(firstID)
+            PrivateBrowsing.discard(secondID)
+        }
+        let first = PrivateBrowsing.dataStore(firstID)
+        let second = PrivateBrowsing.dataStore(secondID)
         XCTAssertFalse(first === second)
         XCTAssertFalse(first === WKWebsiteDataStore.default())
     }
@@ -1102,11 +1094,13 @@ final class OpenPagesTests: XCTestCase {
         let id = UUID()
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = PrivateBrowsing.dataStore(id)
+        XCTAssertTrue(PrivateBrowsing.holds(id))
         var webView: WKWebView? = WKWebView(frame: .zero, configuration: configuration)
         XCTAssertNotNil(webView)
         try await Task.sleep(for: .milliseconds(500))
         webView = nil
         PrivateBrowsing.discard(id)
+        XCTAssertFalse(PrivateBrowsing.holds(id))
         try await Task.sleep(for: .milliseconds(500))
     }
 

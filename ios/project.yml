@@ -192,6 +192,9 @@ targets:
     platform: iOS
     sources:
       - path: ZenCompanionUITests
+      # For the tests' own sync server.
+      - path: Shared/Sync/SyncCrypto.swift
+      - path: Shared/Sync/FxACrypto.swift
     dependencies:
       - target: ZenCompanion
     settings:

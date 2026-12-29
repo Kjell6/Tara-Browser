@@ -94,7 +94,36 @@ final class SupporterStoreTests: XCTestCase {
         withExtendedLifetime(session) {}
     }
 
+    func testAPendingTipUnlocksIconsOnlyAfterApproval() async throws {
+        executionTimeAllowance = 60
+        let session = try makeSession()
+        session.askToBuyEnabled = true
+        defer { session.askToBuyEnabled = false }
+        let store = SupporterStore(iconSwitcher: FakeIconSwitcher(), preferences: FakePreferences())
+        store.start()
+        await store.loadProducts()
+        let tip = try XCTUnwrap(store.tips.first)
+
+        await store.purchase(tip)
+        XCTAssertTrue(store.isAwaitingApproval)
+        XCTAssertTrue(store.isLocked(extraIcon))
+        let pending = try XCTUnwrap(session.allTransactions().first {
+            $0.productIdentifier == tip.id && $0.pendingAskToBuyConfirmation
+        })
+
+        try session.approveAskToBuyTransaction(identifier: pending.identifier)
+        let deadline = ContinuousClock.now + .seconds(5)
+        while store.isAwaitingApproval && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertFalse(store.isAwaitingApproval)
+        XCTAssertFalse(store.isLocked(extraIcon))
+    }
+
     func testATipUnlocksTheIconsAndCanBeGivenAgain() async throws {
+        // On a fresh simulator StoreKit can wait indefinitely for an interactive
+        // sandbox login despite disableDialogs. Fail this case and let XCTest continue.
+        executionTimeAllowance = 60
         let session = try makeSession()
         let preferences = FakePreferences()
         let switcher = FakeIconSwitcher()

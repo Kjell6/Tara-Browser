@@ -347,12 +347,26 @@ class ZenBookmarksContractTests {
         expiresAtMillis = Long.MAX_VALUE,
     )
 
+    private fun syncClient(transport: SyncHttpTransport): SyncClient =
+        SyncClient(creds, keys, emptyMap(), transport)
+
+    /** A server with a writable bookmarks engine and the mobile folder in place. */
+    private fun bookmarkServer(
+        children: List<String> = emptyList(),
+        bookmark: JSONObject? = null,
+    ): BookmarksServer = BookmarksServer(keys).apply {
+        metaGlobal = """{"storageVersion":5,"engines":{"bookmarks":{"version":2}}}"""
+        seed("places", folder("places", parentId = null, children = listOf("mobile")))
+        seed("mobile", folder("mobile", parentId = "places", children = children))
+        bookmark?.let { seed(it.getString("id"), it) }
+    }
+
     /** An empty page that still advertises a next offset is not the last one. */
     @Test
     fun planningReadFollowsANextOffsetAfterAnEmptyPage() {
         val second = JSONArray().put(JSONObject().put("id", "mobile"))
         val transport = PagedTransport(secondPage = second)
-        val client = SyncClient(creds, keys, emptyMap(), transport)
+        val client = syncClient(transport)
 
         val read = client.getCollectionWithMetadata("bookmarks")
 
@@ -365,7 +379,7 @@ class ZenBookmarksContractTests {
     @Test
     fun planningReadAcceptsAnEmptyTerminalPage() {
         val transport = PagedTransport(secondPage = null)
-        val client = SyncClient(creds, keys, emptyMap(), transport)
+        val client = syncClient(transport)
 
         val read = client.getCollectionWithMetadata("bookmarks")
 
@@ -374,10 +388,8 @@ class ZenBookmarksContractTests {
     }
 
     @Test
-    fun addRetriesOnceAfter412KeepingTheSameId() {        val server = BookmarksServer(keys)
-        server.metaGlobal = """{"storageVersion":5,"engines":{"bookmarks":{"version":2}}}"""
-        server.seed("places", folder("places", parentId = null, children = listOf("mobile")))
-        server.seed("mobile", folder("mobile", parentId = "places", children = emptyList()))
+    fun addRetriesOnceAfter412KeepingTheSameId() {
+        val server = bookmarkServer()
 
         var desktopWrote = false
         server.onBeforeRequest = { request ->
@@ -389,7 +401,7 @@ class ZenBookmarksContractTests {
             }
         }
 
-        val client = SyncClient(creds, keys, emptyMap(), server)
+        val client = syncClient(server)
         val result = runBlocking {
             BookmarksSyncService.add(
                 client = client,
@@ -432,7 +444,7 @@ class ZenBookmarksContractTests {
             )
         }
         try {
-            SyncClient(creds, keys, emptyMap(), transport).getCollectionWithMetadata("bookmarks")
+            syncClient(transport).getCollectionWithMetadata("bookmarks")
             fail("a zero-byte page must be rejected")
         } catch (expected: SyncError.Network) {
             // A malformed page, not a complete empty collection.
@@ -450,7 +462,7 @@ class ZenBookmarksContractTests {
             )
         }
         try {
-            SyncClient(creds, keys, emptyMap(), transport).getCollectionWithMetadata("bookmarks")
+            syncClient(transport).getCollectionWithMetadata("bookmarks")
             fail("a non-object page element must be rejected")
         } catch (expected: SyncError.Network) {
             // Malformed page.
@@ -460,14 +472,11 @@ class ZenBookmarksContractTests {
     /** A payload that decrypts to `{}` is valid: the decoder drops it as missing-id. */
     @Test
     fun decryptedEmptyObjectDoesNotAbortAPlanningWrite() = runBlocking {
-        val server = BookmarksServer(keys)
-        server.metaGlobal = """{"storageVersion":5,"engines":{"bookmarks":{"version":2}}}"""
-        server.seed("places", folder("places", parentId = null, children = listOf("mobile")))
-        server.seed("mobile", folder("mobile", parentId = "places", children = emptyList()))
+        val server = bookmarkServer()
         server.seedRaw("empty-record", "{}")
 
         val result = BookmarksSyncService.add(
-            client = SyncClient(creds, keys, emptyMap(), server),
+            client = syncClient(server),
             url = "https://new.example/",
             title = "New",
             id = "newbookmark1",
@@ -481,15 +490,12 @@ class ZenBookmarksContractTests {
     /** A payload that decrypts to a non-object aborts the write (SPEC §7.6 rule 2). */
     @Test
     fun nonObjectCleartextAbortsAPlanningWrite() = runBlocking {
-        val server = BookmarksServer(keys)
-        server.metaGlobal = """{"storageVersion":5,"engines":{"bookmarks":{"version":2}}}"""
-        server.seed("places", folder("places", parentId = null, children = listOf("mobile")))
-        server.seed("mobile", folder("mobile", parentId = "places", children = emptyList()))
+        val server = bookmarkServer()
         server.seedRaw("not-an-object", "[]")
 
         try {
             BookmarksSyncService.add(
-                client = SyncClient(creds, keys, emptyMap(), server),
+                client = syncClient(server),
                 url = "https://new.example/",
                 title = "New",
                 id = "newbookmark1",
@@ -506,14 +512,11 @@ class ZenBookmarksContractTests {
      */
     @Test
     fun aPlanningReread401KeepsTheAddsIdAndPartialResult() = runBlocking {
-        val server = BookmarksServer(keys)
-        server.metaGlobal = """{"storageVersion":5,"engines":{"bookmarks":{"version":2}}}"""
-        server.seed("places", folder("places", parentId = null, children = listOf("mobile")))
-        server.seed("mobile", folder("mobile", parentId = "places", children = emptyList()))
+        val server = bookmarkServer()
         server.rejectMobileOnNextPost = true
         server.unauthorizedGetAfterPosts = 1
 
-        val client = SyncClient(creds, keys, emptyMap(), server)
+        val client = syncClient(server)
         var renewals = 0
         val result = BookmarksSyncService.add(
             client = client,
@@ -540,13 +543,10 @@ class ZenBookmarksContractTests {
     /** A 401 on the POST itself renews and retries that POST; the edit id is unchanged. */
     @Test
     fun aPost401RenewsWithoutAConsumingRetryAttempt() = runBlocking {
-        val server = BookmarksServer(keys)
-        server.metaGlobal = """{"storageVersion":5,"engines":{"bookmarks":{"version":2}}}"""
-        server.seed("places", folder("places", parentId = null, children = listOf("mobile")))
-        server.seed("mobile", folder("mobile", parentId = "places", children = emptyList()))
+        val server = bookmarkServer()
         server.unauthorizedPosts = 1
 
-        val client = SyncClient(creds, keys, emptyMap(), server)
+        val client = syncClient(server)
         var renewals = 0
         val result = BookmarksSyncService.add(
             client = client,
@@ -571,15 +571,14 @@ class ZenBookmarksContractTests {
      */
     @Test
     fun aPlanningReread401KeepsTheDeletesAcceptedTombstone() = runBlocking {
-        val server = BookmarksServer(keys)
-        server.metaGlobal = """{"storageVersion":5,"engines":{"bookmarks":{"version":2}}}"""
-        server.seed("places", folder("places", parentId = null, children = listOf("mobile")))
-        server.seed("mobile", folder("mobile", parentId = "places", children = listOf("b-1")))
-        server.seed("b-1", bookmark("b-1", "One", "https://one.example/"))
+        val server = bookmarkServer(
+            children = listOf("b-1"),
+            bookmark = bookmark("b-1", "One", "https://one.example/"),
+        )
         server.rejectMobileOnNextPost = true
         server.unauthorizedGetAfterPosts = 1
 
-        val client = SyncClient(creds, keys, emptyMap(), server)
+        val client = syncClient(server)
         var renewals = 0
         val result = BookmarksSyncService.delete(
             client = client,
@@ -597,7 +596,6 @@ class ZenBookmarksContractTests {
         assertEquals(listOf("mobile"), server.batch(posts[1]).map { it.getString("id") })
         assertTrue(server.children("mobile").isEmpty())
     }
-
 
     private fun folder(id: String, parentId: String?, children: List<String>) = JSONObject()
         .put("id", id)

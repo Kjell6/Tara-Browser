@@ -255,8 +255,6 @@ final class ContractFixtureTests: XCTestCase {
                 "target \(String(describing: target)) must not match a folder without folderId"
             )
         }
-        XCTAssertFalse(SpacesSyncService.isTargetFolder(folderId: nil, data: data), "matchesNilTarget")
-        XCTAssertFalse(SpacesSyncService.isTargetFolder(folderId: "folder-1", data: data), "matchesFolder1")
     }
 
     /// Positive and negative predicate table (SPEC §3.5 rules 1–3).
