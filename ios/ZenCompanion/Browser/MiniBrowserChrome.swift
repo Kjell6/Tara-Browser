@@ -434,8 +434,8 @@ struct MiniBrowserChrome<NavBar: View>: View {
     var onSheetPullStart: () -> Void = {}
     var onSheetPullChange: (CGSize) -> Void = { _ in }
     var onSheetPullEnd: (PagePullEnd) -> Void = { _ in }
-    /// The active tab is a split: the navigation bar sits small in the dock's
-    /// middle, in place of the new-page button.
+    /// The navigation bar sits small in the dock's middle, in place of the
+    /// new-page button: in a split, and always with the compact controls.
     var splitBar = false
     /// Drawn for the page in front, not for a split's resting half.
     var isFront = true
@@ -659,7 +659,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
                             .transition(.opacity)
                     }
                 }
-                // In a split the bar moves down into the dock's row. Under it:
+                // The small bar moves down into the dock's row. Under it:
                 // over the overview the plus is printed on the bar's glass.
                 .offset(y: barInDock ? barDrop : 0)
                 // Out of sight under the screen's edge, home indicator and all.
@@ -720,7 +720,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
 
     // MARK: - Dock
 
-    /// The navigation bar is the dock's middle (a split).
+    /// The navigation bar is the dock's middle (a split, the compact controls).
     private var barInDock: Bool { splitBar && !addressEditing && !minimized }
     /// From the bar's own row down to the dock's, middle on middle.
     private var barDrop: CGFloat {
@@ -1080,7 +1080,11 @@ struct MiniBrowserChrome<NavBar: View>: View {
             // Only the glyph: the glass under it is the address bar's. On the
             // page it is not there at all, or VoiceOver would still find it.
             ZStack {
-                if overviewShown {
+                if overviewShown, addressEditing {
+                    // The bar is still the search sheet going down over the
+                    // dock: the button needs a glass of its own until then.
+                    newPageButton.floatingGlassCapsule()
+                } else if overviewShown {
                     newPageButton.transition(.opacity)
                 } else {
                     Color.clear
@@ -1167,7 +1171,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
     private var menuPanel: some View {
         VStack(spacing: 0) {
             menuPage
-            // A split's bar has room for the address only.
+            // The bar in the dock's middle has room for the address only.
             if hidesTopBar || splitBar {
                 menuNavigationRow
                     .padding(.top, 14)
@@ -2666,9 +2670,10 @@ struct BrowserHistoryButtons: View {
 
 // MARK: - Navigation bar
 
-/// What the navigation bar's glass is while it sits in a split's dock.
+/// What the navigation bar's glass is while it sits in the dock's middle: in a
+/// split, or with the compact controls.
 enum SplitBarPlace {
-    /// The active half's address.
+    /// The address of the page, or of a split's active half.
     case address
     /// Over the overview: the glass under the new-page button.
     case newPage
@@ -2720,7 +2725,8 @@ struct BrowserNavigationBar: View {
     /// The pill was tapped open: the controls wait for the glass to grow
     /// before they show. A scroll keeps the bar's own motion for them.
     var expandsFromTap = false
-    /// In a split the same glass is the middle of the dock's row.
+    /// In a split and with the compact controls the same glass is the middle
+    /// of the dock's row.
     var splitPlace: SplitBarPlace?
 
     @Environment(\.colorScheme) private var scheme
@@ -2795,9 +2801,10 @@ struct BrowserNavigationBar: View {
 
     /// The glass's width now: the full bar, or the pill around the domain.
     private var glassWidth: CGFloat? {
+        // Needs no measuring: right from the first frame under the plus.
+        if splitPlace == .newPage { return MiniBrowserChromeMetrics.overviewNewPageSize.width }
         guard fullWidth > 0 else { return nil }
-        if let splitPlace {
-            if splitPlace == .newPage { return MiniBrowserChromeMetrics.overviewNewPageSize.width }
+        if splitPlace != nil {
             let room = fullWidth - 2 * (7 + MiniBrowserChromeMetrics.dockHeight + 10)
             let text = compactLabelWidth * labelScale
             if minimized {
@@ -3015,7 +3022,8 @@ struct MiniBrowserTopBar: View {
     var addressEditing: Bool
     /// Whether the page menu is open above the bar.
     var menuOpen = false
-    /// Set in a split, where the bar sits small in the dock's middle.
+    /// Set where the bar sits small in the dock's middle: in a split and with
+    /// the compact controls.
     var splitPlace: SplitBarPlace?
     /// The page waits for Face ID: its address stays to itself.
     var privateLocked = false

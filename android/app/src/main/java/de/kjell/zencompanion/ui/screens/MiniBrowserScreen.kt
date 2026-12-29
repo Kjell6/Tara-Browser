@@ -366,6 +366,8 @@ fun MiniBrowserScreen(
     forceDarkSchedule: ForceDarkSchedule,
     /** Minimal controls: the page keeps only the dock, with the rest in the menu. */
     minimalChrome: Boolean = false,
+    /** Compact controls: one row with the address between the tabs and the menu. */
+    compactChrome: Boolean = false,
     /** How the open pages are arranged: the app switcher or a two-column grid. */
     tabLayout: TabLayout = TabLayout.APP_SWITCHER,
     /** A pinch in the tab switcher chose the other layout. */
@@ -437,9 +439,9 @@ fun MiniBrowserScreen(
     val activeSplitNow = remember(splits, session?.id) {
         session?.let { active -> splits.firstOrNull { it.firstId == active.id || it.secondId == active.id } }
     }
-    // Minimal controls remove the page's upper row: the deck and the cards below
+    // Minimal and compact controls remove the page's upper row: the deck and the cards below
     // it then leave only the dock's height free, the same as the page does.
-    val minimalPageBand = minimalChrome && (drawer != null || pages.isLinkSheet) &&
+    val minimalPageBand = (minimalChrome || compactChrome) && (drawer != null || pages.isLinkSheet) &&
         openPages.firstOrNull { it.id == session?.id }?.url.orEmpty().isNotEmpty()
     // The reader covers this page the way the overview does: while it is open
     // the download question cannot be shown, so automatic preparation waits.
@@ -1384,6 +1386,7 @@ fun MiniBrowserScreen(
                     onSetForceDark = onSetForceDark,
                     forceDarkSchedule = forceDarkSchedule,
                     minimalChrome = minimalChrome,
+                    compactChrome = compactChrome,
                     showsLockCover = !showOverview || pageFloats,
                     linkPreviews = linkPreviews,
                     essentials = essentials,
@@ -1615,6 +1618,8 @@ fun MiniBrowserScreen(
             OverviewDock(
                 morph = if (dockHandoff && !dockOnlyFades) dockMorph.value else 0f,
                 takesTaps = !dockHandoff,
+                // The compact row has the address there.
+                plusStays = !minimalPageBand || !compactChrome,
                 pageCount = tabCount,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -1975,6 +1980,8 @@ private fun BrowserPageScreen(
     forceDarkSchedule: ForceDarkSchedule,
     /** Minimal controls: the page keeps only the dock, with the rest in the menu. */
     minimalChrome: Boolean,
+    /** Compact controls: one row with the address between the tabs and the menu. */
+    compactChrome: Boolean,
     /**
      * A locked private page wears its cover: in front, and flying to or from
      * its card. Under the overview the deck's own card is the cover.
@@ -2980,14 +2987,18 @@ private fun BrowserPageScreen(
     // the setting is ignored there. An empty new tab keeps the bar, and while
     // the address is edited the composer takes the upper slot as always.
     // A locked private page shows only the dock too: nothing of its address.
+    // Compact controls drop it the same way: their address stands in the dock.
+    val singleIsCompact = compactChrome && LocalSpacesDrawer.current != null &&
+        !pages.isLinkSheet && effectiveUrl.isNotEmpty()
     val singleHidesTopBar = locked || (
-        minimalChrome &&
+        (minimalChrome || singleIsCompact) &&
             (LocalSpacesDrawer.current != null || pages.isLinkSheet) &&
             effectiveUrl.isNotEmpty() &&
             !state.isAddressFocused
         )
     // A split always has its address bar, in the dock's middle.
     val hidesTopBar = singleHidesTopBar && activeSplit == null
+    val compactBar = singleIsCompact && activeSplit == null
 
     // The bar stays put while a sheet, a reader, the find bar or a banner is up.
     // A long-pressed link's card takes the screen: the bar folds away while
@@ -3005,10 +3016,10 @@ private fun BrowserPageScreen(
             state.pageError != null
         )
 
-    // Scrolled away in standard mode the bar does not leave: it shrinks into
+    // Scrolled away in standard and compact mode the bar does not leave: it shrinks into
     // the pill (see `MiniBrowserBar`'s `minimized`). Minimal mode, the find
     // bar and a link's peek card still put it away outright.
-    val barMinimized = !barVisible && !linkPeekShowing && !hidesTopBar &&
+    val barMinimized = !barVisible && !linkPeekShowing && (!hidesTopBar || compactBar) &&
         !state.findVisible && effectiveUrl.isNotEmpty()
     val chromeShown = barVisible || barMinimized
     // 0 with a split's full bar, 1 with its pill: the bar's own spring, so the
@@ -3186,9 +3197,10 @@ private fun BrowserPageScreen(
     // lies over its foot (see `PageView.BarRoom`). In minimal mode the folded
     // bar takes nothing. A bar put away in some other way leaves the page the
     // whole screen, which is a new height for it.
-    val foldedReserve = if (singleHidesTopBar) 0.dp else minimizedBarHeight(pillBottomGap())
+    val foldsAway = singleHidesTopBar && !singleIsCompact
+    val foldedReserve = if (foldsAway) 0.dp else minimizedBarHeight(pillBottomGap())
     val barFoldTravel = collapsedBarHeight(singleHidesTopBar) + barBottomGap(navigationBarInset) - foldedReserve
-    val barOverPage = if (chromeShown || singleHidesTopBar) reservedBottom - foldedReserve else 0.dp
+    val barOverPage = if (chromeShown || foldsAway) reservedBottom - foldedReserve else 0.dp
 
     val privateTitle = stringResource(R.string.kept_private_tab)
     val splitDensity = LocalDensity.current
@@ -3963,7 +3975,7 @@ private fun BrowserPageScreen(
                     }
 
                     if (locked && showsLockCover && !splitShowing) {
-                        val cardBandMinimal = minimalChrome &&
+                        val cardBandMinimal = (minimalChrome || compactChrome) &&
                             LocalSpacesDrawer.current != null &&
                             effectiveUrl.isNotEmpty()
                         val coverPadding = with(LocalDensity.current) {
@@ -4279,7 +4291,6 @@ private fun BrowserPageScreen(
                             scroll.downRun = 0
                         },
                         splitBar = wantsSplitBar,
-                        splitLocked = locked,
                         onPillDrag = activePillDrag,
                         splitActive = activeSplit != null,
                         keepOpen = activeTab?.let { tab -> tab.staysOpen.takeIf { pages.offersKeepOpen(tab) } },
@@ -4298,6 +4309,8 @@ private fun BrowserPageScreen(
                         onClose = onLeave,
                         leavesToSpaces = LocalSpacesDrawer.current != null,
                         hidesTopBar = hidesTopBar,
+                        compactBar = compactBar,
+                        locked = locked,
                         beforeMenu = { open ->
                             val activity = context.fragmentActivity()
                             if (!locked) {

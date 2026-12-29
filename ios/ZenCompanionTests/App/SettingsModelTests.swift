@@ -66,6 +66,13 @@ final class SettingsModelTests: XCTestCase {
         XCTAssertEqual(makeModel(prefs).browserControlsMode, .minimal)
     }
 
+    func testCompactControlsPersist() {
+        let prefs = FakePreferences()
+        makeModel(prefs).browserControlsMode = .compact
+        XCTAssertEqual(prefs.string(PreferenceKeys.browserControlsMode, scope: .standard), "compact")
+        XCTAssertEqual(makeModel(prefs).browserControlsMode, .compact)
+    }
+
     func testOldMinimalModeSwitchReadsAsMinimal() {
         let prefs = FakePreferences()
         prefs.setBool(true, "browserMinimalMode", scope: .standard)
