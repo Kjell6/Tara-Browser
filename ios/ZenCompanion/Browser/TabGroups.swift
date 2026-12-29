@@ -333,7 +333,8 @@ struct TabGroupFlight {
     let innerFocus: CGFloat
     /// The same way in the grid; nil in the deck.
     var grid: Grid?
-    let id = UUID()
+    /// One way, there or back.
+    var id = UUID()
 
     /// Where every card's picture is in the two grids, and how far each of
     /// them is scrolled there.

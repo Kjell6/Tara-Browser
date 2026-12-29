@@ -1986,7 +1986,16 @@ struct OpenPagesOverview: View {
     /// Back to the deck the group is a card in, on that card. After a swipe
     /// the cards go on from where the finger left them, at its speed.
     private func closeGroup(from progress: CGFloat = 1, speed: CGFloat = 0) {
-        guard pinchPhase == .idle, let flight = closingFlight() else { return }
+        guard pinchPhase == .idle else { return }
+        // Still on the way in: the same cards turn round where they are.
+        if progress == 1, var turning = groupFlight, turning.groupID == shownGroup?.id {
+            turning.id = UUID()
+            changeLevel(
+                to: nil, order: turning.outer.map(\.id), focus: turning.outerFocus, flight: turning, from: nil
+            )
+            return
+        }
+        guard let flight = closingFlight() else { return }
         finishGroupFlight()
         changeLevel(
             to: nil, order: flight.outer.map(\.id), focus: flight.outerFocus, flight: flight,
@@ -2102,7 +2111,7 @@ struct OpenPagesOverview: View {
 
     private func changeLevel(
         to id: String?, order cards: [String], focus rest: CGFloat, flight: TabGroupFlight,
-        from start: CGFloat = 1, speed: CGFloat = 0
+        from start: CGFloat? = 1, speed: CGFloat = 0
     ) {
         restDeckAtOnce()
         leftGroupID = id == nil ? flight.groupID : nil
@@ -2119,7 +2128,8 @@ struct OpenPagesOverview: View {
         cut.disablesAnimations = true
         withTransaction(cut) {
             groupFlight = flight
-            groupProgress = opens ? 0 : start
+            // Nil goes on from where the cards are.
+            if let start { groupProgress = opens ? 0 : start }
             order = cards
             focus = rest
         }

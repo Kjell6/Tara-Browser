@@ -741,7 +741,7 @@ internal fun OpenPagesOverview(
         for (page in cards.flatMap { it.pages }) if (page.id !in shown) pages.dropShot(page.id)
     }
 
-    fun changeLevel(id: String?, cards: List<OpenTab>, rest: Int, way: TabGroupFlight) {
+    fun changeLevel(id: String?, cards: List<OpenTab>, rest: Int, way: TabGroupFlight, from: Float = 1f) {
         val opens = id != null
         leftGroupId = if (opens) null else way.groupId
         focus.snap(rest.toFloat())
@@ -755,7 +755,7 @@ internal fun OpenPagesOverview(
             return
         }
         flight = way
-        flightProgress.snap(if (opens) 0f else 1f)
+        flightProgress.snap(if (opens) 0f else from)
         scope.launch {
             // The cards are on screen where they were first, and go from there.
             withFrameNanos { }
@@ -802,6 +802,18 @@ internal fun OpenPagesOverview(
     fun closeGroup() {
         val group = level ?: return
         if (morph != null || tracking) return
+        // Still on the way in: the same cards turn round where they are.
+        flight?.takeIf { it.groupId == group.id }?.let { turning ->
+            changeLevel(
+                null, turning.outer, turning.outerFocus.roundToInt(),
+                TabGroupFlight(
+                    group.id, turning.outer, turning.outerFocus, turning.inner, turning.innerFocus,
+                    grid = turning.grid?.let { TabGroupFlight.Grid(outer = it.outer, inner = it.inner) },
+                ),
+                from = flightProgress.value,
+            )
+            return
+        }
         val outer = overviewVisibleTabs(pages.store.cards(), excludedCardId)
         val rest = outer.indexOfFirst { it.id == group.id }.takeIf { it >= 0 } ?: (outer.size - 1).coerceAtLeast(0)
         changeLevel(
