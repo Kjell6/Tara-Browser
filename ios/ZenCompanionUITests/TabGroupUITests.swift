@@ -99,6 +99,25 @@ final class TabGroupUITests: XCTestCase {
         attach("inside")
         XCTAssertTrue(card("Page A").exists)
         XCTAssertTrue(card("Page C").exists)
+        // Short of far enough the group stays open.
+        swipe(from: 0.01, to: 0.2)
+        XCTAssertTrue(back.exists, "A short swipe leaves the group open")
+        XCTAssertTrue(card("Page A").exists)
+        swipe(from: 0.01, to: 0.8)
+        XCTAssertTrue(back.waitForNonExistence(timeout: 4), "A swipe from the edge leads out")
+        XCTAssertTrue(appears("New Group · 3"), app.debugDescription)
+        attach("outside-after-swipe")
+        card("New Group · 3").tap()
+        XCTAssertTrue(back.waitForExistence(timeout: 4), app.debugDescription)
+        sleep(1)
+        // From the middle: beside the grid's cards at once, in the deck once
+        // the swipes have run past the group's first card.
+        for _ in 0..<4 where back.exists { swipe(from: 0.5, to: 0.98) }
+        XCTAssertFalse(back.exists, "A swipe past the first card leads out")
+        XCTAssertTrue(appears("New Group · 3"), app.debugDescription)
+        card("New Group · 3").tap()
+        XCTAssertTrue(back.waitForExistence(timeout: 4), app.debugDescription)
+        sleep(1)
         back.tap()
         XCTAssertTrue(appears("New Group · 3"), app.debugDescription)
         sleep(1)
@@ -193,6 +212,15 @@ final class TabGroupUITests: XCTestCase {
         XCUIDevice.shared.appearance = .dark
         sleep(2)
         attach("blue-group-dark")
+    }
+
+    private func swipe(from: CGFloat, to: CGFloat) {
+        app.coordinate(withNormalizedOffset: CGVector(dx: from, dy: 0.45)).press(
+            forDuration: 0.05,
+            thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: to, dy: 0.45)),
+            withVelocity: 300, thenHoldForDuration: 0.2
+        )
+        sleep(1)
     }
 
     /// A card, not the hidden address bar's button of the same name.

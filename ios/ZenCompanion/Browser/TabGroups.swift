@@ -307,6 +307,35 @@ struct TabGroupFlight {
 
     static let opening = Animation.spring(duration: 0.42, bounce: 0.08)
     static let closing = Animation.spring(duration: 0.36, bounce: 0)
+
+    /// Closing at a finger's speed, in shares of the way still to go.
+    static func closing(speed: CGFloat) -> Animation {
+        speed == 0 ? closing : .interpolatingSpring(duration: 0.36, bounce: 0, initialVelocity: speed)
+    }
+}
+
+/// A swipe to the right leads out of a group the way one to the left leads
+/// into the spaces: always from the screen's edge, and elsewhere once there is
+/// no further card to go to, or beside the grid's cards.
+enum TabGroupBackSwipe {
+    /// How far in from the edge the finger may come down.
+    static let edge: CGFloat = 28
+
+    static func starts(at x: CGFloat, translation: CGSize) -> Bool {
+        x <= edge && translation.width > abs(translation.height)
+    }
+
+    /// How far the group is still open under the finger.
+    static func openShare(travel: CGFloat, width: CGFloat) -> CGFloat {
+        1 - min(1, max(0, travel / max(width, 1)))
+    }
+
+    /// Whether the group closes once the finger lets go, by the drawer's rule.
+    static func closes(travel: CGFloat, velocity: CGFloat, width: CGFloat) -> Bool {
+        travel > 0 && DrawerMotion.settlesOpen(
+            restingOpen: false, progress: travel / max(width, 1), velocity: velocity
+        )
+    }
 }
 
 /// One of a group's tabs between its hand and its place in the group's deck.

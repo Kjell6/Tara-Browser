@@ -323,6 +323,11 @@ struct OpenPagesOverview: View {
     /// A group opening or closing, and how far it is open.
     @State private var groupFlight: TabGroupFlight?
     @State private var groupProgress: CGFloat = 0
+    /// How far the finger had gone when its swipe ran past the group's first
+    /// card and began to close the group; 0 for a swipe from the edge.
+    @State private var groupBackOrigin: CGFloat = 0
+    /// How far the swipe back out of a group has taken the grid, in points.
+    @State private var gridBackTravel: CGFloat = 0
     /// The bookmark sheet a card's menu opened, with the page it saves.
     @State private var bookmarkTarget: BookmarkTarget?
     /// The card in focus; between two whole numbers while the deck moves.
@@ -350,7 +355,7 @@ struct OpenPagesOverview: View {
         TabLayout(rawValue: storedLayout) ?? TabLayout.stored(in: AppServices.preferences)
     }
 
-    private enum DragAxis { case sideways, up, ignored }
+    private enum DragAxis { case sideways, up, back, ignored }
 
     // The pinch between the app switcher and the grid (see `TabLayoutPinch`).
 
@@ -405,6 +410,8 @@ struct OpenPagesOverview: View {
     private enum GridPan: Equatable {
         case card(id: String, x: CGFloat)
         case drawer
+        /// To the right beside the cards, or in from the left edge: out of the group.
+        case back
     }
 
     /// One finger on a grid card: up and down is the scroll's, to either side
@@ -502,6 +509,7 @@ struct OpenPagesOverview: View {
                     gridDrawerPullGesture(origin: { proxy.frame(in: .global).origin }),
                     including: layout == .grid ? .all : .subviews
                 )
+                .dragBeforeIOS18(gridBackGesture(deck), including: layout == .grid ? .all : .subviews)
                 .gridSidewaysPan(
                     isEnabled: layout == .grid && pinchPhase == .idle && reveal > 0.99,
                     touch: touch,
@@ -581,7 +589,7 @@ struct OpenPagesOverview: View {
                 TabGroupBar(
                     name: group.name,
                     color: group.color,
-                    onBack: closeGroup,
+                    onBack: { closeGroup() },
                     onAddTabs: { fillingGroup = group },
                     onRename: { beginRename(group) },
                     onColor: { setColor($0, of: group) },
@@ -672,6 +680,8 @@ struct OpenPagesOverview: View {
                     if layout == .grid || pinchPhase == .tracking {
                         let shown = layout == .grid && morph == nil
                         grid(deck)
+                            .offset(x: gridBackTravel * 0.35)
+                            .opacity(1 - 0.6 * Double(gridBackTravel / max(deck.screen.width, 1)))
                             // Another level is another grid, with its own
                             // place to start from.
                             .id(shownGroup?.id ?? "")
@@ -680,8 +690,11 @@ struct OpenPagesOverview: View {
                             .allowsHitTesting(shown)
                             .accessibilityHidden(!shown)
                     }
-                    if layout == .appSwitcher, morph == nil, groupFlight == nil {
+                    // Under a swipe back it stays, unseen: its cards have the
+                    // finger that moves the flight.
+                    if layout == .appSwitcher, morph == nil, groupFlight == nil || dragAxis == .back {
                         cards(deck)
+                            .opacity(groupFlight == nil ? 1 : 0)
                     }
                     if let groupFlight {
                         flyingCards(groupFlight, deck: deck)
@@ -776,7 +789,7 @@ struct OpenPagesOverview: View {
 
     private func beginPinch(at start: CGPoint, in deck: PageDeckGeometry) -> Bool {
         guard pinchPhase == .idle, reveal > 0.99, expandingCardID == nil, hiddenCardID == nil,
-              thrownGridCard == nil, groupFlight == nil, !visibleTabs.isEmpty,
+              thrownGridCard == nil, groupFlight == nil, gridPan != .back, !visibleTabs.isEmpty,
               spacesDrawer.map({ !$0.isTracking && !$0.isOpen && $0.progress == 0 }) ?? true
         else { return false }
         pinchPhase = .tracking
@@ -1175,6 +1188,7 @@ struct OpenPagesOverview: View {
                     swipe = GridSwipe(
                         id: tab.id,
                         sideways: touch.swipeStartedOnCard
+                            && !startsGroupBack(at: value.startLocation, translation: value.translation)
                             && abs(value.translation.width) > abs(value.translation.height) * 1.2
                     )
                 }
@@ -1183,7 +1197,9 @@ struct OpenPagesOverview: View {
             }
             .onEnded { value in
                 guard thrownGridCard == nil, spacesDrawer?.isTracking != true,
-                      touch.swipeStartedOnCard, !touch.hadTwoFingers else { return }
+                      touch.swipeStartedOnCard, !touch.hadTwoFingers,
+                      !startsGroupBack(at: value.startLocation, translation: value.translation)
+                else { return }
                 let width = value.translation.width
                 guard abs(width) > abs(value.translation.height) * 1.2 else { return }
                 throwGridCard(
@@ -1225,13 +1241,19 @@ struct OpenPagesOverview: View {
     /// the spaces in.
     private func gridPanned(_ pan: GridSidewaysPan, screenWidth: CGFloat) {
         if pan.phase == .began {
-            if let tab = visibleTabs.first(where: { tab in
+            if startsGroupBack(at: pan.start, translation: pan.translation) {
+                gridPan = .back
+            } else if let tab = visibleTabs.first(where: { tab in
                 gridFrames.frames[tab.id].map { PageGridGeometry.isOnCard(pan.start, cells: CollectionOfOne($0)) } ?? false
             }) {
                 touch.swipeCell = gridFrames.frames[tab.id]
                 gridPan = thrownGridCard == nil && spacesDrawer?.isTracking != true ? .card(id: tab.id, x: 0) : nil
             } else {
-                gridPan = pan.translation.width < 0 && spacesDrawer != nil ? .drawer : nil
+                if pan.translation.width > 0 {
+                    gridPan = canSwipeOutOfGroup ? .back : nil
+                } else {
+                    gridPan = spacesDrawer != nil ? .drawer : nil
+                }
             }
         }
         let ends = pan.phase == .ended || pan.phase == .cancelled
@@ -1264,9 +1286,38 @@ struct OpenPagesOverview: View {
             }
             gridPan = nil
             if drawer.isTracking { drawer.endTracking(velocity: counts ? -pan.velocity : 0) }
+        case .back:
+            if counts, !ends {
+                if !reduceMotion { gridBackTravel = min(screenWidth, max(0, pan.translation.width)) }
+                return
+            }
+            gridPan = nil
+            if counts, TabGroupBackSwipe.closes(
+                travel: pan.translation.width, velocity: pan.velocity, width: screenWidth
+            ) {
+                closeGroup()
+            }
+            // The grid that goes keeps its place; the one coming in has none.
+            withAnimation(.easeOut(duration: 0.22)) { gridBackTravel = 0 }
         case nil:
             break
         }
+    }
+
+    /// iOS 17: the swipe back is only read as the finger leaves.
+    private func gridBackGesture(_ deck: PageDeckGeometry) -> some Gesture {
+        DragGesture(minimumDistance: 12, coordinateSpace: .named(Self.deckSpace))
+            .onEnded { value in
+                let besideCards = !PageGridGeometry.isOnCard(value.startLocation, cells: gridFrames.frames.values)
+                    && value.translation.width > abs(value.translation.height)
+                guard !touch.hadTwoFingers, canSwipeOutOfGroup, spacesDrawer?.isTracking != true,
+                      besideCards || startsGroupBack(at: value.startLocation, translation: value.translation),
+                      TabGroupBackSwipe.closes(
+                          travel: value.translation.width, velocity: value.velocity.width, width: deck.screen.width
+                      )
+                else { return }
+                closeGroup()
+            }
     }
 
     /// Read before the swipe has moved the card: its frame goes with it.
@@ -1293,7 +1344,8 @@ struct OpenPagesOverview: View {
             }
             .onChanged { value in
                 // Two fingers have the cards.
-                guard !touch.hadTwoFingers, pinchPhase == .idle, groupFlight == nil else { return }
+                guard !touch.hadTwoFingers, pinchPhase == .idle,
+                      groupFlight == nil || dragAxis == .back else { return }
                 // Once the drawer moves, the swipe is the drawer's: a flick's
                 // settle must not carry the deck on, and the pull's own first
                 // points must not page the deck behind an already moving card.
@@ -1315,12 +1367,22 @@ struct OpenPagesOverview: View {
                         focus = last
                         return
                     }
+                    // Past a group's first card the same move goes on to close
+                    // the group, as it goes on into the spaces past the last.
+                    if position < 0, canSwipeOutOfGroup {
+                        focus = 0
+                        beginGroupBack(origin: start * span(deck))
+                        followGroupBack(value, in: deck)
+                        return
+                    }
                     focus = rubberBanded(position)
                 case .up:
                     let height = value.translation.height
                     // Up is one to one. Down gives a little and comes back.
                     lift = height < 0 ? height : 70 * (1 - exp(-height / 140))
                     gap = min(0.4, max(0, -lift) / max(deck.cardSize.height * 0.75, 1))
+                case .back:
+                    followGroupBack(value, in: deck)
                 default:
                     break
                 }
@@ -1329,6 +1391,16 @@ struct OpenPagesOverview: View {
                 let axis = dragAxis
                 dragAxis = nil
                 dragStartFocus = nil
+                if axis == .back {
+                    endGroupBack(
+                        closes: !touch.hadTwoFingers && TabGroupBackSwipe.closes(
+                            travel: value.translation.width - groupBackOrigin,
+                            velocity: value.velocity.width, width: deck.screen.width
+                        ),
+                        velocity: value.velocity.width / max(deck.screen.width, 1)
+                    )
+                    return
+                }
                 // The drawer settles the swipe it took over, from the card
                 // the deck was stopped on.
                 if let spacesDrawer, spacesDrawer.isTracking || spacesDrawer.progress > 0 { return }
@@ -1349,8 +1421,9 @@ struct OpenPagesOverview: View {
     /// The system took the finger away (a second finger, a sheet): the deck
     /// goes back to rest. A drag that ended has already let go of its axis.
     private func deckDragCancelled() {
-        guard dragAxis != nil else { return }
+        guard let axis = dragAxis else { return }
         dragAxis = nil
+        if axis == .back { return endGroupBack(closes: false, velocity: 0) }
         dragStartFocus = nil
         restDeck()
     }
@@ -1440,7 +1513,9 @@ struct OpenPagesOverview: View {
     private func chooseAxis(for value: DragGesture.Value, in deck: PageDeckGeometry) {
         let width = abs(value.translation.width)
         let height = abs(value.translation.height)
-        if width > height {
+        if startsGroupBack(at: value.startLocation, translation: value.translation) {
+            beginGroupBack()
+        } else if width > height {
             dragAxis = .sideways
             dragStartFocus = focus
         } else if let id = cardID(at: value.startLocation, in: deck) {
@@ -1880,21 +1955,77 @@ struct OpenPagesOverview: View {
         )
     }
 
-    /// Back to the deck the group is a card in, on that card.
-    private func closeGroup() {
-        guard pinchPhase == .idle, let group = shownGroup else { return }
+    /// Back to the deck the group is a card in, on that card. After a swipe
+    /// the cards go on from where the finger left them, at its speed.
+    private func closeGroup(from progress: CGFloat = 1, speed: CGFloat = 0) {
+        guard pinchPhase == .idle, let flight = closingFlight() else { return }
         finishGroupFlight()
-        let outer = pages.cards()
-        let place = CGFloat(outer.firstIndex { $0.id == group.id } ?? max(0, outer.count - 1))
         changeLevel(
-            to: nil, order: outer.map(\.id), focus: place,
-            flight: TabGroupFlight(
-                groupID: group.id, outer: outer, outerFocus: place, inner: visibleTabs, innerFocus: focus
-            )
+            to: nil, order: flight.outer.map(\.id), focus: flight.outerFocus, flight: flight,
+            from: progress, speed: speed
         )
     }
 
-    private func changeLevel(to id: String?, order cards: [String], focus rest: CGFloat, flight: TabGroupFlight) {
+    private func closingFlight() -> TabGroupFlight? {
+        guard let group = shownGroup else { return nil }
+        let outer = pages.cards()
+        let place = CGFloat(outer.firstIndex { $0.id == group.id } ?? max(0, outer.count - 1))
+        return TabGroupFlight(
+            groupID: group.id, outer: outer, outerFocus: place, inner: visibleTabs, innerFocus: focus
+        )
+    }
+
+    private var canSwipeOutOfGroup: Bool {
+        shownGroup != nil && reveal > 0.99 && expandingCardID == nil
+    }
+
+    private func startsGroupBack(at start: CGPoint, translation: CGSize) -> Bool {
+        canSwipeOutOfGroup && TabGroupBackSwipe.starts(at: start.x, translation: translation)
+    }
+
+    /// The group's cards are on their way back into its card, held by the
+    /// finger. The level itself changes only once it lets go.
+    private func beginGroupBack(origin: CGFloat = 0) {
+        restDeckAtOnce()
+        groupBackOrigin = origin
+        dragAxis = .back
+        // With reduced motion nothing follows; letting go decides.
+        guard !reduceMotion, let flight = closingFlight() else { return }
+        var cut = Transaction()
+        cut.disablesAnimations = true
+        withTransaction(cut) {
+            groupFlight = flight
+            groupProgress = 1
+        }
+    }
+
+    private func followGroupBack(_ value: DragGesture.Value, in deck: PageDeckGeometry) {
+        guard groupFlight != nil else { return }
+        groupProgress = TabGroupBackSwipe.openShare(
+            travel: value.translation.width - groupBackOrigin, width: deck.screen.width
+        )
+    }
+
+    private func endGroupBack(closes: Bool, velocity: CGFloat) {
+        // The group can have gone under the finger.
+        guard shownGroup != nil else { return finishGroupFlight() }
+        if closes, pinchPhase == .idle {
+            let progress = groupFlight == nil ? 1 : groupProgress
+            closeGroup(from: progress, speed: min(12, max(0, velocity / max(progress, 0.01))))
+            return
+        }
+        guard groupFlight != nil else { return }
+        withAnimation(TabGroupFlight.closing, completionCriteria: .logicallyComplete) {
+            groupProgress = 1
+        } completion: {
+            if groupProgress == 1, dragAxis != .back { finishGroupFlight() }
+        }
+    }
+
+    private func changeLevel(
+        to id: String?, order cards: [String], focus rest: CGFloat, flight: TabGroupFlight,
+        from start: CGFloat = 1, speed: CGFloat = 0
+    ) {
         restDeckAtOnce()
         leftGroupID = id == nil ? flight.groupID : nil
         guard layout == .appSwitcher, !reduceMotion else {
@@ -1910,7 +2041,7 @@ struct OpenPagesOverview: View {
         cut.disablesAnimations = true
         withTransaction(cut) {
             groupFlight = flight
-            groupProgress = opens ? 0 : 1
+            groupProgress = opens ? 0 : start
             order = cards
             focus = rest
         }
@@ -1919,7 +2050,7 @@ struct OpenPagesOverview: View {
         DispatchQueue.main.async {
             guard groupFlight != nil else { return }
             withAnimation(
-                opens ? TabGroupFlight.opening : TabGroupFlight.closing,
+                opens ? TabGroupFlight.opening : TabGroupFlight.closing(speed: speed),
                 completionCriteria: .logicallyComplete
             ) {
                 groupProgress = opens ? 1 : 0
