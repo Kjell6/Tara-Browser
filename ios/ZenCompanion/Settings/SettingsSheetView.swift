@@ -37,6 +37,7 @@ struct SettingsSheet: View {
     @Environment(\.colorScheme) private var scheme
     @State private var model = SettingsModel()
     @State private var isShowingSignOutConfirm: Bool = false
+    @State private var isShowingWhatsNew = false
     @State private var isDefaultBrowser = DefaultBrowser().isKnownDefault()
     /// The reader went to the system's Default Apps page from here.
     @State private var choosingDefaultBrowser = false
@@ -672,11 +673,17 @@ struct SettingsSheet: View {
     private var aboutSection: some View {
         SettingsSection(title: "settings.about", scheme: scheme) {
             VStack(spacing: 0) {
-                // The release notes of every version, on GitHub.
-                Link(destination: Legal.changelogURL) {
+                // The latest notes again; the sheet links to the full ones on GitHub.
+                Button {
+                    isShowingWhatsNew = true
+                } label: {
                     SettingsRow(title: "settings.whats_new", systemImage: "sparkles", scheme: scheme) {
-                        SettingsExternalMark(scheme: scheme)
+                        SettingsChevron(scheme: scheme)
                     }
+                }
+                .buttonStyle(PressedButtonStyle())
+                .sheet(isPresented: $isShowingWhatsNew) {
+                    WhatsNewSheet()
                 }
 
                 SettingsHairline(scheme: scheme)

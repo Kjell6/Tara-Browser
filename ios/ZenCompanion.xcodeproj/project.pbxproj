@@ -41,6 +41,8 @@
 		09E78568A93D7A7BBA2310A2 /* ArdiaJSON.swift in Sources */ = {isa = PBXBuildFile; fileRef = E62A5E3856DB33CE56478395 /* ArdiaJSON.swift */; };
 		0A79277001F0DA462F5C35D2 /* BrowserHistoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A727F7BC4CE5157D03FBB23E /* BrowserHistoryView.swift */; };
 		0A79E3878B6C0B0D0057F8C1 /* WhatsNewSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B7261F8E8A17C9C26B21DCB /* WhatsNewSheet.swift */; };
+		3C93B22CBEB04924878CE198 /* WhatsNewPages.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF5FEB363E784306ACF729F4 /* WhatsNewPages.swift */; };
+		AAA827761E6D4254BE773429 /* WhatsNewScenes.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1756592605B4145BE1F2C83 /* WhatsNewScenes.swift */; };
 		0A9F046A0C54F048A0224368 /* darkreader-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = AAB98372E4F829D03AB111ED /* darkreader-LICENSE.txt */; };
 		0B0AB15B87703B4544F78A60 /* HTTPFixtures.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C0BBC938DC26404B12BEABA /* HTTPFixtures.swift */; };
 		0B5E3A3E878989F87C3E02A0 /* SaveKindMenuButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17C9B38551008690BCAFA16F /* SaveKindMenuButton.swift */; };
@@ -817,6 +819,8 @@
 		8A925398F4F017D37C7E2DA6 /* SpaceWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceWidgets.swift; sourceTree = "<group>"; };
 		8AC9CFE9D8FB99421DF774C2 /* TaraEntry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaraEntry.swift; sourceTree = "<group>"; };
 		8B7261F8E8A17C9C26B21DCB /* WhatsNewSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhatsNewSheet.swift; sourceTree = "<group>"; };
+		FF5FEB363E784306ACF729F4 /* WhatsNewPages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhatsNewPages.swift; sourceTree = "<group>"; };
+		E1756592605B4145BE1F2C83 /* WhatsNewScenes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhatsNewScenes.swift; sourceTree = "<group>"; };
 		8C6D60DD2114481D3BAC5617 /* SearchEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchEngine.swift; sourceTree = "<group>"; };
 		8E29C74A36052BB9170A3AF7 /* CryptoTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CryptoTests.swift; sourceTree = "<group>"; };
 		8E58A5BF21D5EDB0AC72578C /* TabRenameTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TabRenameTests.swift; sourceTree = "<group>"; };
@@ -1120,6 +1124,8 @@
 				A6CF1E79E3C90379D55CF8BA /* UITestSupport.swift */,
 				C2D09DCC579960C1799DCF39 /* WhatsNew.swift */,
 				8B7261F8E8A17C9C26B21DCB /* WhatsNewSheet.swift */,
+				FF5FEB363E784306ACF729F4 /* WhatsNewPages.swift */,
+				E1756592605B4145BE1F2C83 /* WhatsNewScenes.swift */,
 				4C4E522AC8B5011DEF4016CD /* WidgetPublisher.swift */,
 				ADA20E171E96EB2ADAEE51CA /* ZenCompanionApp.swift */,
 				8458DB2AFED59A35AD09ADE4 /* Onboarding */,
@@ -2189,6 +2195,8 @@
 				5A2AA87C7FC758472B5BF7E4 /* WebPushECE.swift in Sources */,
 				246424CBCC3EFA0D11C5B30D /* WhatsNew.swift in Sources */,
 				0A79E3878B6C0B0D0057F8C1 /* WhatsNewSheet.swift in Sources */,
+				3C93B22CBEB04924878CE198 /* WhatsNewPages.swift in Sources */,
+				AAA827761E6D4254BE773429 /* WhatsNewScenes.swift in Sources */,
 				FCA2F74D8999134F51A25CE9 /* WidgetData.swift in Sources */,
 				598FD3C92ADA6E886A60E19C /* WidgetPublisher.swift in Sources */,
 				3B237FB2D1D61A549C26F432 /* ZenBookmarks.swift in Sources */,

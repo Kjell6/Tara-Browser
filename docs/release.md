@@ -61,9 +61,17 @@ match it.
 The app has notes of its own: the What's New sheet, once after an update
 (`WhatsNewRelease` in `ios/ZenCompanion/App/WhatsNew.swift`; in
 `android/.../data/WhatsNew.kt` with its `whats_new_*` strings). For a release
-with news, replace the items and set its version there first; the maintainer
+with news, replace the content and set its version there first; the maintainer
 approves the texts. Without news, leave it: readers who have seen it see
-nothing.
+nothing. The sheet itself needs no change:
+
+- Big changes are `features`, one card each: title, up to two sentences, a
+  background tint and a scene. A new scene is a case of `WhatsNewScene`, drawn
+  in `WhatsNewSceneView` (`WhatsNewScenes.swift`, `WhatsNewScenes.kt`) on a
+  canvas of 400 x 620. No `placeholder` scene may be left in a release.
+- Small changes are `items`, rows on the last page: symbol, title, one line.
+  A release with small changes alone has `items` and no `features`.
+- `isAvailable` leaves out what a device cannot use.
 
 Steps, from the main checkout (it has `android/keystore.properties`), on a clean, tagged `main`:
 

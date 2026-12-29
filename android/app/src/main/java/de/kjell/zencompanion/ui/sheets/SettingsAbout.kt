@@ -15,6 +15,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -72,18 +76,23 @@ internal fun SettingsAboutSection(
     onOpenLicenses: () -> Unit,
 ) {
     val context = LocalContext.current
+    var showWhatsNew by rememberSaveable { mutableStateOf(false) }
+    if (showWhatsNew) WhatsNewSheet(onDismiss = { showWhatsNew = false })
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SettingsSectionLabel(stringResource(R.string.settings_about_section))
 
         ZenListGroup {
-            // The release notes of every version, on GitHub.
-            LinkRow(
-                label = stringResource(R.string.settings_whats_new),
-                onClick = {
-                    runCatching {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Legal.changelogURL)))
-                    }
+            // The latest notes again; the sheet links to the full ones on GitHub.
+            ZenListItem(
+                headline = stringResource(R.string.settings_whats_new),
+                onClick = { showWhatsNew = true },
+                trailingContent = {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
                 },
             )
 

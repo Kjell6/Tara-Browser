@@ -908,16 +908,32 @@
 
     <!-- What's New sheet: replaced as a whole for a release that has news. -->
     <string name="whats_new_title">What’s new in Tara</string>
-    <string name="whats_new_subtitle">Your tabs now reach your home screen, and private ones stay private.</string>
-    <string name="whats_new_widgets">Widgets</string>
-    <string name="whats_new_widgets_detail">Search, essentials and spaces on your home screen.</string>
-    <string name="whats_new_private_lock">Locked private tabs</string>
-    <string name="whats_new_private_lock_detail">Only you can open them again.</string>
-    <string name="whats_new_home_screen">Add to home screen</string>
-    <string name="whats_new_home_screen_detail">Keep a website next to your apps.</string>
-    <string name="whats_new_https">HTTPS-only mode</string>
-    <string name="whats_new_https_detail">Asks before opening a site that isn’t secure.</string>
-    <string name="whats_new_changelog">See full changelog</string>
+    <string name="whats_new_also">Also New</string>
+    <string name="whats_new_next">Next</string>
+    <string name="whats_new_page">Page %1$d of %2$d</string>
+    <string name="whats_new_split_view">Split View</string>
+    <string name="whats_new_split_view_detail">Two tabs on one screen. Drag the handle to give one more room.</string>
+    <string name="whats_new_tab_groups">Tab Groups</string>
+    <string name="whats_new_tab_groups_detail">Keep tabs that belong together on one card. Hold a tab to add it.</string>
+    <string name="whats_new_extensions">Extensions</string>
+    <string name="whats_new_extensions_detail">Add extensions and use them from the page menu. They’re still experimental.</string>
+    <string name="whats_new_page_menu">Your Page Menu</string>
+    <string name="whats_new_page_menu_detail">Move entries around and hide what you don’t need. It’s in Settings.</string>
+    <string name="whats_new_link_sheet">Look at Links First</string>
+    <string name="whats_new_link_sheet_detail">Open links from other apps in a sheet. Turn it on in Settings › Tabs.</string>
+    <string name="whats_new_keep_open">Keep Tab Open</string>
+    <string name="whats_new_keep_open_detail">Keep it out of the archive.</string>
+    <string name="whats_new_page_history">Page History</string>
+    <string name="whats_new_page_history_detail">Hold Back for earlier pages.</string>
+    <string name="whats_new_archive">Search the Archive</string>
+    <string name="whats_new_archive_detail">Find tabs you closed.</string>
+    <string name="whats_new_cookies">Cookie Banners</string>
+    <string name="whats_new_cookies_detail">Tara can hide them for you.</string>
+    <string name="whats_new_clear_data">Clear Browsing Data</string>
+    <string name="whats_new_clear_data_detail">Choose how far back to go.</string>
+    <string name="whats_new_app_icons">New App Icons</string>
+    <string name="whats_new_app_icons_detail">Leave a tip for Tara and get eight of them.</string>
+    <string name="whats_new_changelog">Full release notes on GitHub</string>
 
     <!-- Desktop Sync: which browser, then how to connect Ardia -->
     <string name="desktop_sync_title">Desktop Sync</string>
