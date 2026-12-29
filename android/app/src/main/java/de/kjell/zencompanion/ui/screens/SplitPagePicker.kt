@@ -424,7 +424,7 @@ private fun SplitPickerFlightCards(
     val width = metrics.cardWidth * density
     val height = metrics.cardHeight * density
     val count = flight.card.members.size
-    val handWidth = TabGroupHand.width(count, width, height, corner)
+    val handWidth = TabGroupHand.width(count, width, height, corner, 1f)
     val ring = flight.card.group?.palette?.ring(zen.isDark)
     val labelTop = (metrics.topPadding + metrics.cardHeight + 8f).dp
     fun between(from: Float, to: Float): Float = from + (to - from) * progress()
@@ -448,13 +448,13 @@ private fun SplitPickerFlightCards(
                         }
                         .graphicsLayer {
                             transformOrigin = TransformOrigin(0.5f, 1f)
-                            rotationZ = TabGroupHand.angle(behind) * (1f - progress())
-                            val hand = TabGroupHand.scale(behind, handWidth, height, corner)
+                            rotationZ = TabGroupHand.angle(behind, 1f) * (1f - progress())
+                            val hand = TabGroupHand.scale(behind, handWidth, height, corner, 1f)
                             val scale = between(hand, 1f)
                             scaleX = scale
                             scaleY = scale
-                            translationX = TabGroupHand.shift(behind, handWidth, height, corner, hand) * (1f - progress())
-                            translationY = -hand * TabGroupHand.lift(behind, handWidth, corner) * (1f - progress())
+                            translationX = TabGroupHand.shift(behind, handWidth, height, corner, hand, 1f) * (1f - progress())
+                            translationY = -hand * TabGroupHand.lift(behind, handWidth, corner, 1f) * (1f - progress())
                         }
                         .groupRing(ring, { shape }) { 1f - progress() }
                         .shadow(
@@ -627,18 +627,12 @@ private fun SplitPickerCard(
     ) {
         Box(Modifier.size(widthDp.dp, heightDp.dp)) {
             if (tab.group != null) {
-                TabGroupFan(
-                    tab = tab,
-                    pages = pages,
-                    splitLayout = splitLayout,
-                    corner = GridCardCorner.value,
-                    outline = { shape },
-                )
+                GridGroupFan(tab, pages, splitLayout)
             }
             Box(
                 Modifier
                     .fillMaxSize()
-                    .handWidth(tab, GridCardCorner.value)
+                    .handWidth(tab, GridCardCorner.value, spread = { 1f })
                     .groupRing(tab.group?.palette?.ring(zen.isDark), { shape })
                     .shadow(
                         elevation = 8.dp,

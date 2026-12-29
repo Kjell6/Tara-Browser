@@ -631,6 +631,12 @@ class OpenPagesGroupTests {
             }
             assertTrue(width < TabGroupHand.width(2, w, h, 12f))
             assertEquals(width, TabGroupHand.width(50, w, h, 12f), 0.01f)
+            // The grid's hand shows more of those behind, and still fits. A wide
+            // card is as wide as it may be either way: there only the turn grows.
+            val spread = TabGroupHand.width(3, w, h, 12f, 1f)
+            assertTrue(spread >= w * 0.5f)
+            if (h > w) assertTrue(spread < width) else assertEquals(width, spread, 0.01f)
+            assertEquals(w, TabGroupHand.width(1, w, h, 12f, 1f), 0.01f)
         }
     }
 }
