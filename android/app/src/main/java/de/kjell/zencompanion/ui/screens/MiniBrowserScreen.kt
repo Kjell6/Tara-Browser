@@ -750,7 +750,7 @@ fun MiniBrowserScreen(
             deckGeneration++
             overviewGroupId = overviewLevel(page.id)
             // The new grid lays its cells out afresh; the old places are stale.
-            gridFrames.cells.clear()
+            gridFrames.clear()
         }
         expandingCardId = null
         excludedCardId = null
@@ -1160,7 +1160,7 @@ fun MiniBrowserScreen(
         if (!showOverview) {
             deckGeneration++
             overviewGroupId = overviewLevel(leaving.id)
-            gridFrames.cells.clear()
+            gridFrames.clear()
             newPageFade.snap(1f)
         }
         hiddenCardId = null

@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -42,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -57,6 +60,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shape
@@ -65,6 +69,7 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
@@ -128,37 +133,42 @@ internal enum class GroupColor(
 internal val OpenTabGroup.palette: GroupColor?
     get() = GroupColor.entries.firstOrNull { it.name.lowercase() == color }
 
-/** Same bottom pivot and rounded bounds as on iOS. Only the exposed width changes. */
+/**
+ * Same bottom pivot and rounded bounds as on iOS. Only the exposed width
+ * changes. `spread` is 0 for the deck's hand and 1 for the grid's wider one:
+ * its cards are small, and spread like the deck's hardly any of those behind
+ * would show.
+ */
 internal object TabGroupHand {
     const val Shown = 3
     const val Depth = 0.5f
-    fun angle(behind: Int) = -2.25f * behind
-    private fun radians(behind: Int) = -angle(behind) * (Math.PI / 180).toFloat()
+    fun angle(behind: Int, spread: Float = 0f) = -(2.25f + 2.75f * spread) * behind
+    private fun radians(behind: Int, spread: Float) = -angle(behind, spread) * (Math.PI / 180).toFloat()
 
-    fun scale(behind: Int, w: Float, h: Float, corner: Float): Float {
-        val a = radians(behind)
+    fun scale(behind: Int, w: Float, h: Float, corner: Float, spread: Float = 0f): Float {
+        val a = radians(behind, spread)
         val height = max(0f, w - 2 * corner) * sin(a) + max(0f, h - 2 * corner) * cos(a) + 2 * corner
         return min(1f - 0.025f * behind, h / max(1f, height))
     }
 
-    fun width(count: Int, w: Float, h: Float, corner: Float): Float {
+    fun width(count: Int, w: Float, h: Float, corner: Float, spread: Float = 0f): Float {
         val last = (count - 1).coerceIn(0, Shown - 1)
-        val a = radians(last)
-        val scale = scale(last, w, h, corner)
+        val a = radians(last, spread)
+        val scale = scale(last, w, h, corner, spread)
         val lean = scale * ((h - corner) * sin(a) + corner * (1 - cos(a)))
         return ((w - lean) / (0.5f + 0.5f * scale * cos(a))).coerceIn(w * 0.5f, w / (1 + 0.03f * last))
     }
 
     // A wide, short card loses more height when rotated. Keep its edge visible.
-    fun shift(behind: Int, width: Float, height: Float, corner: Float, scale: Float): Float {
-        val a = radians(behind)
+    fun shift(behind: Int, width: Float, height: Float, corner: Float, scale: Float, spread: Float = 0f): Float {
+        val a = radians(behind, spread)
         val lean = (height - corner) * sin(a) + corner * (1 - cos(a))
         val visible = scale * (lean + width / 2 * cos(a)) - width / 2
         return min(0f, visible - width * 0.03f * behind)
     }
 
-    fun lift(behind: Int, width: Float, corner: Float): Float {
-        val a = radians(behind)
+    fun lift(behind: Int, width: Float, corner: Float, spread: Float = 0f): Float {
+        val a = radians(behind, spread)
         return (width / 2 - corner) * sin(a) + corner * (1 - cos(a))
     }
 
@@ -170,11 +180,13 @@ internal object TabGroupHand {
 internal val OpenTab.shownPages: List<OpenPage>
     get() = if (group == null) pages else members.takeLast(TabGroupHand.Shown).flatMap { it.pages }
 
-internal fun Modifier.handWidth(tab: OpenTab, corner: Float, foot: () -> Float = { 1f }): Modifier =
+internal fun Modifier.handWidth(
+    tab: OpenTab, corner: Float, foot: () -> Float = { 1f }, spread: () -> Float = { 0f },
+): Modifier =
     if (tab.group == null) this else layout { measurable, constraints ->
         val w = constraints.maxWidth
         val h = constraints.maxHeight
-        val width = TabGroupHand.width(tab.members.size, w.toFloat(), h * foot(), corner.dp.toPx()).roundToInt()
+        val width = TabGroupHand.width(tab.members.size, w.toFloat(), h * foot(), corner.dp.toPx(), spread()).roundToInt()
         val card = measurable.measure(Constraints.fixed(width, h))
         layout(w, h) { card.place(w - width, 0) }
     }
@@ -226,6 +238,8 @@ internal fun TabGroupFan(
     /** The front card's place in the deck, from its focus. Read in the draw phase, like the rest. */
     offset: () -> Float = { 0f },
     contentScale: ContentScale = ContentScale.Crop,
+    /** 0 for the deck's hand, 1 for the grid's (see [TabGroupHand]). */
+    spread: () -> Float = { 0f },
 ) {
     val cards = tab.members.dropLast(1).takeLast(TabGroupHand.Shown - 1)
     val dark = LocalZenColors.current.isDark
@@ -236,16 +250,16 @@ internal fun TabGroupFan(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .handWidth(tab, corner, foot)
+                    .handWidth(tab, corner, foot, spread)
                     .graphicsLayer {
                         val radius = corner.dp.toPx()
                         transformOrigin = TransformOrigin(0.5f, foot())
-                        rotationZ = TabGroupHand.angle(behind)
-                        val scale = TabGroupHand.scale(behind, size.width, size.height * foot(), radius)
+                        rotationZ = TabGroupHand.angle(behind, spread())
+                        val scale = TabGroupHand.scale(behind, size.width, size.height * foot(), radius, spread())
                         scaleX = scale
                         scaleY = scale
-                        translationX = TabGroupHand.shift(behind, size.width, size.height * foot(), radius, scale)
-                        translationY = -scale * TabGroupHand.lift(behind, size.width, radius)
+                        translationX = TabGroupHand.shift(behind, size.width, size.height * foot(), radius, scale, spread())
+                        translationY = -scale * TabGroupHand.lift(behind, size.width, radius, spread())
                         shape = outline()
                         clip = false
                         shadowElevation = 7.dp.toPx()
@@ -314,7 +328,18 @@ internal class TabGroupFlight(
     val outerFocus: Float,
     val inner: List<OpenTab>,
     val innerFocus: Float,
+    /** The same way in the grid; null in the deck. */
+    val grid: Grid? = null,
 ) {
+    /**
+     * Where every card's picture is in the two grids. The one that is coming
+     * up is null until it has laid out its cells.
+     */
+    class Grid(outer: List<Rect>?, inner: List<Rect>?) {
+        var outer by mutableStateOf(outer)
+        var inner by mutableStateOf(inner)
+    }
+
     /** Where the group's card is in the deck. */
     val place: Float = outer.indexOfFirst { it.id == groupId }.coerceAtLeast(0).toFloat()
 }
@@ -494,6 +519,250 @@ internal fun TabGroupFlightCards(
             }
         }
     }
+}
+
+/**
+ * The same in the grid: the group's cards between its hand and their cells,
+ * over the grid's other cards on their way aside.
+ */
+@Composable
+internal fun TabGroupGridFlightCards(
+    flight: TabGroupFlight,
+    grid: TabGroupFlight.Grid,
+    pages: BrowserPages,
+    screen: Size,
+    splitLayout: SplitCardLayout,
+    activeId: String?,
+    progress: () -> Float,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    val near = Rect(0f, -screen.height * 0.25f, screen.width, screen.height * 1.25f)
+    val outer = grid.outer
+    val inner = grid.inner
+    val card = flight.outer.firstOrNull { it.id == flight.groupId }
+    // Until the grid outside is measured its cards are out of sight, and the
+    // group's own rest in their cells.
+    val place = outer?.getOrNull(flight.place.roundToInt())
+    fun aside(): Float = progress().coerceIn(0f, 1f)
+    Box(
+        modifier.fillMaxSize().clearAndSetSemantics { }
+            // The grid waits under the flight, unseen: no touch may reach it.
+            .pointerInput(Unit) {
+                awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
+            },
+    ) {
+        if (outer != null && place != null) {
+            flight.outer.forEachIndexed { index, tab ->
+                val slot = outer.getOrNull(index) ?: return@forEachIndexed
+                if (tab.id == flight.groupId || !slot.overlaps(near)) return@forEachIndexed
+                key(tab.id) {
+                    LoadShots(tab, pages)
+                    Column(
+                        Modifier
+                            .wrapContentSize(Alignment.TopStart, unbounded = true)
+                            .requiredWidth(with(density) { slot.width.toDp() })
+                            .graphicsLayer {
+                                val away = aside()
+                                translationX = slot.left + (slot.center.x - place.center.x) * 0.4f * away
+                                translationY = slot.top + (slot.center.y - place.center.y) * 0.4f * away
+                                scaleX = 1f - 0.08f * away
+                                scaleY = 1f - 0.08f * away
+                            }
+                            // Gone before the group's cards lie where it was.
+                            .fadeWithRing { (1f - 1.6f * aside()).coerceAtLeast(0f) },
+                    ) {
+                        Box(Modifier.fillMaxWidth().height(with(density) { slot.height.toDp() })) {
+                            if (tab.group != null) GridGroupFan(tab, pages, splitLayout)
+                            GridFlightPicture(
+                                tab, tab.face, pages, splitLayout,
+                                isCurrent = tab.contains(activeId) && tab.group?.palette == null,
+                            )
+                        }
+                        Spacer(Modifier.height(PageGridGeometry.LabelGap.dp))
+                        GridCardLabel(tab)
+                    }
+                }
+            }
+            if (card != null) {
+                GridFlightLabel(card, place.width, { place }) { 1f - 2f * progress() }
+            }
+        }
+        val count = flight.inner.size
+        flight.inner.forEachIndexed { index, tab ->
+            val rest = inner?.getOrNull(index)
+            // Under the hand's last card and off the group's grid alike: never seen.
+            if (index < count - TabGroupHand.Shown && rest?.overlaps(near) != true) return@forEachIndexed
+            val from = place ?: rest ?: return@forEachIndexed
+            val to = rest ?: from
+            fun rect() = lerp(from, to, progress())
+            key(tab.id) {
+                LoadShots(tab, pages)
+                GridHandCard(
+                    tab, pages, splitLayout, count, TabGroupHand.behind(index, count),
+                    card?.group?.palette, tab.contains(activeId), ::rect, progress,
+                    Modifier.zIndex(index + 1f),
+                )
+                // The names change places: the tabs' come in the second half.
+                GridFlightLabel(tab, to.width, ::rect, Modifier.zIndex(index + 1f)) { 2f * progress() - 1f }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LoadShots(tab: OpenTab, pages: BrowserPages) {
+    LaunchedEffect(tab.id) { for (page in tab.shownPages) pages.session(page.id)?.let(pages::loadShot) }
+}
+
+/** The cards behind a group's front one, as a grid cell has them. */
+@Composable
+internal fun GridGroupFan(tab: OpenTab, pages: BrowserPages, splitLayout: SplitCardLayout) {
+    val shape = remember { RoundedCornerShape(GridCardCorner) }
+    TabGroupFan(
+        tab = tab,
+        pages = pages,
+        splitLayout = splitLayout,
+        corner = GridCardCorner.value,
+        outline = { shape },
+        spread = { 1f },
+    )
+}
+
+/** The front card's shadow on those behind it, in the grid. */
+internal fun Modifier.gridHandShadow(outline: Shape, share: () -> Float = { 1f }): Modifier = graphicsLayer {
+    shape = outline
+    clip = false
+    shadowElevation = GridHandElevation.toPx() * share()
+    ambientShadowColor = Color.Black.copy(alpha = 0.3f)
+    spotShadowColor = Color.Black.copy(alpha = 0.3f)
+}
+
+internal val GridHandElevation = 6.dp
+
+/** A resting grid card's picture without its touch. */
+@Composable
+private fun GridFlightPicture(
+    tab: OpenTab,
+    face: OpenTab,
+    pages: BrowserPages,
+    splitLayout: SplitCardLayout,
+    isCurrent: Boolean,
+) {
+    val zen = LocalZenColors.current
+    val shape = remember { RoundedCornerShape(GridCardCorner) }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .handWidth(tab, GridCardCorner.value, spread = { 1f })
+            .then(if (tab.group != null) Modifier.gridHandShadow(shape) else Modifier)
+            .groupRing(tab.group?.palette?.ring(zen.isDark), { shape })
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surface),
+    ) {
+        GridCardPicture(face, pages, splitLayout, loadsPictures = false)
+        if (isCurrent) Box(Modifier.fillMaxSize().border(2.dp, zen.ink.copy(alpha = 0.7f), shape))
+        Box(Modifier.fillMaxSize().border(0.5.dp, zen.ink.copy(alpha = 0.08f), shape))
+    }
+}
+
+/** One of a group's tabs between its hand in the grid and a cell of its own. */
+@Composable
+private fun GridHandCard(
+    tab: OpenTab,
+    pages: BrowserPages,
+    splitLayout: SplitCardLayout,
+    count: Int,
+    behind: Int,
+    color: GroupColor?,
+    isCurrent: Boolean,
+    rect: () -> Rect,
+    progress: () -> Float,
+    modifier: Modifier,
+) {
+    val zen = LocalZenColors.current
+    val shape = remember { RoundedCornerShape(GridCardCorner) }
+    val corner = with(LocalDensity.current) { GridCardCorner.toPx() }
+    // An opening spring runs a little past its end; the card's cut must not.
+    fun held(): Float = 1f - progress().coerceIn(0f, 1f)
+    fun handWidth(r: Rect): Float = TabGroupHand.width(count, r.width, r.height, corner, 1f)
+    Box(
+        modifier
+            .wrapContentSize(Alignment.TopStart, unbounded = true)
+            .graphicsLayer {
+                translationX = rect().left
+                translationY = rect().top
+            }
+            .layout { measurable, _ ->
+                val r = rect()
+                val w = r.width.roundToInt().coerceAtLeast(1)
+                val h = r.height.roundToInt().coerceAtLeast(1)
+                val shown = (r.width + (handWidth(r) - r.width) * held()).roundToInt().coerceIn(1, w)
+                val placeable = measurable.measure(Constraints.fixed(shown, h))
+                layout(w, h) { placeable.place(w - shown, 0) }
+            }
+            .graphicsLayer {
+                val r = rect()
+                val hand = handWidth(r)
+                val scale = TabGroupHand.scale(behind, hand, r.height, corner, 1f)
+                val held = held()
+                transformOrigin = TransformOrigin(0.5f, 1f)
+                rotationZ = TabGroupHand.angle(behind, 1f) * held
+                scaleX = 1f + (scale - 1f) * held
+                scaleY = scaleX
+                translationX = TabGroupHand.shift(behind, hand, r.height, corner, scale, 1f) * held
+                translationY = -scale * TabGroupHand.lift(behind, hand, corner, 1f) * held
+            }
+            .gridHandShadow(shape, ::held)
+            .groupRing(color?.ring(zen.isDark), { shape }, ::held)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surface)
+            .drawWithContent {
+                drawContent()
+                val held = held()
+                drawRect(Color.Black, alpha = deckCardDim(-behind * TabGroupHand.Depth, zen.isDark) * held)
+                val outline = shape.createOutline(size, layoutDirection, this)
+                // Half of a line on the edge is cut off with the card.
+                if (behind > 0) {
+                    drawOutline(
+                        outline,
+                        color = if (zen.isDark) Color.White.copy(alpha = 0.14f * held) else Color.Black.copy(alpha = 0.12f * held),
+                        style = Stroke(1.5.dp.toPx()),
+                    )
+                }
+                drawOutline(
+                    outline,
+                    color = zen.ink.copy(alpha = 0.08f * if (behind > 0) 1f - held else 1f),
+                    style = Stroke(1.dp.toPx()),
+                )
+                if (isCurrent) drawOutline(outline, zen.ink.copy(alpha = 0.7f * (1f - held)), style = Stroke(4.dp.toPx()))
+            },
+    ) {
+        GridCardPicture(tab, pages, splitLayout, loadsPictures = false)
+    }
+}
+
+/** A card's name under the place its picture has right now. */
+@Composable
+private fun GridFlightLabel(
+    tab: OpenTab,
+    width: Float,
+    rect: () -> Rect,
+    modifier: Modifier = Modifier,
+    opacity: () -> Float,
+) {
+    Box(
+        modifier
+            .wrapContentSize(Alignment.TopStart, unbounded = true)
+            .requiredWidth(with(LocalDensity.current) { width.toDp() })
+            .graphicsLayer {
+                translationX = rect().left
+                translationY = rect().bottom + PageGridGeometry.LabelGap.dp.toPx()
+                alpha = opacity().coerceIn(0f, 1f)
+                // The shape around a kept tab's icon reaches past this box.
+                compositingStrategy = CompositingStrategy.ModulateAlpha
+            },
+    ) { GridCardLabel(tab) }
 }
 
 /** Above the deck, inside a group: the way back out of it, and its name, which opens the group's menu. */

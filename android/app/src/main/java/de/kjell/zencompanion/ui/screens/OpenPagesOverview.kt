@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -71,6 +72,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -647,6 +649,8 @@ internal fun OpenPagesOverview(
     val levelFade = remember { DragValue(1f) }
     /** The group the reader just came out of: the grid comes back on its card. */
     var leftGroupId by remember { mutableStateOf<String?>(null) }
+    /** Where the top level's grid was when a group was opened from it. */
+    var outerGridStart by remember { mutableStateOf<GridStart?>(null) }
     var renamedGroup by remember { mutableStateOf<OpenTabGroup?>(null) }
     /** The group "Add tabs" picks tabs for. */
     var fillingGroupId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -696,27 +700,90 @@ internal fun OpenPagesOverview(
 
     // MARK: Groups
 
-    fun changeLevel(id: String?, cards: List<OpenTab>, rest: Int, way: TabGroupFlight) {
+    fun splitLayoutFor(screen: Size) = splitLayout ?: SplitCardLayout(
+        screen = Size(screen.width / density.density, screen.height / density.density),
+        top = topInsetPx / density.density,
+        leading = 0f,
+        trailing = 0f,
+    )
+
+    /** Every card's whole place in the grid that is laid out now, [measured] on screen. */
+    fun gridSlots(cards: List<OpenTab>, screen: Size, measured: (Rect) -> Rect = { it }): List<Rect> {
+        val known = buildMap {
+            cards.forEachIndexed { index, tab -> gridFrames.place(tab.id)?.let { put(index, measured(it)) } }
+        }
+        val layoutForCards = splitLayoutFor(screen)
+        return PageGridGeometry(
+            width = screen.width,
+            density = density.density,
+            top = topInsetPx + with(density) { GridTopPadding.toPx() },
+        ).slots(cards.size, known, cards.map { tabGridAspect(it, layoutForCards) })
+    }
+
+    /** The cards' places as they leave for another level; null where they do not fly from a grid. */
+    fun gridSlotsNow(): List<Rect>? {
+        if (layout != TabLayout.GRID) return null
+        val screen = gridFrames.grid?.takeIf { it.isAttached }?.size ?: return null
+        return gridSlots(ordered, Size(screen.width.toFloat(), screen.height.toFloat()))
+    }
+
+    /**
+     * After the way back both levels' cards have their pictures. Only those of
+     * the cells that are there keep them, once no other flight needs them.
+     */
+    suspend fun dropGridShots() {
+        delay(400)
+        if (flight != null || morph != null || layout != TabLayout.GRID) return
+        val cards = pages.store.cards()
+        val shown = (cards + cards.flatMap { it.members })
+            .filter { gridFrames.places.containsKey(it.id) }
+            .flatMap { it.shownPages }.map { it.id }.toSet()
+        for (page in cards.flatMap { it.pages }) if (page.id !in shown) pages.dropShot(page.id)
+    }
+
+    fun changeLevel(id: String?, cards: List<OpenTab>, rest: Int, way: TabGroupFlight, from: Float = 1f) {
         val opens = id != null
         leftGroupId = if (opens) null else way.groupId
         focus.snap(rest.toFloat())
         order = cards.map { it.id }
         levelChanges++
         onSetGroupId(id)
-        if (layout != TabLayout.APP_SWITCHER || reduceMotion) {
+        if ((layout != TabLayout.APP_SWITCHER && way.grid == null) || reduceMotion) {
             flight = null
             levelFade.snap(0f)
             scope.launch { levelFade.animateTo(1f, tween(220)) }
             return
         }
         flight = way
-        flightProgress.snap(if (opens) 0f else 1f)
+        flightProgress.snap(if (opens) 0f else from)
         scope.launch {
             // The cards are on screen where they were first, and go from there.
             withFrameNanos { }
+            way.grid?.let { grid ->
+                // The new grid lies under them, unseen: its cells say where to.
+                var frames = 0
+                while (flight === way && cards.none { gridFrames.place(it.id) != null } && frames++ < 10) withFrameNanos { }
+                if (flight !== way) return@launch
+                val screen = gridFrames.grid?.size
+                val slots = screen?.let { gridSlots(cards, Size(it.width.toFloat(), it.height.toFloat())) }
+                if (opens) grid.inner = slots else grid.outer = slots
+                // Both grids' cards come up in these frames. Started among
+                // them, a slow phone would be through before it shows any of it.
+                var last = withFrameNanos { it }
+                for (frame in 0 until 8) {
+                    val now = withFrameNanos { it }
+                    if (now - last < 40_000_000L) break
+                    last = now
+                }
+                if (flight !== way) return@launch
+            }
             flightProgress.animateTo(if (opens) 1f else 0f, if (opens) GroupOpenSpring else GroupCloseSpring)
             // Not a later flight's: that one ends somewhere else.
-            if (flight === way) flight = null
+            if (flight === way) {
+                flight = null
+                // Inside a group the cards outside keep theirs for the way back.
+                if (way.grid != null && !opens) dropGridShots()
+            }
         }
     }
 
@@ -726,16 +793,44 @@ internal fun OpenPagesOverview(
         if (flight != null || morph != null || tracking) return
         val inner = overviewVisibleTabs(pages.store.cards(group.id), excludedCardId)
         val rest = inner.indexOfFirst { it.contains(activeId) }.takeIf { it >= 0 } ?: (inner.size - 1).coerceAtLeast(0)
-        changeLevel(group.id, inner, rest, TabGroupFlight(group.id, ordered, focus.value, inner, rest.toFloat()))
+        val slots = gridSlotsNow()
+        outerGridStart = gridFrames.state?.takeIf { slots != null }?.let {
+            GridStart(it.firstVisibleItemIndex, it.firstVisibleItemScrollOffset, it.layoutInfo.visibleItemsInfo.size)
+        }
+        changeLevel(
+            group.id, inner, rest,
+            TabGroupFlight(
+                group.id, ordered, focus.value, inner, rest.toFloat(),
+                grid = slots?.let { TabGroupFlight.Grid(outer = it, inner = null) },
+            ),
+        )
     }
 
     /** Back to the deck the group is a card in, on that card. */
     fun closeGroup() {
         val group = level ?: return
         if (morph != null || tracking) return
+        // Still on the way in: the same cards turn round where they are.
+        flight?.takeIf { it.groupId == group.id }?.let { turning ->
+            changeLevel(
+                null, turning.outer, turning.outerFocus.roundToInt(),
+                TabGroupFlight(
+                    group.id, turning.outer, turning.outerFocus, turning.inner, turning.innerFocus,
+                    grid = turning.grid?.let { TabGroupFlight.Grid(outer = it.outer, inner = it.inner) },
+                ),
+                from = flightProgress.value,
+            )
+            return
+        }
         val outer = overviewVisibleTabs(pages.store.cards(), excludedCardId)
         val rest = outer.indexOfFirst { it.id == group.id }.takeIf { it >= 0 } ?: (outer.size - 1).coerceAtLeast(0)
-        changeLevel(null, outer, rest, TabGroupFlight(group.id, outer, rest.toFloat(), ordered, focus.value))
+        changeLevel(
+            null, outer, rest,
+            TabGroupFlight(
+                group.id, outer, rest.toFloat(), ordered, focus.value,
+                grid = gridSlotsNow()?.let { TabGroupFlight.Grid(outer = null, inner = it) },
+            ),
+        )
     }
 
     fun showTopLevel() {
@@ -843,15 +938,7 @@ internal fun OpenPagesOverview(
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val screen = Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
         val motion = remember { spring<Float>(stiffness = springStiffness(0.42), visibilityThreshold = 0.0005f) }
-        val defaultSplitLayout = remember(screen, topInsetPx, density.density) {
-            SplitCardLayout(
-                screen = Size(screen.width / density.density, screen.height / density.density),
-                top = topInsetPx / density.density,
-                leading = 0f,
-                trailing = 0f,
-            )
-        }
-        val layoutForCards = splitLayout ?: defaultSplitLayout
+        val layoutForCards = remember(screen, topInsetPx, density.density, splitLayout) { splitLayoutFor(screen) }
 
         /**
          * The other layout takes over, fingers still down or just up. Every
@@ -864,16 +951,7 @@ internal fun OpenPagesOverview(
             // Measured as they are drawn; taken back to where they rest.
             val still = Offset(zoomOrigin.pivotFractionX * screen.width, zoomOrigin.pivotFractionY * screen.height)
             fun rested(point: Offset) = still + (point - still) / zoom.value
-            val known = buildMap {
-                ordered.forEachIndexed { index, tab ->
-                    gridFrames.bounds(tab.id)?.let { put(index, Rect(rested(it.topLeft), rested(it.bottomRight))) }
-                }
-            }
-            val slots = PageGridGeometry(
-                width = screen.width,
-                density = density.density,
-                top = topInsetPx + with(density) { GridTopPadding.toPx() },
-            ).slots(ordered.size, known, ordered.map { tabGridAspect(it, layoutForCards) })
+            val slots = gridSlots(ordered, screen) { Rect(rested(it.topLeft), rested(it.bottomRight)) }
             // The deck comes up on the card between the fingers.
             val picked = if (target == TabLayout.APP_SWITCHER) PageGridGeometry.nearest(start, slots) else null
             val rest = picked?.toFloat() ?: kotlin.math.round(focus.value)
@@ -972,7 +1050,7 @@ internal fun OpenPagesOverview(
             // Under a pinch that may lead to it the grid is there already,
             // unseen: its cells say where the cards will go.
             if (layout == TabLayout.GRID || tracking) {
-                val shown = layout == TabLayout.GRID && morph == null
+                val shown = layout == TabLayout.GRID && morph == null && flying == null
                 // Another level is another grid, with its own place to start from.
                 key(level?.id) { OpenPagesGrid(
                     pages = pages,
@@ -980,12 +1058,17 @@ internal fun OpenPagesOverview(
                     activeId = activeId,
                     startId = if (layout == TabLayout.GRID) {
                         leftGroupId?.takeIf { id -> ordered.any { it.id == id } } ?: activeTabId
+                            // A group comes up on its newest tab, one of its hand's.
+                            ?: ordered.lastOrNull()?.id?.takeIf { level != null }
                     } else {
                         ordered.getOrNull(focus.value.roundToInt())?.id
                     },
                     shown = shown,
                     cardLayer = zoomed,
-                    keepsPictures = { layout != TabLayout.GRID },
+                    startAt = outerGridStart?.takeIf { start ->
+                        level == null && layout == TabLayout.GRID && start.shows(ordered.indexOfFirst { it.id == leftGroupId })
+                    },
+                    keepsPictures = { layout != TabLayout.GRID || flight != null },
                     hiddenCardId = hiddenCardId,
                     expandingCardId = expandingCardId,
                     expansion = expansion,
@@ -1011,7 +1094,19 @@ internal fun OpenPagesOverview(
                     onMenuShown = onMenuShown,
                 ) }
             }
-            if (flying != null) {
+            val flyingGrid = flying?.grid
+            if (flying != null && flyingGrid != null) {
+                TabGroupGridFlightCards(
+                    flight = flying,
+                    grid = flyingGrid,
+                    pages = pages,
+                    screen = screen,
+                    splitLayout = layoutForCards,
+                    activeId = activeId,
+                    progress = { flightProgress.value },
+                    modifier = zoomed,
+                )
+            } else if (flying != null) {
                 TabGroupFlightCards(
                     flight = flying,
                     pages = pages,
@@ -1816,6 +1911,8 @@ private fun OpenPagesGrid(
     activeId: String?,
     /** The card the grid comes up on. */
     startId: String?,
+    /** Where it comes up instead, scrolled as the reader left it. */
+    startAt: GridStart?,
     /** False while the grid only waits to say where its cells are. */
     shown: Boolean,
     /** The pinch's zoom, on the cards alone. */
@@ -1870,8 +1967,10 @@ private fun OpenPagesGrid(
     // The grid lands on the page in use: it can be taller than a screen, and
     // the card that matters must not wait below the fold when it comes up.
     val gridState = rememberLazyGridState(
-        initialFirstVisibleItemIndex = cells.indexOfFirst { it.id == startId }.coerceAtLeast(0),
+        initialFirstVisibleItemIndex = startAt?.index ?: cells.indexOfFirst { it.id == startId }.coerceAtLeast(0),
+        initialFirstVisibleItemScrollOffset = startAt?.offset ?: 0,
     )
+    SideEffect { gridFrames.state = gridState }
     val currentDrawer by rememberUpdatedState(drawer)
     val cardReveal: () -> Float = if (shown) reveal else { { 0f } }
     val cellPadding = PageGridGeometry.Margin.dp
@@ -2040,15 +2139,33 @@ internal val GridCardCorner = 14.dp
  */
 internal class GridCardFrames {
     var grid: LayoutCoordinates? = null
+    /** The picture a page flies into: a group's front card. */
     val cells = mutableMapOf<String, LayoutCoordinates>()
+    /** A card's whole place, a group's hand included, by tab id. */
+    val places = mutableMapOf<String, LayoutCoordinates>()
+    var state: LazyGridState? = null
+
+    fun clear() {
+        cells.clear()
+        places.clear()
+    }
 
     /** A cell's picture in the grid's own space (the browser's screen), unclipped. */
-    fun bounds(id: String): Rect? {
+    fun bounds(id: String): Rect? = rect(cells[id])
+
+    fun place(id: String): Rect? = rect(places[id])
+
+    private fun rect(cell: LayoutCoordinates?): Rect? {
         val grid = grid ?: return null
-        val cell = cells[id] ?: return null
+        cell ?: return null
         if (!grid.isAttached || !cell.isAttached) return null
         return grid.localBoundingBoxOf(cell, clipBounds = false).takeIf { it.width > 1f }
     }
+}
+
+/** Where a grid is scrolled to, and how many cards show there. */
+internal class GridStart(val index: Int, val offset: Int, private val count: Int) {
+    fun shows(card: Int): Boolean = card >= index && card < index + count
 }
 
 /**
@@ -2199,6 +2316,7 @@ private fun GridPageCard(
     DisposableEffect(tab.id) {
         onDispose {
             frameKeys.forEach { gridFrames.cells.remove(it) }
+            gridFrames.places.remove(tab.id)
             if (!currentKeepsPictures()) {
                 for (member in currentShownPages) pages.session(member.id)?.let(pages::dropShot)
             }
@@ -2277,16 +2395,7 @@ private fun GridPageCard(
         // The menu sits outside the clipped picture, as it does on a deck card.
         Box(Modifier.fillMaxWidth()) {
             if (tab.group != null) {
-                Box(Modifier.matchParentSize()) {
-                    TabGroupFan(
-                        tab = tab,
-                        pages = pages,
-                        splitLayout = splitLayout,
-                        corner = corner.value,
-                        outline = { shape },
-                        contentScale = ContentScale.Crop,
-                    )
-                }
+                Box(Modifier.matchParentSize()) { GridGroupFan(tab, pages, splitLayout) }
             }
             Box(
                 Modifier
@@ -2294,7 +2403,8 @@ private fun GridPageCard(
                     // The page's top, cut to the cell; a sideways split keeps
                     // its own shape so neither half is cropped.
                     .aspectRatio(tabGridAspect(tab, splitLayout))
-                    .handWidth(tab, corner.value)
+                    .onGloballyPositioned { gridFrames.places[tab.id] = it }
+                    .handWidth(tab, corner.value, spread = { 1f })
                     // The browser flies the page into this picture and grows
                     // it back out of it, so it has to know where it is.
                     .onGloballyPositioned { coordinates ->
@@ -2302,6 +2412,7 @@ private fun GridPageCard(
                     }
                     // The page itself stands in for the picture on its way.
                     .graphicsLayer { if (hidesPicture) this.alpha = 0f }
+                    .then(if (tab.group != null) Modifier.gridHandShadow(shape) else Modifier)
                     .groupRing(tab.group?.palette?.ring(zen.isDark), { shape })
                     .clip(shape)
                     .background(surface)
