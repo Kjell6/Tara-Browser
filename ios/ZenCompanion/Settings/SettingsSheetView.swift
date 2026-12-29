@@ -1815,7 +1815,7 @@ private struct SettingsSelectionDot: View {
     }
 }
 
-/// Two phone silhouettes, the picked controls mode checked below.
+/// A phone silhouette for each controls mode, the picked one checked below.
 private struct ControlsModePicker: View {
     @Binding var mode: BrowserControlsMode
     let scheme: ColorScheme
@@ -1828,7 +1828,7 @@ private struct ControlsModePicker: View {
                 } label: {
                     VStack(spacing: 7) {
                         PhoneControlsPreview(
-                            isMinimal: option == .minimal,
+                            mode: option,
                             isSelected: mode == option,
                             scheme: scheme
                         )
@@ -1844,43 +1844,85 @@ private struct ControlsModePicker: View {
                 .accessibilityAddTraits(mode == option ? .isSelected : [])
             }
         }
-        .padding(.top, 6)
+        .padding(.top, 10)
     }
 }
 
-/// A phone outline with the real bar's shapes: the address capsule over the
-/// dock (circle, capsule, circle), or only the dock. Nothing at the top.
+/// The foot of a phone with the real bar's shapes, close enough to read them:
+/// the tabs and the page menu on the sides, and the address,
+/// the new-page button (a plus) or both.
 private struct PhoneControlsPreview: View {
-    let isMinimal: Bool
+    let mode: BrowserControlsMode
     let isSelected: Bool
     let scheme: ColorScheme
 
-    var body: some View {
-        let tint = isSelected ? Palette.accent(scheme) : Palette.ink(scheme).opacity(0.6)
-        ZStack(alignment: .bottom) {
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .strokeBorder(tint, lineWidth: 1.4)
+    private static let barHeight: CGFloat = 13
+    /// From the outline to the bar, the same on the sides and below.
+    private static let inset: CGFloat = 6
+    /// The outline's corners share their centre with the round buttons in them.
+    private static let corner = barHeight / 2 + inset
 
-            VStack(spacing: 3) {
-                if !isMinimal {
-                    Capsule()
-                        .fill(tint)
-                        .frame(height: 8)
-                }
-                HStack(spacing: 0) {
-                    Circle().fill(tint).frame(width: 8, height: 8)
-                    Spacer(minLength: 0)
-                    Capsule().fill(tint).frame(width: 14, height: 8)
-                    Spacer(minLength: 0)
-                    Circle().fill(tint).frame(width: 8, height: 8)
-                }
-                .padding(.horizontal, 1)
+    private var tint: Color { isSelected ? Palette.accent(scheme) : Palette.ink(scheme).opacity(0.6) }
+
+    var body: some View {
+        VStack(spacing: 3) {
+            if mode == .standard {
+                address
             }
-            .padding(.horizontal, 5)
-            .padding(.bottom, 6)
+            HStack(spacing: 3) {
+                button { RoundedRectangle(cornerRadius: 1.75).strokeBorder(glyph, lineWidth: 1).frame(width: 6, height: 6) }
+                if mode == .compact {
+                    address
+                } else {
+                    Spacer(minLength: 0)
+                    Capsule().fill(tint).frame(width: 19, height: Self.barHeight).overlay {
+                        Image(systemName: "plus").font(.system(size: 6.5, weight: .semibold)).foregroundStyle(glyph)
+                    }
+                    Spacer(minLength: 0)
+                }
+                button { Image(systemName: "ellipsis").font(.system(size: 6.5, weight: .semibold)).foregroundStyle(glyph) }
+            }
         }
-        .frame(width: 46, height: 72)
+        .padding(.horizontal, Self.inset)
+        .padding(.bottom, Self.inset)
+        .frame(width: 76, height: 62, alignment: .bottom)
+        .background {
+            // The screen goes on upwards: its outline fades out there.
+            UnevenRoundedRectangle(bottomLeadingRadius: Self.corner, bottomTrailingRadius: Self.corner, style: .circular)
+                .strokeBorder(tint, lineWidth: 4 / 3)
+                .padding(.top, -4)
+                .mask(LinearGradient(
+                    stops: [
+                        .init(color: .clear, location: 0),
+                        .init(color: .black.opacity(0.35), location: 0.35),
+                        .init(color: .black, location: 0.75),
+                    ],
+                    startPoint: .top, endPoint: .bottom
+                ))
+        }
         .accessibilityHidden(true)
+    }
+
+    /// Printed on the shapes, in the card's own colour.
+    private var glyph: Color { Palette.cell(scheme) }
+
+    private func button(@ViewBuilder _ icon: () -> some View) -> some View {
+        Circle().fill(tint).frame(width: Self.barHeight, height: Self.barHeight).overlay(content: icon)
+    }
+
+    private var address: some View {
+        Capsule()
+            .fill(tint)
+            .frame(height: Self.barHeight)
+            .overlay {
+                // Part of the picture, so it does not grow with the text size.
+                // Short enough for 6pt of air on each side in the narrow capsule.
+                Text(verbatim: "kjell.cc")
+                    .font(.system(size: 5.5, weight: .semibold, design: .rounded))
+                    .foregroundStyle(glyph)
+                    .fixedSize()
+                    .offset(y: 1 / 3)
+            }
     }
 }
 
