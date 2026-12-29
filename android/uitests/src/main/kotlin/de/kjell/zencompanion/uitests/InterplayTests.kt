@@ -2,7 +2,6 @@ package de.kjell.zencompanion.uitests
 
 import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -100,6 +99,8 @@ class InterplayTests : BrowserTest() {
         tap("Bottom page local content")
         openPageMenu()
         see("100%")
+        // Beside the upper page the menu is short.
+        if (!shows("Separate Tabs")) swipe(0.5, 0.3, 0.5, 0.05)
         tap("Separate Tabs")
         seeNoMore("Split handle")
         openSwitcher(count = 2)
@@ -177,7 +178,7 @@ class InterplayTests : BrowserTest() {
         SystemClock.sleep(500)
         type("typed")
         turnThereAndBack()
-        assertEquals("typed", see("the address editor") { it.isField }.text)
+        see("the half-typed address") { it.isField && it.text == "typed" }
         device.pressBack()
         if (!showsWithin(3, "2 open pages")) device.pressBack()
 

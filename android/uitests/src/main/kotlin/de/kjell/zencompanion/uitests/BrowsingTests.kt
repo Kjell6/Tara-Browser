@@ -65,7 +65,9 @@ class BrowsingTests : BrowserTest() {
         tap("Find")
         see("the word to find") { it.isField }
         type("local")
-        see("the match") { it.has("1/1") || it.has("1 of 1") }
+        // Now and then the engine finds the word without counting; the next step counts again.
+        if (!showsWithin(5, "1/1")) tap("Next")
+        see("1/1")
         // The keyboard has a Done of its own.
         tap("the search's Done") { it.isNamed("Done") && it.bounds.top < device.displayHeight / 2 }
 

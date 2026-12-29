@@ -38,13 +38,13 @@ abstract class LocalServer {
         thread(name = "test-server", isDaemon = true) {
             while (!server.isClosed) {
                 val client = runCatching { server.accept() }.getOrNull() ?: break
-                thread(isDaemon = true) { runCatching { client.use(::serve) } }
+                thread(isDaemon = true) { runCatching { client.use { serve(it, server) } } }
             }
         }
         return server
     }
 
-    private fun serve(client: Socket) {
+    private fun serve(client: Socket, server: ServerSocket) {
         client.soTimeout = 10_000
         val input = client.getInputStream().buffered()
         val (method, path) = (input.readHeadLine() ?: return).split(' ')
@@ -58,6 +58,8 @@ abstract class LocalServer {
             if (count < 0) return
             read += count
         }
+        // The browser connects ahead of its next request, which must not get through after `stop`.
+        if (server.isClosed) return
         val answer = answer(Request(method, path, headers, body))
         val head = buildString {
             append("HTTP/1.1 ${answer.status} Answer\r\nContent-Type: ${answer.type}\r\n")
