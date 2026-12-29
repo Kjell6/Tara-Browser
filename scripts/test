@@ -6,6 +6,7 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import shutil
 import signal
 import subprocess
 import sys
@@ -86,9 +87,40 @@ def ios(full):
             subprocess.run(SIMCTL + ["shutdown", device], check=True)
 
 
-def android():
+def emulator():
+    sdk = os.environ.get("ANDROID_HOME") or str(Path.home() / "Library/Android/sdk")
+    properties = ROOT / "android/local.properties"
+    if properties.exists():
+        # As Gradle does it, the file comes first.
+        for line in properties.read_text().splitlines():
+            if line.startswith("sdk.dir="):
+                sdk = line.removeprefix("sdk.dir=").strip()
+    adb = f"{sdk}/platform-tools/adb"
+    if not Path(adb).exists():
+        adb = shutil.which("adb") or sys.exit("adb is missing: point android/local.properties at the Android SDK.")
+    listing = subprocess.check_output([adb, "devices"], text=True).splitlines()[1:]
+    running = [line.split()[0] for line in listing if line.startswith("emulator-") and line.endswith("device")]
+    if not running:
+        sys.exit("The Android UI tests need a running emulator.")
+    chosen = os.environ.get("ANDROID_SERIAL", running[0])
+    if chosen not in running:
+        # The tests turn the device and type on it: never on someone's phone.
+        sys.exit(f"{chosen} is not a running emulator.")
+    abi = subprocess.check_output([adb, "-s", chosen, "shell", "getprop", "ro.product.cpu.abi"], text=True)
+    return chosen, abi.strip()
+
+
+def android(full):
+    command = ["./gradlew", "--max-workers=4"]
+    result = run([*command, ":app:testDebugUnitTest"], cwd=ROOT / "android")
+    if result or not full:
+        return result
+    # An app of its own beside the installed one; Gradle removes it afterwards.
+    serial, abi = emulator()
+    print(f"Running the Android UI tests on {serial}…", flush=True)
     return run(
-        ["./gradlew", ":app:testDebugUnitTest", "--max-workers=4"], cwd=ROOT / "android"
+        [*command, ":uitests:connectedUitestAndroidTest", f"-Pabi={abi}"],
+        cwd=ROOT / "android", env={**os.environ, "ANDROID_SERIAL": serial},
     )
 
 
@@ -109,7 +141,7 @@ def js():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("platform", choices=["ios", "android", "js", "all"], nargs="?", default="all")
-    parser.add_argument("--full", action="store_true", help="include all iOS UI tests")
+    parser.add_argument("--full", action="store_true", help="include the UI tests of iOS and Android")
     args = parser.parse_args()
     # A per-user lock outside the checkout also covers other T3 worktrees.
     # The kernel releases it on exit, even if the runner crashes.
@@ -124,11 +156,11 @@ def main():
             if args.platform not in (platform, "all"):
                 continue
             label = {"js": "JavaScript", "android": "Android unit", "ios": "iOS unit"}[platform]
-            if platform == "ios" and args.full:
+            if platform != "js" and args.full:
                 label += " + UI"
             print(f"Running {label} tests…", flush=True)
             start = time.monotonic()
-            result = {"js": js, "android": android, "ios": lambda: ios(args.full)}[platform]()
+            result = {"js": js, "android": lambda: android(args.full), "ios": lambda: ios(args.full)}[platform]()
             status = "failed" if result else "passed"
             print(f"{label} tests {status} in {time.monotonic() - start:.1f}s", flush=True)
             if result < 0:

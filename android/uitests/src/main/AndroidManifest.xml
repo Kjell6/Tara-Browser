@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- The pages and the sync server the tests play. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <queries>
+        <package android:name="de.kjell.zencompanion.uitest" />
+    </queries>
+    <application android:usesCleartextTraffic="true" />
+</manifest>
