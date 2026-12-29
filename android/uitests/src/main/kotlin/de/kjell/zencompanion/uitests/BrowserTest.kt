@@ -54,6 +54,8 @@ abstract class BrowserTest {
         pages = LocalPages()
         device.setOrientationNatural()
         shell("pm clear $APP")
+        // "System UI isn't responding" on a busy emulator would cover the app.
+        shell("settings put global hide_error_dialogs 1")
         // The system's own question, asked at the first download.
         shell("pm grant $APP android.permission.POST_NOTIFICATIONS")
         preferences(
@@ -71,6 +73,7 @@ abstract class BrowserTest {
     fun stopServer() {
         pages.stop()
         device.unfreezeRotation()
+        shell("settings delete global hide_error_dialogs")
     }
 
     // The app from outside

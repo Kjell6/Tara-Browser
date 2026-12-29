@@ -133,6 +133,10 @@ class InterplayTests : BrowserTest() {
         type("written")
         see("written")
         arrive("over-keyboard", count = 3)
+        // Now, while the page is awake: with more tabs open it is put to sleep.
+        openSwitcher(count = 3)
+        openCard("Page B")
+        see("written")
 
         openPageMenu()
         arrive("over-menu", count = 4)
@@ -151,7 +155,7 @@ class InterplayTests : BrowserTest() {
 
         openSwitcher(count = 7)
         openCard("Page B")
-        see("written")
+        seePage(pages.b)
     }
 
     /** Turned sideways and back, and left for the home screen, the menu, a half-typed address and the switcher stay. */
