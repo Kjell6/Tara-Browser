@@ -67,7 +67,9 @@ struct PageMenuSettingsPage: View {
             .disabled(model.pageMenuLayout == .standard)
             .opacity(model.pageMenuLayout == .standard ? 0.5 : 1)
         }
-        .onChange(of: installed, initial: true) { model.pageMenuLayout.keepExtensions(installed) }
+        .onChange(of: installed, initial: true) {
+            if BrowserExtensions.knowsInstalled { model.pageMenuLayout.keepExtensions(installed) }
+        }
         .task(id: installed) { await BrowserExtensions.loadIcons() }
     }
 

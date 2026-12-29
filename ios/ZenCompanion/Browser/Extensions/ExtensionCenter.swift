@@ -413,6 +413,8 @@ final class ExtensionCenter: NSObject {
         }
         try controller.load(context)
         contexts[entry.id] = (context, entry.archiveID)
+        // The next version may look different.
+        restingIcons[entry.id] = nil
         for name in [WKWebExtensionContext.grantedPermissionsWereRemovedNotification,
                      WKWebExtensionContext.grantedPermissionMatchPatternsWereRemovedNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(grantsRemoved(_:)), name: name, object: context)
@@ -1210,6 +1212,13 @@ enum BrowserExtensions {
     static var installed: [InstalledExtension] {
         guard #available(iOS 18.4, *) else { return [] }
         return ExtensionCenter.shared.installed.filter { $0.pendingRemoval != true }
+    }
+
+    /// False when the list of installed extensions could not be read, which
+    /// says nothing about what is installed.
+    static var knowsInstalled: Bool {
+        guard #available(iOS 18.4, *) else { return true }
+        return !ExtensionCenter.shared.registryUnreadable
     }
 
     static func isRunning(_ id: String) -> Bool {
