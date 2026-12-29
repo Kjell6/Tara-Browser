@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -602,6 +603,44 @@ private fun SplitPickerPane(
     }
 }
 
+/** The picker darkens, blurs and shrinks as it is pulled shut, like a page's pane. */
+@Composable
+internal fun Modifier.splitPickerSqueeze(
+    controller: SplitController,
+    sideBySide: Boolean,
+    reduceMotion: Boolean,
+): Modifier {
+    val squeezed = controller.closingPane == SplitPane.SECOND
+    val armed = squeezed && controller.armed
+    val progress = if (squeezed) controller.closeProgress else 0f
+    val armedAmount by animateFloatAsState(
+        targetValue = if (armed) 1f else 0f,
+        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.62f, stiffness = springStiffness(0.28)),
+        label = "splitPickerArmed",
+    )
+    val dim = if (armed) SplitStyle.closeArmedDim else SplitStyle.closeDim * progress
+    val blur = if (armed) SplitStyle.closeArmedBlur else SplitStyle.closeBlur * progress
+    val unarmedScale = 1f - SplitStyle.closeScale * progress
+    return this
+        .graphicsLayer {
+            val scale = unarmedScale + (SplitStyle.closeArmedScale - unarmedScale) * armedAmount
+            scaleX = scale
+            scaleY = scale
+            transformOrigin = if (sideBySide) TransformOrigin(0f, 0.5f) else TransformOrigin(0.5f, 0f)
+        }
+        .then(
+            if (!reduceMotion && blur > 0f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                Modifier.blur(blur.dp)
+            } else {
+                Modifier
+            },
+        )
+        .drawWithContent {
+            drawContent()
+            if (dim > 0f) drawRect(Color.Black, alpha = dim.coerceIn(0f, 1f))
+        }
+}
+
 private fun Modifier.blockPointerInput(): Modifier = pointerInput(Unit) {
     awaitPointerEventScope {
         while (true) {
@@ -910,12 +949,8 @@ private class SplitHandleActions(
     private fun resize(move: Float, geo: SplitGeometry) {
         val usable = geo.usable
         val raw = controller.dragStartRatio + move / max(usable, 1f)
-        if (!hasSecond) {
-            // While picking there is no pane to pull shut: the picker just resizes.
-            controller.ratio = raw.coerceIn(SplitStyle.minRatio, 1f - SplitStyle.minRatio)
-            return
-        }
-        controller.apply(SplitHandleDrag.compute(raw, usable))
+        // While picking only the picker can be pulled shut: the page stays.
+        controller.apply(SplitHandleDrag.compute(if (hasSecond) raw else max(raw, SplitStyle.minRatio), usable))
     }
 
     fun releaseHandle() {
@@ -925,7 +960,7 @@ private class SplitHandleActions(
             // The active page comes back into place and grows into the whole
             // screen while the other leaves it.
             onSeparate()
-        } else if (controller.armed && controller.closingPane != null && hasSecond) {
+        } else if (controller.armed && controller.closingPane != null) {
             val side = controller.closingPane!!
             controller.axis = null
             controller.beginClosing()

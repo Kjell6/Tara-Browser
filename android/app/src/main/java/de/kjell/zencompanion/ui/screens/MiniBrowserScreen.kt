@@ -773,6 +773,8 @@ fun MiniBrowserScreen(
         dockHandoff = true
         dockMorph.snap(1f)
         showOverview = true
+        // Beside the split picker the page has only half its height, no picture for its card.
+        if (pages.store.isSettingUpSplit) return
         val members = pages.store.tabContaining(page.id)?.pages?.map { it.id } ?: listOf(page.id)
         for (memberId in members) pages.session(memberId)?.let(pages::capture)
     }
@@ -880,13 +882,15 @@ fun MiniBrowserScreen(
         }
     }
 
-    fun endPagePull(end: PagePullEnd) {
-        if (!pageFloats || committingPull) return
+    /** Whether the page goes on to the tab switcher. */
+    fun endPagePull(end: PagePullEnd): Boolean {
+        if (!pageFloats || committingPull) return false
         val travel = max(screen.height * 0.32f, 1f)
         val progress = -end.translation.y / travel
         val opens = !end.cancelled && end.velocity < 750f &&
             (progress > PullCommitPoint || end.velocity < -1050f)
         if (opens) landOnCard(end.velocity) else returnPage()
+        return opens
     }
 
     /** The dock's button takes the same way the finger does. */
@@ -1973,7 +1977,8 @@ private fun BrowserPageScreen(
     /** Whether the pull took hold of the pill the bar shrinks into. */
     onPullStart: (Boolean) -> Unit,
     onPullChange: (Offset) -> Unit,
-    onPullEnd: (PagePullEnd) -> Unit,
+    /** Whether the page goes on to the tab switcher. */
+    onPullEnd: (PagePullEnd) -> Boolean,
     onOpenOverview: () -> Unit,
     /** A page left without an address: the tab switcher over what is left. */
     onShowOverview: () -> Unit,
@@ -2109,9 +2114,9 @@ private fun BrowserPageScreen(
     var arrivedSplitSwipe by remember { mutableStateOf<OpenTab?>(null) }
     val arrivedSplitSwipeAlpha = remember { Animatable(1f) }
     var arrivedSplitSwipeJob by remember { mutableStateOf<Job?>(null) }
-    fun holdSplitSwipe(pageId: String) {
+    fun holdSplitSwipe(pageId: String, fromPicker: Boolean = false) {
         val tab = pages.store.tabContaining(pageId) ?: return
-        if (!(pages.store.activeSplit != null || tab.isSplit)) return
+        if (!(fromPicker || pages.store.activeSplit != null || tab.isSplit)) return
         if (!tab.pages.all { page -> pages.session(page.id)?.shot != null || page.isPrivate }) return
         arrivedSplitSwipeJob?.cancel()
         arrivedSplitSwipe = tab
@@ -2449,6 +2454,84 @@ private fun BrowserPageScreen(
         splitController.reset(0.5f)
     }
 
+    /** Grows one pane into the whole page, then changes the store once it arrives. */
+    fun startExitMorph(remaining: SplitPane, from: Float = 0f, finish: () -> Unit) {
+        splitUi.swapEpoch += 1
+        splitUi.swapSnapshot = null
+        splitUi.swapSlide = 0f
+        splitUi.morphEpoch += 1
+        val epoch = splitUi.morphEpoch
+        splitUi.morphPane = remaining
+        splitUi.morphProgress = from
+        scope.launch {
+            animate(
+                initialValue = from,
+                targetValue = 1f,
+                animationSpec = splitMorphSpec(),
+            ) { value, _ ->
+                if (splitUi.morphEpoch == epoch) splitUi.morphProgress = value
+            }
+            if (splitUi.morphEpoch == epoch && splitUi.morphProgress >= 0.999f) {
+                finish()
+                splitUi.morphPane = null
+                splitUi.morphProgress = 0f
+            }
+        }
+    }
+
+    /** The picker was closed or pulled shut: its page grows back into the whole screen over it. */
+    fun closeSplitPicker() {
+        // Already on its way.
+        if (splitUi.morphPane != null && splitUi.pickerClosingEpoch == splitUi.morphEpoch) return
+        splitUi.searchingForSplit = false
+        startExitMorph(SplitPane.FIRST, from = if (splitUi.morphPane == SplitPane.FIRST) splitUi.morphProgress else 0f) {
+            pages.cancelSplitSetup()
+            splitController.reset(0.5f)
+        }
+        splitUi.pickerClosingEpoch = splitUi.morphEpoch
+    }
+
+    /** The page grows whole again while it is pulled up from the picker, or goes back beside it. */
+    fun morphPulledPage(grows: Boolean) {
+        val from = if (splitUi.morphPane == SplitPane.FIRST) splitUi.morphProgress else 0f
+        splitUi.morphEpoch += 1
+        val epoch = splitUi.morphEpoch
+        splitUi.pickerPullEpoch = epoch
+        splitUi.morphPane = SplitPane.FIRST
+        splitUi.morphProgress = from
+        scope.launch {
+            animate(from, if (grows) 1f else 0f, animationSpec = splitMorphSpec()) { value, _ ->
+                if (splitUi.morphEpoch == epoch) splitUi.morphProgress = value
+            }
+            if (!grows && splitUi.morphEpoch == epoch) {
+                splitUi.morphPane = null
+                splitUi.morphProgress = 0f
+            }
+        }
+    }
+
+    // On to another tab before the picker's page had grown whole: that tab
+    // must not take over its half-grown stage, nor have its own ratio reset.
+    LaunchedEffect(pendingSplitFirstId) {
+        if (pendingSplitFirstId != null || splitUi.morphPane == null) return@LaunchedEffect
+        if (splitUi.morphEpoch != splitUi.pickerClosingEpoch && splitUi.morphEpoch != splitUi.pickerPullEpoch) {
+            return@LaunchedEffect
+        }
+        splitUi.morphEpoch += 1
+        splitUi.morphPane = null
+        splitUi.morphProgress = 0f
+    }
+
+    /** Pulled on to the tab switcher: the picker ends, and the whole page gets its card's picture. */
+    fun endPulledPicker() {
+        closeSplitPicker()
+        scope.launch {
+            snapshotFlow { splitUi.morphPane }.first { it == null }
+            delay(250)
+            if (pages.store.splitContaining(session.id) == null) pages.capture(session)
+        }
+    }
+
     /**
      * Starts a split from the active page: the page shrinks into the first
      * pane while the picker is uncovered in the second.
@@ -2535,7 +2618,7 @@ private fun BrowserPageScreen(
     BackHandler(enabled = !drawerOpen) {
         when {
             splitUi.searchingForSplit && state.isAddressFocused -> finishSplitSearch(null)
-            startingSplitId != null && !state.isAddressFocused -> cancelSplitPicker()
+            startingSplitId != null && !state.isAddressFocused -> closeSplitPicker()
             state.findVisible -> viewModel.closeFind()
             // The menu sits over everything, the reader too: it closes first.
             // Site Settings and Extensions are pages inside the menu: back
@@ -2596,31 +2679,6 @@ private fun BrowserPageScreen(
             }
         }
         pages.setSplitRatio(0.5f, split.id)
-    }
-
-    /** Grows one pane into the whole page, then changes the store once it arrives. */
-    fun startExitMorph(remaining: SplitPane, finish: () -> Unit) {
-        splitUi.swapEpoch += 1
-        splitUi.swapSnapshot = null
-        splitUi.swapSlide = 0f
-        splitUi.morphEpoch += 1
-        val epoch = splitUi.morphEpoch
-        splitUi.morphPane = remaining
-        splitUi.morphProgress = 0f
-        scope.launch {
-            animate(
-                initialValue = 0f,
-                targetValue = 1f,
-                animationSpec = splitMorphSpec(),
-            ) { value, _ ->
-                if (splitUi.morphEpoch == epoch) splitUi.morphProgress = value
-            }
-            if (splitUi.morphEpoch == epoch && splitUi.morphProgress >= 0.999f) {
-                finish()
-                splitUi.morphPane = null
-                splitUi.morphProgress = 0f
-            }
-        }
     }
 
     /** Separates the split from the menu and the handle's pull apart. */
@@ -3147,7 +3205,7 @@ private fun BrowserPageScreen(
         barArrival.value * if (moves) RaisedBarPlace.fade(moved, span) else 1f
     }
     fun activateSwiped(id: String) {
-        val moves = raisedBarPlace(id) != raisedBarPlace(session.id)
+        val moves = raisedBarPlace(id) != raisedBarPlace(session.id) || pages.store.isSettingUpSplit
         if (moves) barArrival.snap(0f)
         pages.activate(id)
         if (moves) scope.launch { barArrival.animateTo(1f, tween(220)) }
@@ -3234,9 +3292,16 @@ private fun BrowserPageScreen(
             scope.launch {
                 try {
                     val span = paneWidth + pageGapPx
-                    val moved = pageSwipe.value
+                    var moved = pageSwipe.value
                     val leaving = PageSwipeMotion.leaves(moved, velocity, span)
                     val target = if (moved < 0) nextPage else previousPage
+                    val fromPicker = pages.store.isSettingUpSplit
+                    if (fromPicker && leaving && target == null && moved < 0 && offersNewPage) {
+                        // The page and the picker beside it slide off first, as they are.
+                        pageSwipe.animateTo(-span, PageSpring, initialVelocity = velocity)
+                        if (mine != swipeCount[0]) return@launch
+                        moved = -span
+                    }
                     if (leaving && target == null && moved < 0 && offersNewPage) {
                         // Past the last page the new one opens as the finger lets
                         // go, not once the slide is over: its search comes up while
@@ -3277,7 +3342,7 @@ private fun BrowserPageScreen(
                         // belongs, and with the swipe still applied both pages
                         // would sit off screen.
                         activateSwiped(target.id)
-                        holdSplitSwipe(target.id)
+                        holdSplitSwipe(target.id, fromPicker)
                         pageSwipe.snap(0f)
                         withFrameNanos { }
                         withFrameNanos { }
@@ -3288,6 +3353,37 @@ private fun BrowserPageScreen(
                 } finally {
                     if (mine == swipeCount[0]) pageSwiping = false
                 }
+            }
+        },
+    )
+
+    // The split picker's search field takes the address bar's drags. Its picker
+    // stays under the growing page until the finger lets go: it holds the drag.
+    val pickerPulls = remember { booleanArrayOf(false) }
+    val pickerSwipe = PageSwipe(
+        offset = swipe.offset,
+        span = swipe.span,
+        previous = swipe.previous,
+        next = swipe.next,
+        onStart = swipe.onStart,
+        onDrag = swipe.onDrag,
+        onEnd = swipe.onEnd,
+        onCancel = swipe.onCancel,
+        onPullStart = {
+            val closes = splitUi.morphPane != null && splitUi.pickerClosingEpoch == splitUi.morphEpoch
+            pickerPulls[0] = !closes
+            if (!closes) {
+                barGesture = true
+                onPullStart(false)
+                morphPulledPage(grows = true)
+            }
+        },
+        onPullChange = { if (pickerPulls[0]) onPullChange(it) },
+        onPullEnd = { end ->
+            if (pickerPulls[0]) {
+                pickerPulls[0] = false
+                if (onPullEnd(end)) endPulledPicker() else morphPulledPage(grows = false)
+                barGestureEnded()
             }
         },
     )
@@ -3733,14 +3829,17 @@ private fun BrowserPageScreen(
                                     safeTrailing = splitRightInsetDp,
                                     onPickPage = { pageId -> completeSplit(pageId) },
                                     onSearch = {
-                                        if (!splitUi.searchingForSplit) {
+                                        if (!splitUi.searchingForSplit && !barGesture) {
                                             splitUi.searchingForSplit = true
                                             viewModel.onAddressTextChange(TextFieldValue(""))
                                             viewModel.beginAddressEdit()
                                             viewModel.onAddressTextChange(TextFieldValue(""))
                                         }
                                     },
-                                    onCancel = ::cancelSplitPicker,
+                                    splitLayout = splitStageLayout,
+                                    handlesBack = !drawerOpen && !splitUi.searchingForSplit,
+                                    searchSwipe = pickerSwipe,
+                                    onCancel = ::closeSplitPicker,
                                 )
                             }
                         },
@@ -3748,7 +3847,11 @@ private fun BrowserPageScreen(
                         onEqualSize = ::equalizeSplit,
                         onSeparate = ::separateSplit,
                         onPullShut = { side ->
-                            activeSplit?.pageId(side)?.let(::pullSplitPaneShut)
+                            if (startingSplitId != null) {
+                                closeSplitPicker()
+                            } else {
+                                activeSplit?.pageId(side)?.let(::pullSplitPaneShut)
+                            }
                         },
                         onRatioCommit = { ratio ->
                             activeSplit?.id?.let { splitId -> pages.setSplitRatio(ratio, splitId) }
@@ -4778,7 +4881,7 @@ private fun PageStack(
         val aroundTabs = remember(openPages, switchingOrder, sortOrder, splitsNow, active.id) {
             pages.store.neighbourTabs()
         }
-        val fromSplit = activeSplit != null
+        val fromSplit = splitShowing
         val previousPreview = aroundTabs.first?.takeIf { fromSplit || it.isSplit }
         val nextPreview = aroundTabs.second?.takeIf { fromSplit || it.isSplit }
         val swipeSpanPx = screenDp.width * densityValue + gap
@@ -5620,6 +5723,7 @@ private fun PageStack(
                         )
                     }
                     .size(frame.width.coerceAtLeast(0f).dp, frame.height.coerceAtLeast(0f).dp)
+                    .splitPickerSqueeze(controller, sideBySide, reduceMotion)
                     .clip(pickerShape)
                     .semantics { isTraversalGroup = true },
             ) {

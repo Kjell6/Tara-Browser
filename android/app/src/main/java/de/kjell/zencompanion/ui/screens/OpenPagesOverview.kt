@@ -197,9 +197,9 @@ private const val PICTURE_CARDS_BEHIND = 6f
 internal val DeckOpenSpring = spring<Float>(stiffness = 440f, visibilityThreshold = 0.002f)
 
 /** A group's hand opening into its deck, and closing again. As iOS `TabGroupFlight`. */
-private val GroupOpenSpring =
+internal val GroupOpenSpring =
     spring<Float>(dampingRatio = 0.92f, stiffness = springStiffness(0.42), visibilityThreshold = 0.001f)
-private val GroupCloseSpring = spring<Float>(stiffness = springStiffness(0.36), visibilityThreshold = 0.001f)
+internal val GroupCloseSpring = spring<Float>(stiffness = springStiffness(0.36), visibilityThreshold = 0.001f)
 
 /**
  * Where the iPhone's app switcher puts its cards, as one pure calculation, so
@@ -2383,7 +2383,7 @@ internal fun cardTitle(tab: OpenTab): String =
 
 /** The name TalkBack reads: it cannot see how many cards a group holds. */
 @Composable
-private fun spokenTitle(tab: OpenTab): String =
+internal fun spokenTitle(tab: OpenTab): String =
     if (tab.group == null) cardTitle(tab) else "${cardTitle(tab)} · ${tab.members.size}"
 
 /** Between a kept tab's icon and the edge of the shape around it. */

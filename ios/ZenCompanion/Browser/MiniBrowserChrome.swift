@@ -196,6 +196,151 @@ enum BrowserChromeGestures {
     }
 }
 
+/// What a drag on a bar that stands for the page moves, and how far.
+@MainActor
+struct PageBarDragTarget {
+    let pages: OpenPagesStore
+    /// Past the last page there is a new one.
+    let offersNewPage: Bool
+    let barWidth: CGFloat
+    /// The page's way for each point of the finger's.
+    let scale: CGFloat
+    let swipeOffset: Binding<CGFloat>
+    let onSwipeStart: () -> Void
+    let onSwipeEnd: (PageSwipeEnd) -> Void
+    let onPullStart: () -> Void
+    let onPullChange: (CGSize) -> Void
+    let onPullEnd: (PagePullEnd) -> Void
+}
+
+/// One finger on such a bar: sideways it switches pages, upwards it pulls the
+/// page to the tab switcher. The address bar and the split picker's search
+/// field share it.
+@MainActor
+final class PageBarDrag {
+    /// A swipe is under way; what lies under the finger must not open.
+    private var swiping = false
+    /// A pull upwards is under way.
+    private var pulling = false
+    /// Where the pull took over, so the page does not jump by the distance
+    /// the gesture needed to recognise itself.
+    private var pullOrigin: CGSize = .zero
+    var isActive: Bool { swiping || pulling }
+
+    func moved(_ translation: CGSize, on target: PageBarDragTarget) {
+        if !isActive {
+            // Up with the bar belongs to the pages, the way the home
+            // bar opens the app switcher. Sideways switches pages.
+            switch BrowserChromeGestures.classify(translation, allowsUp: true) {
+            case .up:
+                pulling = true
+                pullOrigin = translation
+                target.onPullStart()
+            case .sideways:
+                swiping = true
+                target.onSwipeStart()
+            case .none:
+                return
+            }
+        }
+        let width = translation.width
+        if pulling {
+            target.onPullChange(pullDistance(translation))
+            return
+        }
+        let neighbours = target.pages.neighbours
+        let hasTarget = width < 0
+            ? neighbours.next != nil || target.offersNewPage
+            : neighbours.previous != nil
+        // Page and finger move as one. With nothing that way the page
+        // gives a little and comes back.
+        target.swipeOffset.wrappedValue = width * (hasTarget ? target.scale : 0.2)
+    }
+
+    func ended(_ translation: CGSize, flung: CGFloat, velocity: CGSize, on target: PageBarDragTarget) {
+        if pulling {
+            // A beat later: the bar travels with the finger, so the
+            // address button still sees this as a tap on itself.
+            DispatchQueue.main.async { self.pulling = false }
+            target.onPullEnd(PagePullEnd(
+                translation: pullDistance(translation), velocity: velocity.height, cancelled: false
+            ))
+            return
+        }
+        guard swiping else { return }
+        let neighbours = target.pages.neighbours
+        let width = translation.width
+        let end: PageSwipeEnd.Target = width < 0
+            ? neighbours.next.map { .page($0.id) } ?? (target.offersNewPage ? .newPage : .stay)
+            : neighbours.previous.map { .page($0.id) } ?? .stay
+        let half = target.barWidth * 0.5
+        let passedHalf = abs(width) > half
+        let thrownThatWay = abs(flung) > half && (flung < 0) == (width < 0)
+        target.onSwipeEnd(PageSwipeEnd(
+            target: passedHalf || thrownThatWay ? end : .stay,
+            direction: width < 0 ? -1 : 1,
+            velocity: velocity.width
+        ))
+        DispatchQueue.main.async { self.swiping = false }
+    }
+
+    /// The system took the finger away: the page goes back to its place.
+    func cancelled(on target: PageBarDragTarget) {
+        if pulling {
+            pulling = false
+            target.onPullEnd(PagePullEnd(translation: .zero, velocity: 0, cancelled: true))
+        }
+        guard swiping else { return }
+        swiping = false
+        target.onSwipeEnd(PageSwipeEnd(
+            target: .stay, direction: target.swipeOffset.wrappedValue < 0 ? -1 : 1, velocity: 0
+        ))
+    }
+
+    private func pullDistance(_ translation: CGSize) -> CGSize {
+        CGSize(width: translation.width - pullOrigin.width, height: translation.height - pullOrigin.height)
+    }
+}
+
+/// Reads the finger for a `PageBarDrag`, beside the bar's own buttons.
+struct PageBarDragGesture: ViewModifier {
+    let drag: PageBarDrag
+    let target: PageBarDragTarget
+    var mask: GestureMask = .all
+
+    /// Resets when the drag ends in any way. A system gesture or a call ends
+    /// it without `onEnded`, and the page must not stay where it was left.
+    @GestureState private var fingerDown = false
+    @State private var letGo = false
+
+    func body(content: Content) -> some View {
+        content
+            .simultaneousGesture(gesture, including: mask)
+            .onChange(of: fingerDown) { _, down in
+                guard !down else {
+                    letGo = false
+                    return
+                }
+                guard !letGo else { return }
+                drag.cancelled(on: target)
+            }
+    }
+
+    private var gesture: some Gesture {
+        // Global: the bar itself moves and shrinks under the finger.
+        DragGesture(minimumDistance: BrowserChromeGestures.minimumDistance, coordinateSpace: .global)
+            .updating($fingerDown) { _, down, _ in down = true }
+            .onChanged { drag.moved($0.translation, on: target) }
+            .onEnded { value in
+                guard drag.isActive else { return }
+                letGo = true
+                drag.ended(
+                    value.translation, flung: value.predictedEndTranslation.width, velocity: value.velocity, on: target
+                )
+            }
+    }
+}
+
 /// Bottom browser chrome: two rows of floating Liquid Glass, bottom to top.
 ///
 ///   [pages] [+] [⋯]    the dock: the open pages, a new page, the page menu
@@ -2813,17 +2958,7 @@ struct MiniBrowserTopBar: View {
     @Environment(\.browserInk) private var inkOverride
     /// The app's ink, or the system's white on a private page.
     private var ink: Color { inkOverride ?? Palette.ink(scheme) }
-    /// A swipe is under way; the address under the finger must not open.
-    @State private var swiping = false
-    /// A pull upwards is under way.
-    @State private var pulling = false
-    /// Where the pull took over, so the page does not jump by the distance
-    /// the gesture needed to recognise itself.
-    @State private var pullOrigin: CGSize = .zero
-    /// Resets when the drag ends in any way. A system gesture or a call ends
-    /// it without `onEnded`, and the page must not stay where it was left.
-    @GestureState private var fingerDown = false
-    @State private var swipeLetGo = false
+    @State private var drag = PageBarDrag()
     @State private var barWidth: CGFloat = 0
 
     private let barHeight: CGFloat = MiniBrowserChromeMetrics.navBarHeight
@@ -2865,7 +3000,7 @@ struct MiniBrowserTopBar: View {
                     if entry.target == .opener, let page { pages.closeToOpener(page.id) } else { model.go(to: entry) }
                 },
                 onAddress: {
-                    guard !swiping, !pulling else { return }
+                    guard !drag.isActive else { return }
                     onBeginAddressEdit()
                 },
                 onReload: {
@@ -2902,15 +3037,10 @@ struct MiniBrowserTopBar: View {
             }
             // The link sheet has no other tabs to swipe or pull to; there a
             // pull down on the bar moves the sheet.
-            .simultaneousGesture(swipeGesture, including: minimized ? .none : pages.isLinkSheet ? .subviews : .all)
-            .onChange(of: fingerDown) { _, down in
-                guard !down else {
-                    swipeLetGo = false
-                    return
-                }
-                guard !swipeLetGo else { return }
-                dragCancelled()
-            }
+            .modifier(PageBarDragGesture(
+                drag: drag, target: dragTarget,
+                mask: minimized ? .none : pages.isLinkSheet ? .subviews : .all
+            ))
         }
     }
 
@@ -3064,107 +3194,29 @@ struct MiniBrowserTopBar: View {
             .frame(minWidth: 44, minHeight: 44)
     }
 
-    private var swipeGesture: some Gesture {
-        // Global: the bar itself moves and shrinks under the finger.
-        DragGesture(minimumDistance: 10, coordinateSpace: .global)
-            .updating($fingerDown) { _, down, _ in down = true }
-            .onChanged { dragMoved($0.translation) }
-            .onEnded { value in
-                guard pulling || swiping else { return }
-                swipeLetGo = true
-                dragEnded(value.translation, flung: value.predictedEndTranslation.width, velocity: value.velocity)
-            }
+    private var dragTarget: PageBarDragTarget {
+        PageBarDragTarget(
+            pages: pages,
+            offersNewPage: offersNewPage,
+            barWidth: barWidth,
+            scale: barWidth > 0 && !minimized ? pageSpan / (barWidth + peekGap) : 1,
+            swipeOffset: $swipeOffset,
+            onSwipeStart: onSwipeStart, onSwipeEnd: onSwipeEnd,
+            onPullStart: onPullStart, onPullChange: onPullChange, onPullEnd: onPullEnd
+        )
     }
 
     /// The same swipes from the pill, whose touches UIKit owns.
     private func pillSwiped(_ swipe: PillPressTarget.Swipe) {
         switch swipe {
         case .moved(let translation):
-            dragMoved(translation)
+            drag.moved(translation, on: dragTarget)
         case .ended(let translation, let velocity):
             // SwiftUI's own prediction: a quarter second at this speed.
-            dragEnded(translation, flung: translation.width + velocity.width / 4, velocity: velocity)
+            drag.ended(translation, flung: translation.width + velocity.width / 4, velocity: velocity, on: dragTarget)
         case .cancelled:
-            dragCancelled()
+            drag.cancelled(on: dragTarget)
         }
-    }
-
-    private func dragMoved(_ translation: CGSize) {
-        if !swiping, !pulling {
-            // Up with the bar belongs to the pages, the way the home
-            // bar opens the app switcher. Sideways switches pages.
-            switch BrowserChromeGestures.classify(translation, allowsUp: true) {
-            case .up:
-                pulling = true
-                pullOrigin = translation
-                onPullStart()
-            case .sideways:
-                swiping = true
-                onSwipeStart()
-            case .none:
-                return
-            }
-        }
-        let width = translation.width
-        if pulling {
-            onPullChange(CGSize(
-                width: width - pullOrigin.width,
-                height: translation.height - pullOrigin.height
-            ))
-            return
-        }
-        let neighbours = pages.neighbours
-        let hasTarget = width < 0
-            ? neighbours.next != nil || offersNewPage
-            : neighbours.previous != nil
-        // Page and finger move as one. With nothing that way the page
-        // gives a little and comes back.
-        let scale = barWidth > 0 && !minimized ? pageSpan / (barWidth + peekGap) : 1
-        swipeOffset = width * (hasTarget ? scale : 0.2)
-    }
-
-    private func dragEnded(_ translation: CGSize, flung: CGFloat, velocity: CGSize) {
-        if pulling {
-            // A beat later: the bar travels with the finger, so the
-            // address button still sees this as a tap on itself.
-            DispatchQueue.main.async { pulling = false }
-            onPullEnd(PagePullEnd(
-                translation: CGSize(
-                    width: translation.width - pullOrigin.width,
-                    height: translation.height - pullOrigin.height
-                ),
-                velocity: velocity.height,
-                cancelled: false
-            ))
-            return
-        }
-        guard swiping else { return }
-        let neighbours = pages.neighbours
-        let width = translation.width
-        let target: PageSwipeEnd.Target
-        switch width < 0 {
-        case true: target = neighbours.next.map { .page($0.id) } ?? (offersNewPage ? .newPage : .stay)
-        case false: target = neighbours.previous.map { .page($0.id) } ?? .stay
-        }
-        let passedHalf = abs(width) > barWidth * 0.5
-        let thrownThatWay = abs(flung) > barWidth * 0.5 && (flung < 0) == (width < 0)
-        onSwipeEnd(PageSwipeEnd(
-            target: passedHalf || thrownThatWay ? target : .stay,
-            direction: width < 0 ? -1 : 1,
-            velocity: velocity.width
-        ))
-        DispatchQueue.main.async { swiping = false }
-    }
-
-    /// The system took the finger away: the page goes back to its place.
-    private func dragCancelled() {
-        if pulling {
-            pulling = false
-            onPullEnd(PagePullEnd(translation: .zero, velocity: 0, cancelled: true))
-        }
-        guard swiping else { return }
-        swiping = false
-        onSwipeEnd(PageSwipeEnd(target: .stay, direction: swipeOffset < 0 ? -1 : 1, velocity: 0))
     }
 
     private var canGoBack: Bool { model.canGoBack || page?.openerID != nil }

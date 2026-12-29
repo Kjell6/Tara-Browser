@@ -348,6 +348,8 @@ struct MiniBrowserView: View {
     /// corners hide the cut.
     private var pageLayerCorner: CGFloat {
         let receded = pageRecedes ? Self.recededCorner / recededScale : 0
+        // Pulled up from the picker, the stage has the page's own outline.
+        if isSettingUpSplit, pageFloats { return receded }
         return splitShowing ? max(receded, DisplayCorners.radius + 1) : receded
     }
 
@@ -599,7 +601,7 @@ struct MiniBrowserView: View {
     /// stays on screen.
     private var chromeHidden: Bool {
         (barCollapsed && !barMinimized) || (model.findBarShown && !showOverview)
-            || (startingSplitPage != nil && !showOverview && !addressEditing)
+            || (startingSplitPage != nil && !overviewControls && !addressEditing)
     }
 
     private var privateChrome: Bool { model.isPrivate && (!overviewControls || searchLeaves) }
@@ -669,8 +671,12 @@ struct MiniBrowserView: View {
 
     /// The page's own color, or the error panel's while it covers the page:
     /// the failed load leaves the previous page's color behind.
-    /// A split lies on black.
-    private var sheetBackground: Color { activeSplit != nil ? .black : pageColor(of: model) }
+    /// A split lies on black, and so does the picker starting one; pulled up
+    /// from there, the page is a whole one again.
+    private var sheetBackground: Color {
+        activeSplit != nil || (isSettingUpSplit && !(pageFloats && splitMorphProgress > 0))
+            ? .black : pageColor(of: model)
+    }
 
     /// Nothing has loaded in the page on screen yet: a new tab. It wears the
     /// tab switcher's fog instead of a blank white sheet. A private page keeps
@@ -695,6 +701,11 @@ struct MiniBrowserView: View {
         .onChange(of: showOverview, initial: true) { _, isShown in
             pages.isShowingOverview = isShown
             if isShown { overviewSeen = true }
+        }
+        // Pulled up from the split picker and on to another tab before the page
+        // had landed: that tab must not take over the page's half-grown stage.
+        .onChange(of: pages.pendingSplitFirstID) { _, id in
+            if id == nil, pullsPicker { dropPickerPull() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .taraShowTabSwitcher)) { _ in
             showOverviewFromWidget()
@@ -990,7 +1001,7 @@ struct MiniBrowserView: View {
     /// Goes to the tab a swipe landed on. A bar that stands elsewhere there
     /// left with the swipe and comes in at its new place.
     private func activateSwiped(_ id: String) {
-        let moves = barMoves(to: id)
+        let moves = barMoves(to: id) || isSettingUpSplit
         // The pill stayed put for the swipe. A page whose own bar is open
         // takes over with the pill, which then grows into that bar.
         if barMinimized, let arriving = pages.page(id)?.model, !arriving.scrollHidesBar {
@@ -1110,6 +1121,10 @@ struct MiniBrowserView: View {
             ZStack {
                 if isSettingUpSplit || activeSplit != nil {
                     AnyView(splitStage)
+                        .clipShape(PickerPullClip(
+                            isActive: isSettingUpSplit && pageFloats, strip: safeTop * splitMorphProgress,
+                            top: pageTopCorner, bottom: pagePose.corner
+                        ))
                         .transition(.identity)
                 } else {
                     webPane
@@ -1621,9 +1636,11 @@ struct MiniBrowserView: View {
                         pageAspect: pageCardAspect,
                         safeLeading: 0,
                         safeTrailing: safeRight,
+                        splitLayout: splitCardLayout,
                         onPickPage: { completeSplit(with: $0) },
                         onSearch: beginSplitSearch,
-                        onCancel: cancelSplitPicker
+                        onCancel: closeSplitPicker,
+                        searchDrag: pickerDragTarget
                     )
                 },
                 onActivate: activateSplitHalf,
@@ -1631,7 +1648,7 @@ struct MiniBrowserView: View {
                 onRatioCommit: { ratio in
                     if let split = activeSplit { pages.setSplitRatio(ratio, for: split.id) }
                 },
-                onClosePicker: cancelSplitPicker,
+                onClosePicker: closeSplitPicker,
                 onPickPage: completeSplit,
                 onPickURL: completeSplit,
                 onSwap: swapSplit,
@@ -1823,6 +1840,95 @@ struct MiniBrowserView: View {
                 guard self.splitMorphEpoch == epoch, self.splitMorphProgress == 0 else { return }
                 self.splitMorphPane = nil
             }
+        }
+    }
+
+    /// The picker was closed or pulled shut: its page grows back into the
+    /// whole screen over it.
+    private func closeSplitPicker() {
+        guard startingSplitPage != nil else {
+            cancelSplitPicker()
+            return
+        }
+        // Already on its way.
+        guard splitMorphPane == nil || splitMorphProgress == 0 else { return }
+        startExitMorph(remaining: .first) {
+            self.pages.cancelSplitSetup()
+            self.splitController.reset(ratio: 0.5)
+        }
+    }
+
+    /// The picker's search field takes the address bar's drags. The stage goes
+    /// with the finger, point for point.
+    private func pickerDragTarget(width: CGFloat) -> PageBarDragTarget {
+        let offersNewPage = pages.neighbours.next == nil && model.pageURL != nil
+        return PageBarDragTarget(
+            pages: pages, offersNewPage: offersNewPage, barWidth: width, scale: 1,
+            swipeOffset: Binding(get: { pageSwipe }, set: { offset in
+                pageSwipe = offset
+                let reveals = offset < 0 && offersNewPage
+                if reveals != revealingNewPage { revealingNewPage = reveals }
+            }),
+            onSwipeStart: beginSwipe,
+            onSwipeEnd: { finishSwipe($0) },
+            onPullStart: beginPickerPull,
+            onPullChange: updatePagePull,
+            onPullEnd: endPickerPull
+        )
+    }
+
+    /// The page grows whole again while it follows the finger. The picker stays
+    /// under it until the finger lets go: it holds the drag.
+    private func beginPickerPull() {
+        guard isSettingUpSplit, splitMorphPane == nil || splitMorphProgress == 0 else { return }
+        beginPagePull(takesPicture: false)
+        guard pageFloats else { return }
+        splitMorphEpoch += 1
+        splitMorphPane = .first
+        pullsPicker = true
+        pickerPullStart = .now
+        withAnimation(morphAnimation) { splitMorphProgress = 1 }
+    }
+
+    private func endPickerPull(_ end: PagePullEnd) {
+        endPagePull(end)
+        // Let go too early, the page goes back beside the picker (`returnPage`).
+        guard isSettingUpSplit, showOverview, committingPull || !pageFloats else { return }
+        let epoch = splitMorphEpoch
+        let rest = 0.34 - Date.now.timeIntervalSince(pickerPullStart)
+        Task { @MainActor in
+            if rest > 0 { try? await Task.sleep(for: .seconds(rest)) }
+            guard epoch == splitMorphEpoch, let page = startingSplitPage else { return }
+            pullsPicker = false
+            placeWholePage {
+                pages.cancelSplitSetup()
+                splitController.reset(ratio: 0.5)
+            }
+            // Its card's picture, once the page has laid itself out whole.
+            try? await Task.sleep(for: .milliseconds(250))
+            await pages.capture(page)
+        }
+    }
+
+    private func dropPickerPull() {
+        pullsPicker = false
+        splitMorphEpoch += 1
+        withoutAnimation {
+            splitMorphPane = nil
+            splitMorphProgress = 0
+        }
+    }
+
+    private func returnToPicker() {
+        guard splitMorphPane == .first else { return }
+        pullsPicker = false
+        splitMorphEpoch += 1
+        let epoch = splitMorphEpoch
+        withAnimation(.spring(duration: 0.36, bounce: 0), completionCriteria: .logicallyComplete) {
+            splitMorphProgress = 0
+        } completion: {
+            guard epoch == splitMorphEpoch, splitMorphProgress == 0 else { return }
+            splitMorphPane = nil
         }
     }
 
@@ -2121,20 +2227,24 @@ struct MiniBrowserView: View {
             splitMorphProgress = 1
         } completion: {
             guard self.splitMorphEpoch == epoch, self.splitMorphProgress == 1 else { return }
-            let hostFrame = self.singlePageHostFrame()
-            var placed = Transaction()
-            placed.disablesAnimations = true
-            withTransaction(placed) {
-                self.pageFrame = hostFrame
-                self.paneWidth = hostFrame.width
-                // The page stage swaps unseen at the same geometry. Never
-                // animated: the browser stops running under the status bar
-                // here, and the whole page would slide down by that strip.
-                // The bar has taken its ordinary shape during the morph.
-                finish()
-                self.splitMorphPane = nil
-                self.splitMorphProgress = 0
-            }
+            self.placeWholePage(finish)
+        }
+    }
+
+    private func placeWholePage(_ finish: () -> Void) {
+        let hostFrame = singlePageHostFrame()
+        var placed = Transaction()
+        placed.disablesAnimations = true
+        withTransaction(placed) {
+            pageFrame = hostFrame
+            paneWidth = hostFrame.width
+            // The page stage swaps unseen at the same geometry. Never
+            // animated: the browser stops running under the status bar
+            // here, and the whole page would slide down by that strip.
+            // The bar has taken its ordinary shape during the morph.
+            finish()
+            splitMorphPane = nil
+            splitMorphProgress = 0
         }
     }
 
@@ -2144,7 +2254,7 @@ struct MiniBrowserView: View {
     @ViewBuilder
     private var splitSwipePreviews: some View {
         let around = pages.neighbourTabs
-        let fromSplit = activeSplit != nil
+        let fromSplit = splitShowing
         let span = max(paneWidth, 1) + PageHostView.pageGap
         if let previous = around.previous, fromSplit || previous.isSplit {
             splitSwipePreview(previous).offset(x: pageSwipe - span)
@@ -2158,9 +2268,13 @@ struct MiniBrowserView: View {
     /// into new hosts and paint nothing for a frame or two: the picture that
     /// slid in stays over them until they do.
     @State private var arrivedSplitSwipe: OpenTab?
+    /// When the page began to grow whole for a pull from the split picker.
+    @State private var pickerPullStart = Date.distantPast
+    /// The page grows, or has grown, whole for such a pull.
+    @State private var pullsPicker = false
 
     private func holdSplitSwipePicture(of pageID: String) {
-        guard let tab = pages.tab(containing: pageID), activeSplit != nil || tab.isSplit,
+        guard let tab = pages.tab(containing: pageID), splitShowing || tab.isSplit,
               tab.pages.allSatisfy({ $0.shot != nil || $0.model.isPrivate }) else { return }
         arrivedSplitSwipe = tab
         Task { @MainActor in
@@ -2241,6 +2355,8 @@ struct MiniBrowserView: View {
                 .fill(sheetBackground)
                 .shadow(color: .black.opacity(0.26), radius: 20, x: -4.4, y: 0)
                 .opacity(Double(overviewReveal))
+                // The picker's stage runs under the status bar, the page not.
+                .padding(.top, isSettingUpSplit ? safeTop : 0)
         }
     }
 
@@ -2621,7 +2737,7 @@ private extension MiniBrowserView {
     /// The menu sheet's address bar starts it with the menu still up: the
     /// sheet only goes once the pull is let go on its way to the pages, and
     /// stays if the page comes back.
-    private func beginPagePull(keepsMenu: Bool = false) {
+    private func beginPagePull(keepsMenu: Bool = false, takesPicture: Bool = true) {
         guard let page = pages.active, let tab = activeTab, !committingPull else { return }
         transitionEpoch += 1
         arrivedSplitSwipe = nil
@@ -2662,6 +2778,7 @@ private extension MiniBrowserView {
         // The overview's controls are there from the first point on, where
         // they will stay: the deck's buttons, not part of the page in flight.
         withAnimation(.easeOut(duration: 0.18)) { overviewControls = true }
+        guard takesPicture else { return }
         Task { @MainActor in
             for member in tab.pages { await pages.capture(member) }
         }
@@ -2764,6 +2881,7 @@ private extension MiniBrowserView {
         transitionEpoch += 1
         let epoch = transitionEpoch
         committingPull = false
+        if isSettingUpSplit { returnToPicker() }
         withAnimation(.easeOut(duration: 0.18)) { overviewControls = false }
         withAnimation(.spring(duration: 0.36, bounce: 0)) {
             pagePose = PageCardPose(x: 0, y: 0, scale: 1, corner: pagePose.corner)
@@ -3246,7 +3364,8 @@ private extension MiniBrowserView {
         pages.prepareNeighbours()
         swipeCount += 1
         peeking = true
-        Task { await pictureActivePage() }
+        // Beside the picker the page has only half its height, no picture for its card.
+        if !isSettingUpSplit { Task { await pictureActivePage() } }
     }
 
     private func pictureActivePage() async {
@@ -3329,7 +3448,8 @@ private extension MiniBrowserView {
         }
         // Past the last page the new one opens as the finger lets go, not
         // once the slide is over: its search comes up while it slides in.
-        if end.target == .newPage, !reduceMotion {
+        // From the split picker the whole stage slides off first.
+        if end.target == .newPage, !reduceMotion, !isSettingUpSplit {
             transitionEpoch += 1
             holdKeyboardUntilLoaded()
             let offset = pageSwipe + span
@@ -4144,6 +4264,33 @@ private struct BrowserDownloadsPresenter: ViewModifier {
 /// Clips the page to a rounded card while it steps back. At radius 0 it does
 /// not clip at all: the page paints its color up into the status bar, past
 /// its own frame, and that must stay.
+/// The picker's stage while its page is pulled to the tab switcher: the
+/// page's outline, without the status bar's strip it grows out of.
+private struct PickerPullClip: Shape {
+    let isActive: Bool
+    var strip: CGFloat
+    var top: CGFloat
+    var bottom: CGFloat
+
+    var animatableData: AnimatablePair<CGFloat, AnimatablePair<CGFloat, CGFloat>> {
+        get { AnimatablePair(strip, AnimatablePair(top, bottom)) }
+        set {
+            strip = newValue.first
+            top = newValue.second.first
+            bottom = newValue.second.second
+        }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        guard isActive else { return Path(rect.insetBy(dx: -2000, dy: -2000)) }
+        let page = CGRect(x: rect.minX, y: rect.minY + strip, width: rect.width, height: max(0, rect.height - strip))
+        return UnevenRoundedRectangle(
+            topLeadingRadius: top, bottomLeadingRadius: bottom, bottomTrailingRadius: bottom,
+            topTrailingRadius: top, style: .continuous
+        ).path(in: page)
+    }
+}
+
 private struct RecedingPageClip: Shape {
     var radius: CGFloat
 
