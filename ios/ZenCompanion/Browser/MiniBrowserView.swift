@@ -44,15 +44,19 @@ struct MiniBrowserView: View {
     /// The locked page and lock that last asked for Face ID by itself.
     @State private var autoUnlockAsked: String?
     /// The controls mode: `.minimal` keeps only the dock, with the navigation
-    /// row moved into the page menu. Live: toggling it in Settings applies to
+    /// row moved into the page menu; `.compact` has the address in the dock's
+    /// middle, as in a split. Live: toggling it in Settings applies to
     /// the browser that is on screen. Nothing stored yet, the migrated older
     /// switch decides (see `BrowserControlsMode.stored`).
     @AppStorage(PreferenceKeys.browserControlsMode) private var controlsMode = ""
 
-    private var minimalMode: Bool {
-        (BrowserControlsMode(rawValue: controlsMode)
-            ?? BrowserControlsMode.stored(in: AppServices.preferences)) == .minimal
+    private var controls: BrowserControlsMode {
+        BrowserControlsMode(rawValue: controlsMode) ?? BrowserControlsMode.stored(in: AppServices.preferences)
     }
+    private var minimalMode: Bool { controls == .minimal }
+    /// Not in the link sheet: the dock's middle is "Keep Tab" there, so the
+    /// address keeps its own row.
+    private var compactMode: Bool { controls == .compact && linkSheet == nil }
     /// Stands in for the frame between the last page going and the cover closing.
     @State private var placeholder = MiniBrowserModel(initialURL: nil)
     /// The native address field owns the real first responder; this mirrors it
@@ -142,6 +146,8 @@ struct MiniBrowserView: View {
     /// The browser's own history is up. It belongs to the browser, not to a
     /// page: the overview has no page behind it when it is opened from home.
     @State private var historyShown = false
+    /// The archive comes up on its history page, not on the closed tabs.
+    @State private var archiveShowsVisits = false
     /// The browser's downloads are up, in the same way the history is: they
     /// belong to the browser, not to a page.
     @State private var downloadsShown = false
@@ -292,9 +298,9 @@ struct MiniBrowserView: View {
 
     /// The current tab is a split that is there to stay: the address bar sits
     /// small in the dock's middle. Over the overview too, where the same glass
-    /// is the new-page button.
+    /// is the new-page button. The compact controls have it there on every tab.
     private var wantsSplitBar: Bool {
-        activeSplit != nil && startingSplitPage == nil && !(splitMorphPane != nil && splitMorphProgress > 0)
+        compactMode || activeSplit != nil && startingSplitPage == nil && !(splitMorphPane != nil && splitMorphProgress > 0)
     }
 
     /// Follows `wantsSplitBar` in an animation of its own, so the bar always
@@ -365,9 +371,14 @@ struct MiniBrowserView: View {
     /// nothing changes.
     private var hidesTopBar: Bool {
         guard pages.active != nil else { return false }
-        // A split always has its address bar, in the dock's middle.
+        // There the address bar is always shown, in the dock's middle.
         if splitBar { return false }
         return privateLocked || (minimalMode && !addressEditing)
+    }
+
+    /// The chrome over a single page is one row high.
+    private var chromeIsOneRow: Bool {
+        hidesTopBar || (splitBar && activeSplit == nil && !addressEditing)
     }
 
     /// The page in front just locked: nothing of it may stay above its
@@ -642,11 +653,16 @@ struct MiniBrowserView: View {
     }
 
     /// How far a toast or pill sits above the screen bottom: the two-row
-    /// chrome's old fixed lift normally, and the dock it now sits on in
-    /// minimal mode.
+    /// chrome's old fixed lift normally, and the dock where that is all there
+    /// is.
     private var noticeLift: CGFloat {
-        MiniBrowserChromeMetrics.toastLift(
-            minimal: hidesTopBar, bottomPadding: chromeBottomPadding
+        if chromeIsOneRow && overviewControls {
+            // The overview's dock is taller and sits further up.
+            return chromeBottomPadding + MiniBrowserChromeMetrics.overviewDockLift
+                + MiniBrowserChromeMetrics.overviewDockHeight + MiniBrowserChromeMetrics.toastAir
+        }
+        return MiniBrowserChromeMetrics.toastLift(
+            minimal: chromeIsOneRow, bottomPadding: chromeBottomPadding
         )
     }
 
@@ -793,8 +809,13 @@ struct MiniBrowserView: View {
                     .transition(.opacity)
             }
         }
-        .onChange(of: wantsSplitBar, initial: true) { _, wanted in
+        .onChange(of: wantsSplitBar, initial: true) { before, wanted in
             guard splitBar != wanted else { return }
+            // On the browser's first appearance it stands there already.
+            guard before != wanted else {
+                splitBar = wanted
+                return
+            }
             withAnimation(barMotion) { splitBar = wanted }
         }
         .onChange(of: barSlots.count > 1 && !restingBarHidden, initial: true) { _, shown in
@@ -875,8 +896,12 @@ struct MiniBrowserView: View {
                 onOpenPages: openOverview,
                 overviewShown: overviewControls,
                 canSendToDevice: canSendToDevice,
+                onSendToDevice: {
+                    if let url = model.effectiveURL { sendTabTarget = SendTabTarget(url: url, title: model.pageTitle) }
+                },
                 onNewPage: { overviewControls ? openNewPage() : openNewPageFromBar() },
                 onOpenHistory: openHistory,
+                onOpenVisits: openVisits,
                 onOpenDownloads: openDownloads,
                 onCloseAll: { confirmCloseAll = true },
                 onToggleMenu: toggleMenu,
@@ -909,7 +934,9 @@ struct MiniBrowserView: View {
                         pages: pages,
                         addressEditing: addressEditing,
                         menuOpen: model.menuExpanded,
-                        splitPlace: !splitBar || addressEditing ? nil
+                        // Scrolled away a single page's bar is the same pill
+                        // in every controls mode.
+                        splitPlace: !splitBar || addressEditing || (minimized && activeSplit == nil) ? nil
                             : overviewControls ? .newPage : .address,
                         privateLocked: isFront ? privateLocked : privateLock.isLocked(page: model.privateLockID),
                         revealsNewPage: revealingNewPage,
@@ -1409,6 +1436,7 @@ struct MiniBrowserView: View {
             .modifier(BrowserDialogPresenter(model: model, held: spacesDrawer?.isOpen == true))
             .modifier(BrowserArchivePresenter(
                 isPresented: $historyShown,
+                startsWithHistory: archiveShowsVisits,
                 allSpaces: allSpaces,
                 scheme: scheme,
                 canSave: canSave,
@@ -1791,8 +1819,8 @@ struct MiniBrowserView: View {
         let singleHidden = (barCollapsed && !singleMinimized) || (model.findBarShown && !showOverview)
         guard !singleHidden else { return 0 }
         if singleMinimized { return chromeBottomInset + MiniBrowserChromeMetrics.minimizedBarHeight }
-        let singleHidesTopBar = privateLocked || (minimalMode && !addressEditing)
-        return MiniBrowserChromeMetrics.height(minimal: singleHidesTopBar, above: chromeBottomInset)
+        let singleIsOneRow = privateLocked || ((minimalMode || compactMode) && !addressEditing)
+        return MiniBrowserChromeMetrics.height(minimal: singleIsOneRow, above: chromeBottomInset)
     }
 
     /// The status bar's strip a split pane's page keeps clear above its
@@ -2442,7 +2470,7 @@ struct MiniBrowserView: View {
         // turn included.
         guard !chromeHidden else { return 0 }
         if barMinimized { return chromeBottomInset + MiniBrowserChromeMetrics.minimizedBarHeight }
-        return MiniBrowserChromeMetrics.height(minimal: hidesTopBar, above: chromeBottomInset)
+        return MiniBrowserChromeMetrics.height(minimal: chromeIsOneRow, above: chromeBottomInset)
     }
 
     /// What waits past the last page: the fog a new tab shows, already in
@@ -3107,6 +3135,13 @@ private extension MiniBrowserView {
 
     /// The browser's own archive, opened from the overview's dock.
     private func openHistory() {
+        archiveShowsVisits = false
+        historyShown = true
+    }
+
+    /// The history itself, from the page menu's own entry.
+    private func openVisits() {
+        archiveShowsVisits = true
         historyShown = true
     }
 
@@ -4230,6 +4265,7 @@ struct BrowserPlainNoticeView: View {
 /// type checker can still read.
 private struct BrowserArchivePresenter: ViewModifier {
     @Binding var isPresented: Bool
+    var startsWithHistory: Bool
     var allSpaces: [ZenSpace]
     var scheme: ColorScheme
     var canSave: Bool
@@ -4251,7 +4287,8 @@ private struct BrowserArchivePresenter: ViewModifier {
                 onOpenClosedGroup: onOpenClosedGroup,
                 onRestoreClosed: onRestoreClosed,
                 onRestoreClosedGroup: onRestoreClosedGroup,
-                onOpenURL: { url, _ in onOpenURL(url) }
+                onOpenURL: { url, _ in onOpenURL(url) },
+                showsHistory: startsWithHistory
             )
             .presentationDragIndicator(.visible)
         }

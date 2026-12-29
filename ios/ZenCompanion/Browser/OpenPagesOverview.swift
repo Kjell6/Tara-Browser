@@ -326,8 +326,6 @@ struct OpenPagesOverview: View {
     /// How far the finger had gone when its swipe ran past the group's first
     /// card and began to close the group; 0 for a swipe from the edge.
     @State private var groupBackOrigin: CGFloat = 0
-    /// How far the swipe back out of a group has taken the grid, in points.
-    @State private var gridBackTravel: CGFloat = 0
     /// The bookmark sheet a card's menu opened, with the page it saves.
     @State private var bookmarkTarget: BookmarkTarget?
     /// The card in focus; between two whole numbers while the deck moves.
@@ -681,15 +679,18 @@ struct OpenPagesOverview: View {
                     // Under a pinch that may lead to it the grid is there
                     // already, unseen: its cells say where the cards will go.
                     if layout == .grid || pinchPhase == .tracking {
-                        let shown = layout == .grid && morph == nil
-                        grid(deck)
-                            .offset(x: gridBackTravel * 0.35)
-                            .opacity(1 - 0.6 * Double(gridBackTravel / max(deck.screen.width, 1)))
-                            // Another level is another grid, with its own
-                            // place to start from.
-                            .id(shownGroup?.id ?? "")
-                            .transition(.opacity)
+                        let shown = layout == .grid && morph == nil && groupFlight == nil
+                        ZStack {
+                            grid(deck)
+                                // Another level is another grid, with its own
+                                // place to start from.
+                                .id(shownGroup?.id ?? "")
+                                .transition(.opacity)
+                        }
+                            // Around both levels' grids: while a group's cards
+                            // fly, the one that goes is not seen either.
                             .opacity(shown ? 1 : 0)
+                            .animation(nil, value: shown)
                             .allowsHitTesting(shown)
                             .accessibilityHidden(!shown)
                     }
@@ -700,7 +701,11 @@ struct OpenPagesOverview: View {
                             .opacity(groupFlight == nil ? 1 : 0)
                     }
                     if let groupFlight {
-                        flyingCards(groupFlight, deck: deck)
+                        if let grid = groupFlight.grid {
+                            flyingGridCards(groupFlight, grid: grid, screen: deck.screen)
+                        } else {
+                            flyingCards(groupFlight, deck: deck)
+                        }
                     }
                     if let morph {
                         morphingCards(morph, deck: deck)
@@ -1060,24 +1065,27 @@ struct OpenPagesOverview: View {
                 .padding(.top, topInset + Self.gridTopPadding)
                 // Room for the dock at the end of the scroll, with air under
                 // the last row's title.
-                .padding(.bottom, bottomClearance + 32)
+                .padding(.bottom, bottomClearance + Self.gridBottomPadding)
                 .background {
                     // Scrolled before the snap already, so the cells the cards
                     // will land in are built and have their pictures.
                     GridScrollFinder(scroll: gridScroll) {
                         if pinchPhase == .tracking, layout == .appSwitcher { scrollGridToFocus(width: width) }
+                        gridScroll.takeStart()
                     }
                 }
             }
             .scrollIndicators(.hidden)
             // Only while the fingers zoom it.
             .scrollDisabled(layout == .grid && pinchPhase == .tracking)
+            .onChange(of: width, initial: true) { gridScroll.width = $1 }
             .allowsHitTesting(reveal > 0.99)
             // Like Safari's tab grid, it opens on the tab the reader came
             // from, even when that is not one of the first cells. Under a
-            // pinch the grid is scrolled by `scrollGridToFocus` instead.
+            // pinch the grid is scrolled by `scrollGridToFocus` instead, and
+            // for a group's flight by `GridScroll.takeStart`.
             .onAppear {
-                guard pinchPhase != .tracking,
+                guard pinchPhase != .tracking, groupFlight == nil,
                       let current = visibleTabs.first(where: { $0.id == leftGroupID })
                       ?? visibleTabs.first(where: { $0.contains(pages.activeID) }) else { return }
                 proxy.scrollTo(current.id, anchor: .center)
@@ -1157,7 +1165,9 @@ struct OpenPagesOverview: View {
         .onDisappear {
             guard gridFrames.cells.disappeared(tab.id) else { return }
             gridFrames.frames[tab.id] = nil
-            guard TabLayout.stored(in: AppServices.preferences) == .grid else { return }
+            // Under a flight both levels' cards still show; `dropGridShots`
+            // tidies up after it.
+            guard TabLayout.stored(in: AppServices.preferences) == .grid, groupFlight == nil else { return }
             // Gone into a group, out of one or to another level: the card that
             // shows the page from now on needs its picture.
             let cards = visibleTabs
@@ -1246,7 +1256,9 @@ struct OpenPagesOverview: View {
     /// the spaces in.
     private func gridPanned(_ pan: GridSidewaysPan, screenWidth: CGFloat) {
         if pan.phase == .began {
-            if startsGroupBack(at: pan.start, translation: pan.translation) {
+            if groupFlight != nil {
+                gridPan = nil
+            } else if startsGroupBack(at: pan.start, translation: pan.translation) {
                 gridPan = .back
             } else if let tab = visibleTabs.first(where: { tab in
                 gridFrames.frames[tab.id].map { PageGridGeometry.isOnCard(pan.start, cells: CollectionOfOne($0)) } ?? false
@@ -1260,6 +1272,7 @@ struct OpenPagesOverview: View {
                     gridPan = spacesDrawer != nil ? .drawer : nil
                 }
             }
+            if gridPan == .back { beginGroupBack() }
         }
         let ends = pan.phase == .ended || pan.phase == .cancelled
         // A second finger makes it a pinch's: nothing is thrown or pulled far.
@@ -1293,17 +1306,16 @@ struct OpenPagesOverview: View {
             if drawer.isTracking { drawer.endTracking(velocity: counts ? -pan.velocity : 0) }
         case .back:
             if counts, !ends {
-                if !reduceMotion { gridBackTravel = min(screenWidth, max(0, pan.translation.width)) }
+                followGroupBack(travel: pan.translation.width, width: screenWidth)
                 return
             }
             gridPan = nil
-            if counts, TabGroupBackSwipe.closes(
-                travel: pan.translation.width, velocity: pan.velocity, width: screenWidth
-            ) {
-                closeGroup()
-            }
-            // The grid that goes keeps its place; the one coming in has none.
-            withAnimation(.easeOut(duration: 0.22)) { gridBackTravel = 0 }
+            endGroupBack(
+                closes: counts && TabGroupBackSwipe.closes(
+                    travel: pan.translation.width, velocity: pan.velocity, width: screenWidth
+                ),
+                velocity: pan.velocity / max(screenWidth, 1)
+            )
         case nil:
             break
         }
@@ -1345,6 +1357,8 @@ struct OpenPagesOverview: View {
     private static let cardSpace = "OpenPagesOverview.cards"
     /// From the status bar to the grid's first row.
     private static let gridTopPadding: CGFloat = 68
+    /// From the last row's names to the dock.
+    private static let gridBottomPadding: CGFloat = 32
     /// A grid card's corner on screen.
     static let gridCorner: CGFloat = 16
 
@@ -1963,7 +1977,8 @@ struct OpenPagesOverview: View {
         changeLevel(
             to: group.id, order: inner.map(\.id), focus: rest,
             flight: TabGroupFlight(
-                groupID: group.id, outer: visibleTabs, outerFocus: focus, inner: inner, innerFocus: rest
+                groupID: group.id, outer: visibleTabs, outerFocus: focus, inner: inner, innerFocus: rest,
+                grid: openingGrid(inner: inner, rest: Int(rest))
             )
         )
     }
@@ -1971,7 +1986,16 @@ struct OpenPagesOverview: View {
     /// Back to the deck the group is a card in, on that card. After a swipe
     /// the cards go on from where the finger left them, at its speed.
     private func closeGroup(from progress: CGFloat = 1, speed: CGFloat = 0) {
-        guard pinchPhase == .idle, let flight = closingFlight() else { return }
+        guard pinchPhase == .idle else { return }
+        // Still on the way in: the same cards turn round where they are.
+        if progress == 1, var turning = groupFlight, turning.groupID == shownGroup?.id {
+            turning.id = UUID()
+            changeLevel(
+                to: nil, order: turning.outer.map(\.id), focus: turning.outerFocus, flight: turning, from: nil
+            )
+            return
+        }
+        guard let flight = closingFlight() else { return }
         finishGroupFlight()
         changeLevel(
             to: nil, order: flight.outer.map(\.id), focus: flight.outerFocus, flight: flight,
@@ -1981,10 +2005,57 @@ struct OpenPagesOverview: View {
 
     private func closingFlight() -> TabGroupFlight? {
         guard let group = shownGroup else { return nil }
-        let outer = pages.cards()
+        let outer = pages.cards().filter { $0.id != excludedCardID }
         let place = CGFloat(outer.firstIndex { $0.id == group.id } ?? max(0, outer.count - 1))
         return TabGroupFlight(
-            groupID: group.id, outer: outer, outerFocus: place, inner: visibleTabs, innerFocus: focus
+            groupID: group.id, outer: outer, outerFocus: place, inner: visibleTabs, innerFocus: focus,
+            grid: closingGrid(outer: outer, rest: Int(place))
+        )
+    }
+
+    /// From the grid as it is scrolled now into the group's, which comes up on
+    /// the tab in use or the newest.
+    private func openingGrid(inner: [OpenTab], rest: Int) -> TabGroupFlight.Grid? {
+        guard let outer = gridLevelOnScreen() else { return nil }
+        gridScroll.outerOffset = outer.offset
+        return gridLevel(of: inner, showing: rest).map { TabGroupFlight.Grid(outer: outer, inner: $0) }
+    }
+
+    /// Back to the grid outside, scrolled the way it was left.
+    private func closingGrid(outer: [OpenTab], rest: Int) -> TabGroupFlight.Grid? {
+        guard let inner = gridLevelOnScreen() else { return nil }
+        return gridLevel(of: outer, showing: rest, near: gridScroll.outerOffset)
+            .map { TabGroupFlight.Grid(outer: $0, inner: inner) }
+    }
+
+    private func gridLevelOnScreen() -> TabGroupFlight.Grid.Level? {
+        guard layout == .grid, gridScroll.width > 1, let offset = gridScroll.offset else { return nil }
+        // The cells as measured, taken back to where they are unscrolled.
+        let slots = gridSlots(width: gridScroll.width).map { $0.offsetBy(dx: 0, dy: offset) }
+        return TabGroupFlight.Grid.Level(unscrolled: slots, offset: offset)
+    }
+
+    /// A grid that is not there yet, scrolled to one of its cards: where it
+    /// was before if that shows the card, else with the card in the middle.
+    private func gridLevel(
+        of tabs: [OpenTab], showing index: Int, near known: CGFloat? = nil
+    ) -> TabGroupFlight.Grid.Level? {
+        guard let height = gridScroll.visibleHeight, height > 0 else { return nil }
+        let slots = PageGridGeometry(width: gridScroll.width, top: topInset + Self.gridTopPadding)
+            .slots(count: tabs.count, known: [:], aspects: tabs.map(gridAspect(of:)))
+        guard slots.indices.contains(index) else { return nil }
+        let end = (slots.map(\.maxY).max() ?? 0) + PageGridGeometry.labelGap + PageGridGeometry.labelHeight
+            + bottomClearance + Self.gridBottomPadding
+        let range = 0...max(0, end - height)
+        if let known {
+            let offset = min(range.upperBound, max(0, known))
+            let slot = slots[index].offsetBy(dx: 0, dy: -offset)
+            if slot.minY >= topInset, slot.maxY <= height - bottomClearance {
+                return TabGroupFlight.Grid.Level(unscrolled: slots, offset: offset)
+            }
+        }
+        return TabGroupFlight.Grid.Level(
+            unscrolled: slots, offset: PageGridGeometry.offset(centering: slots[index], in: range, viewHeight: height)
         )
     }
 
@@ -2001,7 +2072,8 @@ struct OpenPagesOverview: View {
     private func beginGroupBack(origin: CGFloat = 0) {
         restDeckAtOnce()
         groupBackOrigin = origin
-        dragAxis = .back
+        // The grid has a finger of its own (see `gridPanned`).
+        if layout == .appSwitcher { dragAxis = .back }
         // With reduced motion nothing follows; letting go decides.
         guard !reduceMotion, let flight = closingFlight() else { return }
         var cut = Transaction()
@@ -2013,10 +2085,12 @@ struct OpenPagesOverview: View {
     }
 
     private func followGroupBack(_ value: DragGesture.Value, in deck: PageDeckGeometry) {
+        followGroupBack(travel: value.translation.width - groupBackOrigin, width: deck.screen.width)
+    }
+
+    private func followGroupBack(travel: CGFloat, width: CGFloat) {
         guard groupFlight != nil else { return }
-        groupProgress = TabGroupBackSwipe.openShare(
-            travel: value.translation.width - groupBackOrigin, width: deck.screen.width
-        )
+        groupProgress = TabGroupBackSwipe.openShare(travel: travel, width: width)
     }
 
     private func endGroupBack(closes: Bool, velocity: CGFloat) {
@@ -2031,17 +2105,17 @@ struct OpenPagesOverview: View {
         withAnimation(TabGroupFlight.closing, completionCriteria: .logicallyComplete) {
             groupProgress = 1
         } completion: {
-            if groupProgress == 1, dragAxis != .back { finishGroupFlight() }
+            if groupProgress == 1, dragAxis != .back, gridPan != .back { finishGroupFlight() }
         }
     }
 
     private func changeLevel(
         to id: String?, order cards: [String], focus rest: CGFloat, flight: TabGroupFlight,
-        from start: CGFloat = 1, speed: CGFloat = 0
+        from start: CGFloat? = 1, speed: CGFloat = 0
     ) {
         restDeckAtOnce()
         leftGroupID = id == nil ? flight.groupID : nil
-        guard layout == .appSwitcher, !reduceMotion else {
+        guard layout == .appSwitcher || flight.grid != nil, !reduceMotion else {
             withAnimation(.easeInOut(duration: 0.22)) {
                 groupID = id
                 order = cards
@@ -2054,9 +2128,14 @@ struct OpenPagesOverview: View {
         cut.disablesAnimations = true
         withTransaction(cut) {
             groupFlight = flight
-            groupProgress = opens ? 0 : start
+            // Nil goes on from where the cards are.
+            if let start { groupProgress = opens ? 0 : start }
             order = cards
             focus = rest
+        }
+        if let grid = flight.grid {
+            gridScroll.start = opens ? grid.inner.offset : grid.outer.offset
+            followGridStart(of: flight.id, opens: opens)
         }
         withAnimation(.easeOut(duration: 0.2)) { groupID = id }
         // The cards are on screen where they were first, and go from there.
@@ -2079,7 +2158,39 @@ struct OpenPagesOverview: View {
         guard groupFlight != nil else { return }
         var cut = Transaction()
         cut.disablesAnimations = true
+        if groupFlight?.grid != nil { dropGridShots() }
         withTransaction(cut) { groupFlight = nil }
+    }
+
+    /// The new grid can come to rest a few points off its start while it
+    /// builds its rows. The flying cards' goals go along, as in a pinch (see
+    /// `followGridScroll`).
+    private func followGridStart(of id: UUID, opens: Bool) {
+        Task { @MainActor in
+            while let grid = groupFlight?.grid, groupFlight?.id == id {
+                if gridScroll.start == nil, let offset = gridScroll.offset,
+                   abs(offset - (opens ? grid.inner.offset : grid.outer.offset)) > 0.4 {
+                    var cut = Transaction()
+                    cut.disablesAnimations = true
+                    withTransaction(cut) {
+                        if opens { groupFlight?.grid?.inner.offset = offset } else { groupFlight?.grid?.outer.offset = offset }
+                    }
+                }
+                try? await Task.sleep(for: .milliseconds(8))
+            }
+        }
+    }
+
+    /// After a flight both levels' cards had their pictures. Only those of the
+    /// cells that are there keep them, once no other flight needs them.
+    private func dropGridShots() {
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(400))
+            guard groupFlight == nil, morph == nil, layout == .grid else { return }
+            let cells = gridFrames.cells
+            let shown = Set(visibleTabs.filter { cells.isMounted($0.id) }.flatMap(\.shownPages).map(\.id))
+            for page in pages.cards().flatMap(\.pages) where !shown.contains(page.id) { pages.dropShot(of: page) }
+        }
     }
 
     /// A card half lifted has no place in the other level.
@@ -2095,6 +2206,50 @@ struct OpenPagesOverview: View {
         groupID = nil
         order = pages.cards().map(\.id).filter { $0 != excludedCardID }
         focus = CGFloat(max(0, visibleTabs.count - 1))
+    }
+
+    /// The group's cards between its hand and their cells, over the grid's
+    /// other cards on their way aside.
+    private func flyingGridCards(
+        _ flight: TabGroupFlight, grid: TabGroupFlight.Grid, screen: CGSize
+    ) -> some View {
+        let near = CGRect(origin: .zero, size: screen).insetBy(dx: 0, dy: -screen.height * 0.25)
+        let home = min(Int(flight.place), grid.outer.unscrolled.count - 1)
+        let place = home >= 0 ? grid.outer.slot(home) : .zero
+        let card = flight.outer.first { $0.id == flight.groupID }
+        return ZStack {
+            ForEach(Array(flight.outer.enumerated()), id: \.element.id) { index, tab in
+                if tab.id != flight.groupID, index < grid.outer.unscrolled.count,
+                   case let slot = grid.outer.slot(index), slot.intersects(near) {
+                    TabGroupGridNeighbour(
+                        tab: tab, store: pages, splitLayout: splitLayout, place: place, slot: slot,
+                        progress: groupProgress
+                    )
+                    .task { for page in tab.shownPages where !Task.isCancelled { await pages.loadShot(of: page) } }
+                }
+            }
+            if let card {
+                Color.clear
+                    .frame(width: place.width, height: place.height)
+                    .gridLabel(card, width: place.width, opacity: 1 - 2 * groupProgress)
+                    .position(x: place.midX, y: place.midY)
+            }
+            ForEach(Array(flight.inner.enumerated()), id: \.element.id) { index, tab in
+                // Under the hand's last card and off the group's grid alike: never seen.
+                if index < grid.inner.unscrolled.count, case let slot = grid.inner.slot(index),
+                   index >= flight.inner.count - TabGroupHand.shown || slot.intersects(near) {
+                    TabGroupGridCard(
+                        tab: tab, store: pages, splitLayout: splitLayout, place: place,
+                        count: flight.inner.count, behind: flight.behind(index), color: card?.group?.color,
+                        rest: slot, progress: groupProgress
+                    )
+                    .zIndex(Double(index + 1))
+                    .task { for page in tab.shownPages where !Task.isCancelled { await pages.loadShot(of: page) } }
+                }
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     private func flyingCards(_ flight: TabGroupFlight, deck: PageDeckGeometry) -> some View {
@@ -2878,6 +3033,8 @@ final class MountedCells {
     private var counts: [String: Int] = [:]
 
     func appeared(_ id: String) { counts[id, default: 0] += 1 }
+
+    func isMounted(_ id: String) -> Bool { counts[id] != nil }
 
     /// True when that was the card's last cell.
     func disappeared(_ id: String) -> Bool {

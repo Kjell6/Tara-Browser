@@ -360,10 +360,14 @@ fun MiniBrowserScreen(
     browserRepository: BrowserRepository,
     /** Darken every page through Dark Reader, when [forceDarkSchedule] says. */
     forceDark: Boolean,
+    /** The page menu's own switch for it. */
+    onSetForceDark: (Boolean) -> Unit,
     /** Always, or only while the device is dark. */
     forceDarkSchedule: ForceDarkSchedule,
     /** Minimal controls: the page keeps only the dock, with the rest in the menu. */
     minimalChrome: Boolean = false,
+    /** Compact controls: one row with the address between the tabs and the menu. */
+    compactChrome: Boolean = false,
     /** How the open pages are arranged: the app switcher or a two-column grid. */
     tabLayout: TabLayout = TabLayout.APP_SWITCHER,
     /** A pinch in the tab switcher chose the other layout. */
@@ -397,6 +401,8 @@ fun MiniBrowserScreen(
     /** The browser's own history is up. It belongs to the browser, not to a
      *  page: the overview opened from home has no page behind it. */
     var historyVisible by rememberSaveable { mutableStateOf(false) }
+    // The archive comes up on its history page, not on the closed tabs.
+    var archiveShowsVisits by rememberSaveable { mutableStateOf(false) }
     /** The downloads list, kept the same way as the history beside it. */
     var downloadsVisible by rememberSaveable { mutableStateOf(false) }
     // Still set after the process died: the page to come back to is then the
@@ -433,9 +439,9 @@ fun MiniBrowserScreen(
     val activeSplitNow = remember(splits, session?.id) {
         session?.let { active -> splits.firstOrNull { it.firstId == active.id || it.secondId == active.id } }
     }
-    // Minimal controls remove the page's upper row: the deck and the cards below
+    // Minimal and compact controls remove the page's upper row: the deck and the cards below
     // it then leave only the dock's height free, the same as the page does.
-    val minimalPageBand = minimalChrome && (drawer != null || pages.isLinkSheet) &&
+    val minimalPageBand = (minimalChrome || compactChrome) && (drawer != null || pages.isLinkSheet) &&
         openPages.firstOrNull { it.id == session?.id }?.url.orEmpty().isNotEmpty()
     // The reader covers this page the way the overview does: while it is open
     // the download question cannot be shown, so automatic preparation waits.
@@ -570,8 +576,8 @@ fun MiniBrowserScreen(
     var pinErrorRes by remember { mutableStateOf<Int?>(null) }
     /** A card's page whose bookmark sheet the overview hosts (not the page on screen). */
     var cardBookmarkSession by remember { mutableStateOf<PageSession?>(null) }
-    /** A card's page being sent to another device, address and title. */
-    var cardSendTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+    /** The page being sent to another device, address and title: a card's or the one on screen. */
+    var sendTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     /** Groups and Split Views whose save failed: another try writes the same records. */
     val failedSaves = remember { FailedSaves() }
     var confirmCloseAll by remember { mutableStateOf(false) }
@@ -746,7 +752,7 @@ fun MiniBrowserScreen(
             deckGeneration++
             overviewGroupId = overviewLevel(page.id)
             // The new grid lays its cells out afresh; the old places are stale.
-            gridFrames.cells.clear()
+            gridFrames.clear()
         }
         expandingCardId = null
         excludedCardId = null
@@ -1156,7 +1162,7 @@ fun MiniBrowserScreen(
         if (!showOverview) {
             deckGeneration++
             overviewGroupId = overviewLevel(leaving.id)
-            gridFrames.cells.clear()
+            gridFrames.clear()
             newPageFade.snap(1f)
         }
         hiddenCardId = null
@@ -1377,8 +1383,10 @@ fun MiniBrowserScreen(
                     allSpaces = allSpaces,
                     browserRepository = browserRepository,
                     forceDark = forceDark,
+                    onSetForceDark = onSetForceDark,
                     forceDarkSchedule = forceDarkSchedule,
                     minimalChrome = minimalChrome,
+                    compactChrome = compactChrome,
                     showsLockCover = !showOverview || pageFloats,
                     linkPreviews = linkPreviews,
                     essentials = essentials,
@@ -1409,6 +1417,11 @@ fun MiniBrowserScreen(
                     onShowOverview = ::fadeOverviewIn,
                     onReturnToOverview = ::returnToOverview,
                     onOpenDownloads = { downloadsVisible = true },
+                    onOpenHistory = {
+                        archiveShowsVisits = true
+                        historyVisible = true
+                    },
+                    onSendToDevice = { url, title -> sendTarget = url to PageTitle.headline(title, url) },
                     onManageExtensions = onManageExtensions,
                     onLeave = ::leaveBrowser,
                 )
@@ -1519,7 +1532,7 @@ fun MiniBrowserScreen(
                             }
                         },
                         onSendToDevice = { page ->
-                            cardSendTarget = page.url to PageTitle.headline(page.title, page.url)
+                            sendTarget = page.url to PageTitle.headline(page.title, page.url)
                         },
                         onMenuShown = { cardMenuShown = it },
                     )
@@ -1605,12 +1618,17 @@ fun MiniBrowserScreen(
             OverviewDock(
                 morph = if (dockHandoff && !dockOnlyFades) dockMorph.value else 0f,
                 takesTaps = !dockHandoff,
+                // The compact row has the address there.
+                plusStays = !minimalPageBand || !compactChrome,
                 pageCount = tabCount,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .zIndex(if (underSearch) 1.5f else 3f)
                     .graphicsLayer { alpha = dockAlpha },
-                onOpenHistory = { historyVisible = true },
+                onOpenHistory = {
+                    archiveShowsVisits = false
+                    historyVisible = true
+                },
                 onNewPage = ::openNewPage,
                 // Tabs kept open are closed one by one.
                 onArchiveLongPress = { if (pages.store.tabs().any { !it.staysOpen }) archiveMenuOpen = true },
@@ -1698,13 +1716,13 @@ fun MiniBrowserScreen(
             }
         }
 
-        cardSendTarget?.let { target ->
+        sendTarget?.let { target ->
             SendToDeviceSheet(
                 provider = sendTabProvider,
                 url = target.first,
                 title = target.second,
-                onDismiss = { cardSendTarget = null },
-                onSent = { cardSendTarget = null },
+                onDismiss = { sendTarget = null },
+                onSent = { sendTarget = null },
             )
         }
 
@@ -1762,6 +1780,7 @@ fun MiniBrowserScreen(
             keptPageLifetime = keptPageLifetime,
             onSetKeptPageLifetime = onSetKeptPageLifetime,
             onClose = { historyVisible = false },
+            startsWithHistory = archiveShowsVisits,
         )
     }
 
@@ -1957,9 +1976,12 @@ private fun BrowserPageScreen(
     allSpaces: List<ZenSpaces.ZenSpace>,
     browserRepository: BrowserRepository,
     forceDark: Boolean,
+    onSetForceDark: (Boolean) -> Unit,
     forceDarkSchedule: ForceDarkSchedule,
     /** Minimal controls: the page keeps only the dock, with the rest in the menu. */
     minimalChrome: Boolean,
+    /** Compact controls: one row with the address between the tabs and the menu. */
+    compactChrome: Boolean,
     /**
      * A locked private page wears its cover: in front, and flying to or from
      * its card. Under the overview the deck's own card is the cover.
@@ -1994,6 +2016,9 @@ private fun BrowserPageScreen(
     onReturnToOverview: (PageSession) -> Unit,
     /** The downloads sheet, shown over the browser, not over a page. */
     onOpenDownloads: () -> Unit,
+    onOpenHistory: () -> Unit,
+    /** Opens the list of devices for a page: its address and title. */
+    onSendToDevice: (String, String) -> Unit,
     onManageExtensions: () -> Unit,
     /** The way out of the browser; with the spaces behind it the page closes instead. */
     onLeave: () -> Unit,
@@ -2326,6 +2351,14 @@ private fun BrowserPageScreen(
     val effectiveUrl = state.failedUrl.takeIf { state.pageError != null && it.isNotEmpty() }
         ?: pageView?.url
         ?: state.currentUrl.ifEmpty { session.startUrl }
+
+    /** The share sheet offers "Send to Device", and so does the page menu for who put it there. */
+    val canSendToDevice = SendToDeviceMenu.isVisible(
+        signedIn = signedIn,
+        isPrivate = session.isPrivate,
+        url = effectiveUrl,
+        browser = desktopBrowser,
+    )
 
     // "Translate page" needs a web document to read: an empty new tab has
     // nothing to translate, and neither has a failed load, whose error panel
@@ -2954,14 +2987,18 @@ private fun BrowserPageScreen(
     // the setting is ignored there. An empty new tab keeps the bar, and while
     // the address is edited the composer takes the upper slot as always.
     // A locked private page shows only the dock too: nothing of its address.
+    // Compact controls drop it the same way: their address stands in the dock.
+    val singleIsCompact = compactChrome && LocalSpacesDrawer.current != null &&
+        !pages.isLinkSheet && effectiveUrl.isNotEmpty()
     val singleHidesTopBar = locked || (
-        minimalChrome &&
+        (minimalChrome || singleIsCompact) &&
             (LocalSpacesDrawer.current != null || pages.isLinkSheet) &&
             effectiveUrl.isNotEmpty() &&
             !state.isAddressFocused
         )
     // A split always has its address bar, in the dock's middle.
     val hidesTopBar = singleHidesTopBar && activeSplit == null
+    val compactBar = singleIsCompact && activeSplit == null
 
     // The bar stays put while a sheet, a reader, the find bar or a banner is up.
     // A long-pressed link's card takes the screen: the bar folds away while
@@ -2979,10 +3016,10 @@ private fun BrowserPageScreen(
             state.pageError != null
         )
 
-    // Scrolled away in standard mode the bar does not leave: it shrinks into
+    // Scrolled away in standard and compact mode the bar does not leave: it shrinks into
     // the pill (see `MiniBrowserBar`'s `minimized`). Minimal mode, the find
     // bar and a link's peek card still put it away outright.
-    val barMinimized = !barVisible && !linkPeekShowing && !hidesTopBar &&
+    val barMinimized = !barVisible && !linkPeekShowing && (!hidesTopBar || compactBar) &&
         !state.findVisible && effectiveUrl.isNotEmpty()
     val chromeShown = barVisible || barMinimized
     // 0 with a split's full bar, 1 with its pill: the bar's own spring, so the
@@ -3160,9 +3197,10 @@ private fun BrowserPageScreen(
     // lies over its foot (see `PageView.BarRoom`). In minimal mode the folded
     // bar takes nothing. A bar put away in some other way leaves the page the
     // whole screen, which is a new height for it.
-    val foldedReserve = if (singleHidesTopBar) 0.dp else minimizedBarHeight(pillBottomGap())
+    val foldsAway = singleHidesTopBar && !singleIsCompact
+    val foldedReserve = if (foldsAway) 0.dp else minimizedBarHeight(pillBottomGap())
     val barFoldTravel = collapsedBarHeight(singleHidesTopBar) + barBottomGap(navigationBarInset) - foldedReserve
-    val barOverPage = if (chromeShown || singleHidesTopBar) reservedBottom - foldedReserve else 0.dp
+    val barOverPage = if (chromeShown || foldsAway) reservedBottom - foldedReserve else 0.dp
 
     val privateTitle = stringResource(R.string.kept_private_tab)
     val splitDensity = LocalDensity.current
@@ -3937,7 +3975,7 @@ private fun BrowserPageScreen(
                     }
 
                     if (locked && showsLockCover && !splitShowing) {
-                        val cardBandMinimal = minimalChrome &&
+                        val cardBandMinimal = (minimalChrome || compactChrome) &&
                             LocalSpacesDrawer.current != null &&
                             effectiveUrl.isNotEmpty()
                         val coverPadding = with(LocalDensity.current) {
@@ -4253,7 +4291,6 @@ private fun BrowserPageScreen(
                             scroll.downRun = 0
                         },
                         splitBar = wantsSplitBar,
-                        splitLocked = locked,
                         onPillDrag = activePillDrag,
                         splitActive = activeSplit != null,
                         keepOpen = activeTab?.let { tab -> tab.staysOpen.takeIf { pages.offersKeepOpen(tab) } },
@@ -4272,6 +4309,8 @@ private fun BrowserPageScreen(
                         onClose = onLeave,
                         leavesToSpaces = LocalSpacesDrawer.current != null,
                         hidesTopBar = hidesTopBar,
+                        compactBar = compactBar,
+                        locked = locked,
                         beforeMenu = { open ->
                             val activity = context.fragmentActivity()
                             if (!locked) {
@@ -4446,6 +4485,7 @@ private fun BrowserPageScreen(
                             // is going translates all of it now.
                             session.translation.findInPageOpened()
                         },
+                        onSendToDevice = { onSendToDevice(effectiveUrl, state.currentTitle) }.takeIf { canSendToDevice },
                         onShare = {
                             // A shortcut would outlive the private page, and a
                             // failed load has no page to add.
@@ -4455,19 +4495,24 @@ private fun BrowserPageScreen(
                                 addable,
                                 effectiveUrl,
                                 state.currentTitle,
-                                offersSendToDevice = SendToDeviceMenu.isVisible(
-                                    signedIn = signedIn,
-                                    isPrivate = session.isPrivate,
-                                    url = effectiveUrl,
-                                    browser = desktopBrowser,
-                                ),
+                                offersSendToDevice = canSendToDevice,
                             )
                         },
                         onOpenDownloads = onOpenDownloads,
+                        menuExtras = PageMenuExtras(
+                            tabGroup = activeTab?.let { tab -> menuTabGroup(tab, pages, viewModel, context) },
+                            forceDark = forceDark,
+                            onForceDarkChange = onSetForceDark,
+                            onOpenHistory = onOpenHistory,
+                            // As on iOS: a failed load and the reader have no page to print.
+                            canPrint = state.currentUrl.isNotEmpty() && state.pageError == null &&
+                                state.readerArticle == null,
+                            onPrint = { pageView?.page?.printPageContent() },
+                        ),
                         onManageExtensions = onManageExtensions.takeIf { runsExtensions && !pages.frontTabIsPrivate() },
-                        onPin = {
+                        onPin = { kind ->
                             Haptics.perform(context, Haptics.Kind.CONFIRM)
-                            viewModel.triggerPinBanner()
+                            viewModel.triggerPinBanner(kind)
                         },
                         blockingSettings = blockingSettings,
                         blockingHost = pageHost(effectiveUrl),
@@ -6504,3 +6549,34 @@ private suspend fun unlockFront(activity: FragmentActivity, pages: BrowserPages,
 
 private fun lerpFloat(start: Float, stop: Float, fraction: Float): Float =
     start + (stop - start) * fraction
+
+/** The page menu's group entry for [tab]. A notice says where the tab went: the page shows nothing of its group. */
+private fun menuTabGroup(
+    tab: OpenTab,
+    pages: BrowserPages,
+    viewModel: MiniBrowserViewModel,
+    context: Context,
+) = MenuTabGroup(
+    inGroup = tab.groupId != null,
+    groups = pages.store.cards().asReversed().mapNotNull { it.group },
+    onJoin = { existing ->
+        // The group can have gone while the menu was open: the tab stays.
+        if (existing == null || pages.store.group(existing.id) != null) {
+            val group = existing?.also { pages.store.addToGroup(tab, it.id) } ?: pages.store.makeGroup(tab)
+            Haptics.perform(context, Haptics.Kind.SELECTION)
+            viewModel.showActionNotice(
+                message = context.getString(R.string.page_menu_tab_group_added, group.name),
+                onAction = {
+                    pages.store.tabContaining(tab.primary.id)
+                        ?.takeIf { it.groupId == group.id }
+                        ?.let(pages.store::removeFromGroup)
+                },
+                actionLabel = context.getString(R.string.common_undo),
+            )
+        }
+    },
+    onLeave = {
+        Haptics.perform(context, Haptics.Kind.SELECTION)
+        pages.store.removeFromGroup(tab)
+    },
+)

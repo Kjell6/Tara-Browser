@@ -346,17 +346,24 @@ internal fun MorphingPageCard(
                     foot = { outline().height / max(boxHeight, 1f) },
                     offset = { offset },
                     contentScale = handScale,
+                    spread = { progress().coerceIn(0f, 1f) },
                 )
             }
             Box(
                 Modifier
                     .fillMaxSize()
-                    .handWidth(tab, deckCorner / density.density) { outline().height / max(boxHeight, 1f) }
+                    .handWidth(
+                        tab, deckCorner / density.density, foot = { outline().height / max(boxHeight, 1f) },
+                        spread = { progress().coerceIn(0f, 1f) },
+                    )
                     .groupRing(tab.group?.palette?.ring(zen.isDark), ::outline)
                     .graphicsLayer {
                         shape = outline()
                         clip = true
-                        shadowElevation = 7.dp.toPx() * (1f - progress()).coerceIn(0f, 1f)
+                        val flat = progress().coerceIn(0f, 1f)
+                        // A group's front card keeps one on those behind it.
+                        val resting = if (tab.group == null) 0.dp else GridHandElevation
+                        shadowElevation = 7.dp.toPx() * (1f - flat) + resting.toPx() * flat
                         ambientShadowColor = Color.Black.copy(alpha = 0.3f)
                         spotShadowColor = Color.Black.copy(alpha = 0.3f)
                     }

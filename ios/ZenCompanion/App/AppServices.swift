@@ -52,13 +52,15 @@ enum PreferenceKeys {
     static let searchEssentialsContainer = "search_essentials_container"
     /// The essentials picked in this app, as JSON.
     static let searchEssentialsCustom = "search_essentials_custom"
-    /// The browser's controls: two bottom bars (`standard`) or only the lower
-    /// dock (`minimal`). Replaces the old minimal-mode switch.
+    /// The browser's controls: two bottom bars (`standard`), one row with
+    /// the address in it (`compact`) or only the dock's buttons (`minimal`). Replaces the old minimal-mode switch.
     static let browserControlsMode = "browser_controls_mode"
     /// How open tabs are arranged in the switcher: app switcher or grid.
     static let tabLayout = "tab_layout"
     /// What the open tabs are sorted by: last use or creation date.
     static let tabSortOrder = "tab_sort_order"
+    /// Where the page menu's entries stand; missing is the standard layout.
+    static let pageMenuLayout = "page_menu_layout"
     /// The page zoom every site loads at, as a percentage.
     static let pageZoom = "page_zoom"
     /// Every site loads its desktop version.

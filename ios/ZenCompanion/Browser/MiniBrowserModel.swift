@@ -2249,12 +2249,7 @@ final class MiniBrowserModel {
     func presentShare(offersSendToDevice: Bool = false) {
         guard let url = effectiveURL else { return }
         var items: [Any] = [url]
-        if canPrint, let webView {
-            let info = UIPrintInfo(dictionary: nil)
-            info.jobName = Self.printJobName(title: pageTitle, url: pageURL ?? webView.url)
-            info.outputType = .general
-            items += [info, webView.viewPrintFormatter()]
-        }
+        if let job = printJob { items += [job.info, job.formatter] }
         // The system builds "Add to Home Screen" from the web view itself:
         // manifest, icon and web app. It offers it only to an app with the
         // default-browser entitlement (docs/pending-approvals.md).
@@ -2284,6 +2279,30 @@ final class MiniBrowserModel {
             popover.permittedArrowDirections = .down
         }
         presenter.present(sheet, animated: true)
+    }
+
+    /// The system's print dialog for the page.
+    func presentPrint() {
+        guard let job = printJob, let view = BrowserDownloads.topViewController()?.view else { return }
+        let printer = UIPrintInteractionController.shared
+        printer.printInfo = job.info
+        printer.printFormatter = job.formatter
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            // A popover there; it points at the bottom bar, as the share sheet does.
+            let bar = CGRect(x: view.bounds.midX, y: view.bounds.maxY - 80, width: 1, height: 1)
+            printer.present(from: bar, in: view, animated: true)
+        } else {
+            printer.present(animated: true)
+        }
+    }
+
+    /// Nil for a page there is nothing to print of.
+    private var printJob: (info: UIPrintInfo, formatter: UIPrintFormatter)? {
+        guard canPrint, let webView else { return nil }
+        let info = UIPrintInfo(dictionary: nil)
+        info.jobName = Self.printJobName(title: pageTitle, url: pageURL ?? webView.url)
+        info.outputType = .general
+        return (info, webView.viewPrintFormatter())
     }
 
     /// What the print dialog calls the job: the page's name, or its host when
@@ -2961,7 +2980,8 @@ final class MiniBrowserModel {
 
     // MARK: - Pin save state machine
 
-    func triggerPinBanner(spaces: [ZenSpace], fallbackSpace: ZenSpace) {
+    /// Saves as [kind], or as the setting says.
+    func triggerPinBanner(spaces: [ZenSpace], fallbackSpace: ZenSpace, as kind: SaveKind? = nil) {
         // Signed out there is no account and no space to save into.
         guard canSave, let url = effectiveURL, pageError == nil else { return }
         guard !spaces.isEmpty else {
@@ -2980,8 +3000,8 @@ final class MiniBrowserModel {
                     ?? fallbackSpace.id
             )
         }
-        // The saved setting is the default for this save; the row can change it.
-        wantedPinSaveKind = saveKind
+        // The default for this save; the row can change it.
+        wantedPinSaveKind = kind ?? saveKind
         pinSaveKind = offersNormalSave ? wantedPinSaveKind : .pinned
         // A normal save ignores folders; never leave a stale folder selected.
         if pinSaveKind == .normal {

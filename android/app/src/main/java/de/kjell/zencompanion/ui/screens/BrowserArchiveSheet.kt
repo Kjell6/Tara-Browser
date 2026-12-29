@@ -58,9 +58,11 @@ internal fun BrowserArchiveSheet(
     keptPageLifetime: KeptPageLifetime,
     onSetKeptPageLifetime: (KeptPageLifetime) -> Unit,
     onClose: () -> Unit,
+    /** Comes up on the history instead of the closed tabs. */
+    startsWithHistory: Boolean = false,
 ) {
     val zen = LocalZenColors.current
-    var view by rememberSaveable { mutableIntStateOf(CLOSED_VIEW) }
+    var view by rememberSaveable { mutableIntStateOf(if (startsWithHistory) HISTORY_VIEW else CLOSED_VIEW) }
     val showsHistory = view == HISTORY_VIEW
 
     // The sheet's own fill is the grouped ground: its shape stays the sheet's

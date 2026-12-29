@@ -143,9 +143,51 @@
 
     <string name="settings_title">Settings</string>
     <string name="settings_controls">Controls</string>
-    <string name="settings_controls_standard">Standard</string>
+    <string name="settings_controls_standard">Full</string>
+    <string name="settings_controls_compact">Compact</string>
     <string name="settings_controls_minimal">Minimal</string>
     <string name="settings_tabs">Tabs</string>
+    <string name="page_menu_title">Page Menu</string>
+    <string name="page_menu_main">Main Menu</string>
+    <string name="page_menu_top_tiles">Top tiles</string>
+    <string name="page_menu_bottom_tiles">Bottom tiles</string>
+    <string name="page_menu_hidden">Not Shown</string>
+    <string name="page_menu_site_hint">Tap + to move an item to the main menu.</string>
+    <string name="page_menu_site_empty">Everything is in the main menu.</string>
+    <string name="page_menu_main_empty">Drag an item here.</string>
+    <string name="page_menu_hidden_empty">Items you remove appear here.</string>
+    <string name="page_menu_reset">Reset to Default</string>
+    <string name="page_menu_add">Add to Main Menu</string>
+    <string name="page_menu_remove">Remove from Main Menu</string>
+    <string name="page_menu_move_up">Move Up</string>
+    <string name="page_menu_move_down">Move Down</string>
+    <string name="page_menu_stays">Site Settings stays in the menu</string>
+    <string name="page_menu_needs_row">This item needs a full row</string>
+    <string name="page_menu_full">At most %d tiles here</string>
+    <string name="page_menu_your_extensions">Your Extensions</string>
+    <string name="page_menu_list_open">Expanded</string>
+    <string name="page_menu_list_closed">Collapsed</string>
+    <string name="page_menu_split_view">Split View</string>
+    <string name="page_menu_short_site">Site</string>
+    <string name="page_menu_short_desktop">Desktop</string>
+    <string name="page_menu_short_translate">Translate</string>
+    <string name="page_menu_short_original">Original</string>
+    <string name="page_menu_short_keep">Keep</string>
+    <string name="page_menu_short_split">Split</string>
+    <string name="page_menu_short_block_ads">Block Ads</string>
+    <string name="page_menu_short_send">Send</string>
+    <string name="page_menu_tab_group">Add to Tab Group</string>
+    <string name="page_menu_tab_group_leave">Remove from Tab Group</string>
+    <string name="page_menu_tab_group_added">Added to %1$s</string>
+    <string name="common_undo">Undo</string>
+    <string name="page_menu_print">Print</string>
+    <string name="page_menu_short_tab_group">Group</string>
+    <string name="page_menu_force_dark">Force Dark Mode</string>
+    <string name="page_menu_short_dark">Dark</string>
+    <string name="page_menu_short_save_tab">Save Tab</string>
+    <string name="page_menu_save_bookmarks">Save to Bookmarks</string>
+    <string name="page_menu_save_to">Save Page to…</string>
+    <string name="page_menu_save_tab">Save Tab to Space</string>
     <string name="settings_archive_section">Archive</string>
     <string name="settings_search_engine">Search Engine</string>
     <string name="settings_image_search">Image Search</string>
@@ -292,7 +334,7 @@
     <string name="supporter_state_unlocked">Unlocked</string>
 
     <string name="browser_search_placeholder">Search…</string>
-    <string name="browser_pin_to_space">Pin Tab</string>
+    <string name="browser_pin_to_space">Pin Tab to Space</string>
     <string name="browser_save_to_space">Save Tab</string>
     <string name="browser_pinned">Pinned</string>
     <string name="browser_normal">Normal tab</string>
@@ -350,7 +392,7 @@
     <string name="kept_close_all_message">They are removed from this phone. Tabs in your spaces stay.</string>
     <string name="kept_close_all_message_kept_open">They are removed from this phone. Tabs kept open and tabs in your spaces stay.</string>
     <string name="kept_keep_tab">Keep tab</string>
-    <string name="kept_keep_open">Keep tab open</string>
+    <string name="kept_keep_open">Keep Tab Open</string>
     <string name="kept_kept_open">Kept open</string>
     <string name="kept_empty_title">No open pages</string>
     <string name="kept_empty_message">Tap + to open a page.</string>
@@ -379,7 +421,7 @@
     <string name="browser_zoom_out">Zoom out</string>
     <string name="browser_zoom_reset">Reset page zoom</string>
     <string name="browser_find_short">Find</string>
-    <string name="browser_find_on_page">Find on page</string>
+    <string name="browser_find_on_page">Find on Page</string>
     <string name="settings_privacy_section">Privacy</string>
     <string name="settings_lock_private_tabs">Lock with biometrics</string>
     <string name="settings_lock_private_tabs_subtitle">Your face, fingerprint or screen lock is needed to open private tabs.</string>
@@ -400,9 +442,9 @@
     <string name="browser_incognito_note">You’re browsing privately</string>
     <string name="browser_find_next">Next</string>
     <string name="browser_find_previous">Previous</string>
-    <string name="browser_translate_page">Translate page</string>
-    <string name="browser_translate_original">Show original</string>
-    <string name="browser_translate_cancel">Cancel translation</string>
+    <string name="browser_translate_page">Translate Page</string>
+    <string name="browser_translate_original">Show Original</string>
+    <string name="browser_translate_cancel">Cancel Translation</string>
     <string name="browser_translate_same_language">This page is already in %1$s</string>
     <string name="browser_translate_unknown_language">Couldn\'t detect the page language</string>
     <string name="browser_translate_unsupported">This language can\'t be translated on this device</string>
@@ -411,7 +453,7 @@
     <string name="browser_translate_download_text">To translate from %1$s to %2$s on this device, Tara Browser downloads a language pack of about %3$d MB. Page text never leaves your phone.</string>
     <string name="browser_translate_download_text_unsized">To translate from %1$s to %2$s on this device, Tara Browser downloads a language pack. Page text never leaves your phone.</string>
     <string name="browser_translate_download_confirm">Download</string>
-    <string name="browser_translate_site">Translate this site</string>
+    <string name="browser_translate_site">Auto-Translate Site</string>
     <string name="browser_translate_site_default">Default</string>
     <string name="browser_translate_site_always">Always translate</string>
     <string name="browser_translate_site_never">Never translate</string>
@@ -479,9 +521,9 @@
 
     <!-- Content blocking -->
     <string name="browser_site_settings">Site Settings</string>
-    <string name="site_settings_block_ads_trackers">Block ads and trackers</string>
+    <string name="site_settings_block_ads_trackers">Block Ads and Trackers</string>
     <string name="site_settings_blocked">%1$d blocked on this page</string>
-    <string name="browser_cookie_banners">Cookie banners</string>
+    <string name="browser_cookie_banners">Cookie Banners</string>
     <string name="browser_cookie_mode_decline">Decline</string>
     <string name="browser_cookie_mode_accept">Accept</string>
     <string name="browser_cookie_mode_off">Off</string>
@@ -501,7 +543,7 @@
     <string name="blocking_off_in_settings">Off in Settings</string>
     <string name="blocking_regional">Regional filters</string>
     <string name="blocking_regional_footer">Block ads on sites in these languages. Turn on the languages you read.</string>
-    <string name="site_settings_footer">Only for %s. To change blocking everywhere, open Settings.</string>
+    <string name="site_settings_footer">Blocking and permissions here are only for %s. To change blocking everywhere, open Settings.</string>
 
     <!-- Page requests -->
     <string name="browser_dialog_this_page">This page</string>

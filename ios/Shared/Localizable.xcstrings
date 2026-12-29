@@ -737,7 +737,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Block ads and trackers"
+            "value": "Block Ads and Trackers"
           }
         }
       }
@@ -1885,7 +1885,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pin Tab"
+            "value": "Pin Tab to Space"
           }
         }
       }
@@ -4955,7 +4955,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Only for %@. To change blocking everywhere, open Settings."
+            "value": "Blocking and permissions here are only for %@. To change blocking everywhere, open Settings."
           }
         }
       }
@@ -5465,7 +5465,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cancel translation"
+            "value": "Cancel Translation"
           }
         }
       }
@@ -5475,7 +5475,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Translate page"
+            "value": "Translate Page"
           }
         }
       }
@@ -5485,7 +5485,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Show original"
+            "value": "Show Original"
           }
         }
       }
@@ -5685,7 +5685,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Keep tab open"
+            "value": "Keep Tab Open"
           }
         }
       }
@@ -5927,7 +5927,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Translate this site"
+            "value": "Auto-Translate Site"
           }
         }
       }
@@ -5977,7 +5977,17 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Standard"
+            "value": "Full"
+          }
+        }
+      }
+    },
+    "settings.controls.compact": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compact"
           }
         }
       }

@@ -92,11 +92,13 @@ enum class ForceDarkSchedule(val storageValue: String) {
 }
 
 /**
- * How much browser chrome the mini browser shows: both bars (the default) or
- * only the lower dock.
+ * How much browser chrome the mini browser shows: both bars (the default), one
+ * row with the address between the tabs and the page menu, or only the lower
+ * dock's buttons.
  */
 enum class BrowserControlsMode(val storageValue: String) {
     STANDARD("standard"),
+    COMPACT("compact"),
     MINIMAL("minimal"),
     ;
 
@@ -175,6 +177,7 @@ object BrowserSettings {
     const val KEY_BROWSER_CONTROLS_MODE = "browser_controls_mode"
     const val KEY_TAB_LAYOUT = "tab_layout"
     const val KEY_TAB_SORT_ORDER = "tab_sort_order"
+    const val KEY_PAGE_MENU_LAYOUT = "pageMenuLayout"
     const val KEY_PAGE_ZOOM = "page_zoom"
     const val KEY_REQUEST_DESKTOP_SITE = "request_desktop_site"
     const val KEY_LINK_PREVIEWS = "link_previews"
@@ -253,6 +256,18 @@ object BrowserSettings {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_TAB_LAYOUT, layout.storageValue)
+            .apply()
+    }
+
+    /** Where the page menu's entries stand; the standard layout is stored as nothing, so it follows the app's own. */
+    fun getPageMenuLayout(context: Context): PageMenuLayout = PageMenuLayout.fromStorage(
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_PAGE_MENU_LAYOUT, null),
+    )
+
+    fun setPageMenuLayout(context: Context, layout: PageMenuLayout) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_PAGE_MENU_LAYOUT, layout.stored.takeIf { layout != PageMenuLayout.STANDARD })
             .apply()
     }
 

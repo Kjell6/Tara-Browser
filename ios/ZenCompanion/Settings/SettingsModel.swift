@@ -42,11 +42,13 @@ enum ForceDarkSchedule: String, CaseIterable, Identifiable, Equatable {
     }
 }
 
-/// How the browser's controls are laid out: the standard two bottom bars, or
-/// only the lower dock with the rest of the controls moved into the page menu.
+/// How the browser's controls are laid out: the standard two bottom bars, one
+/// row with the address between the tabs and the page menu, or only the lower
+/// dock with the address moved into the page menu too.
 /// Replaces the old minimal-mode switch.
 enum BrowserControlsMode: String, CaseIterable, Identifiable, Equatable {
     case standard
+    case compact
     case minimal
 
     var id: String { rawValue }
@@ -54,6 +56,7 @@ enum BrowserControlsMode: String, CaseIterable, Identifiable, Equatable {
     var title: String {
         switch self {
         case .standard: return String(localized: "settings.controls.standard")
+        case .compact: return String(localized: "settings.controls.compact")
         case .minimal: return String(localized: "settings.controls.minimal")
         }
     }
@@ -197,6 +200,7 @@ final class SettingsModel {
             guard saveKind != oldValue else { return }
             preferences.setString(saveKind.rawValue, PreferenceKeys.saveKind, scope: .appGroup)
             preferences.setString(saveKind.rawValue, PreferenceKeys.saveKind, scope: .standard)
+            pageMenuLayout.saveKindChanged()
         }
     }
 
@@ -323,6 +327,17 @@ final class SettingsModel {
         }
     }
 
+    /// Where the page menu's entries stand; read by `MiniBrowserChrome`. The
+    /// standard layout is stored as nothing, so it follows the app's own.
+    var pageMenuLayout: PageMenuLayout {
+        didSet {
+            guard pageMenuLayout != oldValue else { return }
+            preferences.setString(
+                pageMenuLayout == .standard ? nil : pageMenuLayout.stored, PreferenceKeys.pageMenuLayout, scope: .standard
+            )
+        }
+    }
+
     /// The zoom every site loads at, as a percentage. 100% by default.
     var pageZoom: Int {
         didSet {
@@ -405,6 +420,9 @@ final class SettingsModel {
         self.browserControlsMode = BrowserControlsMode.stored(in: preferences)
         self.tabLayout = TabLayout.stored(in: preferences)
         self.tabSortOrder = TabSortOrder.stored(in: preferences)
+        self.pageMenuLayout = PageMenuLayout(
+            stored: preferences.string(PreferenceKeys.pageMenuLayout, scope: .standard)
+        )
         self.pageZoom = Self.loadPageZoom(preferences)
         self.requestDesktopSite = DesktopSiteSetting.stored(in: preferences)
         self.linkPreviews = LinkPreviewsSetting.enabled(in: preferences)
