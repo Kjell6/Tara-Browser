@@ -24,6 +24,10 @@ enum PageMenuItem: String, CaseIterable, Identifiable {
     /// Saves the tab to a space the way `pin` does not: `pin` follows the
     /// choice between pinned and normal tabs in Settings.
     case pinOther = "pin_other"
+    case tabGroup = "tab_group"
+    case forceDark = "force_dark"
+    case history
+    case print
 
     var id: String { rawValue }
 
@@ -102,8 +106,8 @@ struct PageMenuLayout: Equatable {
         .main: [[.siteSettings, .desktopSite, .pageZoom], [.reader, .translatePage], [.keepOpen, .splitView]],
         .bottom: [[.find, .share, .save, .pin]],
         .site: [[.blockAds, .cookieBanners], [.translateSite]],
-        // Extras: also in the share sheet, here for whoever wants them.
-        .hidden: [[.sendToDevice, .pinOther]]
+        // Extras: they have a place elsewhere, and stand here for whoever wants them.
+        .hidden: [[.sendToDevice, .pinOther, .tabGroup, .forceDark, .history, .print]]
     ])
 
     private var zones: [Zone: [[PageMenuItem]]]
@@ -214,6 +218,11 @@ struct PageMenuLayout: Equatable {
         if place(of: .pin).zone != .hidden, place(of: .pinOther).zone == .hidden { return }
         let trade: [PageMenuItem: PageMenuItem] = [.pin: .pinOther, .pinOther: .pin]
         zones = zones.mapValues { $0.map { $0.map { trade[$0] ?? $0 } } }
+        // Out of sight again, it stands where the standard layout has it.
+        if place(of: .pinOther).zone == .hidden {
+            detach(.pinOther)
+            insertAtHome(.pinOther)
+        }
     }
 
     /// One step up or down, into the next card or zone at an end: the drag

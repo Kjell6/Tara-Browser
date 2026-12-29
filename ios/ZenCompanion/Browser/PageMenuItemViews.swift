@@ -36,6 +36,10 @@ struct PageMenuNames {
         case .cookieBanners: Text("blocking.cookie_banners")
         case .translateSite: Text("browser.translate.site")
         case .sendToDevice: Text("send_tab.title")
+        case .tabGroup: Text(verbatim: "Add to Tab Group")
+        case .forceDark: Text("settings.force_dark_mode")
+        case .history: Text("archive.history")
+        case .print: Text(verbatim: "Print")
         }
     }
 
@@ -52,6 +56,8 @@ struct PageMenuNames {
         case .pin, .pinOther: tabKind(of: item) == .pinned ? Text("browser.pin_short") : Text(verbatim: "Save Tab")
         case .blockAds: Text(verbatim: "Block Ads")
         case .sendToDevice: Text(verbatim: "Send")
+        case .tabGroup: Text(verbatim: "Group")
+        case .forceDark: Text(verbatim: "Dark")
         default: title(item)
         }
     }
@@ -76,6 +82,10 @@ struct PageMenuNames {
         case .blockAds: "checkmark.shield"
         case .cookieBanners: "checkmark.seal"
         case .sendToDevice: "laptopcomputer.and.iphone"
+        case .tabGroup: "rectangle.stack"
+        case .forceDark: "moon"
+        case .history: "clock.arrow.circlepath"
+        case .print: "printer"
         }
     }
 }

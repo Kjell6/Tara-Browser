@@ -397,6 +397,8 @@ struct MiniBrowserChrome<NavBar: View>: View {
     var onNewPage: () -> Void = {}
     /// Opens the browser's own history from the overview.
     var onOpenHistory: () -> Void = {}
+    /// Opens the history itself, from the page menu's own entry.
+    var onOpenVisits: () -> Void = {}
     /// Opens the list of downloads from the page menu.
     var onOpenDownloads: () -> Void = {}
     var onCloseAll: () -> Void = {}
@@ -464,6 +466,8 @@ struct MiniBrowserChrome<NavBar: View>: View {
     @State private var afterMenuSheet: (() -> Void)?
     /// Where the menu's entries stand, as set under Settings → Page Menu.
     @AppStorage(PreferenceKeys.pageMenuLayout) private var storedMenuLayout = ""
+    /// Settings' own switch: the browser hears every change of it at once.
+    @AppStorage(PreferenceKeys.forceDark) private var forceDark = false
     /// The bookmark sheet, open over the page.
     @State private var bookmarkDraft: MiniBrowserModel.BookmarkDraft?
     /// The sheet's two pages, measured, so the sheet is exactly the height
@@ -1552,6 +1556,9 @@ struct MiniBrowserChrome<NavBar: View>: View {
         case .blockAds, .cookieBanners: return model.blockingHost != nil
         case .translateSite: return model.blockingHost != nil && model.canTranslatePage
         case .sendToDevice: return canSendToDevice
+        case .tabGroup: return offersTabEntries && pages.activeTab != nil
+        case .history: return offersTabEntries
+        case .forceDark, .print: return true
         }
     }
 
@@ -1602,7 +1609,12 @@ struct MiniBrowserChrome<NavBar: View>: View {
         case .downloads: return AnyView(actionRow(item) { closeMenu(then: onOpenDownloads) })
         case .extensions: return AnyView(actionRow(item, trailing: .chevron, action: openExtensionsPage))
         case .siteSettings: return AnyView(actionRow(item, trailing: .chevron, action: openSiteSettingsPage))
-        case .desktopSite: return AnyView(desktopRow)
+        case .desktopSite:
+            return AnyView(switchRow(
+                item,
+                isOn: Binding(get: { model.showsDesktopSite }, set: { _ in model.toggleDesktopSite() }),
+                enabled: !model.needsDesktopSite
+            ))
         case .pageZoom: return AnyView(zoomRow)
         case .reader:
             return AnyView(actionRow(item, trailing: readerTrailing, enabled: readerEnabled, action: toggleReader))
@@ -1630,6 +1642,14 @@ struct MiniBrowserChrome<NavBar: View>: View {
                 onRuleChange: { model.siteTranslationRuleChanged($0) }
             ))
         case .sendToDevice: return AnyView(actionRow(item) { closeMenu(then: onSendToDevice) })
+        case .tabGroup:
+            guard activeTabGroup == nil else {
+                return AnyView(actionRow(item, title: Text(verbatim: "Remove from Tab Group"), action: leaveTabGroup))
+            }
+            return AnyView(Menu { tabGroupChoices } label: { actionRowLabel(item) })
+        case .forceDark: return AnyView(switchRow(item, isOn: $forceDark))
+        case .history: return AnyView(actionRow(item) { closeMenu(then: onOpenVisits) })
+        case .print: return AnyView(actionRow(item, enabled: model.canPrint, action: printPage))
         }
     }
 
@@ -1690,6 +1710,25 @@ struct MiniBrowserChrome<NavBar: View>: View {
                 siteBlockingChanged()
             }
         case .sendToDevice: return tile { closeMenu(then: onSendToDevice) }
+        case .tabGroup:
+            return AnyView(
+                Menu {
+                    if activeTabGroup == nil {
+                        tabGroupChoices
+                    } else {
+                        Button(action: leaveTabGroup) {
+                            Label("group.remove", systemImage: "rectangle.stack.badge.minus")
+                        }
+                    }
+                } label: {
+                    tileLabel(item, wide: wide, isOn: activeTabGroup != nil)
+                }
+                .accessibilityLabel(menuNames.title(item))
+                .accessibilityAddTraits(activeTabGroup != nil ? .isSelected : [])
+            )
+        case .forceDark: return tile(isOn: forceDark) { forceDark.toggle() }
+        case .history: return tile { closeMenu(then: onOpenVisits) }
+        case .print: return tile(enabled: model.canPrint, action: printPage)
         case .pageZoom, .cookieBanners, .translateSite: return AnyView(EmptyView())
         }
     }
@@ -1739,10 +1778,59 @@ struct MiniBrowserChrome<NavBar: View>: View {
         }
     }
 
+    private var activeTabGroup: OpenTabGroup? { pages.activeTab?.groupID.flatMap(pages.tabGroup) }
+
+    /// Where the tab can go: a group of its own, or one there is, the newest first.
+    @ViewBuilder
+    private var tabGroupChoices: some View {
+        Button {
+            joinTabGroup { pages.makeGroup(with: $0) }
+        } label: {
+            Label("group.new", systemImage: "plus")
+        }
+        let groups = pages.cards().reversed().compactMap(\.group)
+        if !groups.isEmpty {
+            Divider()
+            ForEach(groups) { group in
+                Button(group.name) {
+                    joinTabGroup { tab in
+                        // The group can have gone while the menu was open: the tab stays.
+                        guard pages.tabGroup(group.id) != nil else { return nil }
+                        pages.add(tab, toGroup: group.id)
+                        return group
+                    }
+                }
+            }
+        }
+    }
+
+    /// The page shows nothing of its group, so a notice says where it went.
+    private func joinTabGroup(_ join: @escaping (OpenTab) -> OpenTabGroup?) {
+        closeMenu {
+            guard let tab = pages.activeTab, let group = join(tab) else { return }
+            AppServices.haptics.selectionChanged()
+            model.showActionNotice(BrowserActionNotice(message: "Added to \(group.name)", actionTitle: "Undo") {
+                if let page = pages.tab(containing: tab.primary.id), page.groupID == group.id {
+                    pages.removeFromGroup(page)
+                }
+            })
+        }
+    }
+
+    private func leaveTabGroup() {
+        closeMenu {
+            guard let tab = pages.activeTab else { return }
+            AppServices.haptics.selectionChanged()
+            pages.removeFromGroup(tab)
+        }
+    }
+
+    private func printPage() { closeMenu(then: model.presentPrint) }
+
     private func findOnPage() { closeMenu(then: model.presentFindOnPage) }
 
     /// The system share sheet, which also carries Print for the page, as in
-    /// Safari, and Send to Device: the menu keeps no entry of its own for either.
+    /// Safari, and Send to Device.
     private func sharePage() { model.presentShare(offersSendToDevice: canSendToDevice) }
 
     /// A page that failed to load has nothing worth pinning.
@@ -1950,26 +2038,21 @@ struct MiniBrowserChrome<NavBar: View>: View {
         .contentShape(Rectangle())
     }
 
-    /// The page's own desktop request. Per tab and session-only.
-    private var desktopRow: some View {
+    /// A row that is a switch. Desktop site is per tab and session-only; Force
+    /// dark mode is the one in Settings.
+    private func switchRow(_ item: PageMenuItem, isOn: Binding<Bool>, enabled: Bool = true) -> some View {
         HStack(spacing: 12) {
-            PageMenuIcon(item: .desktopSite)
-            menuNames.title(.desktopSite)
+            PageMenuIcon(item: item, names: menuNames)
+            menuNames.title(item)
                 .zenFont(16, weight: .medium, design: .rounded)
                 .menuRowText()
                 .lineLimit(2)
             Spacer(minLength: 8)
-            Toggle(
-                "",
-                isOn: Binding(
-                    get: { model.showsDesktopSite },
-                    set: { _ in model.toggleDesktopSite() }
-                )
-            )
-            .labelsHidden()
-            .disabled(model.needsDesktopSite)
-            // The system's switch colour, not the browser's ink around it.
-            .tint(Palette.switchOn)
+            Toggle("", isOn: isOn)
+                .labelsHidden()
+                .disabled(!enabled)
+                // The system's switch colour, not the browser's ink around it.
+                .tint(Palette.switchOn)
         }
         .frame(minHeight: 44)
         .accessibilityElement(children: .combine)

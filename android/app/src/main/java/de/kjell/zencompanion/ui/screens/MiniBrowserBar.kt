@@ -463,6 +463,7 @@ internal fun MiniBrowserBar(
     onSendToDevice: (() -> Unit)?,
     /** The browser's downloads list. */
     onOpenDownloads: () -> Unit,
+    menuExtras: PageMenuExtras,
     onManageExtensions: (() -> Unit)?,
     onPin: (SaveKind) -> Unit,
     /** The site's own switches, on the menu's second page. */
@@ -724,6 +725,7 @@ internal fun MiniBrowserBar(
                 onShare = onShare,
                 onSendToDevice = onSendToDevice,
                 onOpenDownloads = onOpenDownloads,
+                extras = menuExtras,
                 onManageExtensions = onManageExtensions,
                 onPin = onPin,
                 canAddEssential = canAddEssential,

@@ -21,7 +21,8 @@ struct BrowserArchiveSheet: View {
     var onRestoreClosedGroup: (ClosedEntry) -> Void
     var onOpenURL: (URL, ZenSpace) -> Void
 
-    @State private var showsHistory = false
+    /// The history page is up. True from the start when the sheet was asked for it.
+    @State var showsHistory = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {

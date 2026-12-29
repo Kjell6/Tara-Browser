@@ -44,6 +44,10 @@ enum class PageMenuItem(
      * choice between pinned and normal tabs in Settings.
      */
     PIN_OTHER("pin_other"),
+    TAB_GROUP("tab_group"),
+    FORCE_DARK("force_dark"),
+    HISTORY("history"),
+    PRINT("print"),
 }
 
 /**
@@ -177,7 +181,7 @@ class PageMenuLayout private constructor(private val zones: Map<Zone, List<List<
     fun afterSaveKindChange(): PageMenuLayout {
         val pinShown = placeOf(PageMenuItem.PIN).zone != Zone.HIDDEN
         if (pinShown && placeOf(PageMenuItem.PIN_OTHER).zone == Zone.HIDDEN) return this
-        return PageMenuLayout(
+        val traded = PageMenuLayout(
             zones.mapValues { (_, groups) ->
                 groups.map { group ->
                     group.map {
@@ -190,6 +194,9 @@ class PageMenuLayout private constructor(private val zones: Map<Zone, List<List<
                 }
             },
         )
+        // Out of sight again, it stands where the standard layout has it.
+        if (traded.placeOf(PageMenuItem.PIN_OTHER).zone != Zone.HIDDEN) return traded
+        return traded.without(PageMenuItem.PIN_OTHER).insertedAtHome(PageMenuItem.PIN_OTHER)
     }
 
     /** One step up or down, into the next card or zone at an end: the drag for TalkBack. */
@@ -304,8 +311,13 @@ class PageMenuLayout private constructor(private val zones: Map<Zone, List<List<
                     listOf(PageMenuItem.BLOCK_ADS, PageMenuItem.COOKIE_BANNERS),
                     listOf(PageMenuItem.TRANSLATE_SITE),
                 ),
-                // Extras: also in the share sheet, here for whoever wants them.
-                Zone.HIDDEN to listOf(listOf(PageMenuItem.SEND_TO_DEVICE, PageMenuItem.PIN_OTHER)),
+                // Extras: they have a place elsewhere, and stand here for whoever wants them.
+                Zone.HIDDEN to listOf(
+                    listOf(
+                        PageMenuItem.SEND_TO_DEVICE, PageMenuItem.PIN_OTHER, PageMenuItem.TAB_GROUP,
+                        PageMenuItem.FORCE_DARK, PageMenuItem.HISTORY, PageMenuItem.PRINT,
+                    ),
+                ),
             ),
         )
 

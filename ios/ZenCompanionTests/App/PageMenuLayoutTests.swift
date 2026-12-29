@@ -3,6 +3,8 @@ import XCTest
 
 final class PageMenuLayoutTests: XCTestCase {
     private let everything = Set(PageMenuItem.allCases)
+    /// What stands under Not Shown from the start.
+    private let extras: [PageMenuItem] = [.sendToDevice, .pinOther, .tabGroup, .forceDark, .history, .print]
 
     private func all(_ layout: PageMenuLayout) -> [PageMenuItem] {
         PageMenuLayout.Zone.allCases.flatMap { layout.items($0) }
@@ -22,7 +24,7 @@ final class PageMenuLayoutTests: XCTestCase {
             [.blockAds, .cookieBanners], [.translateSite], [.desktopSite, .pageZoom], [.reader, .translatePage]
         ])
         for item in [PageMenuItem.keepOpen, .splitView, .pin, .save, .downloads, .extensions] { layout.remove(item) }
-        XCTAssertEqual(layout.items(.hidden), [.sendToDevice, .pinOther, .keepOpen, .splitView, .pin, .save, .downloads, .extensions])
+        XCTAssertEqual(layout.items(.hidden), extras + [.keepOpen, .splitView, .pin, .save, .downloads, .extensions])
         XCTAssertEqual(layout.groups(.main), [[.siteSettings]])
         layout.remove(.siteSettings)
         XCTAssertEqual(layout.groups(.main), [[.siteSettings]])
@@ -46,17 +48,19 @@ final class PageMenuLayoutTests: XCTestCase {
         XCTAssertEqual(layout, .standard)
     }
 
-    /// Send to Device starts out of sight, for new and for older menus, and the
-    /// plus brings it to the end of the rows.
+    /// Extras start out of sight, for new and for older menus, and the plus
+    /// brings one to the end of the rows.
     func testAnExtraStartsHiddenAndThePlusBringsIt() {
-        XCTAssertEqual(PageMenuLayout.standard.items(.hidden), [.sendToDevice, .pinOther])
+        XCTAssertEqual(PageMenuLayout.standard.items(.hidden), extras)
         let older = PageMenuLayout(stored: "top:;main:site_settings/reader;hidden:pin")
-        XCTAssertEqual(older.items(.hidden), [.pin, .sendToDevice, .pinOther])
+        XCTAssertEqual(older.items(.hidden), [.pin] + extras)
         var layout = PageMenuLayout.standard
-        layout.add(.sendToDevice)
-        XCTAssertEqual(layout.groups(.main).last, [.keepOpen, .splitView, .sendToDevice])
-        layout.remove(.sendToDevice)
-        XCTAssertEqual(layout, .standard)
+        for extra in extras {
+            layout.add(extra)
+            XCTAssertEqual(layout.groups(.main).last, [.keepOpen, .splitView, extra])
+            layout.remove(extra)
+            XCTAssertEqual(layout, .standard)
+        }
     }
 
     /// Pin follows the choice in Settings. A reader who shows both ways, or
@@ -71,7 +75,7 @@ final class PageMenuLayoutTests: XCTestCase {
         layout.remove(.pin)
         layout.saveKindChanged()
         XCTAssertEqual(layout.items(.bottom), [.find, .share, .save, .pin])
-        XCTAssertEqual(layout.items(.hidden), [.sendToDevice, .pinOther])
+        XCTAssertEqual(layout.items(.hidden), extras)
     }
 
     func testTileLimitsAndRowOnlyEntries() {

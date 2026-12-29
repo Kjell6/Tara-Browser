@@ -18,9 +18,11 @@ together.
 
 A new control is always there from the start, for everyone, also in a menu that
 was rearranged. After that it can be moved or removed like any other. An extra
-that most readers do not need, or that has a place elsewhere (Send to Device is
-in the share sheet), stands under Not Shown in the standard layout instead: it
-is there for whoever wants it, and the plus puts it at the end of the rows.
+that most readers do not need, or that has a place elsewhere (Send to Device and
+Print are in the iOS share sheet, Force dark mode in Settings, History behind
+the archive, groups in the tab switcher), stands under Not Shown in the standard
+layout instead: it is there for whoever wants it, and the plus puts it at the end
+of the rows.
 
 1. Add a case to `PageMenuItem` with a stored name that never changes again.
 2. Put it into `PageMenuLayout.standard` (`STANDARD`). That one place decides
