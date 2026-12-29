@@ -68,6 +68,24 @@ final class TabGroupTests: XCTestCase {
         XCTAssertTrue(opened[2].isKept)
     }
 
+    func testTheSplitPickerOffersAGroupAsOneCardWithItsTabsInside() throws {
+        let pages = store()
+        let opened = [a, b, c, d].map { pages.open(url: $0) }
+        let group = pages.makeGroup(with: try tab(opened[0], in: pages))
+        pages.add(try tab(opened[2], in: pages), toGroup: group.id)
+
+        let top = pages.splitChoices(besides: opened[3].id)
+        XCTAssertEqual(top.map(\.id), [opened[1].id, group.id], "As in the tab switcher, the newest last")
+        XCTAssertEqual(top.last?.face.id, opened[2].id)
+        XCTAssertEqual(pages.splitChoices(besides: opened[3].id, in: group.id).map(\.id), [opened[0].id, opened[2].id])
+
+        // The page the split starts from is never offered, nor shown on the group's card.
+        let beside = pages.splitChoices(besides: opened[2].id)
+        XCTAssertEqual(beside.map(\.id), [opened[1].id, group.id, opened[3].id])
+        XCTAssertEqual(beside[1].members.map(\.id), [opened[0].id])
+        XCTAssertEqual(pages.splitChoices(besides: opened[2].id, in: group.id).map(\.id), [opened[0].id])
+    }
+
     func testEveryNewGroupHasTheSameName() throws {
         let pages = store()
         let first = pages.open(url: a)

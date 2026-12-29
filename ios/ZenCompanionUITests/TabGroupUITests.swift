@@ -194,6 +194,113 @@ final class TabGroupUITests: XCTestCase {
         attach("ungrouped")
     }
 
+    /// The split picker shows a group as one card with its tabs inside, and
+    /// closes when it is pulled down.
+    func testTheSplitPickerOpensAGroupAndIsPulledShut() throws {
+        app.launchArguments += ["-tab_layout", "app_switcher"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Page C"].waitForExistence(timeout: 20))
+        app.buttons["3 open pages"].tap()
+        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 5), app.debugDescription)
+        sleep(1)
+        hold("Page C")
+        app.buttons["Add to group"].tap()
+        app.buttons["New Group"].firstMatch.tap()
+        XCTAssertTrue(appears("New Group · 1"), app.debugDescription)
+        sleep(1)
+        hold("Page B")
+        app.buttons["Add to group"].tap()
+        app.buttons.matching(NSPredicate(format: "label == 'New Group'")).element(boundBy: 1).tap()
+        XCTAssertTrue(appears("New Group · 2"), app.debugDescription)
+        sleep(1)
+        card("Page A").coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).tap()
+        sleep(1)
+        XCTAssertTrue(app.buttons["More"].waitForExistence(timeout: 5), app.debugDescription)
+
+        openPicker()
+        let group = app.buttons["New Group · 2"]
+        XCTAssertTrue(group.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(app.buttons["Page B"].exists, "Its tabs are inside")
+        attach("picker")
+        group.tap()
+        XCTAssertTrue(app.buttons["Page B"].waitForExistence(timeout: 5), app.debugDescription)
+        sleep(1)
+        attach("picker-inside")
+        app.buttons["Back"].firstMatch.tap()
+        XCTAssertTrue(group.waitForExistence(timeout: 5), app.debugDescription)
+        sleep(1)
+        attach("picker-back")
+
+        // Up only resizes; down past the end closes the picker.
+        dragHandle(to: 0.02)
+        XCTAssertTrue(group.exists, "The page itself cannot be pulled shut")
+        dragHandle(to: 0.97)
+        XCTAssertTrue(app.buttons["Split handle"].waitForNonExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.buttons["More"].waitForExistence(timeout: 5))
+        sleep(1)
+        attach("pulled-shut")
+
+        // The search field has the address bar's gestures: a short pull gives
+        // the picker back, a long one goes to the tab switcher.
+        openPicker()
+        dragSearch(x: 0, y: -35, holds: true)
+        XCTAssertTrue(app.buttons["Split handle"].waitForExistence(timeout: 5), app.debugDescription)
+        attach("pull-given-back")
+        group.tap()
+        XCTAssertTrue(app.buttons["Page B"].waitForExistence(timeout: 5), "The picker still works")
+        sleep(1)
+        app.buttons["Back"].firstMatch.tap()
+        sleep(1)
+        dragSearch(x: 0, y: -420, holds: false)
+        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(app.buttons["Split handle"].exists)
+        sleep(1)
+        attach("pulled-to-switcher")
+        card("Page A").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        sleep(1)
+        XCTAssertFalse(app.buttons["Split handle"].exists)
+
+        // Past the newest tab lies a new page, as for the address bar.
+        openPicker()
+        dragSearch(x: -260, y: 0, holds: false)
+        XCTAssertTrue(app.buttons["Split handle"].waitForNonExistence(timeout: 5), app.debugDescription)
+        attach("swiped-on")
+        app.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["More"].waitForExistence(timeout: 5), app.debugDescription)
+        sleep(1)
+
+        openPicker()
+        XCTAssertTrue(group.waitForExistence(timeout: 5))
+        group.tap()
+        app.buttons["Page B"].tap()
+        XCTAssertTrue(app.staticTexts["Page B"].waitForExistence(timeout: 8), app.debugDescription)
+        sleep(1)
+        attach("split")
+    }
+
+    private func openPicker() {
+        app.buttons["More"].tap()
+        XCTAssertTrue(app.buttons["Split View"].waitForExistence(timeout: 5), app.debugDescription)
+        app.buttons["Split View"].tap()
+        sleep(1)
+    }
+
+    private func dragSearch(x: CGFloat, y: CGFloat, holds: Bool) {
+        let start = app.buttons["Search…"].firstMatch
+            .coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))
+        start.press(
+            forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: x, dy: y)),
+            withVelocity: holds ? .slow : .default, thenHoldForDuration: holds ? 0.4 : 0
+        )
+        sleep(1)
+    }
+
+    private func dragHandle(to y: CGFloat) {
+        app.buttons["Split handle"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y)))
+        sleep(1)
+    }
+
     private func checkGroupColor() {
         // Give the group the blue ring from its long-press menu.
         hold("New Group · 3")
