@@ -209,6 +209,9 @@ internal fun SplitPagePicker(
     val density = LocalDensity.current.density
     val allPages by pages.store.pages.collectAsState()
     val groups by pages.store.groups.collectAsState()
+    // The cards stand in the tab switcher's order, which these two decide.
+    val switchingOrder by pages.store.switchingOrder.collectAsState()
+    val sortOrder by pages.store.sortOrder.collectAsState()
     // As in the tab switcher, a page in a group starts among that group's tabs.
     var groupId by remember(excluding) { mutableStateOf(pages.store.page(excluding)?.groupId) }
     // Nil at the top, and once the group has nothing left to offer.
@@ -221,8 +224,8 @@ internal fun SplitPagePicker(
     /** 0 at the top level, 1 inside a group. */
     val progress = remember(excluding) { Animatable(if (shownGroup != null) 1f else 0f) }
     val pictures = remember(pages) { SplitPickerPictures(pages) }
-    val outer = remember(allPages, groups, excluding) { pages.store.splitChoices(excluding) }
-    val inner = remember(allPages, groups, excluding, innerId) {
+    val outer = remember(allPages, groups, switchingOrder, sortOrder, excluding) { pages.store.splitChoices(excluding) }
+    val inner = remember(allPages, groups, switchingOrder, sortOrder, excluding, innerId) {
         innerId?.let { pages.store.splitChoices(excluding, it) }.orEmpty()
     }
     // The newest tabs are the last ones, as in the tab switcher.
