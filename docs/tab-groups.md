@@ -47,7 +47,9 @@ Both platforms behave the same; `TabGroups.swift` is the reference,
   Where the page has no card on that level (taken out of the group, the group
   gone) or the switcher was not up yet, the page's own group decides.
 - **Archive.** A group that closes as a whole is one row there and comes back
-  whole, its splits as splits; its arrow lists the tabs, to open one alone. A tab closed out of a
+  whole, its splits as splits; its arrow lists the tabs, to open one alone.
+  Swiping a row to the right restores it without opening it, and the archive
+  stays up; swiping to the left deletes it. A tab closed out of a
   group is archived on its own. By default neither groups nor their members
   expire. With "Archive tabs in groups" enabled each inactive tab expires on
   its own. A split stays together. A restored tab rejoins its original group

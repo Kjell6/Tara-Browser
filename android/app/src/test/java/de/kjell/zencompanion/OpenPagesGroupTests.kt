@@ -495,6 +495,18 @@ class OpenPagesGroupTests {
     }
 
     @Test
+    fun restoringFromTheArchiveLeavesTheTabOnScreen() {
+        val pages = store()
+        val front = pages.add(a)
+        val restored = pages.restoreTab(ClosedPage("x", b, "B", clock, ClosedPageReason.MANUAL))
+        val last = pages.addGroup("Japan", listOf(ClosedAddress(c, null), ClosedAddress(d, null)))!!
+        assertEquals(front.id, pages.activeId.value)
+        assertNull(pages.page(restored)?.groupId)
+        assertEquals(2, pages.cards(pages.page(last)!!.groupId!!).size)
+        assertEquals(4, pages.pages.value.size)
+    }
+
+    @Test
     fun twoExpiredTabsAtTheSameAddressStaySeparate() {
         val pages = store()
         val first = pages.add(a)

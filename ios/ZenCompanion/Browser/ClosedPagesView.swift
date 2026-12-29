@@ -95,6 +95,10 @@ struct ClosedPagesView: View {
     var onOpen: (ClosedPage) -> Void
     /// Brings a whole group back.
     var onOpenGroup: (ClosedEntry) -> Void
+    /// Puts a page back among the open tabs, with the archive staying up.
+    var onRestore: (ClosedPage) -> Void
+    /// The same for a whole group.
+    var onRestoreGroup: (ClosedEntry) -> Void
     var preferences: PreferencesStoring = AppServices.preferences
 
     @Environment(\.colorScheme) private var scheme
@@ -246,6 +250,9 @@ struct ClosedPagesView: View {
             .buttonStyle(.borderless)
             .accessibilityLabel(Text(isOpen ? "archive.hide_tabs" : "archive.show_tabs"))
         }
+        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+            restoreButton { onRestoreGroup(entry) }
+        }
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             Button(role: .destructive) {
                 store.remove(entry)
@@ -262,6 +269,9 @@ struct ClosedPagesView: View {
         } label: {
             ClosedPageRow(page: page)
         }
+        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+            restoreButton { onRestore(page) }
+        }
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             Button(role: .destructive) {
                 store.remove(id: page.id)
@@ -270,6 +280,22 @@ struct ClosedPagesView: View {
             }
             .tint(Palette.destructive)
         }
+    }
+
+    private func restoreButton(_ restore: @escaping () -> Void) -> some View {
+        Button {
+            withAnimation { restore() }
+        } label: {
+            Label {
+                Text("archive.restore")
+            } icon: {
+                // The system draws a swipe action's symbol white, which is
+                // gone on Dark Mode's white fill: this one brings its colour.
+                Image(uiImage: UIImage(systemName: "arrow.uturn.backward")?
+                    .withTintColor(UIColor(Palette.onAccent(scheme)), renderingMode: .alwaysOriginal) ?? UIImage())
+            }
+        }
+        .tint(Palette.accent(scheme))
     }
 
     private var noResults: some View {

@@ -457,6 +457,22 @@ final class TabGroupTests: XCTestCase {
         XCTAssertNil(try XCTUnwrap(pages.restoreTab(closed.entries[0])).groupID)
     }
 
+    func testRestoringFromTheArchiveLeavesTheTabOnScreen() throws {
+        let closed = closedStore()
+        let pages = store(closed: closed, preferences: FakePreferences()) { Date() }
+        let front = pages.open(url: a)
+        let page = ClosedPage(id: UUID(), url: b.absoluteString, title: "B", closedAt: Date(), reason: .manual)
+        let restored = try XCTUnwrap(pages.restoreTab(page, activates: false))
+        let last = try XCTUnwrap(pages.openGroup(
+            name: "Japan", pages: [ClosedAddress(url: c, title: nil), ClosedAddress(url: d, title: nil)], activates: false
+        ))
+        XCTAssertEqual(pages.activeID, front.id)
+        XCTAssertNil(restored.model.webView)
+        XCTAssertNil(restored.groupID)
+        XCTAssertEqual(pages.cards(in: try XCTUnwrap(last.groupID)).count, 2)
+        XCTAssertEqual(pages.pages.count, 4)
+    }
+
     func testTwoExpiredTabsAtTheSameAddressStaySeparate() throws {
         let closed = closedStore()
         let preferences = FakePreferences()

@@ -228,6 +228,16 @@
         }
       }
     },
+    "archive.restore": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore"
+          }
+        }
+      }
+    },
     "archive.show_tabs": {
       "localizations": {
         "en": {
