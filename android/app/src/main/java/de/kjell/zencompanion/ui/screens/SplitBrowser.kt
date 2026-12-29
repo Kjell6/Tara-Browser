@@ -105,6 +105,9 @@ class SplitUiState(val controller: SplitController) {
     /** The [morphEpoch] in which the picker makes way for its page. */
     var pickerClosingEpoch = -1
 
+    /** The [morphEpoch] in which the page grows whole for a pull from the picker. */
+    var pickerPullEpoch = -1
+
     /** Swap pictures over the live pages, and how far the leap has run. */
     var swapSnapshot by mutableStateOf<SplitSwapSnapshot?>(null)
     var swapSlide by mutableFloatStateOf(0f)

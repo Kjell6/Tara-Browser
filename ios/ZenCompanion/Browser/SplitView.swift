@@ -1409,6 +1409,8 @@ struct SplitPagePicker: View {
         let place: CGRect
         let tabs: [OpenTab]
         let rests: [CGRect]
+
+        var pictures: [String] { tabs.flatMap(\.pages).map(\.id) }
     }
 
     /// Where the mounted cards' pictures are. Read when a flight starts only.
@@ -1657,6 +1659,8 @@ struct SplitPagePicker: View {
         let turnsRound = flight != nil
         var cut = Transaction()
         cut.disablesAnimations = true
+        // In the air they show their pictures too, whatever row goes meanwhile.
+        if !turnsRound { show(next.pictures) }
         withTransaction(cut) {
             flight = next
             if !turnsRound { progress = opens ? 0 : 1 }
@@ -1675,6 +1679,7 @@ struct SplitPagePicker: View {
                 var cut = Transaction()
                 cut.disablesAnimations = true
                 withTransaction(cut) { flight = nil }
+                drop(next.pictures)
             }
         }
     }
@@ -1740,7 +1745,8 @@ struct SplitPagePicker: View {
     }
 
     private func card(_ tab: OpenTab, inside: Bool, metrics: Metrics) -> some View {
-        Button { open(tab, metrics: metrics) } label: {
+        let shown = tab.shownPages.map(\.id)
+        return Button { open(tab, metrics: metrics) } label: {
             VStack(alignment: .leading, spacing: 8) {
                 picture(tab)
                     .frame(width: metrics.card.width, height: metrics.card.height)
@@ -1760,12 +1766,22 @@ struct SplitPagePicker: View {
         .task(id: tab.pages.map(\.id)) {
             for page in tab.shownPages where !Task.isCancelled { await pages.loadShot(of: page) }
         }
-        .onAppear { for page in tab.shownPages { cells.appeared(page.id) } }
+        .onAppear { show(shown) }
+        .onChange(of: shown) { old, new in
+            show(new)
+            drop(old)
+        }
         .onDisappear {
             if inside { frames.inner[tab.id] = nil } else { frames.outer[tab.id] = nil }
             // Scrolled away: its pictures go, unless the other row shows them.
-            for page in tab.shownPages where cells.disappeared(page.id) { pages.dropShot(of: page) }
+            drop(shown)
         }
+    }
+
+    private func show(_ ids: [String]) { ids.forEach(cells.appeared) }
+
+    private func drop(_ ids: [String]) {
+        for id in ids where cells.disappeared(id) { pages.page(id).map(pages.dropShot) }
     }
 
     @ViewBuilder

@@ -2488,6 +2488,7 @@ private fun BrowserPageScreen(
         val from = if (splitUi.morphPane == SplitPane.FIRST) splitUi.morphProgress else 0f
         splitUi.morphEpoch += 1
         val epoch = splitUi.morphEpoch
+        splitUi.pickerPullEpoch = epoch
         splitUi.morphPane = SplitPane.FIRST
         splitUi.morphProgress = from
         scope.launch {
@@ -2499,6 +2500,18 @@ private fun BrowserPageScreen(
                 splitUi.morphProgress = 0f
             }
         }
+    }
+
+    // On to another tab before the picker's page had grown whole: that tab
+    // must not take over its half-grown stage, nor have its own ratio reset.
+    LaunchedEffect(pendingSplitFirstId) {
+        if (pendingSplitFirstId != null || splitUi.morphPane == null) return@LaunchedEffect
+        if (splitUi.morphEpoch != splitUi.pickerClosingEpoch && splitUi.morphEpoch != splitUi.pickerPullEpoch) {
+            return@LaunchedEffect
+        }
+        splitUi.morphEpoch += 1
+        splitUi.morphPane = null
+        splitUi.morphProgress = 0f
     }
 
     /** Pulled on to the tab switcher: the picker ends, and the whole page gets its card's picture. */

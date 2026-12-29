@@ -696,6 +696,11 @@ struct MiniBrowserView: View {
             pages.isShowingOverview = isShown
             if isShown { overviewSeen = true }
         }
+        // Pulled up from the split picker and on to another tab before the page
+        // had landed: that tab must not take over the page's half-grown stage.
+        .onChange(of: pages.pendingSplitFirstID) { _, id in
+            if id == nil, pullsPicker { dropPickerPull() }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .taraShowTabSwitcher)) { _ in
             showOverviewFromWidget()
         }
@@ -1870,6 +1875,7 @@ struct MiniBrowserView: View {
         guard pageFloats else { return }
         splitMorphEpoch += 1
         splitMorphPane = .first
+        pullsPicker = true
         pickerPullStart = .now
         withAnimation(morphAnimation) { splitMorphProgress = 1 }
     }
@@ -1883,6 +1889,7 @@ struct MiniBrowserView: View {
         Task { @MainActor in
             if rest > 0 { try? await Task.sleep(for: .seconds(rest)) }
             guard epoch == splitMorphEpoch, let page = startingSplitPage else { return }
+            pullsPicker = false
             placeWholePage {
                 pages.cancelSplitSetup()
                 splitController.reset(ratio: 0.5)
@@ -1893,8 +1900,18 @@ struct MiniBrowserView: View {
         }
     }
 
+    private func dropPickerPull() {
+        pullsPicker = false
+        splitMorphEpoch += 1
+        withoutAnimation {
+            splitMorphPane = nil
+            splitMorphProgress = 0
+        }
+    }
+
     private func returnToPicker() {
         guard splitMorphPane == .first else { return }
+        pullsPicker = false
         splitMorphEpoch += 1
         let epoch = splitMorphEpoch
         withAnimation(.spring(duration: 0.36, bounce: 0), completionCriteria: .logicallyComplete) {
@@ -2243,6 +2260,8 @@ struct MiniBrowserView: View {
     @State private var arrivedSplitSwipe: OpenTab?
     /// When the page began to grow whole for a pull from the split picker.
     @State private var pickerPullStart = Date.distantPast
+    /// The page grows, or has grown, whole for such a pull.
+    @State private var pullsPicker = false
 
     private func holdSplitSwipePicture(of pageID: String) {
         guard let tab = pages.tab(containing: pageID), splitShowing || tab.isSplit,

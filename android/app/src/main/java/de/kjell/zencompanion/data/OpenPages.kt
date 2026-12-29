@@ -485,7 +485,7 @@ class OpenPagesStore(
         fun offers(page: OpenPage) = page.id != besides && page.url.isNotEmpty()
         return cards(groupId).flatMap { card ->
             val group = card.group ?: return@flatMap card.pages.filter(::offers)
-                .sortedBy { it.lastUsedAt }
+                .sortedBy { if (_sortOrder.value == TabSortOrder.CREATED) it.createdAt else it.lastUsedAt }
                 .map { OpenTab(id = it.id, split = null, pages = listOf(it)) }
             // Its card holds its tabs as in the tab switcher, splits whole.
             val members = card.members.filter { !it.contains(besides) && it.pages.any(::offers) }

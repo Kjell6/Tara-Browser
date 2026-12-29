@@ -685,10 +685,11 @@ final class OpenPagesStore: MiniBrowserPageHost {
     /// picked.
     func splitChoices(besides firstID: String, in groupID: String? = nil) -> [OpenTab] {
         func offers(_ page: OpenPage) -> Bool { page.id != firstID && page.url != nil }
+        let byCreation = TabSortOrder.stored(in: preferences) == .created
         return cards(in: groupID).flatMap { card -> [OpenTab] in
             guard let group = card.group else {
                 return card.pages.filter(offers)
-                    .sorted { $0.lastUsedAt < $1.lastUsedAt }
+                    .sorted { byCreation ? $0.createdAt < $1.createdAt : $0.lastUsedAt < $1.lastUsedAt }
                     .map { OpenTab(id: $0.id, split: nil, pages: [$0]) }
             }
             // Its card holds its tabs as in the tab switcher, splits whole.
