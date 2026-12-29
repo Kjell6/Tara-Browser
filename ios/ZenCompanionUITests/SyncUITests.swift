@@ -71,7 +71,7 @@ final class SyncUITests: BrowserUITestCase {
         app.launch()
         XCTAssertTrue(app.staticTexts["Page B"].existsWithin(60))
         openPageMenu()
-        let pin = app.buttons["Pin Tab"]
+        let pin = app.buttons["Pin Tab to Space"]
         // Offered once the spaces are read.
         XCTAssertTrue(pin.existsWithin(10), app.debugDescription)
         sync.beforeNextWrite { computer in

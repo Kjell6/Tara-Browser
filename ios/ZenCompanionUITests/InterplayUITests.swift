@@ -106,9 +106,9 @@ final class InterplayUITests: BrowserUITestCase {
         launch()
         openSiteSettings()
         // A run that broke off may have left it off.
-        if !isOn("Block ads and trackers") { flip("Block ads and trackers") }
-        flip("Block ads and trackers")
-        XCTAssertFalse(isOn("Block ads and trackers"))
+        if !isOn("Block Ads and Trackers") { flip("Block Ads and Trackers") }
+        flip("Block Ads and Trackers")
+        XCTAssertFalse(isOn("Block Ads and Trackers"))
         app.buttons["Back"].firstMatch.tap()
         XCTAssertTrue(app.buttons["Downloads"].existsWithin(5), app.debugDescription)
         closePageMenu()
@@ -117,10 +117,10 @@ final class InterplayUITests: BrowserUITestCase {
         openSwitcher(count: 2)
         openCard("Page A")
         openSiteSettings()
-        XCTAssertFalse(isOn("Block ads and trackers"), "Same site, same setting")
+        XCTAssertFalse(isOn("Block Ads and Trackers"), "Same site, same setting")
         attach("other-tab")
-        flip("Block ads and trackers")
-        XCTAssertTrue(isOn("Block ads and trackers"))
+        flip("Block Ads and Trackers")
+        XCTAssertTrue(isOn("Block Ads and Trackers"))
     }
 
     /// In a split the menu acts on the half in use, and each page keeps its
@@ -157,11 +157,11 @@ final class InterplayUITests: BrowserUITestCase {
         attach("page-a-alone")
     }
 
-    /// "Keep tab open" holds against Close All, and what went is in the archive.
+    /// "Keep Tab Open" holds against Close All, and what went is in the archive.
     func testCloseAllLeavesATabThatIsKeptOpen() throws {
         launch()
         openPageMenu()
-        app.buttons["Keep tab open"].tap()
+        app.buttons["Keep Tab Open"].tap()
         XCTAssertTrue(app.buttons["Downloads"].waitForNonExistence(timeout: 5))
         openSwitcher(count: 2)
         app.buttons["Archive"].firstMatch.press(forDuration: 1.2)
@@ -311,7 +311,7 @@ final class InterplayUITests: BrowserUITestCase {
     private func openSiteSettings(line: UInt = #line) {
         openPageMenu(line: line)
         app.buttons["Site Settings"].tap()
-        XCTAssertTrue(toggle("Block ads and trackers").existsWithin(5), app.debugDescription, line: line)
+        XCTAssertTrue(toggle("Block Ads and Trackers").existsWithin(5), app.debugDescription, line: line)
     }
 
     private func toggle(_ label: String) -> XCUIElement {
