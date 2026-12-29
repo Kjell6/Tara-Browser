@@ -62,12 +62,12 @@ class BrowsingTests : BrowserTest() {
     fun findingBookmarkingAndTheHistory() {
         launch()
         openPageMenu()
-        tap("Find on Page")
+        tap("Find")
         see("the word to find") { it.isField }
         type("local")
         see("the match") { it.has("1/1") || it.has("1 of 1") }
-        device.pressBack()
-        if (!showsWithin(3, "More")) device.pressBack()
+        // The keyboard has a Done of its own.
+        tap("the search's Done") { it.isNamed("Done") && it.bounds.top < device.displayHeight / 2 }
 
         openPageMenu()
         tap("Save")
@@ -81,7 +81,9 @@ class BrowsingTests : BrowserTest() {
         tap("the bookmark") { it.isNamed("Page B") }
         seePage(pages.b)
 
-        openHistory()
+        // The bookmark opened in a tab of its own.
+        openSwitcher(count = 3)
+        openHistoryFromSwitcher()
         tap("the visit") { it.has("127.0.0.1:${pages.port}/a") || it.isNamed("Page A") }
         seePage(pages.a)
     }
@@ -157,11 +159,6 @@ class BrowsingTests : BrowserTest() {
         tap("Settings")
         tap("Tabs")
         see("App Switcher")
-    }
-
-    private fun openHistory() {
-        openSwitcher(count = 2)
-        openHistoryFromSwitcher()
     }
 
     private fun openHistoryFromSwitcher() {

@@ -66,7 +66,9 @@ class SyncTests : BrowserTest() {
     }
 
     @After
-    fun stopSync() = sync.stop()
+    fun stopSync() {
+        if (::sync.isInitialized) sync.stop()
+    }
 
     /** Spaces, a folder and an essential of the computer show, and a tap on one of its tabs opens the page. */
     @Test

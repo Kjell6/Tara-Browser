@@ -45,15 +45,17 @@ class InterplayTests : BrowserTest() {
         launch(pages.e)
         openPageMenu()
         tap("Downloads")
-        seeNoMore("Find on Page")
+        seeNoMore("Site Settings")
         device.pressBack()
         if (!showsWithin(3, "More")) device.pressBack()
 
         openPageMenu()
         tap("Reader")
+        seeNoMore("Downloads")
         waitUntil("The reader leaves the navigation out") { !shows("Page navigation") }
         openPageMenu()
         tap("Reader")
+        seeNoMore("Downloads")
         seePage(pages.e)
 
         openPageMenu()

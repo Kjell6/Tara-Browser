@@ -7,6 +7,7 @@ import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.DeadObjectException
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
@@ -92,8 +93,21 @@ abstract class BrowserTest {
     /** Asks `UITestSupport`, which only this build of the app has. */
     protected fun support(method: String, argument: String, extras: Bundle? = null) {
         // Unstable: with a lasting hold on the provider, ending the app would end the test too.
-        val client = instrumentation.context.contentResolver.acquireUnstableContentProviderClient("$APP.support")
-        checkNotNull(client) { "The app has no UITestSupport" }.use { it.call(method, argument, extras) }
+        val resolver = instrumentation.context.contentResolver
+        val end = SystemClock.uptimeMillis() + 60_000
+        while (SystemClock.uptimeMillis() < end) {
+            // Fails while the app of the test before is still ending, or its next start takes long.
+            try {
+                val client = resolver.acquireUnstableContentProviderClient("$APP.support")
+                if (client != null) {
+                    client.use { it.call(method, argument, extras) }
+                    return
+                }
+            } catch (_: DeadObjectException) {
+            }
+            SystemClock.sleep(500)
+        }
+        error("The app does not answer as UITestSupport")
     }
 
     /** Starts the app with these addresses open, the last one on screen. */
@@ -129,7 +143,8 @@ abstract class BrowserTest {
 
     /** Something on screen as it was at that moment. */
     protected class Node(info: AccessibilityNodeInfo, parent: Node?) {
-        val text = info.text?.toString().orEmpty()
+        /** Without the word joiners that keep an address in one line. */
+        val text = info.text?.toString().orEmpty().replace("\u2060", "")
         val description = info.contentDescription?.toString().orEmpty()
         val hint = info.hintText?.toString().orEmpty()
         val bounds = Rect().also(info::getBoundsInScreen)
@@ -192,7 +207,7 @@ abstract class BrowserTest {
         val end = SystemClock.uptimeMillis() + seconds * 1_000
         while (!shows(name)) {
             if (SystemClock.uptimeMillis() > end) return false
-            SystemClock.sleep(150)
+            SystemClock.sleep(LOOK_AGAIN)
         }
         return true
     }
@@ -204,7 +219,7 @@ abstract class BrowserTest {
         val end = SystemClock.uptimeMillis() + seconds * 1_000
         while (!condition()) {
             if (SystemClock.uptimeMillis() > end) throw AssertionError("Not within $seconds s: $what\n${screen()}")
-            SystemClock.sleep(150)
+            SystemClock.sleep(LOOK_AGAIN)
         }
     }
 
@@ -244,6 +259,21 @@ abstract class BrowserTest {
     protected fun type(text: String) {
         require(' ' !in text)
         shell("input text $text")
+        // A busy emulator loses keys now and then.
+        if (!arrived(text)) {
+            repeat(text.length) { device.pressDelete() }
+            shell("input text $text")
+            check(arrived(text)) { "\"$text\" was not typed\n${screen()}" }
+        }
+    }
+
+    private fun arrived(text: String): Boolean {
+        val end = SystemClock.uptimeMillis() + 5_000
+        while (find { it.isField && text in it.text } == null) {
+            if (SystemClock.uptimeMillis() > end) return false
+            SystemClock.sleep(LOOK_AGAIN)
+        }
+        return true
     }
 
     // Ways through the app
@@ -261,7 +291,7 @@ abstract class BrowserTest {
 
     /** A tab in the grid: the bar's address has the same name but is no card. */
     protected fun card(title: String): (Node) -> Boolean =
-        { it.startsWith(title) && it.bounds.height() > device.displayHeight / 10 }
+        { it.startsWith(title) && it.bounds.height() > device.displayHeight / 14 }
 
     protected fun openCard(title: String) {
         tap("the card $title", card(title))
@@ -288,6 +318,8 @@ abstract class BrowserTest {
     }
 
     protected companion object {
+        /** Reading the screen is work for the emulator, so not without a break. */
+        const val LOOK_AGAIN = 300L
         const val APP = "de.kjell.zencompanion.uitest"
         const val ACTIVITY = "de.kjell.zencompanion.MainActivity"
     }
