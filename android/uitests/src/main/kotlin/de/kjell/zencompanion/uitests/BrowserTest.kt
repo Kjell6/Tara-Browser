@@ -1,0 +1,282 @@
+package de.kjell.zencompanion.uitests
+
+import android.app.UiAutomation
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.content.Intent
+import android.graphics.Rect
+import android.net.Uri
+import android.os.Bundle
+import android.os.SystemClock
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.UiDevice
+import java.io.File
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.rules.TestWatcher
+import org.junit.runner.Description
+
+/**
+ * What every UI test starts from: an app without data, past its first launch,
+ * driven from outside through what it shows. [launch] opens the pages asked for.
+ */
+abstract class BrowserTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val automation: UiAutomation = instrumentation.uiAutomation
+    protected val device: UiDevice = UiDevice.getInstance(instrumentation)
+    protected lateinit var pages: LocalPages
+
+    /** Leaves a picture and what was on screen of a test that failed. */
+    @get:Rule
+    val onFailure = object : TestWatcher() {
+        override fun failed(e: Throwable, description: Description) {
+            val folder = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
+            val name = "${description.testClass.simpleName}.${description.methodName}"
+            File(folder).mkdirs()
+            device.takeScreenshot(File(folder, "$name.png"))
+            File(folder, "$name.txt").writeText("$e\n\n${screen()}")
+        }
+
+        override fun finished(description: Description) {
+            shell("am force-stop $APP")
+        }
+    }
+
+    @Before
+    fun startFresh() {
+        // Windows other than the front one: menus and sheets have their own.
+        automation.serviceInfo = automation.serviceInfo.apply {
+            flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        }
+        pages = LocalPages()
+        device.setOrientationNatural()
+        shell("pm clear $APP")
+        // The system's own question, asked at the first download.
+        shell("pm grant $APP android.permission.POST_NOTIFICATIONS")
+        preferences(
+            "onboarding",
+            "didCompleteBrowserOnboarding" to true,
+            "firstLaunchVersion" to "2.1",
+            "whatsNewShownVersion" to "99",
+            "didDismissSyncSetupHint" to true,
+            "didRequestReview" to true,
+        )
+        preferences("zen_prefs", "tab_layout" to "grid", "browser_controls_mode" to "standard")
+    }
+
+    @After
+    fun stopServer() {
+        pages.stop()
+        device.unfreezeRotation()
+    }
+
+    // The app from outside
+
+    protected fun shell(command: String): String = device.executeShellCommand(command)
+
+    /** Stored settings, as an earlier use left them. Before the app starts only. */
+    protected fun preferences(file: String, vararg values: Pair<String, Any>) {
+        val extras = Bundle()
+        for ((key, value) in values) {
+            if (value is Boolean) extras.putBoolean(key, value) else extras.putString(key, value as String)
+        }
+        support("preferences", file, extras)
+    }
+
+    /** Asks `UITestSupport`, which only this build of the app has. */
+    protected fun support(method: String, argument: String, extras: Bundle? = null) {
+        instrumentation.context.contentResolver.call(Uri.parse("content://$APP.support"), method, argument, extras)
+    }
+
+    /** Starts the app with these addresses open, the last one on screen. */
+    protected fun launch(vararg addresses: String = arrayOf(pages.a, pages.b)) {
+        start()
+        for (address in addresses) {
+            open(address)
+            seePage(address, seconds = 60)
+        }
+    }
+
+    protected fun start() {
+        // The settings were written by a process that started without them.
+        shell("am force-stop $APP")
+        shell("am start -W -n $APP/$ACTIVITY")
+    }
+
+    /** Ends the app and starts it again with what it kept on the disk. */
+    protected fun restart() {
+        device.pressHome()
+        // It saves when it is left.
+        SystemClock.sleep(1_500)
+        start()
+    }
+
+    /** As Tara's own link does it: always a tab. */
+    protected fun open(address: String) {
+        val link = Uri.parse("tara://open").buildUpon().appendQueryParameter("url", address).build()
+        shell("am start -a ${Intent.ACTION_VIEW} -d $link $APP")
+    }
+
+    // Looking
+
+    /** Something on screen as it was at that moment. */
+    protected class Node(info: AccessibilityNodeInfo) {
+        val text = info.text?.toString().orEmpty()
+        val description = info.contentDescription?.toString().orEmpty()
+        val hint = info.hintText?.toString().orEmpty()
+        val bounds = Rect().also(info::getBoundsInScreen)
+        val isField = info.isEditable
+        val isOn = info.isChecked
+        val isSelected = info.isSelected
+
+        fun isNamed(name: String) = text == name || description == name || hint == name
+        fun has(part: String) = part in text || part in description
+        fun startsWith(name: String) = text.startsWith(name) || description.startsWith(name)
+
+        override fun toString() = buildString {
+            append(bounds.toShortString())
+            if (text.isNotEmpty()) append(" \"$text\"")
+            if (description.isNotEmpty()) append(" ($description)")
+            if (hint.isNotEmpty()) append(" hint=$hint")
+            if (isField) append(" field")
+            if (isOn) append(" on")
+            if (isSelected) append(" selected")
+        }
+    }
+
+    /** Everything the app shows, the topmost window first. */
+    protected fun nodes(): List<Node> {
+        val found = mutableListOf<Node>()
+        fun walk(info: AccessibilityNodeInfo?) {
+            if (info == null || !info.isVisibleToUser) return
+            found += Node(info)
+            for (index in 0 until info.childCount) walk(info.getChild(index))
+        }
+        automation.windows
+            .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+            .mapNotNull { it.root }
+            .filter { it.packageName == APP }
+            .forEach(::walk)
+        return found.filterNot { it.bounds.isEmpty }
+    }
+
+    protected fun screen(): String = nodes()
+        .filter { it.text.isNotEmpty() || it.description.isNotEmpty() || it.hint.isNotEmpty() || it.isField }
+        .joinToString("\n")
+
+    protected fun find(what: (Node) -> Boolean): Node? = nodes().firstOrNull(what)
+
+    /** Waits for it; the emulator is slow while the computer is busy. */
+    protected fun see(what: String, seconds: Int = 20, matches: (Node) -> Boolean): Node {
+        var node: Node? = null
+        waitUntil("$what shows", seconds) { find(matches).also { node = it } != null }
+        return node!!
+    }
+
+    protected fun see(name: String, seconds: Int = 20): Node = see("\"$name\"", seconds) { it.isNamed(name) }
+
+    protected fun shows(name: String): Boolean = find { it.isNamed(name) } != null
+
+    protected fun showsWithin(seconds: Int, name: String): Boolean {
+        val end = SystemClock.uptimeMillis() + seconds * 1_000
+        while (!shows(name)) {
+            if (SystemClock.uptimeMillis() > end) return false
+            SystemClock.sleep(150)
+        }
+        return true
+    }
+
+    protected fun seeNoMore(name: String, seconds: Int = 20) =
+        waitUntil("\"$name\" goes", seconds) { !shows(name) }
+
+    protected fun waitUntil(what: String, seconds: Int = 20, condition: () -> Boolean) {
+        val end = SystemClock.uptimeMillis() + seconds * 1_000
+        while (!condition()) {
+            if (SystemClock.uptimeMillis() > end) throw AssertionError("Not within $seconds s: $what\n${screen()}")
+            SystemClock.sleep(150)
+        }
+    }
+
+    // Touching
+
+    protected fun tap(name: String) = tap("\"$name\"") { it.isNamed(name) }
+
+    /** Waits until it stands still: sheets slide in. */
+    protected fun tap(what: String, matches: (Node) -> Boolean) {
+        var place = see(what, matches = matches).bounds
+        for (attempt in 0 until 20) {
+            SystemClock.sleep(150)
+            val now = find(matches)?.bounds ?: continue
+            if (now == place) break
+            place = now
+        }
+        device.click(place.centerX(), place.centerY())
+    }
+
+    protected fun hold(what: String, matches: (Node) -> Boolean) {
+        val place = see(what, matches = matches).bounds
+        device.swipe(place.centerX(), place.centerY(), place.centerX(), place.centerY(), 200)
+    }
+
+    /** In parts of the screen; [steps] of 5 ms each. */
+    protected fun swipe(fromX: Double, fromY: Double, toX: Double, toY: Double, steps: Int = 40) {
+        val width = device.displayWidth
+        val height = device.displayHeight
+        device.swipe(
+            (fromX * width).toInt(), (fromY * height).toInt(), (toX * width).toInt(), (toY * height).toInt(), steps,
+        )
+    }
+
+    /** Types like a keyboard into what has the focus. */
+    protected fun type(text: String) {
+        shell("input text '$text'")
+    }
+
+    // Ways through the app
+
+    /** The page itself is there, by a text no other part of the app has. */
+    protected fun seePage(address: String, seconds: Int = 20) {
+        val path = address.substringAfter("127.0.0.1:").substringAfter('/').substringBefore('?')
+        see(LocalPages.TEXTS.getValue(path), seconds)
+    }
+
+    protected fun openSwitcher(count: Int) {
+        tap(if (count == 1) "1 open page" else "$count open pages")
+        see("Settings")
+    }
+
+    /** A tab in the grid: the bar's address has the same name but is no card. */
+    protected fun card(title: String): (Node) -> Boolean =
+        { it.startsWith(title) && it.bounds.height() > device.displayHeight / 10 }
+
+    protected fun openCard(title: String) {
+        tap("the card $title", card(title))
+        seeNoMore("Settings")
+    }
+
+    protected fun openPageMenu() {
+        tap("More")
+        see("Downloads")
+    }
+
+    protected fun closePageMenu() {
+        device.pressBack()
+        seeNoMore("Downloads")
+    }
+
+    /** Replaces what the bar shows and goes there. */
+    protected fun typeAddress(title: String, address: String) {
+        tap("the address of $title") { it.startsWith(title) && it.bounds.top > device.displayHeight * 0.8 }
+        see("the address editor") { it.isField }
+        SystemClock.sleep(500)
+        type(address)
+        device.pressEnter()
+    }
+
+    protected companion object {
+        const val APP = "de.kjell.zencompanion.uitest"
+        const val ACTIVITY = "de.kjell.zencompanion.MainActivity"
+    }
+}
