@@ -1194,6 +1194,43 @@ enum BrowserExtensions {
         return !ExtensionCenter.shared.enabled.isEmpty
     }
 
+    // MARK: Single extensions in the page menu
+
+    static var installed: [InstalledExtension] {
+        guard #available(iOS 18.4, *) else { return [] }
+        return ExtensionCenter.shared.installed.filter { $0.pendingRemoval != true }
+    }
+
+    static func isRunning(_ id: String) -> Bool {
+        guard #available(iOS 18.4, *) else { return false }
+        return ExtensionCenter.shared.enabled.contains { $0.id == id }
+    }
+
+    /// The button's icon on the page in front, as the extension changes it.
+    static func icon(of id: String, side: CGFloat) -> UIImage? {
+        guard #available(iOS 18.4, *) else { return nil }
+        let center = ExtensionCenter.shared
+        _ = center.actionChanges
+        return center.action(of: id)?.icon(for: CGSize(width: side, height: side)) ?? center.icon(of: id, size: side)
+    }
+
+    static func badge(of id: String) -> String {
+        guard #available(iOS 18.4, *) else { return "" }
+        _ = ExtensionCenter.shared.actionChanges
+        return ExtensionCenter.shared.action(of: id)?.badgeText ?? ""
+    }
+
+    static func canPerform(_ id: String) -> Bool {
+        guard #available(iOS 18.4, *) else { return false }
+        _ = ExtensionCenter.shared.actionChanges
+        return ExtensionCenter.shared.action(of: id)?.isEnabled == true
+    }
+
+    static func perform(_ id: String) {
+        guard #available(iOS 18.4, *) else { return }
+        ExtensionCenter.shared.perform(id)
+    }
+
     /// Follows the app's own pages. The tests' stores stay out of it.
     static func connect(_ pages: OpenPagesStore) {
         guard #available(iOS 18.4, *) else { return }

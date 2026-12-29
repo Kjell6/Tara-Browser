@@ -1,10 +1,12 @@
 package de.kjell.zencompanion.ui.sheets
 
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.scrollBy
@@ -22,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.RemoveCircle
 import androidx.compose.material.icons.outlined.DragHandle
@@ -39,16 +42,17 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
@@ -58,6 +62,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
@@ -75,6 +80,8 @@ import androidx.compose.ui.zIndex
 import de.kjell.zencompanion.R
 import de.kjell.zencompanion.data.PageMenuEditorGeometry
 import de.kjell.zencompanion.data.PageMenuEditorGeometry.Target
+import de.kjell.zencompanion.data.PageMenuEntry
+import de.kjell.zencompanion.data.PageMenuExtension
 import de.kjell.zencompanion.data.PageMenuItem
 import de.kjell.zencompanion.data.PageMenuLayout
 import de.kjell.zencompanion.data.PageMenuLayout.Refusal
@@ -98,11 +105,14 @@ private const val LiftHoldMs = 180L
 /** The plus or minus, a full touch target. */
 private val BadgeSide = 40.dp
 
+/** How far the extensions stand in from the row that lists them. */
+private val ListInset = 8.dp
+
 /**
  * An entry in the hand, and where the finger is on the page. [grip] is how far
  * along the entry it was taken, 0 to 1: the card keeps that spot under the finger.
  */
-private data class Drag(val item: PageMenuItem, val grip: Float, val point: Offset)
+private data class Drag(val item: PageMenuEntry, val grip: Float, val point: Offset)
 
 /**
  * Settings → Page Menu: the browser's page menu itself, with every entry to be
@@ -118,6 +128,14 @@ internal fun SettingsPageMenuBody(
     scrollState: ScrollState,
     onSetLayout: (PageMenuLayout) -> Unit,
 ) {
+    val installed = names.extensions?.map { it.id }
+    // A removed extension gives its place up.
+    LaunchedEffect(installed, layout) {
+        val kept = layout.keepingExtensions(installed ?: return@LaunchedEffect)
+        if (kept != layout) onSetLayout(kept)
+    }
+    // Whether the list of extensions under Not Shown is open.
+    var listsExtensions by rememberSaveable { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val density = LocalDensity.current
@@ -137,10 +155,14 @@ internal fun SettingsPageMenuBody(
                     edge = 6.dp.toPx(),
                 )
             }
-            val geometry = remember(layout, width, metrics) {
-                PageMenuEditorGeometry(layout, width, metrics)
+            val geometry = remember(layout, width, metrics, installed, listsExtensions) {
+                PageMenuEditorGeometry(layout, width, metrics, installed.orEmpty(), listsExtensions)
             }
-            PageMenuEditor(geometry, names, scrollState, onSetLayout)
+            PageMenuEditor(
+                geometry, names, scrollState, onSetLayout,
+                listsExtensions = listsExtensions,
+                onListExtensions = { listsExtensions = !listsExtensions },
+            )
         }
         FilledTonalButton(
             onClick = { onSetLayout(PageMenuLayout.STANDARD) },
@@ -159,6 +181,8 @@ private fun PageMenuEditor(
     names: PageMenuNames,
     scrollState: ScrollState,
     onSetLayout: (PageMenuLayout) -> Unit,
+    listsExtensions: Boolean,
+    onListExtensions: () -> Unit,
 ) {
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
@@ -182,14 +206,15 @@ private fun PageMenuEditor(
     }
 
     /** What a touch there picks up, and whether at once. */
-    fun lift(point: Offset): Pair<PageMenuItem, Boolean>? = with(density) {
+    fun lift(point: Offset): Pair<PageMenuEntry, Boolean>? = with(density) {
         val (item, frame) = now.items.entries.firstOrNull { it.value.contains(point) } ?: return null
         if (now.layout.placeOf(item).zone.isTiles) {
             // The minus sits on the corner.
             val onBadge = point.x < frame.left + 26.dp.toPx() && point.y < frame.top + 24.dp.toPx()
             return if (onBadge && now.layout.canRemove(item)) null else item to false
         }
-        if (point.x < frame.left + 48.dp.toPx()) null else item to (point.x > frame.right - 56.dp.toPx())
+        val inset = if (item in now.restingExtensions) ListInset else 0.dp
+        if (point.x < frame.left + (48.dp + inset).toPx()) null else item to (point.x > frame.right - 56.dp.toPx())
     }
 
     // Near the visible top or bottom edge the page scrolls along.
@@ -284,7 +309,8 @@ private fun PageMenuEditor(
         }
         // One flat list: an entry stays the same composable while it moves
         // from a card to the tiles, so it glides there.
-        PageMenuItem.entries.forEach { item ->
+        val entries = PageMenuItem.entries + names.extensions.orEmpty().map { PageMenuExtension(it.id) }
+        entries.forEach { item ->
             val frame = geometry.items[item] ?: return@forEach
             key(item) {
                 Entry(
@@ -301,6 +327,9 @@ private fun PageMenuEditor(
                         .alpha(if (drag?.item == item) 0.3f else 1f),
                 )
             }
+        }
+        geometry.extensionsRow?.let { frame ->
+            ExtensionsRow(geometry, names, listsExtensions, onListExtensions, Modifier.gliding(frame))
         }
         drag?.let { Hand(it, names, refusal) }
     }
@@ -339,7 +368,7 @@ private fun Caption(index: Int, modifier: Modifier) {
 
 @Composable
 private fun Entry(
-    item: PageMenuItem,
+    item: PageMenuEntry,
     names: PageMenuNames,
     geometry: PageMenuEditorGeometry,
     onSetLayout: (PageMenuLayout) -> Unit,
@@ -347,7 +376,8 @@ private fun Entry(
 ) {
     val layout = geometry.layout
     val place = layout.placeOf(item)
-    val title = stringResource(names.title(item))
+    val title = names.name(item)
+    val resting = item in geometry.restingExtensions
     val zoneName = stringResource(
         when (place.zone) {
             Zone.TOP -> R.string.page_menu_top_tiles
@@ -379,7 +409,8 @@ private fun Entry(
         modifier.clearAndSetSemantics {
             contentDescription = title
             stateDescription = zoneName
-            traversalIndex = order.toFloat()
+            // The list of extensions follows the row that opens it.
+            traversalIndex = if (resting) 2900f + geometry.restingExtensions.indexOf(item) else order.toFloat()
             customActions = actions
         },
     ) {
@@ -401,15 +432,17 @@ private fun Entry(
                 }
             }
         }
-        when (place.zone) {
-            Zone.TOP -> {
+        val tiles = layout.items(place.zone).size
+        val hidden = layout.items(Zone.HIDDEN).size
+        when {
+            place.zone.isTiles && PageMenuLayout.tilesAreWide(tiles) -> {
                 Surface(shape = ZenListCardShape, color = zenListSegmentColor(), modifier = Modifier.fillMaxSize()) {
-                    WideTileLabel(names.icon(item), title)
+                    WideTileLabel(title) { names.Icon(item, MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
                 badge(Modifier.absoluteOffset(x = (-10).dp, y = (-12).dp))
             }
-            Zone.BOTTOM -> {
-                val rows = PageMenuLayout.tileRows(layout.items(Zone.BOTTOM).size)
+            place.zone.isTiles -> {
+                val rows = PageMenuLayout.tileRows(tiles)
                 val row = if (rows.size > 1 && place.index >= rows[0]) 1 else 0
                 val index = if (row == 1) place.index - rows[0] else place.index
                 Surface(
@@ -420,10 +453,11 @@ private fun Entry(
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+                        modifier = Modifier.padding(horizontal = 6.dp),
                     ) {
-                        Icon(names.icon(item), contentDescription = null)
+                        names.Icon(item)
                         Text(
-                            text = stringResource(names.shortTitle(item)),
+                            text = names.shortName(item),
                             style = MaterialTheme.typography.labelLarge,
                             textAlign = TextAlign.Center,
                             maxLines = 1,
@@ -433,18 +467,83 @@ private fun Entry(
                 }
                 badge(Modifier.absoluteOffset(x = (-10).dp, y = (-12).dp))
             }
-            else -> EntryRow(names.icon(item), title, place.index, layout.groups(place.zone)[place.group].size, badge)
+            else -> EntryRow(
+                title = title,
+                index = if (resting) hidden + 1 + geometry.restingExtensions.indexOf(item) else place.index,
+                count = if (place.zone == Zone.HIDDEN) geometry.hiddenRows else layout.groups(place.zone)[place.group].size,
+                inset = if (resting) ListInset else 0.dp,
+                // It has a place, but shows in the menu only while it is on.
+                note = stringResource(R.string.extension_state_off)
+                    .takeIf { item is PageMenuExtension && names.extension(item)?.isOn == false },
+                icon = { names.Icon(item, MaterialTheme.colorScheme.onSurfaceVariant) },
+                badge = badge,
+            )
         }
+    }
+}
+
+/**
+ * Opens the list of extensions that have no place in the menu: its arrow stands
+ * where the other rows have their plus.
+ */
+@Composable
+private fun ExtensionsRow(
+    geometry: PageMenuEditorGeometry,
+    names: PageMenuNames,
+    isOpen: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier,
+) {
+    val index = geometry.layout.items(Zone.HIDDEN).size
+    val turn by animateFloatAsState(
+        if (isOpen) 90f else 0f, if (rememberReducedMotion()) snap() else spring(stiffness = 700f), label = "listArrow",
+    )
+    val state = stringResource(if (isOpen) R.string.page_menu_list_open else R.string.page_menu_list_closed)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .padding(top = if (index > 0) ZenListSegmentGap else 0.dp)
+            .clip(zenSegmentShape(index, geometry.hiddenRows))
+            .background(zenListSegmentColor())
+            .clickable(role = Role.Button, onClick = onToggle)
+            .semantics {
+                stateDescription = state
+                traversalIndex = 2800f
+            }
+            .padding(start = 4.dp, end = 20.dp),
+    ) {
+        Box(Modifier.size(BadgeSide), contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                contentDescription = null,
+                modifier = Modifier.rotate(turn),
+            )
+        }
+        names.Icon(PageMenuItem.EXTENSIONS, MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            text = stringResource(R.string.page_menu_your_extensions),
+            style = MaterialTheme.typography.bodyLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(horizontal = 16.dp),
+        )
+        Text(
+            text = geometry.restingExtensions.size.toString(),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
 /** An entry in a card: one segment of it, as in the menu. */
 @Composable
 private fun EntryRow(
-    icon: ImageVector,
     title: String,
     index: Int,
     count: Int,
+    inset: Dp,
+    note: String?,
+    icon: @Composable () -> Unit,
     badge: @Composable (Modifier) -> Unit,
 ) {
     Row(
@@ -454,14 +553,10 @@ private fun EntryRow(
             .padding(top = if (index > 0) ZenListSegmentGap else 0.dp)
             .clip(zenSegmentShape(index, count))
             .background(zenListSegmentColor())
-            .padding(start = 4.dp, end = 16.dp),
+            .padding(start = 4.dp + inset, end = 16.dp),
     ) {
         Box(Modifier.size(BadgeSide)) { badge(Modifier) }
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        icon()
         Text(
             text = title,
             style = MaterialTheme.typography.bodyLarge,
@@ -469,6 +564,14 @@ private fun EntryRow(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).padding(horizontal = 16.dp),
         )
+        if (note != null) {
+            Text(
+                text = note,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(end = 12.dp),
+            )
+        }
         Icon(
             imageVector = Icons.Outlined.DragHandle,
             contentDescription = null,
@@ -509,7 +612,6 @@ private fun Hand(drag: Drag, names: PageMenuNames, refusal: Refusal?) {
                         Refusal.StaysInMenu -> stringResource(R.string.page_menu_stays)
                         Refusal.NeedsRow -> stringResource(R.string.page_menu_needs_row)
                         is Refusal.Full -> stringResource(R.string.page_menu_full, refusal.limit)
-                        is Refusal.TooFew -> stringResource(R.string.page_menu_too_few, refusal.minimum)
                     },
                     style = MaterialTheme.typography.labelLarge,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -526,13 +628,9 @@ private fun Hand(drag: Drag, names: PageMenuNames, refusal: Refusal?) {
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 modifier = Modifier.fillMaxWidth().height(cardHeight).padding(horizontal = 14.dp),
             ) {
-                Icon(
-                    imageVector = names.icon(drag.item),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                names.Icon(drag.item, MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
-                    text = stringResource(names.title(drag.item)),
+                    text = names.name(drag.item),
                     style = MaterialTheme.typography.bodyLarge,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

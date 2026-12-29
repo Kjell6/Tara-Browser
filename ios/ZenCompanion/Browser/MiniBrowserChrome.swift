@@ -1504,8 +1504,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
         .frame(minHeight: 44)
     }
 
-    /// The menu's first page: wide tiles, cards of rows and the small tiles,
-    /// each entry where `menuLayout` has it. Everything inside shares the
+    /// The menu's first page: tiles, cards of rows and tiles again, each entry where `menuLayout` has it. Everything inside shares the
     /// panel's single outer inset, so rows, tiles and the pin row start on the
     /// same edge on every side. Copy Link is in the navigation row, beside the
     /// reload.
@@ -1560,6 +1559,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
         case .tabGroup: return offersTabEntries && pages.activeTab != nil
         case .history: return offersTabEntries
         case .forceDark, .print: return true
+        case .webExtension(let id): return BrowserExtensions.isRunning(id) && !model.isPrivate
         }
     }
 
@@ -1586,18 +1586,11 @@ struct MiniBrowserChrome<NavBar: View>: View {
     @ViewBuilder
     private func menuTiles(_ zone: PageMenuLayout.Zone) -> some View {
         let items = menuLayout.items(zone).filter(isOffered)
-        if zone == .top {
-            if !items.isEmpty {
-                HStack(spacing: 8) {
-                    ForEach(items) { menuTile($0, wide: true) }
-                }
-            }
-        } else {
-            let rows = PageMenuLayout.tileRows(items.count)
-            ForEach(rows.indices, id: \.self) { row in
-                HStack(spacing: 8) {
-                    ForEach(items.dropFirst(rows[..<row].reduce(0, +)).prefix(rows[row])) { menuTile($0, wide: false) }
-                }
+        let wide = PageMenuLayout.tilesAreWide(items.count)
+        let rows = PageMenuLayout.tileRows(items.count)
+        ForEach(rows.indices, id: \.self) { row in
+            HStack(spacing: 8) {
+                ForEach(items.dropFirst(rows[..<row].reduce(0, +)).prefix(rows[row])) { menuTile($0, wide: wide) }
             }
         }
     }
@@ -1651,11 +1644,16 @@ struct MiniBrowserChrome<NavBar: View>: View {
         case .forceDark: return AnyView(switchRow(item, isOn: $forceDark))
         case .history: return AnyView(actionRow(item) { closeMenu(then: onOpenVisits) })
         case .print: return AnyView(actionRow(item, enabled: model.canPrint, action: printPage))
+        case .webExtension(let id):
+            return AnyView(
+                actionRow(item, trailing: .badge(BrowserExtensions.badge(of: id)), enabled: BrowserExtensions.canPerform(id)) {
+                    closeMenu { BrowserExtensions.perform(id) }
+                }
+            )
         }
     }
 
-    /// An entry as a tile: wide on top of the menu, small at the bottom. The
-    /// layout never puts an entry here that needs a row's width.
+    /// An entry as a tile. The layout never puts an entry here that needs a row's width.
     private func menuTile(_ item: PageMenuItem, wide: Bool) -> AnyView {
         func tile(
             title: Text? = nil, spoken: Text? = nil, isOn: Bool = false, enabled: Bool = true, action: @escaping () -> Void
@@ -1733,6 +1731,8 @@ struct MiniBrowserChrome<NavBar: View>: View {
         case .forceDark: return tile(isOn: forceDark) { forceDark.toggle() }
         case .history: return tile { closeMenu(then: onOpenVisits) }
         case .print: return tile(enabled: model.canPrint, action: printPage)
+        case .webExtension(let id):
+            return tile(enabled: BrowserExtensions.canPerform(id)) { closeMenu { BrowserExtensions.perform(id) } }
         case .pageZoom, .cookieBanners, .translateSite: return AnyView(EmptyView())
         }
     }
@@ -2001,7 +2001,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
             .contentShape(Rectangle())
     }
 
-    private enum RowTrailing { case none, chevron, check, busy }
+    private enum RowTrailing { case none, chevron, check, busy, badge(String) }
 
     /// A row that does one thing when tapped.
     private func actionRow(
@@ -2035,6 +2035,14 @@ struct MiniBrowserChrome<NavBar: View>: View {
                 Image(systemName: "checkmark")
                     .font(.system(size: 14, weight: .semibold))
             case .busy: ProgressView().controlSize(.small)
+            case .badge(let text):
+                if !text.isEmpty {
+                    Text(verbatim: text)
+                        .zenFont(13, weight: .semibold, design: .rounded)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Color.primary.opacity(0.1), in: Capsule())
+                }
             }
         }
         .foregroundStyle(Color.primary)

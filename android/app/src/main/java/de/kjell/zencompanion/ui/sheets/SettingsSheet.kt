@@ -343,6 +343,7 @@ fun SettingsSheet(
                                 ?: SaveKind.PINNED,
                             bookmarks = BookmarksSaving.effectiveSources(context).isNotEmpty(),
                             essentials = essentials.acceptsAdditions(signedIn),
+                            extensions = Extensions.installed.collectAsState().value,
                         ),
                         scrollState = scrollStates.getValue(page),
                         onSetLayout = onSetPageMenuLayout,
