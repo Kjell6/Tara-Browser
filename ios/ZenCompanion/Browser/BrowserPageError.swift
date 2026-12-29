@@ -15,8 +15,15 @@ enum BrowserPageError: Equatable {
     /// the failure needs none: a cancelled load, or a download or app link
     /// that ended the navigation (WebKit's "frame load interrupted").
     static func forLoadFailure(domain: String, code: Int) -> BrowserPageError? {
+        // WebKit's own refusal to open a port that is no web server's.
+        if domain == "WebKitErrorDomain", code == 103 { return .notResponding }
         guard domain == NSURLErrorDomain else { return nil }
         switch code {
+        case NSURLErrorCancelled,
+             NSURLErrorUserCancelledAuthentication,
+             // An address for another app; whoever opened it says so.
+             NSURLErrorUnsupportedURL:
+            return nil
         case NSURLErrorNotConnectedToInternet,
              NSURLErrorDataNotAllowed,
              NSURLErrorInternationalRoamingOff:
@@ -34,8 +41,10 @@ enum BrowserPageError: Equatable {
              NSURLErrorServerCertificateHasUnknownRoot,
              NSURLErrorServerCertificateNotYetValid:
             return .insecure
+        // The page would just stay as it was, so every other failure (a loop
+        // of redirects, a broken answer) says so here.
         default:
-            return nil
+            return .notResponding
         }
     }
 
@@ -48,6 +57,8 @@ enum BrowserPageError: Equatable {
         case NSURLErrorTimedOut,
              NSURLErrorCannotConnectToHost,
              NSURLErrorNetworkConnectionLost,
+             // Sent back to http:// again and again.
+             NSURLErrorHTTPTooManyRedirects,
              NSURLErrorSecureConnectionFailed:
             return .httpsUnavailable
         default:

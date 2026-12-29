@@ -3445,7 +3445,7 @@ private extension MiniBrowserView {
     /// The page a swipe from the left edge returns to: the same way back as
     /// the button's, once the page has no history left.
     private var returnSwipeOpener: OpenPage? {
-        guard activeSplit == nil, !isSettingUpSplit, !model.canGoBack, !showOverview, !pageFloats,
+        guard activeSplit == nil, !isSettingUpSplit, !model.canStepBack, !showOverview, !pageFloats,
               !addressEditing, !model.menuExpanded, model.readerArticle == nil, pages.peek == nil,
               !peeking, pageSwipe == 0,
               let openerID = pages.active?.openerID else { return nil }
@@ -3469,7 +3469,7 @@ private extension MiniBrowserView {
         returningPageID = nil
         // Under the finger the page may have closed itself, or moved on and
         // have a history of its own now.
-        let opener = pages.activeID == id && !model.canGoBack ? pages.active?.openerID.flatMap(pages.page) : nil
+        let opener = pages.activeID == id && !model.canStepBack ? pages.active?.openerID.flatMap(pages.page) : nil
         let target: PageSwipeEnd.Target = completes ? opener.map { .page($0.id) } ?? .stay : .stay
         finishSwipe(PageSwipeEnd(target: target, direction: 1, velocity: velocity), closing: id)
     }

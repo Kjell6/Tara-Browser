@@ -272,9 +272,8 @@ final class BrowsingUITests: BrowserUITestCase {
         XCTAssertTrue(question.waitForNonExistence(timeout: 5))
         XCTAssertTrue(ask.existsWithin(5), "The page stays")
 
-        // Known bug: giving up a download loses the page's title, and the bar
-        // then names the page by its address.
-        app.buttons.matching(NSPredicate(format: "label IN {'Page D', '127.0.0.1'}")).firstMatch.tap()
+        // Giving up the download keeps the page's name in the bar.
+        tapHittable("Page D")
         let editor = app.textViews.firstMatch
         XCTAssertTrue(editor.existsWithin(5), app.debugDescription)
         let gone = try LocalPages()
@@ -283,13 +282,14 @@ final class BrowsingUITests: BrowserUITestCase {
         let failed = app.staticTexts.matching(NSPredicate(format: "label CONTAINS '127.0.0.1' AND label CONTAINS 'responding'"))
         XCTAssertTrue(failed.firstMatch.existsWithin(15), app.debugDescription)
         attach("error")
-        // Known bug: on a tab's first page the error offers no way back to
-        // the page underneath. A new address leads on.
-        tapHittable("127.0.0.1")
+        // The page underneath is one step back, also on a tab's first page.
+        tapHittable("Back")
+        XCTAssertTrue(failed.firstMatch.waitForNonExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.staticTexts["answer true"].exists, "The page as it was left")
+        tapHittable("Page D")
         XCTAssertTrue(editor.existsWithin(5), app.debugDescription)
         editor.typeText(server.pageC + "\n")
         XCTAssertTrue(app.staticTexts["Page C"].existsWithin(8), app.debugDescription)
-        XCTAssertFalse(failed.firstMatch.exists)
     }
 
     /// The spaces of a synced computer, here the app's own sample account:

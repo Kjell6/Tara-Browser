@@ -103,6 +103,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.text.font.FontWeight
@@ -1234,8 +1235,14 @@ private fun ZoomStepper(
                 contentDescription = stringResource(R.string.browser_zoom_out),
             )
         }
+        val resets = stringResource(R.string.browser_zoom_reset)
         TextButton(
             onClick = onReset,
+            modifier = if (MiniBrowserZoom.canReset(zoom)) {
+                Modifier.semantics { contentDescription = resets }
+            } else {
+                Modifier
+            },
             enabled = MiniBrowserZoom.canReset(zoom),
         ) {
             Text(

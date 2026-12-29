@@ -24,7 +24,9 @@ import de.kjell.zencompanion.ui.BrowserRepository
 import de.kjell.zencompanion.ui.DesktopSyncText
 import de.kjell.zencompanion.ui.components.BookmarkDraft
 import de.kjell.zencompanion.ui.components.PinDestination
+import de.kjell.zencompanion.ui.screens.BrowserErrorExit
 import de.kjell.zencompanion.ui.screens.BrowserPageError
+import de.kjell.zencompanion.ui.screens.browserErrorExit
 import de.kjell.zencompanion.ui.screens.OPEN_IN_APP_ACTION
 import de.kjell.zencompanion.ui.screens.formatBrowserInput
 import de.kjell.zencompanion.ui.screens.openInAppMessage
@@ -191,6 +193,7 @@ class MiniBrowserViewModel(
         val currentUrl: String = "",
         val currentTitle: String = "",
         val isLoading: Boolean = false,
+        /** The engine's own history; see [canStepBack] for the button. */
         val canGoBack: Boolean = false,
         val canGoForward: Boolean = false,
         val siteThemeColor: Color? = null,
@@ -218,6 +221,8 @@ class MiniBrowserViewModel(
         val pageError: BrowserPageError? = null,
         /** The address that failed; the address bar and the panel act on it. */
         val failedUrl: String = "",
+        /** The failed load never replaced the page before it: Back shows that one again. */
+        val errorCoversPage: Boolean = false,
         /**
          * The document on screen came in under the reader's certificate
          * exception: its connection is not secure, whatever its address says.
@@ -254,6 +259,9 @@ class MiniBrowserViewModel(
 
         /** Normal saves always target the space root, so folder rows are hidden. */
         val hideFolders: Boolean get() = saveKind == SaveKind.NORMAL
+
+        /** Back leads somewhere within this tab: a step in history, or from the panel to the page underneath. */
+        val canStepBack: Boolean get() = canGoBack || errorCoversPage
     }
 
     /** A short message, optionally followed by a detail line (e.g. the error). */
@@ -660,12 +668,17 @@ class MiniBrowserViewModel(
 
     // MARK: - Error panel
 
-    /** A main-frame load failed or the page crashed; the panel covers it. */
-    fun onPageLoadFailed(error: BrowserPageError, url: String) {
+    /**
+     * A main-frame load failed or the page crashed; the panel covers it.
+     * [pageUnderneath] is what the view still shows.
+     */
+    fun onPageLoadFailed(error: BrowserPageError, url: String, pageUnderneath: String? = null) {
         _state.update {
             it.copy(
                 pageError = error,
                 failedUrl = url,
+                errorCoversPage =
+                    browserErrorExit(pageUnderneath, url, canGoBack = false) == BrowserErrorExit.REVEAL,
                 addressText = if (it.isAddressFocused) it.addressText else TextFieldValue(displayHost(url)),
             )
         }
@@ -683,16 +696,18 @@ class MiniBrowserViewModel(
     /** A new load started, or the page underneath is shown again. */
     fun clearPageError() {
         if (_state.value.pageError == null) return
-        _state.update { it.copy(pageError = null, failedUrl = "") }
+        _state.update { it.copy(pageError = null, failedUrl = "", errorCoversPage = false) }
     }
 
     /**
      * "Go back" when the failed load never replaced the page: the panel goes
-     * and the address bar returns to [url], the page underneath.
+     * and the address bar returns to [url], the page underneath, with its [title].
      */
-    fun revealPage(url: String) {
+    fun revealPage(url: String, title: String? = null) {
         clearPageError()
         onCurrentUrlChange(url)
+        // The engine reported it once, before the load that failed.
+        title?.let(::onCurrentTitleChange)
         if (!_state.value.isAddressFocused) {
             _state.update { it.copy(addressText = TextFieldValue(displayHost(url))) }
         }
@@ -1192,6 +1207,7 @@ class MiniBrowserViewModel(
     fun toggleReader() {
         if (_state.value.readerArticle != null) {
             closeReader()
+            collapseMenu()
             return
         }
         loadReader()
