@@ -189,6 +189,11 @@ final class InterplayUITests: BrowserUITestCase {
         XCTAssertTrue(app.keyboards.element.existsWithin(5))
         field.typeText("half written")
         arrive("over-keyboard", count: 3)
+        // Now, while the page is awake: with more tabs open it is put to sleep.
+        openSwitcher(count: 3)
+        openCard("Page B")
+        XCTAssertTrue(field.existsWithin(8), app.debugDescription)
+        XCTAssertEqual(field.value as? String, "half written", "The page kept what was typed")
 
         openPageMenu()
         arrive("over-menu", count: 4)
@@ -209,7 +214,6 @@ final class InterplayUITests: BrowserUITestCase {
         openSwitcher(count: 7)
         openCard("Page B")
         XCTAssertTrue(field.existsWithin(8), app.debugDescription)
-        XCTAssertEqual(field.value as? String, "half written", "The page kept what was typed")
     }
 
     // MARK: - Turning and leaving
