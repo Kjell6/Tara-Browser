@@ -1,5 +1,19 @@
 package de.kjell.zencompanion.ui.sheets
 
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -49,7 +63,6 @@ import androidx.compose.material.icons.outlined.ZoomIn
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ToggleButton
-import androidx.compose.material.icons.outlined.CallToAction
 import androidx.compose.material.icons.outlined.TableRows
 import androidx.compose.material.icons.outlined.ViewCarousel
 import androidx.compose.ui.semantics.Role
@@ -78,6 +91,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import de.kjell.zencompanion.R
 import de.kjell.zencompanion.ui.DesktopSyncText
@@ -947,8 +961,8 @@ private fun SettingsFootnote(text: String) {
 }
 
 /**
- * Controls: one segment with the row's title and a connected Material 3
- * Expressive button group underneath, one toggle per mode.
+ * Controls: one segment with the row's title and a tile per mode underneath,
+ * each with a small picture of its bar.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -961,27 +975,144 @@ internal fun SettingsControlsPicker(
             headline = stringResource(R.string.settings_controls),
             leadingContent = { Icon(Icons.Outlined.TableRows, contentDescription = null) },
         )
-        SettingsConnectedChoice(
-            options = BrowserControlsMode.entries,
-            selected = selected,
-            onSelect = onSelect,
-            label = { mode ->
-                stringResource(
-                    if (mode == BrowserControlsMode.STANDARD) {
-                        R.string.settings_controls_standard
-                    } else {
-                        R.string.settings_controls_minimal
+        // The choice is stored and read back before `selected` changes; the
+        // tiles switch on the tap itself, and follow the stored value after.
+        var shown by remember { mutableStateOf(selected) }
+        LaunchedEffect(selected) { shown = selected }
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            BrowserControlsMode.entries.forEach { mode ->
+                ControlsModeTile(
+                    mode = mode,
+                    isSelected = mode == shown,
+                    onClick = {
+                        shown = mode
+                        onSelect(mode)
                     },
+                    modifier = Modifier.weight(1f),
                 )
-            },
-            icon = { mode ->
-                if (mode == BrowserControlsMode.STANDARD) Icons.Outlined.ViewAgenda else Icons.Outlined.CallToAction
-            },
+            }
+        }
+    }
+}
+
+@Composable
+private fun ControlsModeTile(
+    mode: BrowserControlsMode,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val ground = if (isSelected) colors.primary else colors.surfaceContainerHighest
+    val ink = if (isSelected) colors.onPrimary else colors.onSurfaceVariant
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(ground)
+            .selectable(selected = isSelected, role = Role.RadioButton, onClick = onClick)
+            .padding(vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        PhoneControlsPreview(mode, tint = ink, ground = ground)
+        Text(
+            text = stringResource(
+                when (mode) {
+                    BrowserControlsMode.STANDARD -> R.string.settings_controls_standard
+                    BrowserControlsMode.COMPACT -> R.string.settings_controls_compact
+                    BrowserControlsMode.MINIMAL -> R.string.settings_controls_minimal
+                },
+            ),
+            color = ink,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
 
-/** Tab layout: the same connected button group as Controls. */
+/**
+ * The foot of a phone with the real bar's shapes, close enough to read them:
+ * the tabs and the page menu on the sides, and the address, the new-page button (a plus) or both.
+ */
+@Composable
+private fun PhoneControlsPreview(mode: BrowserControlsMode, tint: Color, ground: Color) {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    // Part of the picture, so it does not grow with the font size. Short enough
+    // for 6 dp of air on each side in the narrow capsule.
+    val site = remember(measurer, density, ground) {
+        val size = with(density) { 5.5.dp.toSp() }
+        measurer.measure("kjell.cc", TextStyle(color = ground, fontSize = size, fontWeight = FontWeight.SemiBold))
+    }
+    Canvas(Modifier.size(width = 76.dp, height = 62.dp)) {
+        val line = 1.33.dp.toPx()
+        val bar = 13.dp.toPx()
+        // From the outline to the bar, the same on the sides and below.
+        val side = 6.dp.toPx()
+        // The outline's corners share their centre with the round buttons in
+        // them; the line is drawn along its own middle.
+        val centre = side + bar / 2
+        val corner = centre - line / 2
+        // The screen goes on upwards: its outline fades out there.
+        val outline = Path().apply {
+            moveTo(line / 2, 0f)
+            lineTo(line / 2, size.height - centre)
+            arcTo(Rect(Offset(centre, size.height - centre), corner), 180f, -90f, false)
+            lineTo(size.width - centre, size.height - line / 2)
+            arcTo(Rect(Offset(size.width - centre, size.height - centre), corner), 90f, -90f, false)
+            lineTo(size.width - line / 2, 0f)
+        }
+        drawPath(
+            outline,
+            Brush.verticalGradient(0f to tint.copy(alpha = 0f), 0.35f to tint.copy(alpha = 0.35f), 0.75f to tint),
+            style = Stroke(line),
+        )
+        val round = CornerRadius(bar / 2)
+        val dockTop = size.height - side - bar
+        val dockMiddle = dockTop + bar / 2
+        val stroke = 1.dp.toPx()
+        fun address(left: Float, right: Float, top: Float) {
+            drawRoundRect(tint, Offset(left, top), Size(right - left, bar), round)
+            val middle = Offset((left + right) / 2, top + bar / 2)
+            // Centred on the letters themselves: they stand on the baseline
+            // and are about half as high as the font size.
+            val letters = site.firstBaseline - 0.265f * site.layoutInput.style.fontSize.toPx()
+            drawText(site, topLeft = Offset(middle.x - site.size.width / 2f, middle.y - letters))
+        }
+        // The open tabs.
+        val tabs = Offset(side + bar / 2, dockMiddle)
+        val badge = 5.dp.toPx()
+        drawCircle(tint, bar / 2, tabs)
+        drawRoundRect(
+            ground, tabs - Offset(badge / 2, badge / 2), Size(badge, badge),
+            CornerRadius(1.75.dp.toPx()), style = Stroke(stroke),
+        )
+        // The page menu, upright as in the real bar.
+        val menu = Offset(size.width - side - bar / 2, dockMiddle)
+        drawCircle(tint, bar / 2, menu)
+        for (step in -1..1) drawCircle(ground, 0.75.dp.toPx(), menu + Offset(0f, step * 2.4.dp.toPx()))
+        if (mode == BrowserControlsMode.STANDARD) {
+            address(side, size.width - side, dockTop - 3.dp.toPx() - bar)
+        }
+        if (mode == BrowserControlsMode.COMPACT) {
+            val gap = bar + 3.dp.toPx()
+            address(side + gap, size.width - side - gap, dockTop)
+        } else {
+            val width = 19.dp.toPx()
+            drawRoundRect(tint, Offset((size.width - width) / 2, dockTop), Size(width, bar), round)
+            val middle = Offset(size.width / 2, dockMiddle)
+            val arm = 2.6.dp.toPx()
+            drawLine(ground, middle - Offset(arm, 0f), middle + Offset(arm, 0f), stroke, StrokeCap.Round)
+            drawLine(ground, middle - Offset(0f, arm), middle + Offset(0f, arm), stroke, StrokeCap.Round)
+        }
+    }
+}
+
+/** Tab layout: a connected Material 3 Expressive button group. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun SettingsTabLayoutPicker(

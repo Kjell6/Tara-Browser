@@ -378,6 +378,11 @@ internal fun MiniBrowserBar(
      */
     hidesTopBar: Boolean = false,
     /**
+     * Compact controls: the dock's middle is the page's address instead of the
+     * new-page button, and scrolled away the row folds into the pill.
+     */
+    compactBar: Boolean = false,
+    /**
      * Runs before the page menu opens: a locked private page opens it only
      * once the system prompt has opened the page.
      */
@@ -424,8 +429,8 @@ internal fun MiniBrowserBar(
      * the 24 dp split pill when [minimized]. Hidden while a picker has no bar.
      */
     splitBar: Boolean = false,
-    /** The split's active half is a locked private page: no address in its bar. */
-    splitLocked: Boolean = false,
+    /** The page in front is a locked private one: no address in the dock's middle. */
+    locked: Boolean = false,
     /** A drag that starts on a split's pill moves the handle (upper half only). */
     onPillDrag: ((SplitPillDrag) -> Unit)? = null,
     /** The active tab is a split: the menu card offers Swap/Separate Tabs. */
@@ -867,7 +872,7 @@ internal fun MiniBrowserBar(
                     // Minimal controls: the loading fill above the dock, with the
                     // same progress as the upper row's. A 2dp line needs a
                     // stronger ink than the bar's wide fill to be seen at all.
-                    if (hidesTopBar && dockFillAlpha.value > 0f) {
+                    if (hidesTopBar && !compactBar && dockFillAlpha.value > 0f) {
                         drawRect(
                             color = zen.ink.copy(alpha = 0.4f * dockFillAlpha.value),
                             size = Size(size.width * dockFillWidth.value, 2.dp.toPx()),
@@ -961,13 +966,13 @@ internal fun MiniBrowserBar(
 
             if (splitBar) {
                 if (!state.isAddressFocused) {
-                    SplitActiveBarRow(
+                    AddressDockRow(
                         minimized = minimized,
                         mini = mini,
                         state = state,
                         progress = { currentProgress },
                         effectiveUrl = effectiveUrl,
-                        locked = splitLocked,
+                        locked = locked,
                         pageCount = pageCount,
                         onOpenPages = onOpenPages,
                         onBeginAddressEdit = onBeginAddressEdit,
@@ -1006,14 +1011,47 @@ internal fun MiniBrowserBar(
                     val full = (PageDockSide + RowGap + barBottomGap(navigationInset)).roundToPx()
                     // The row above already ends in its own gap, which counts
                     // towards the pill's.
-                    val folded = (pillGap - BetweenRows).roundToPx()
+                    val folded = if (compactBar) {
+                        (MiniPillHeight + pillGap).roundToPx()
+                    } else {
+                        (pillGap - BetweenRows).roundToPx()
+                    }
                     val resting = (full + (folded - full) * mini()).roundToInt()
                     val lifted = if (ridesKeyboard) keyboard.getBottom(this) else 0
                     val height = if (lifted > 0) maxOf(resting - lifted, 8.dp.roundToPx()) else resting
                     layout(constraints.maxWidth, height) { placeable.place(0, 0) }
                 },
             ) {
-                if (dockAlpha > 0f && !dockGone) {
+                if (compactBar && dockAlpha > 0f) {
+                    val standIn = LocalDockStandIn.current
+                    AddressDockRow(
+                        look = AddressDockLook.Page,
+                        modifier = Modifier.graphicsLayer { alpha = dockAlpha },
+                        // The menu's own row is back right above it.
+                        reach = if (state.menuExpanded || minimized) 0.dp else DockSwipeReach,
+                        standIn = standIn,
+                        minimized = minimized,
+                        mini = mini,
+                        state = state,
+                        progress = { currentProgress },
+                        effectiveUrl = effectiveUrl,
+                        locked = locked,
+                        pageCount = pageCount,
+                        onOpenPages = onOpenPages,
+                        onBeginAddressEdit = onBeginAddressEdit,
+                        onToggleMenu = {
+                            if (state.menuExpanded) {
+                                viewModel.collapseMenu()
+                            } else {
+                                beforeMenu { viewModel.toggleMenu() }
+                            }
+                        },
+                        onExpand = onExpand,
+                        onPillDrag = null,
+                        swipe = swipe,
+                        reduceMotion = reducedMotion,
+                    )
+                } else if (dockAlpha > 0f && !dockGone) {
                     val standIn = LocalDockStandIn.current
                     val dock: @Composable () -> Unit = {
                         Dock(
@@ -1064,13 +1102,34 @@ internal fun MiniBrowserBar(
     }
 }
 
+/** The measures of an [AddressDockRow]: in a split's pane, and under a whole page. */
+private enum class AddressDockLook(
+    val rowHeight: Dp,
+    val pillHeight: Dp,
+    val pillTextSize: Float,
+    val pillPadding: Dp,
+    /** Pulls the side buttons inwards, onto the ordinary dock's. */
+    val inset: Dp,
+    /** What stays free between the widest pill and the side buttons. */
+    val gap: Dp,
+) {
+    Split(SplitActiveBarHeightDp.dp, SplitPillHeightDp.dp, 11.5f, 10.dp, 0.dp, 0.dp),
+
+    /** Folds into the same pill as the standard bar. */
+    Page(PageDockSide, MiniPillHeight, 13f, MiniPillPadding, DockInset, 10.dp),
+    ;
+
+    val pillTextScale get() = pillTextSize / SplitBarTextSize.value
+}
+
 /**
- * The active split bar's one row: page count, the address pill, the page
- * menu. Scrolled away it folds into the 24 dp pill (tap expands, a drag from
- * the upper half's pill feeds the handle).
+ * One row with everything in it: page count, the address pill, the page menu.
+ * A split's active bar, and any page's with the compact controls. Scrolled away
+ * it folds into the small pill (tap expands, a drag from a split's upper
+ * half's pill feeds the handle).
  */
 @Composable
-private fun SplitActiveBarRow(
+private fun AddressDockRow(
     minimized: Boolean,
     /** 0 for the full row, 1 for the pill: the bar's own spring. Read while laying out. */
     mini: () -> Float,
@@ -1087,6 +1146,12 @@ private fun SplitActiveBarRow(
     onPillDrag: ((SplitPillDrag) -> Unit)?,
     swipe: PageSwipe,
     reduceMotion: Boolean,
+    modifier: Modifier = Modifier,
+    look: AddressDockLook = AddressDockLook.Split,
+    /** How far above the row its swipes start. */
+    reach: Dp = 0.dp,
+    /** The overview's dock still stands in for this row: only its place is kept. */
+    standIn: Boolean = false,
 ) {
     val zen = LocalZenColors.current
     // See-through over the pane's tinted ground, as on the ordinary bar; under
@@ -1098,7 +1163,7 @@ private fun SplitActiveBarRow(
     )
     // The open menu's last row is the whole address row: the pill makes way.
     val pillAlpha by animateFloatAsState(
-        targetValue = if (state.menuExpanded) 0f else 1f,
+        targetValue = if (state.menuExpanded || standIn) 0f else 1f,
         animationSpec = tween(if (reduceMotion) 0 else MenuCoverMs),
         label = "splitBarPill",
     )
@@ -1129,19 +1194,47 @@ private fun SplitActiveBarRow(
     val sidesGone by remember { derivedStateOf { mini() >= 0.999f } }
     val sideLayer = Modifier.graphicsLayer {
         val p = mini()
-        alpha = (1f - p * 1.6f).coerceIn(0f, 1f)
+        alpha = if (standIn) 0f else (1f - p * 1.6f).coerceIn(0f, 1f)
         val scale = 1f - 0.3f * p
         scaleX = scale
         scaleY = scale
     }
     val sideSemantics = if (minimized) Modifier.clearAndSetSemantics {} else Modifier
-    SwipeTouchArea(swipe = swipe, allowsUp = true, enabled = !minimized) {
+    // Under a whole page the buttons stay and only the address goes with the
+    // finger, fading before it reaches them. A split's row moves as a whole.
+    val slides = look == AddressDockLook.Page
+    var rowWidth by remember { mutableIntStateOf(0) }
+    val currentSwipe by rememberUpdatedState(swipe)
+    val travel = { rowWidth * 0.62f }
+    val slide = {
+        val span = currentSwipe.span()
+        if (!slides || minimized || span <= 0f) 0f else currentSwipe.offset() * travel() / span
+    }
+    val share = { offset: Float -> (1f - abs(offset) / (rowWidth * 0.3f).coerceAtLeast(1f)).coerceIn(0f, 1f) }
+    // A long address reaches the buttons before it has faded: cut off there.
+    val clearOfSides = Modifier.drawWithContent {
+        if (slide() == 0f) {
+            drawContent()
+        } else {
+            val air = (rowWidth - size.width) / 2 - PageDockSide.toPx()
+            clipRect(left = -air, right = size.width + air) { this@drawWithContent.drawContent() }
+        }
+    }
+    SwipeTouchArea(
+        swipe = swipe,
+        allowsUp = true,
+        enabled = !minimized,
+        modifier = modifier.reachingUp(reach),
+    ) {
         Box(
             modifier = Modifier
+                .padding(top = reach)
                 .fillMaxWidth()
+                .padding(horizontal = look.inset)
+                .onSizeChanged { rowWidth = it.width }
                 .layout { measurable, constraints ->
-                    val full = SplitActiveBarHeightDp.dp.toPx()
-                    val pill = SplitPillHeightDp.dp.toPx()
+                    val full = look.rowHeight.toPx()
+                    val pill = look.pillHeight.toPx()
                     val h = (full + (pill - full) * mini()).roundToInt()
                     val placeable = measurable.measure(constraints.copy(minHeight = h, maxHeight = h))
                     layout(placeable.width, h) { placeable.place(0, 0) }
@@ -1188,6 +1281,22 @@ private fun SplitActiveBarRow(
                     )
                 }
             }
+            if (slides && !minimized) {
+                swipe.previous?.let { peek ->
+                    AddressDockPeek(peek, fill, Modifier.align(Alignment.Center).then(clearOfSides).graphicsLayer {
+                        val offset = slide()
+                        translationX = offset - travel()
+                        alpha = if (offset > 0f) share(translationX) else 0f
+                    })
+                }
+                swipe.next?.let { peek ->
+                    AddressDockPeek(peek, fill, Modifier.align(Alignment.Center).then(clearOfSides).graphicsLayer {
+                        val offset = slide()
+                        translationX = offset + travel()
+                        alpha = if (offset < 0f) share(translationX) else 0f
+                    })
+                }
+            }
             val touch = if (minimized) {
                 splitPillGesture(domain, onExpand, onPillDrag, enabled = true, pressed = pressed)
             } else {
@@ -1196,23 +1305,26 @@ private fun SplitActiveBarRow(
             Box(
                 modifier = Modifier
                     .align(Alignment.Center)
+                    .then(clearOfSides)
                     .graphicsLayer {
                         scaleX = pressScale
                         scaleY = pressScale
-                        alpha = pillAlpha
+                        val offset = slide()
+                        translationX = offset
+                        alpha = pillAlpha * share(offset)
                     }
                     .then(if (state.menuExpanded) Modifier.clearAndSetSemantics { } else Modifier)
                     .layout { measurable, constraints ->
                         val p = mini()
-                        val room = (constraints.maxWidth - 2 * PageDockSide.roundToPx()).coerceAtLeast(0)
+                        val room = (constraints.maxWidth - 2 * (PageDockSide + look.gap).roundToPx()).coerceAtLeast(0)
                         val fullW = (labelWidth + 2 * SplitBarPadding.roundToPx() + 1)
-                            .coerceIn(96.dp.roundToPx(), maxOf(96.dp.roundToPx(), minOf(220.dp.roundToPx(), room)))
-                        val pillW = (labelWidth * SplitPillTextScale + 2 * SplitPillPadding.toPx() + 1)
+                            .coerceIn(96.dp.roundToPx(), maxOf(96.dp.roundToPx(), minOf(AddressDockMaxWidth.roundToPx(), room)))
+                        val pillW = (labelWidth * look.pillTextScale + 2 * look.pillPadding.toPx() + 1)
                             .roundToInt()
-                            .coerceAtMost(minOf(220.dp.roundToPx(), constraints.maxWidth))
+                            .coerceAtMost(minOf(AddressDockMaxWidth.roundToPx(), constraints.maxWidth))
                         val w = (fullW + (pillW - fullW) * p).roundToInt()
                         val fullH = 40.dp.toPx()
-                        val h = (fullH + (SplitPillHeightDp.dp.toPx() - fullH) * p).roundToInt()
+                        val h = (fullH + (look.pillHeight.toPx() - fullH) * p).roundToInt()
                         val placeable = measurable.measure(Constraints.fixed(w, h))
                         layout(w, h) { placeable.place(0, 0) }
                     }
@@ -1232,8 +1344,8 @@ private fun SplitActiveBarRow(
                     softWrap = false,
                     modifier = Modifier.layout { measurable, constraints ->
                         val p = mini()
-                        val scale = 1f + (SplitPillTextScale - 1f) * p
-                        val padding = SplitBarPadding.toPx() + (SplitPillPadding.toPx() - SplitBarPadding.toPx()) * p
+                        val scale = 1f + (look.pillTextScale - 1f) * p
+                        val padding = SplitBarPadding.toPx() + (look.pillPadding.toPx() - SplitBarPadding.toPx()) * p
                         val maxW = ((constraints.maxWidth - 2 * padding) / scale).toInt().coerceAtLeast(0)
                         val placeable = measurable.measure(Constraints(maxWidth = maxW))
                         layout(constraints.maxWidth, constraints.maxHeight) {
@@ -1252,11 +1364,48 @@ private fun SplitActiveBarRow(
     }
 }
 
-/** The split bar's address: 15 sp in the row, 11.5 sp folded into the pill. */
+/** The pill that comes in beside an [AddressDockRow]'s: the neighbour's address, or a new page's plus. */
+@Composable
+private fun AddressDockPeek(peek: PeekBar, fill: Color, modifier: Modifier) {
+    val zen = LocalZenColors.current
+    Box(
+        modifier = modifier
+            .clearAndSetSemantics { }
+            .height(40.dp)
+            // Never under the side buttons, whatever its address.
+            .padding(horizontal = PageDockSide + AddressDockLook.Page.gap)
+            .widthIn(min = 96.dp, max = AddressDockMaxWidth)
+            .clip(RoundedCornerShape(50))
+            .background(fill)
+            .padding(horizontal = SplitBarPadding),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (peek.url == null) {
+            Icon(Icons.Outlined.Add, contentDescription = null, tint = zen.ink, modifier = Modifier.size(20.dp))
+        } else {
+            Text(
+                // A locked private page comes without an address.
+                text = if (peek.url.isNotEmpty()) {
+                    addressDisplay(peek.url)
+                } else {
+                    peek.title.ifEmpty { stringResource(R.string.browser_search_placeholder) }
+                },
+                color = zen.ink,
+                fontSize = SplitBarTextSize,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                softWrap = false,
+            )
+        }
+    }
+}
+
+/** The address in an [AddressDockRow] at full size. */
 private val SplitBarTextSize = 15.sp
-private const val SplitPillTextScale = 11.5f / 15f
 private val SplitBarPadding = 16.dp
-private val SplitPillPadding = 10.dp
+/** How wide a long address may make its pill. */
+private val AddressDockMaxWidth = 220.dp
 
 /**
  * The browser's bar over a loaded page, drawn by the real [NavBar] and [Dock]
@@ -2925,6 +3074,8 @@ internal fun OverviewDock(
     morph: Float = 0f,
     /** False while the dock stands in for the page's, also where it only fades. */
     takesTaps: Boolean = morph <= 0f,
+    /** False where the page's dock has the address in its middle: the plus fades on the way there. */
+    plusStays: Boolean = true,
     pageCount: Int = 0,
 ) {
     val zen = LocalZenColors.current
@@ -2955,6 +3106,7 @@ internal fun OverviewDock(
             iconSize = glyph,
             container = fill,
             emphasized = true,
+            modifier = if (plusStays) Modifier else Modifier.graphicsLayer { alpha = 1f - p },
             onClick = {
                 Haptics.perform(context, Haptics.Kind.IMPACT)
                 onNewPage()

@@ -5987,7 +5987,17 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Standard"
+            "value": "Full"
+          }
+        }
+      }
+    },
+    "settings.controls.compact": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compact"
           }
         }
       }
