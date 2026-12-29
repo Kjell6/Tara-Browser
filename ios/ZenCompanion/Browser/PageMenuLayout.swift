@@ -450,13 +450,12 @@ struct PageMenuEditorGeometry {
         var rowHeight: CGFloat = 46
         var wideTileHeight: CGFloat = 48
         var tileHeight: CGFloat = 60
-        var captionHeight: CGFloat = 26
-        var hintHeight: CGFloat = 20
+        var captionHeight: CGFloat = 25
         /// The menu's own address row; 0 where the menu has none.
         var addressHeight: CGFloat = 50
         var gap: CGFloat = 8
         var sheetInset: CGFloat = 12
-        var sectionGap: CGFloat = 22
+        var sectionGap: CGFloat = 20
     }
 
     struct Card: Identifiable {
@@ -472,7 +471,8 @@ struct PageMenuEditorGeometry {
     /// The cards of rows, and the drop areas of the tiles.
     private(set) var cards: [Card] = []
     private(set) var sheets: [CGRect] = []
-    /// The top of the captions: the menu's own, Site Settings, Not Shown.
+    /// The top of the captions: In Site Settings, Not Shown. The menu's own is
+    /// not part of this, it carries the Edit button.
     private(set) var captions: [CGFloat] = []
     private(set) var address: CGRect?
     private(set) var height: CGFloat = 0
@@ -584,8 +584,6 @@ struct PageMenuEditorGeometry {
             y += metrics.sectionGap
         }
 
-        captions.append(y)
-        y += metrics.captionHeight
         sheet(into: &self) { geometry in
             tiles(.top, into: &geometry)
             rowCards(.main, into: &geometry)
@@ -600,7 +598,7 @@ struct PageMenuEditorGeometry {
             return
         }
         captions.append(y)
-        y += metrics.captionHeight + metrics.hintHeight
+        y += metrics.captionHeight
         sheet(into: &self) { rowCards(.site, into: &$0) }
         captions.append(y)
         y += metrics.captionHeight

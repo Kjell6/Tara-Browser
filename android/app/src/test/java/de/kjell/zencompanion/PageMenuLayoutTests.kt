@@ -39,7 +39,7 @@ class PageMenuLayoutTests {
         layout,
         370f,
         PageMenuEditorGeometry.Metrics(
-            rowHeight = 50f, wideTileHeight = 52f, tileHeight = 64f, captionHeight = 28f, hintHeight = 20f,
+            rowHeight = 50f, wideTileHeight = 52f, tileHeight = 64f, captionHeight = 28f,
             gap = 10f, tileGap = 2f, sectionGap = 24f, edge = 6f,
         ),
         extensions,

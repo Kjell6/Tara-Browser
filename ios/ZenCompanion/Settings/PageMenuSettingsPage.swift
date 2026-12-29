@@ -1,15 +1,201 @@
 import SwiftUI
 import UIKit
 
-/// Settings → Page Menu: the browser's page menu itself, to look at first. The
-/// pencil makes every entry draggable to where it should stand. Plus and minus move an entry between the
-/// menu's first page and Site Settings, or out of sight. What an entry may do
-/// and where a finger points is `PageMenuLayout`'s and
-/// `PageMenuEditorGeometry`'s; this only draws it.
-struct PageMenuSettingsPage: View {
+/// Settings → Customize Controls: what the browser shows around a page. The
+/// toolbar as a picture of the real one with its styles under it, then the
+/// page menu.
+struct CustomizeControlsPage: View {
     @Bindable var model: SettingsModel
     let names: PageMenuNames
     let scheme: ColorScheme
+
+    /// Whether the page menu can be changed.
+    @State private var isEditingMenu = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        SettingsSubpage(title: "Customize Controls", scheme: scheme) {
+            SettingsSection(title: "Toolbar", scheme: scheme) {
+                ToolbarStylePicker(mode: $model.browserControlsMode, scheme: scheme)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    SettingsSectionTitle(title: "Page Menu", scheme: scheme)
+                    Spacer()
+                    editButton
+                }
+                PageMenuEditor(model: model, names: names, scheme: scheme, isEditing: isEditingMenu)
+            }
+        }
+    }
+
+    private var editButton: some View {
+        Button {
+            withAnimation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.26)) { isEditingMenu.toggle() }
+        } label: {
+            Text(verbatim: isEditingMenu ? "Done" : "Edit")
+                .zenFont(15, weight: .semibold, design: .rounded)
+                .foregroundStyle(Palette.ink(scheme))
+                .padding(.horizontal, 4)
+                .frame(minWidth: 60, minHeight: 44, alignment: .trailing)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        // A full touch target in a title's height.
+        .padding(.vertical, -14)
+        .accessibilityLabel(Text(verbatim: isEditingMenu ? "Done" : "Edit Page Menu"))
+    }
+}
+
+// MARK: - The toolbar
+
+/// The browser's own controls over a piece of a page, in the picked style, and
+/// the styles to pick from. The card is built like the page menu's under it.
+private struct ToolbarStylePicker: View {
+    @Binding var mode: BrowserControlsMode
+    let scheme: ColorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var selection
+
+    private var motion: Animation { reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.3) }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            ToolbarPreview(mode: mode, scheme: scheme)
+                .animation(motion, value: mode)
+            switcher
+        }
+        .padding(12)
+        .groupedCard(scheme)
+    }
+
+    private var switcher: some View {
+        HStack(spacing: 0) {
+            ForEach(BrowserControlsMode.allCases) { option in
+                Button {
+                    AppServices.haptics.selectionChanged()
+                    withAnimation(motion) { mode = option }
+                } label: {
+                    Text(option.title)
+                        .zenFont(15, weight: mode == option ? .semibold : .medium, design: .rounded)
+                        .foregroundStyle(Palette.ink(scheme))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .frame(maxWidth: .infinity, minHeight: 40)
+                        .background {
+                            if mode == option {
+                                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                    .fill(scheme == .dark ? Color.white.opacity(0.18) : .white)
+                                    .shadow(color: .black.opacity(scheme == .dark ? 0 : 0.10), radius: 3, y: 1)
+                                    .matchedGeometryEffect(id: "selection", in: selection)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(mode == option ? .isSelected : [])
+            }
+        }
+        .padding(4)
+        .menuCard(scheme)
+    }
+}
+
+/// The foot of a page with the real address bar and dock, only to look at.
+private struct ToolbarPreview: View {
+    let mode: BrowserControlsMode
+    let scheme: ColorScheme
+
+    private static let side = MiniBrowserChromeMetrics.dockHeight
+    private var ink: Color { Palette.ink(scheme) }
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            page
+            BrowserNavigationBar(
+                canGoBack: true, canGoForward: false, isLoading: false, progress: 0,
+                addressText: "example.com", addressTitle: "", addressDimmed: false,
+                width: .constant(0),
+                onBack: {}, onForward: {}, onAddress: {}, onReload: {},
+                splitPlace: mode == .compact ? .address : nil
+            )
+            .padding(.bottom, mode == .standard ? Self.side + MiniBrowserChromeMetrics.rowSpacing : 0)
+            .opacity(mode == .minimal ? 0 : 1)
+            .padding(.horizontal, 12)
+            .padding(.bottom, 14)
+            dock
+                .padding(.horizontal, 12)
+                .padding(.bottom, 14)
+        }
+        .frame(height: 178)
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .ignore)
+        .accessibilityHidden(true)
+    }
+
+    private var dock: some View {
+        HStack(spacing: 0) {
+            PageCountBadge(count: 3)
+                .foregroundStyle(ink)
+                .frame(width: Self.side, height: Self.side)
+                .floatingGlassCapsule()
+            Spacer(minLength: 0)
+            Image(systemName: "plus")
+                .font(.system(size: 19, weight: .semibold))
+                .foregroundStyle(ink)
+                .frame(width: MiniBrowserChromeMetrics.newPageWidth, height: 42)
+                .floatingGlassCapsule()
+                .opacity(mode == .compact ? 0 : 1)
+            Spacer(minLength: 0)
+            Image(systemName: "ellipsis")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(ink)
+                .frame(width: Self.side, height: Self.side)
+                .floatingGlassCapsule()
+        }
+    }
+
+    /// A page's headline and text, as plain lines.
+    private var page: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            line(width: 150, height: 16)
+            line(width: nil, height: 9)
+            line(width: nil, height: 9).padding(.trailing, 30)
+            line(width: nil, height: 9)
+            line(width: nil, height: 9).padding(.trailing, 70)
+            line(width: nil, height: 9).padding(.trailing, 12)
+            line(width: nil, height: 9).padding(.trailing, 50)
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(
+            scheme == .dark ? Color(red: 44 / 255, green: 51 / 255, blue: 55 / 255)
+                : Color(red: 223 / 255, green: 230 / 255, blue: 234 / 255)
+        )
+    }
+
+    private func line(width: CGFloat?, height: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: height / 2, style: .continuous)
+            .fill(ink.opacity(0.14))
+            .frame(maxWidth: width ?? .infinity)
+            .frame(height: height)
+    }
+}
+
+// MARK: - The page menu
+
+/// The page menu itself, to look at first. Editing makes every entry draggable
+/// to where it should stand, with the menu staying where it is: the controls
+/// and what is not in it come and go around it. Plus and minus move an entry
+/// between the menu's first page and Site Settings, or out of sight. What an
+/// entry may do and where a finger points is `PageMenuLayout`'s and
+/// `PageMenuEditorGeometry`'s; this only draws it.
+private struct PageMenuEditor: View {
+    @Bindable var model: SettingsModel
+    let names: PageMenuNames
+    let scheme: ColorScheme
+    let isEditing: Bool
 
     /// An entry in the hand, and where the finger is on the page.
     private struct Drag {
@@ -20,9 +206,6 @@ struct PageMenuSettingsPage: View {
         var point: CGPoint
     }
 
-    /// Whether the menu can be changed. It stays where it is; the controls and
-    /// what is not in it come and go around it.
-    @State private var isEditing = false
     @State private var drag: Drag?
     /// Why the entry in the hand cannot go where the finger is.
     @State private var refusal: PageMenuLayout.Refusal?
@@ -44,7 +227,6 @@ struct PageMenuSettingsPage: View {
         metrics.wideTileHeight *= scale
         metrics.tileHeight *= scale
         metrics.captionHeight *= scale
-        metrics.hintHeight *= scale
         metrics.addressHeight *= scale
         return PageMenuEditorGeometry(
             layout: layout, extensions: installed, listsExtensions: listsExtensions,
@@ -55,19 +237,9 @@ struct PageMenuSettingsPage: View {
     private var installed: [String] { BrowserExtensions.installed.map(\.id) }
 
     var body: some View {
-        SettingsSubpage(title: "Page Menu", scheme: scheme) {
+        VStack(spacing: 20) {
             menu
             if isEditing { resetButton }
-        }
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                ToolbarIconButton(
-                    systemName: isEditing ? "checkmark" : "pencil",
-                    accessibilityKey: isEditing ? "common.done" : "Edit"
-                ) {
-                    withAnimation(motion) { isEditing.toggle() }
-                }
-            }
         }
         .onChange(of: installed, initial: true) {
             if BrowserExtensions.knowsInstalled { model.pageMenuLayout.keepExtensions(installed) }
@@ -112,7 +284,7 @@ struct PageMenuSettingsPage: View {
             )
 
             ForEach(Array(geometry.sheets.enumerated()), id: \.offset) { _, frame in
-                RoundedRectangle(cornerRadius: 30, style: .continuous)
+                RoundedRectangle(cornerRadius: Palette.groupedCornerRadius, style: .continuous)
                     .fill(Palette.cell(scheme))
                     .placed(frame)
             }
@@ -122,7 +294,9 @@ struct PageMenuSettingsPage: View {
                 }
             }
             ForEach(Array(geometry.captions.enumerated()), id: \.offset) { index, top in
-                caption(index).offset(x: 4, y: top)
+                SettingsSectionTitle(title: index == 0 ? "In Site Settings" : "Not Shown", scheme: scheme)
+                    .accessibilityAddTraits(.isHeader)
+                    .offset(y: top)
             }
             if let address = geometry.address {
                 addressRow.placed(address)
@@ -167,29 +341,6 @@ struct PageMenuSettingsPage: View {
             }
             .menuCard(scheme)
             .placed(card.frame)
-    }
-
-    /// Over the menu, which menu this is; over the others, what they hold.
-    private func caption(_ index: Int) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            if index == 0 {
-                Text("Opens with \(Image(systemName: "ellipsis")) in the browser")
-                    .zenFont(15, weight: .medium, design: .rounded)
-                    .foregroundStyle(Palette.ink(scheme).opacity(0.8))
-                    .accessibilityLabel(Text(verbatim: "Opens with the More button in the browser"))
-            } else {
-                Text(verbatim: index == 1 ? "Site Settings" : "Not Shown")
-                    .zenFont(15, weight: .semibold, design: .rounded)
-                    .foregroundStyle(Palette.ink(scheme).opacity(0.8))
-                    .accessibilityAddTraits(.isHeader)
-            }
-            if index == 1 {
-                Text(verbatim: "Tap + to move an item to the menu above.")
-                    .zenFont(13, design: .rounded)
-                    .foregroundStyle(Palette.ink(scheme).opacity(0.65))
-            }
-        }
-        .lineLimit(1)
     }
 
     /// The menu's own last row. It is always there and always last.
@@ -374,30 +525,39 @@ struct PageMenuSettingsPage: View {
 
     // MARK: Dragging
 
-    /// The entry as it is carried: a flat card like a held bookmark's, a
-    /// little smaller than the row. Over it, why it cannot be dropped there.
+    /// The entry as it is carried: in the shape of the place it has right now, a
+    /// row, a wide tile or a small one. Over it, why it cannot be dropped there.
     private func hand(_ drag: Drag) -> some View {
-        let height = 40 * max(1, textScale)
-        let side = max(0, width - 84)
-        let left = min(max(drag.point.x - side * drag.grip, 0), max(0, width - side))
-        return HStack(spacing: 10) {
-            PageMenuIcon(item: drag.item, names: names)
-            names.title(drag.item)
-                .zenFont(16, weight: .medium, design: .rounded)
-                .lineLimit(1)
-                .minimumScaleFactor(drag.item.shrinks(to: 0.7))
-            Spacer(minLength: 0)
+        let zone = model.pageMenuLayout.place(of: drag.item).zone
+        let size = geometry.items[drag.item]?.size ?? CGSize(width: max(0, width - 24), height: 46 * max(1, textScale))
+        let grip = drag.grip
+        return Group {
+            if zone.isTiles {
+                PageMenuTileLabel(
+                    item: drag.item, names: names,
+                    wide: PageMenuLayout.tilesAreWide(model.pageMenuLayout.items(zone).count), tint: Palette.ink(scheme)
+                )
+            } else {
+                HStack(spacing: 10) {
+                    PageMenuIcon(item: drag.item, names: names)
+                    names.title(drag.item)
+                        .zenFont(16, weight: .medium, design: .rounded)
+                        .lineLimit(1)
+                        .minimumScaleFactor(drag.item.shrinks(to: 0.7))
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 14)
+            }
         }
         .foregroundStyle(Palette.ink(scheme))
-        .padding(.horizontal, 14)
-        .frame(width: side, height: height)
+        .frame(width: max(0, size.width), height: size.height)
         .background {
             // Opaque, as rows pass under it: white in Light, and in Dark a step
             // lighter than the rows.
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
                 .fill(Palette.cell(scheme))
                 .overlay {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.white.opacity(0.14))
+                    RoundedRectangle(cornerRadius: 20, style: .continuous).fill(.white.opacity(0.14))
                 }
         }
         .compositingGroup()
@@ -408,14 +568,20 @@ struct PageMenuSettingsPage: View {
                     .zenFont(14, weight: .semibold, design: .rounded)
                     .foregroundStyle(Palette.onInk(scheme))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                    .fixedSize()
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
                     .background(Palette.ink(scheme), in: Capsule())
                     .alignmentGuide(.top) { $0[.bottom] + 8 }
             }
         }
-        .offset(x: left, y: drag.point.y - height / 2)
+        // The shape changes softly, and the taken spot stays under the finger
+        // at every size on the way.
+        .animation(motion, value: size)
+        .visualEffect { content, proxy in
+            content.offset(x: -proxy.size.width * grip, y: -proxy.size.height / 2)
+        }
+        .offset(x: drag.point.x, y: drag.point.y)
         .zIndex(10)
         .allowsHitTesting(false)
         .accessibilityHidden(true)

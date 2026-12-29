@@ -442,7 +442,6 @@ class PageMenuEditorGeometry(
         val wideTileHeight: Float,
         val tileHeight: Float,
         val captionHeight: Float,
-        val hintHeight: Float,
         /** Between cards, and between wide tiles. */
         val gap: Float,
         /** Between small tiles, which are one connected block. */
@@ -458,7 +457,10 @@ class PageMenuEditorGeometry(
     val items = mutableMapOf<PageMenuEntry, Rect>()
     val cards = mutableListOf<Card>()
 
-    /** The top of the captions: the menu's own, Site Settings, Not Shown. */
+    /**
+     * The top of the captions: In Site Settings, Not Shown. The menu's own is
+     * not part of this, it carries the Edit button.
+     */
     val captions = mutableListOf<Float>()
 
     /** The installed extensions that have no place in the menu. */
@@ -483,15 +485,13 @@ class PageMenuEditorGeometry(
 
     init {
         var y = 0f
-        captions += y
-        y += metrics.captionHeight
         y = tiles(PageMenuLayout.Zone.TOP, y)
         y = rowCards(PageMenuLayout.Zone.MAIN, y)
         y = tiles(PageMenuLayout.Zone.BOTTOM, y)
         if (isEditing) {
             y += metrics.sectionGap - metrics.gap
             captions += y
-            y += metrics.captionHeight + metrics.hintHeight
+            y += metrics.captionHeight
             y = rowCards(PageMenuLayout.Zone.SITE, y)
             y += metrics.sectionGap - metrics.gap
             captions += y

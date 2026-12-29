@@ -1,6 +1,6 @@
 # The page menu
 
-The browser's three-dots menu can be rearranged under Settings → Page Menu.
+The browser's three-dots menu can be rearranged under Settings → Customize Controls.
 The menu and its settings page are drawn from one layout, so there is no second
 list to keep in step.
 
@@ -65,10 +65,14 @@ entry with the whole list. `PageMenuItem.webExtension(id)` on iOS and
 
 ## The settings page
 
-- It opens with the menu alone, to look at. The pencil starts editing: the menu
-  stays exactly where it is, the controls appear on it, and Site Settings, Not
-  Shown and the reset come under it. The checkmark ends it. Changes are kept at
-  once.
+- Settings → Customize Controls holds what the browser shows around a page: the
+  toolbar, as a picture in its real sizes with the styles under it, then the page
+  menu.
+- The menu is there to look at first. Edit starts editing: the menu stays exactly
+  where it is, the controls appear on it, and In Site Settings, Not Shown and the
+  reset come under it. Done ends it. Changes are kept at once.
+- The entry under the finger has the shape of the place it has at that moment: a
+  row, a wide tile or a small one.
 - Dragging needs a short hold everywhere, the handle a shorter one than the rest
   of an entry. A finger that moves before that scrolls the page.
 

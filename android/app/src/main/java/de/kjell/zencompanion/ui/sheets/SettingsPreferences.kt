@@ -1,25 +1,9 @@
 package de.kjell.zencompanion.ui.sheets
 
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.drawText
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Path
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import android.content.Context
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,9 +14,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Apps
@@ -43,35 +28,34 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Contrast
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Extension
-import androidx.compose.material.icons.outlined.ImageSearch
 import androidx.compose.material.icons.outlined.DesktopWindows
+import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.ImageSearch
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.TouchApp
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.SwapVert
-import androidx.compose.material.icons.outlined.ViewAgenda
+import androidx.compose.material.icons.outlined.TouchApp
+import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.VerticalAlignBottom
+import androidx.compose.material.icons.outlined.ViewAgenda
+import androidx.compose.material.icons.outlined.ViewCarousel
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.ZoomIn
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.ToggleButton
-import androidx.compose.material.icons.outlined.TableRows
-import androidx.compose.material.icons.outlined.ViewCarousel
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.ToggleButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -82,33 +66,38 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import de.kjell.zencompanion.R
-import de.kjell.zencompanion.ui.DesktopSyncText
-import de.kjell.zencompanion.ui.components.appShortName
-import de.kjell.zencompanion.data.BrowserSettings
 import de.kjell.zencompanion.data.BookmarksSource
 import de.kjell.zencompanion.data.BrowserControlsMode
+import de.kjell.zencompanion.data.BrowserSettings
 import de.kjell.zencompanion.data.EssentialsColumns
 import de.kjell.zencompanion.data.ForceDarkSchedule
-import de.kjell.zencompanion.data.KeptPageLifetime
 import de.kjell.zencompanion.data.ImageSearchEngine
+import de.kjell.zencompanion.data.KeptPageLifetime
 import de.kjell.zencompanion.data.SearchEngine
 import de.kjell.zencompanion.data.SearchEngines
 import de.kjell.zencompanion.data.TabLayout
 import de.kjell.zencompanion.data.TabSortOrder
 import de.kjell.zencompanion.data.TranslationSettings
+import de.kjell.zencompanion.ui.DesktopSyncText
 import de.kjell.zencompanion.ui.PreferencesState
+import de.kjell.zencompanion.ui.browser.BarGlowLook
 import de.kjell.zencompanion.ui.browser.BrowserDefaults
 import de.kjell.zencompanion.ui.browser.PrivateTabLock
 import de.kjell.zencompanion.ui.browser.fragmentActivity
@@ -116,7 +105,10 @@ import de.kjell.zencompanion.ui.browser.translation.GeckoPageTranslation
 import de.kjell.zencompanion.ui.browser.translation.translationLanguageCode
 import de.kjell.zencompanion.ui.browser.translation.translationLanguageName
 import de.kjell.zencompanion.ui.components.BookmarkSourceIcon
+import de.kjell.zencompanion.ui.motion.rememberReducedMotion
+import de.kjell.zencompanion.ui.screens.PageCountBadge
 import de.kjell.zencompanion.ui.theme.LocalZenColors
+import de.kjell.zencompanion.ui.theme.ZenListCardShape
 import de.kjell.zencompanion.ui.theme.ZenListGroup
 import de.kjell.zencompanion.ui.theme.ZenListItem
 import de.kjell.zencompanion.ui.theme.ZenListValue
@@ -806,10 +798,12 @@ internal fun SettingsPrivacyBody(onOpenRegionalFilters: () -> Unit) {
 internal fun SettingsNavRow(
     title: String,
     icon: ImageVector,
+    subtitle: String? = null,
     onClick: () -> Unit,
 ) {
     ZenListItem(
         headline = title,
+        supportingText = subtitle,
         onClick = onClick,
         leadingContent = {
             Icon(
@@ -961,153 +955,117 @@ private fun SettingsFootnote(text: String) {
 }
 
 /**
- * Controls: one segment with the row's title and a tile per mode underneath,
- * each with a small picture of its bar.
+ * The toolbar's styles: the browser's own controls over a piece of a page, in
+ * the picked style, and the choice under it.
  */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun SettingsControlsPicker(
+internal fun SettingsToolbarPicker(
     selected: BrowserControlsMode,
     onSelect: (BrowserControlsMode) -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
-        ZenListItem(
-            headline = stringResource(R.string.settings_controls),
-            leadingContent = { Icon(Icons.Outlined.TableRows, contentDescription = null) },
-        )
-        // The choice is stored and read back before `selected` changes; the
-        // tiles switch on the tap itself, and follow the stored value after.
-        var shown by remember { mutableStateOf(selected) }
-        LaunchedEffect(selected) { shown = selected }
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            BrowserControlsMode.entries.forEach { mode ->
-                ControlsModeTile(
-                    mode = mode,
-                    isSelected = mode == shown,
-                    onClick = {
-                        shown = mode
-                        onSelect(mode)
+    // The picture switches on the tap itself, like the buttons.
+    var shown by remember { mutableStateOf(selected) }
+    LaunchedEffect(selected) { shown = selected }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ToolbarPreview(shown)
+        SettingsConnectedChoice(
+            options = BrowserControlsMode.entries,
+            selected = shown,
+            onSelect = {
+                shown = it
+                onSelect(it)
+            },
+            label = { mode ->
+                stringResource(
+                    when (mode) {
+                        BrowserControlsMode.STANDARD -> R.string.settings_controls_standard
+                        BrowserControlsMode.COMPACT -> R.string.settings_controls_compact
+                        BrowserControlsMode.MINIMAL -> R.string.settings_controls_minimal
                     },
-                    modifier = Modifier.weight(1f),
                 )
+            },
+            inset = 0.dp,
+        )
+    }
+}
+
+/** The foot of a page with the browser's bar in its real sizes, only to look at. */
+@Composable
+private fun ToolbarPreview(mode: BrowserControlsMode) {
+    val dark = LocalZenColors.current.isDark
+    val ink = MaterialTheme.colorScheme.onSurface
+    val spec = if (rememberReducedMotion()) snap<Float>() else spring(stiffness = 500f)
+    // 1 with the address in a row of its own, 0 in the dock's.
+    val raised by animateFloatAsState(if (mode == BrowserControlsMode.STANDARD) 1f else 0f, spec, label = "toolbarRaised")
+    val address by animateFloatAsState(if (mode == BrowserControlsMode.MINIMAL) 0f else 1f, spec, label = "toolbarAddress")
+    val plus by animateFloatAsState(if (mode == BrowserControlsMode.COMPACT) 0f else 1f, spec, label = "toolbarPlus")
+    fun pane(width: Dp?, height: Dp) = (if (width == null) Modifier.fillMaxWidth() else Modifier.width(width))
+        .height(height)
+        .background(BarGlowLook.pane(dark), CircleShape)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(176.dp)
+            .clip(ZenListCardShape)
+            .background(if (dark) Color(0xFF2C3337) else Color(0xFFDFE6EA))
+            .clearAndSetSemantics { },
+    ) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            val line = ink.copy(alpha = 0.14f)
+            Box(Modifier.fillMaxWidth(0.45f).height(16.dp).background(line, CircleShape))
+            listOf(1f, 0.9f, 1f, 0.78f, 0.95f).forEach { share ->
+                Box(Modifier.fillMaxWidth(share).height(9.dp).background(line, CircleShape))
             }
         }
-    }
-}
-
-@Composable
-private fun ControlsModeTile(
-    mode: BrowserControlsMode,
-    isSelected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier,
-) {
-    val colors = MaterialTheme.colorScheme
-    val ground = if (isSelected) colors.primary else colors.surfaceContainerHighest
-    val ink = if (isSelected) colors.onPrimary else colors.onSurfaceVariant
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(20.dp))
-            .background(ground)
-            .selectable(selected = isSelected, role = Role.RadioButton, onClick = onClick)
-            .padding(vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        PhoneControlsPreview(mode, tint = ink, ground = ground)
-        Text(
-            text = stringResource(
-                when (mode) {
-                    BrowserControlsMode.STANDARD -> R.string.settings_controls_standard
-                    BrowserControlsMode.COMPACT -> R.string.settings_controls_compact
-                    BrowserControlsMode.MINIMAL -> R.string.settings_controls_minimal
-                },
-            ),
-            color = ink,
-            style = MaterialTheme.typography.labelLarge,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-/**
- * The foot of a phone with the real bar's shapes, close enough to read them:
- * the tabs and the page menu on the sides, and the address, the new-page button (a plus) or both.
- */
-@Composable
-private fun PhoneControlsPreview(mode: BrowserControlsMode, tint: Color, ground: Color) {
-    val measurer = rememberTextMeasurer()
-    val density = LocalDensity.current
-    // Part of the picture, so it does not grow with the font size. Short enough
-    // for 6 dp of air on each side in the narrow capsule.
-    val site = remember(measurer, density, ground) {
-        val size = with(density) { 5.5.dp.toSp() }
-        measurer.measure("kjell.cc", TextStyle(color = ground, fontSize = size, fontWeight = FontWeight.SemiBold))
-    }
-    Canvas(Modifier.size(width = 76.dp, height = 62.dp)) {
-        val line = 1.33.dp.toPx()
-        val bar = 13.dp.toPx()
-        // From the outline to the bar, the same on the sides and below.
-        val side = 6.dp.toPx()
-        // The outline's corners share their centre with the round buttons in
-        // them; the line is drawn along its own middle.
-        val centre = side + bar / 2
-        val corner = centre - line / 2
-        // The screen goes on upwards: its outline fades out there.
-        val outline = Path().apply {
-            moveTo(line / 2, 0f)
-            lineTo(line / 2, size.height - centre)
-            arcTo(Rect(Offset(centre, size.height - centre), corner), 180f, -90f, false)
-            lineTo(size.width - centre, size.height - line / 2)
-            arcTo(Rect(Offset(size.width - centre, size.height - centre), corner), 90f, -90f, false)
-            lineTo(size.width - line / 2, 0f)
-        }
-        drawPath(
-            outline,
-            Brush.verticalGradient(0f to tint.copy(alpha = 0f), 0.35f to tint.copy(alpha = 0.35f), 0.75f to tint),
-            style = Stroke(line),
-        )
-        val round = CornerRadius(bar / 2)
-        val dockTop = size.height - side - bar
-        val dockMiddle = dockTop + bar / 2
-        val stroke = 1.dp.toPx()
-        fun address(left: Float, right: Float, top: Float) {
-            drawRoundRect(tint, Offset(left, top), Size(right - left, bar), round)
-            val middle = Offset((left + right) / 2, top + bar / 2)
-            // Centred on the letters themselves: they stand on the baseline
-            // and are about half as high as the font size.
-            val letters = site.firstBaseline - 0.265f * site.layoutInput.style.fontSize.toPx()
-            drawText(site, topLeft = Offset(middle.x - site.size.width / 2f, middle.y - letters))
-        }
-        // The open tabs.
-        val tabs = Offset(side + bar / 2, dockMiddle)
-        val badge = 5.dp.toPx()
-        drawCircle(tint, bar / 2, tabs)
-        drawRoundRect(
-            ground, tabs - Offset(badge / 2, badge / 2), Size(badge, badge),
-            CornerRadius(1.75.dp.toPx()), style = Stroke(stroke),
-        )
-        // The page menu, upright as in the real bar.
-        val menu = Offset(size.width - side - bar / 2, dockMiddle)
-        drawCircle(tint, bar / 2, menu)
-        for (step in -1..1) drawCircle(ground, 0.75.dp.toPx(), menu + Offset(0f, step * 2.4.dp.toPx()))
-        if (mode == BrowserControlsMode.STANDARD) {
-            address(side, size.width - side, dockTop - 3.dp.toPx() - bar)
-        }
-        if (mode == BrowserControlsMode.COMPACT) {
-            val gap = bar + 3.dp.toPx()
-            address(side + gap, size.width - side - gap, dockTop)
-        } else {
-            val width = 19.dp.toPx()
-            drawRoundRect(tint, Offset((size.width - width) / 2, dockTop), Size(width, bar), round)
-            val middle = Offset(size.width / 2, dockMiddle)
-            val arm = 2.6.dp.toPx()
-            drawLine(ground, middle - Offset(arm, 0f), middle + Offset(arm, 0f), stroke, StrokeCap.Round)
-            drawLine(ground, middle - Offset(0f, arm), middle + Offset(0f, arm), stroke, StrokeCap.Round)
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(58.dp + 43.dp * raised)
+                .background(BarGlowLook.ground(dark))
+                .padding(start = 8.dp, end = 8.dp, bottom = 10.dp),
+        ) {
+            Row(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(pane(40.dp, 40.dp), contentAlignment = Alignment.Center) { PageCountBadge(3, ink, small = true) }
+                Spacer(Modifier.weight(1f))
+                Box(Modifier.alpha(plus).then(pane(76.dp, 34.dp)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Outlined.Add, contentDescription = null, tint = ink, modifier = Modifier.size(20.dp))
+                }
+                Spacer(Modifier.weight(1f))
+                Box(pane(40.dp, 40.dp), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Outlined.MoreVert, contentDescription = null, tint = ink, modifier = Modifier.size(20.dp))
+                }
+            }
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 57.dp * (1f - raised))
+                    .padding(bottom = 1.dp + 44.dp * raised)
+                    .alpha(address)
+                    .widthIn(max = 220.dp + 400.dp * raised)
+                    .then(pane(null, 38.dp)),
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = null, tint = ink,
+                    modifier = Modifier.align(Alignment.CenterStart).padding(start = 10.dp).size(22.dp).alpha(raised),
+                )
+                // Part of the picture: it does not grow with the font size.
+                Text(
+                    text = "example.com",
+                    color = ink,
+                    fontSize = with(LocalDensity.current) { 15.dp.toSp() },
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+                Icon(
+                    Icons.Outlined.Refresh, contentDescription = null, tint = ink,
+                    modifier = Modifier.align(Alignment.CenterEnd).padding(end = 10.dp).size(22.dp).alpha(raised),
+                )
+            }
         }
     }
 }
@@ -1150,7 +1108,9 @@ private fun <T> SettingsConnectedChoice(
     selected: T,
     onSelect: (T) -> Unit,
     label: @Composable (T) -> String,
-    icon: (T) -> ImageVector,
+    icon: ((T) -> ImageVector)? = null,
+    /** Beside the buttons, for a choice inside a card. */
+    inset: Dp = 16.dp,
 ) {
     // The choice is stored and read back before `selected` changes; the
     // buttons switch on the tap itself, and follow the stored value after.
@@ -1159,7 +1119,7 @@ private fun <T> SettingsConnectedChoice(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = inset),
         horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
     ) {
         options.forEachIndexed { index, option ->
@@ -1178,8 +1138,10 @@ private fun <T> SettingsConnectedChoice(
                     else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                 },
             ) {
-                Icon(icon(option), contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
+                if (icon != null) {
+                    Icon(icon(option), contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                }
                 Text(label(option), maxLines = 1)
             }
         }

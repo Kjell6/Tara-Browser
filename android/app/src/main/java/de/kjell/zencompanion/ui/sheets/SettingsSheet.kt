@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -19,22 +18,18 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Devices
-import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LaptopMac
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.TableRows
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -330,28 +325,19 @@ fun SettingsSheet(
                 }
                 return@ZenSheet
             }
-            SettingsPage.PAGE_MENU -> {
+            SettingsPage.CUSTOMIZE_CONTROLS -> {
                 val context = LocalContext.current
                 LaunchedEffect(Unit) { SearchEssentialsStore.load(context) }
                 val essentials by SearchEssentialsStore.state.collectAsState()
-                var isEditing by rememberSaveable { mutableStateOf(false) }
                 SettingsSubpage(
                     scrollState = scrollStates.getValue(page),
-                    title = stringResource(R.string.page_menu_title),
+                    title = stringResource(R.string.settings_customize_controls),
                     onBack = { page = page.parent },
                     onDone = onDone,
-                    actions = {
-                        IconButton(onClick = { isEditing = !isEditing }, shapes = IconButtonDefaults.shapes()) {
-                            Icon(
-                                imageVector = if (isEditing) Icons.Outlined.Check else Icons.Outlined.Edit,
-                                contentDescription = stringResource(
-                                    if (isEditing) R.string.page_menu_finish else R.string.page_menu_edit,
-                                ),
-                            )
-                        }
-                    },
                 ) {
-                    SettingsPageMenuBody(
+                    SettingsCustomizeControlsBody(
+                        controlsMode = preferences.controlsMode,
+                        onSetControlsMode = onSetControlsMode,
                         layout = preferences.pageMenuLayout,
                         names = PageMenuNames(
                             tabKind = preferences.saveKind
@@ -361,7 +347,6 @@ fun SettingsSheet(
                             essentials = essentials.acceptsAdditions(signedIn),
                             extensions = Extensions.installed.collectAsState().value,
                         ),
-                        isEditing = isEditing,
                         scrollState = scrollStates.getValue(page),
                         onSetLayout = onSetPageMenuLayout,
                     )
@@ -560,9 +545,11 @@ fun SettingsSheet(
             SettingsDesktopSyncEntry(isDemo = isDemo, onOpen = { page = SettingsPage.DESKTOP_SYNC })
 
             ZenListGroup(modifier = Modifier.fillMaxWidth()) {
-                SettingsControlsPicker(
-                    selected = preferences.controlsMode,
-                    onSelect = onSetControlsMode,
+                SettingsNavRow(
+                    title = stringResource(R.string.settings_customize_controls),
+                    subtitle = stringResource(R.string.settings_customize_controls_subtitle),
+                    icon = Icons.Outlined.TableRows,
+                    onClick = { page = SettingsPage.CUSTOMIZE_CONTROLS },
                 )
 
                 SettingsLaunchDestinationRow(
@@ -575,12 +562,6 @@ fun SettingsSheet(
                     title = stringResource(R.string.settings_tabs),
                     icon = Icons.Outlined.BookmarkBorder,
                     onClick = { page = SettingsPage.TABS },
-                )
-
-                SettingsNavRow(
-                    title = stringResource(R.string.page_menu_title),
-                    icon = Icons.Outlined.MoreVert,
-                    onClick = { page = SettingsPage.PAGE_MENU },
                 )
             }
 
@@ -621,9 +602,8 @@ private fun SettingsTopBar(
     title: String,
     onBack: (() -> Unit)?,
     onDone: () -> Unit,
-    actions: @Composable RowScope.() -> Unit = {},
 ) {
-    ZenSheetTopBar(title = title, onClose = onDone, onBack = onBack, actions = actions)
+    ZenSheetTopBar(title = title, onClose = onDone, onBack = onBack)
 }
 
 /** The connected browser at the top of the page, with the account under it. */
@@ -1014,7 +994,7 @@ private fun SettingsLaunchDestinationRow(
 
 /** Which screen the sheet shows; [parent] is where Back leads. */
 private enum class SettingsPage {
-    MAIN, SEARCH, ESSENTIALS, BOOKMARKS, TABS, PAGE_MENU, GLOBAL, PRIVACY, REGIONAL_FILTERS, ADD_ENGINE, DESKTOP_SYNC, LICENSES,
+    MAIN, SEARCH, ESSENTIALS, BOOKMARKS, TABS, CUSTOMIZE_CONTROLS, GLOBAL, PRIVACY, REGIONAL_FILTERS, ADD_ENGINE, DESKTOP_SYNC, LICENSES,
     EXTENSIONS, EXTENSION, USERSCRIPTS, USERSCRIPT, USERSCRIPT_REVIEW, SUPPORT,
 
     /** The Essentials page opened from Desktop Sync. */
@@ -1048,11 +1028,10 @@ private fun SettingsSubpage(
     onBack: () -> Unit,
     onDone: () -> Unit,
     scrollState: ScrollState,
-    actions: @Composable RowScope.() -> Unit = {},
     content: @Composable () -> Unit,
 ) {
     Column(Modifier.settingsSheetPage()) {
-        SettingsTopBar(title = title, onBack = onBack, onDone = onDone, actions = actions)
+        SettingsTopBar(title = title, onBack = onBack, onDone = onDone)
         Column(
             Modifier
                 .weight(1f)
