@@ -385,6 +385,20 @@ struct DrawerCardLayer: ViewModifier {
     }
 }
 
+/// What the tab switcher covers on the card is not drawn while the card is
+/// away: the card's round corners soften every layer's edge by itself, so a
+/// white page under the dark fog would show there as a thin bright line.
+struct DrawerCoveredLayer: ViewModifier {
+    let drawer: SpacesDrawer?
+    let covered: Bool
+
+    func body(content: Content) -> some View {
+        let hidden = covered && (drawer?.progress ?? 0) > 0.001
+        // A cut: the page never fades in or out under the fog.
+        content.animation(nil) { $0.opacity(hidden ? 0 : 1) }
+    }
+}
+
 /// Covers the browser card while the spaces are open: a tap or a drag to
 /// the right brings the browser back.
 private struct DrawerReturnStrip: View {

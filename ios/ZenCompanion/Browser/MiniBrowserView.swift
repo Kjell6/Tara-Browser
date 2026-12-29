@@ -439,6 +439,11 @@ struct MiniBrowserView: View {
         )
     }
 
+    /// The tab switcher at rest: its fog hides the page and the ground whole.
+    private var overviewCoversPage: Bool {
+        showOverview && !pageFloats && expandingCardID == nil && !overviewHoldsCards && overviewReveal >= 1
+    }
+
     /// Behind everything: the app's ground, the page stepping back, and
     /// the dark of a private page's cover reaching under the status bar.
     private var browserBackdrop: some View {
@@ -1239,6 +1244,7 @@ struct MiniBrowserView: View {
                 // view type grew deep enough to overflow the main thread's
                 // 1 MB stack at launch, which only a real iPhone shows.
                 AnyView(pageLayer)
+                .modifier(DrawerCoveredLayer(drawer: spacesDrawer, covered: overviewCoversPage))
                 .zIndex(pageFloats ? 2 : 0)
 
                 if showOverview {
@@ -1348,7 +1354,10 @@ struct MiniBrowserView: View {
                     .zIndex(pages.peekOpening ? 5.5 : 7)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-            .background { browserBackdrop }
+            .background {
+                browserBackdrop
+                    .modifier(DrawerCoveredLayer(drawer: spacesDrawer, covered: overviewCoversPage))
+            }
             .onChange(of: pages.peekOpening) { _, opening in
                 guard opening else { return }
                 // Unfolded at once, unseen, then faded in: the bar does not

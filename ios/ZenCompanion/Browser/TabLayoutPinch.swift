@@ -233,6 +233,9 @@ final class OverviewTouch {
     /// The swiped card's cell where it rested when the swipe began: the
     /// close distance is read from it, not from the card on its way out.
     var swipeCell: CGRect?
+    /// iOS 17: where the grid's swipe came down and whether that leads out of
+    /// a group, read before the swipe has moved the card.
+    var groupBack: (start: CGPoint, leadsOut: Bool)?
 }
 
 /// A card between the two layouts. Both its places are fixed; only the share
