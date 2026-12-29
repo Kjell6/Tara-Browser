@@ -11,6 +11,7 @@ final class LocalizedTextTests: XCTestCase {
         "bookmarks.json",   // file name
         "folder.bookmark",  // Ardia item type
         "group.de.kjell.zencompanion", // shared app group identifier
+        "group.de.kjell.zencompanion.test", // the same for Tara Test
     ]
 
     private struct Key: Hashable {

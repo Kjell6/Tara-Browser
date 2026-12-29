@@ -11,3 +11,11 @@ DEVELOPMENT_TEAM = MZ89AMTG8Z
 #include? "../../test-label.xcconfig"
 TEST_LABEL_FOR_build = $(TEST_LABEL)
 SHOWN_TEST_LABEL = $(TEST_LABEL_FOR_$(ACTION))
+// Tara itself is main, never a feature under test.
+SHOWN_TEST_LABEL[config=Release] =
+
+// What tells Tara and Tara Test apart; TaraTest.xcconfig has the other values.
+TARA_NAME = Tara
+TARA_APP_ID = de.kjell.zencompanion
+TARA_LINK_SUFFIX =
+EXCLUDED_SOURCE_FILE_NAMES = AppIconTest.icon TaraTest*.swift
