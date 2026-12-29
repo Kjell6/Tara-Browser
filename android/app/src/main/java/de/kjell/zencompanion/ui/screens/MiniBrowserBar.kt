@@ -2676,16 +2676,17 @@ private fun HistoryMenu(history: NavHistory, expanded: Boolean, onDismiss: () ->
     val width = with(density) {
         minOf(HistoryMenuMaxWidth, window.width.toDp() - HistoryMenuSide * 2).coerceAtLeast(0.dp)
     }
-    val room = with(density) { button.y.toDp() } - HistoryMenuGap - HistoryMenuMargin
-    // The anchor starts a little above the bar and is as tall as the window: a
-    // short menu then never finds room below it, over the bar or the dock.
+    val room = with(density) { button.y.toDp() } - HistoryMenuMargin
+    // The anchor is as tall as the window: a short menu then never finds room
+    // below it, over the bar or the dock. The button reaches past the drawn
+    // bar, which is the air between the bar and the menu.
     Box(
         Modifier
             .onGloballyPositioned { button = it.positionInWindow().round() }
             .layout { measurable, _ ->
                 val anchor = measurable.measure(Constraints.fixed(0, window.height.coerceAtLeast(0)))
                 val lastStart = window.width - (width + HistoryMenuSide).roundToPx()
-                layout(0, 0) { anchor.place(minOf(0, lastStart - button.x), -HistoryMenuGap.roundToPx()) }
+                layout(0, 0) { anchor.place(minOf(0, lastStart - button.x), 0) }
             },
     ) {
         Box(Modifier.fillMaxSize()) {
@@ -2752,8 +2753,7 @@ private fun HistoryRow(entry: PageHistoryEntry, isPrivate: Boolean, modifier: Mo
     }
 }
 
-/** Between the bar's top and the menu over it. */
-private val HistoryMenuGap = 8.dp
+/** Between the menu and the window's sides. */
 private val HistoryMenuSide = 16.dp
 private val HistoryMenuMaxWidth = 380.dp
 
