@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -18,7 +19,9 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Devices
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LaptopMac
@@ -30,6 +33,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -329,11 +334,22 @@ fun SettingsSheet(
                 val context = LocalContext.current
                 LaunchedEffect(Unit) { SearchEssentialsStore.load(context) }
                 val essentials by SearchEssentialsStore.state.collectAsState()
+                var isEditing by rememberSaveable { mutableStateOf(false) }
                 SettingsSubpage(
                     scrollState = scrollStates.getValue(page),
                     title = stringResource(R.string.page_menu_title),
                     onBack = { page = page.parent },
                     onDone = onDone,
+                    actions = {
+                        IconButton(onClick = { isEditing = !isEditing }, shapes = IconButtonDefaults.shapes()) {
+                            Icon(
+                                imageVector = if (isEditing) Icons.Outlined.Check else Icons.Outlined.Edit,
+                                contentDescription = stringResource(
+                                    if (isEditing) R.string.page_menu_finish else R.string.page_menu_edit,
+                                ),
+                            )
+                        }
+                    },
                 ) {
                     SettingsPageMenuBody(
                         layout = preferences.pageMenuLayout,
@@ -345,6 +361,7 @@ fun SettingsSheet(
                             essentials = essentials.acceptsAdditions(signedIn),
                             extensions = Extensions.installed.collectAsState().value,
                         ),
+                        isEditing = isEditing,
                         scrollState = scrollStates.getValue(page),
                         onSetLayout = onSetPageMenuLayout,
                     )
@@ -604,8 +621,9 @@ private fun SettingsTopBar(
     title: String,
     onBack: (() -> Unit)?,
     onDone: () -> Unit,
+    actions: @Composable RowScope.() -> Unit = {},
 ) {
-    ZenSheetTopBar(title = title, onClose = onDone, onBack = onBack)
+    ZenSheetTopBar(title = title, onClose = onDone, onBack = onBack, actions = actions)
 }
 
 /** The connected browser at the top of the page, with the account under it. */
@@ -1030,10 +1048,11 @@ private fun SettingsSubpage(
     onBack: () -> Unit,
     onDone: () -> Unit,
     scrollState: ScrollState,
+    actions: @Composable RowScope.() -> Unit = {},
     content: @Composable () -> Unit,
 ) {
     Column(Modifier.settingsSheetPage()) {
-        SettingsTopBar(title = title, onBack = onBack, onDone = onDone)
+        SettingsTopBar(title = title, onBack = onBack, onDone = onDone, actions = actions)
         Column(
             Modifier
                 .weight(1f)

@@ -434,6 +434,8 @@ class PageMenuEditorGeometry(
     private val extensions: List<String> = emptyList(),
     /** Whether their list under Not Shown is open. */
     private val listsExtensions: Boolean = false,
+    /** Without it there is the menu alone, at the same place, and nothing for what stands empty. */
+    private val isEditing: Boolean = true,
 ) {
     data class Metrics(
         val rowHeight: Float,
@@ -456,7 +458,7 @@ class PageMenuEditorGeometry(
     val items = mutableMapOf<PageMenuEntry, Rect>()
     val cards = mutableListOf<Card>()
 
-    /** The top of the captions: Main Menu, Site Settings, Not Shown. */
+    /** The top of the captions: the menu's own, Site Settings, Not Shown. */
     val captions = mutableListOf<Float>()
 
     /** The installed extensions that have no place in the menu. */
@@ -486,21 +488,23 @@ class PageMenuEditorGeometry(
         y = tiles(PageMenuLayout.Zone.TOP, y)
         y = rowCards(PageMenuLayout.Zone.MAIN, y)
         y = tiles(PageMenuLayout.Zone.BOTTOM, y)
-        y += metrics.sectionGap - metrics.gap
-        captions += y
-        y += metrics.captionHeight + metrics.hintHeight
-        y = rowCards(PageMenuLayout.Zone.SITE, y)
-        y += metrics.sectionGap - metrics.gap
-        captions += y
-        y += metrics.captionHeight
-        y = hiddenCard(y)
+        if (isEditing) {
+            y += metrics.sectionGap - metrics.gap
+            captions += y
+            y += metrics.captionHeight + metrics.hintHeight
+            y = rowCards(PageMenuLayout.Zone.SITE, y)
+            y += metrics.sectionGap - metrics.gap
+            captions += y
+            y += metrics.captionHeight
+            y = hiddenCard(y)
+        }
         height = y - metrics.gap
     }
 
     private fun rowCards(zone: PageMenuLayout.Zone, start: Float): Float {
         var y = start
         val groups = layout.groups(zone).filter { it.isNotEmpty() }
-        if (groups.isEmpty()) {
+        if (groups.isEmpty() && isEditing) {
             cards += Card(zone, 0, Rect(0f, y, width, y + metrics.rowHeight), isEmpty = true)
             y += metrics.rowHeight + metrics.gap
         }
@@ -530,6 +534,7 @@ class PageMenuEditorGeometry(
 
     private fun tiles(zone: PageMenuLayout.Zone, start: Float): Float {
         val members = layout.items(zone)
+        if (members.isEmpty() && !isEditing) return start
         val rows = PageMenuLayout.tileRows(members.size)
         val wide = PageMenuLayout.tilesAreWide(members.size)
         val tileHeight = if (wide) metrics.wideTileHeight else metrics.tileHeight
@@ -569,7 +574,7 @@ class PageMenuEditorGeometry(
         // is not made.
         val moved = layout.moved(item, target.place)
         if (moved == layout) return null
-        val next = PageMenuEditorGeometry(moved, width, metrics, extensions, listsExtensions).nearest(item, point) as? Target.To
+        val next = PageMenuEditorGeometry(moved, width, metrics, extensions, listsExtensions, isEditing).nearest(item, point) as? Target.To
         return target.takeIf { next == null || next == target }
     }
 

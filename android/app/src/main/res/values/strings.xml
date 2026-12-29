@@ -147,12 +147,16 @@
     <string name="settings_controls_minimal">Minimal</string>
     <string name="settings_tabs">Tabs</string>
     <string name="page_menu_title">Page Menu</string>
+    <string name="page_menu_edit">Edit</string>
+    <string name="page_menu_finish">Finish Editing</string>
+    <!-- The argument is the menu button: its icon on screen, its name for TalkBack. -->
+    <string name="page_menu_opens_with">Opens with %1$s in the browser</string>
     <string name="page_menu_main">Main Menu</string>
     <string name="page_menu_top_tiles">Top tiles</string>
     <string name="page_menu_bottom_tiles">Bottom tiles</string>
     <string name="page_menu_hidden">Not Shown</string>
-    <string name="page_menu_site_hint">Tap + to move an item to the main menu.</string>
-    <string name="page_menu_site_empty">Everything is in the main menu.</string>
+    <string name="page_menu_site_hint">Tap + to move an item to the menu above.</string>
+    <string name="page_menu_site_empty">Everything is in the menu above.</string>
     <string name="page_menu_main_empty">Drag an item here.</string>
     <string name="page_menu_hidden_empty">Items you remove appear here.</string>
     <string name="page_menu_reset">Reset to Default</string>

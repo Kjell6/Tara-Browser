@@ -63,6 +63,15 @@ entry with the whole list. `PageMenuItem.webExtension(id)` on iOS and
   Turned off, it keeps its place. Removed, it loses it the next time the settings
   page opens (`keepExtensions`, `keepingExtensions`).
 
+## The settings page
+
+- It opens with the menu alone, to look at. The pencil starts editing: the menu
+  stays exactly where it is, the controls appear on it, and Site Settings, Not
+  Shown and the reset come under it. The checkmark ends it. Changes are kept at
+  once.
+- Dragging needs a short hold everywhere, the handle a shorter one than the rest
+  of an entry. A finger that moves before that scrolls the page.
+
 ## Rules
 
 - Tiles on top and at the bottom follow the same rules: up to 2 are wide, icon

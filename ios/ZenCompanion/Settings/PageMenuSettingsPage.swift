@@ -1,8 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// Settings → Page Menu: the browser's page menu itself, with every entry to
-/// be dragged where it should stand. Plus and minus move an entry between the
+/// Settings → Page Menu: the browser's page menu itself, to look at first. The
+/// pencil makes every entry draggable to where it should stand. Plus and minus move an entry between the
 /// menu's first page and Site Settings, or out of sight. What an entry may do
 /// and where a finger points is `PageMenuLayout`'s and
 /// `PageMenuEditorGeometry`'s; this only draws it.
@@ -20,6 +20,9 @@ struct PageMenuSettingsPage: View {
         var point: CGPoint
     }
 
+    /// Whether the menu can be changed. It stays where it is; the controls and
+    /// what is not in it come and go around it.
+    @State private var isEditing = false
     @State private var drag: Drag?
     /// Why the entry in the hand cannot go where the finger is.
     @State private var refusal: PageMenuLayout.Refusal?
@@ -44,7 +47,8 @@ struct PageMenuSettingsPage: View {
         metrics.hintHeight *= scale
         metrics.addressHeight *= scale
         return PageMenuEditorGeometry(
-            layout: layout, extensions: installed, listsExtensions: listsExtensions, width: width, metrics: metrics
+            layout: layout, extensions: installed, listsExtensions: listsExtensions,
+            isEditing: isEditing, width: width, metrics: metrics
         )
     }
 
@@ -53,24 +57,39 @@ struct PageMenuSettingsPage: View {
     var body: some View {
         SettingsSubpage(title: "Page Menu", scheme: scheme) {
             menu
-            Button {
-                withAnimation(motion) { model.pageMenuLayout = .standard }
-            } label: {
-                Text(verbatim: "Reset to Default")
-                    .zenFont(16, weight: .medium, design: .rounded)
-                    .foregroundStyle(Palette.ink(scheme))
-                    .frame(maxWidth: .infinity, minHeight: ListRowMetrics.minHeight)
-                    .contentShape(Rectangle())
+            if isEditing { resetButton }
+        }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                ToolbarIconButton(
+                    systemName: isEditing ? "checkmark" : "pencil",
+                    accessibilityKey: isEditing ? "common.done" : "Edit"
+                ) {
+                    withAnimation(motion) { isEditing.toggle() }
+                }
             }
-            .buttonStyle(PressedButtonStyle())
-            .groupedCard(scheme)
-            .disabled(model.pageMenuLayout == .standard)
-            .opacity(model.pageMenuLayout == .standard ? 0.5 : 1)
         }
         .onChange(of: installed, initial: true) {
             if BrowserExtensions.knowsInstalled { model.pageMenuLayout.keepExtensions(installed) }
         }
         .task(id: installed) { await BrowserExtensions.loadIcons() }
+    }
+
+    private var resetButton: some View {
+        Button {
+            withAnimation(motion) { model.pageMenuLayout = .standard }
+        } label: {
+            Text(verbatim: "Reset to Default")
+                .zenFont(16, weight: .medium, design: .rounded)
+                .foregroundStyle(Palette.ink(scheme))
+                .frame(maxWidth: .infinity, minHeight: ListRowMetrics.minHeight)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressedButtonStyle())
+        .groupedCard(scheme)
+        .disabled(model.pageMenuLayout == .standard)
+        .opacity(model.pageMenuLayout == .standard ? 0.5 : 1)
+        .transition(.opacity)
     }
 
     // MARK: The menu
@@ -138,7 +157,7 @@ struct PageMenuSettingsPage: View {
                 if card.isEmpty {
                     Text(verbatim: card.zone == .hidden
                         ? "Items you remove appear here."
-                        : card.zone == .site ? "Everything is in the main menu." : "Drag an item here.")
+                        : card.zone == .site ? "Everything is in the menu above." : "Drag an item here.")
                         .zenFont(14, design: .rounded)
                         .foregroundStyle(Palette.ink(scheme).opacity(0.7))
                         .lineLimit(1)
@@ -150,14 +169,22 @@ struct PageMenuSettingsPage: View {
             .placed(card.frame)
     }
 
+    /// Over the menu, which menu this is; over the others, what they hold.
     private func caption(_ index: Int) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(verbatim: ["Main Menu", "Site Settings", "Not Shown"][index])
-                .zenFont(15, weight: .semibold, design: .rounded)
-                .foregroundStyle(Palette.ink(scheme).opacity(0.8))
-                .accessibilityAddTraits(.isHeader)
+            if index == 0 {
+                Text("Opens with \(Image(systemName: "ellipsis")) in the browser")
+                    .zenFont(15, weight: .medium, design: .rounded)
+                    .foregroundStyle(Palette.ink(scheme).opacity(0.8))
+                    .accessibilityLabel(Text(verbatim: "Opens with the More button in the browser"))
+            } else {
+                Text(verbatim: index == 1 ? "Site Settings" : "Not Shown")
+                    .zenFont(15, weight: .semibold, design: .rounded)
+                    .foregroundStyle(Palette.ink(scheme).opacity(0.8))
+                    .accessibilityAddTraits(.isHeader)
+            }
             if index == 1 {
-                Text(verbatim: "Tap + to move an item to the main menu.")
+                Text(verbatim: "Tap + to move an item to the menu above.")
                     .zenFont(13, design: .rounded)
                     .foregroundStyle(Palette.ink(scheme).opacity(0.65))
             }
@@ -199,12 +226,14 @@ struct PageMenuSettingsPage: View {
         .accessibilityLabel(names.title(item))
         .accessibilityValue(Text(verbatim: Self.name(of: place.zone) + (isOff(item) ? ", Off" : "")))
         .accessibilityActions {
-            Button("Move Up") { change { $0.step(item, by: -1) } }
-            Button("Move Down") { change { $0.step(item, by: 1) } }
-            if place.zone == .site || place.zone == .hidden {
-                Button("Add to Main Menu") { change { $0.add(item) } }
-            } else if model.pageMenuLayout.canRemove(item) {
-                Button("Remove from Main Menu") { change { $0.remove(item) } }
+            if isEditing {
+                Button("Move Up") { change { $0.step(item, by: -1) } }
+                Button("Move Down") { change { $0.step(item, by: 1) } }
+                if place.zone == .site || place.zone == .hidden {
+                    Button("Add to Main Menu") { change { $0.add(item) } }
+                } else if model.pageMenuLayout.canRemove(item) {
+                    Button("Remove from Main Menu") { change { $0.remove(item) } }
+                }
             }
         }
     }
@@ -236,9 +265,12 @@ struct PageMenuSettingsPage: View {
                     .zenFont(15, design: .rounded)
                     .foregroundStyle(Palette.ink(scheme).opacity(0.7))
             }
-            Image(systemName: "line.3.horizontal")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(Palette.ink(scheme).opacity(0.5))
+            if isEditing {
+                Image(systemName: "line.3.horizontal")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Palette.ink(scheme).opacity(0.5))
+                    .transition(.opacity)
+            }
         }
         .foregroundStyle(Palette.ink(scheme))
         .padding(.horizontal, 14)
@@ -318,11 +350,12 @@ struct PageMenuSettingsPage: View {
 
     private static let badgeSide: CGFloat = 36
 
-    /// Plus or minus. Nothing where the entry has to stay.
+    /// Plus or minus. Nothing where the entry has to stay, or while the menu is
+    /// only looked at.
     @ViewBuilder
     private func badge(_ item: PageMenuItem, in zone: PageMenuLayout.Zone) -> some View {
         let adds = zone == .site || zone == .hidden
-        if adds || model.pageMenuLayout.canRemove(item) {
+        if isEditing, adds || model.pageMenuLayout.canRemove(item) {
             Button {
                 AppServices.haptics.selectionChanged()
                 change { if adds { $0.add(item) } else { $0.remove(item) } }
@@ -335,6 +368,7 @@ struct PageMenuSettingsPage: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .transition(.scale(scale: 0.4).combined(with: .opacity))
         }
     }
 
@@ -403,17 +437,19 @@ struct PageMenuSettingsPage: View {
         }
     }
 
-    /// What a touch there picks up, and whether at once: the handle needs no
-    /// hold, the rest of an entry a short one, so the page still scrolls.
-    private func lift(at point: CGPoint) -> (item: PageMenuItem, atOnce: Bool)? {
-        guard let (item, frame) = geometry.items.first(where: { $0.value.contains(point) }) else { return nil }
+    /// What a touch there picks up, and after how long a hold. Even the handle
+    /// needs a moment: it is where the thumb lands to scroll.
+    private func lift(at point: CGPoint) -> (item: PageMenuItem, hold: TimeInterval)? {
+        let handleHold = 0.15, entryHold = 0.3
+        guard isEditing, let (item, frame) = geometry.items.first(where: { $0.value.contains(point) }) else { return nil }
         let zone = model.pageMenuLayout.place(of: item).zone
         if zone.isTiles {
             // The minus sits on the corner.
             let onBadge = point.x < frame.minX + 24 && point.y < frame.minY + 22
-            return onBadge && model.pageMenuLayout.canRemove(item) ? nil : (item, false)
+            return onBadge && model.pageMenuLayout.canRemove(item) ? nil : (item, entryHold)
         }
-        return point.x < frame.minX + 46 + (isResting(item) ? Self.listInset : 0) ? nil : (item, point.x > frame.maxX - 52)
+        if point.x < frame.minX + 46 + (isResting(item) ? Self.listInset : 0) { return nil }
+        return (item, point.x > frame.maxX - 52 ? handleHold : entryHold)
     }
 
     private func dragMoved(to point: CGPoint) {
@@ -451,7 +487,7 @@ private extension View {
 /// finger while the entries under it change places. Near the screen's top or
 /// bottom edge the page scrolls along.
 private struct PageMenuDragSurface: UIViewRepresentable {
-    let canLift: (CGPoint) -> (item: PageMenuItem, atOnce: Bool)?
+    let canLift: (CGPoint) -> (item: PageMenuItem, hold: TimeInterval)?
     let onLift: (PageMenuItem, CGPoint) -> Void
     let onMove: (CGPoint) -> Void
     let onEnd: () -> Void
@@ -492,7 +528,7 @@ private struct PageMenuDragSurface: UIViewRepresentable {
 
         func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             guard item == nil, let lift = surface?.canLift(touch.location(in: self)) else { return false }
-            press.minimumPressDuration = lift.atOnce ? 0 : 0.18
+            press.minimumPressDuration = lift.hold
             return true
         }
 

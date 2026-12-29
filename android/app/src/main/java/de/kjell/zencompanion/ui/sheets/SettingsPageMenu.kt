@@ -1,9 +1,14 @@
 package de.kjell.zencompanion.ui.sheets
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -20,7 +25,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -28,6 +35,7 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.RemoveCircle
 import androidx.compose.material.icons.outlined.DragHandle
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -76,6 +84,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import de.kjell.zencompanion.R
 import de.kjell.zencompanion.data.PageMenuEditorGeometry
@@ -99,8 +108,11 @@ import de.kjell.zencompanion.ui.theme.zenSegmentShape
 import de.kjell.zencompanion.ui.theme.zenTileShape
 import kotlin.math.roundToInt
 
-/** How long a finger rests on an entry before it picks it up; its handle needs no hold. */
-private const val LiftHoldMs = 180L
+/** How long a finger rests on an entry before it picks it up. */
+private const val EntryHoldMs = 300L
+
+/** The handle's own, shorter hold: it is where the thumb lands to scroll. */
+private const val HandleHoldMs = 150L
 
 /** The plus or minus, a full touch target. */
 private val BadgeSide = 40.dp
@@ -115,8 +127,9 @@ private val ListInset = 8.dp
 private data class Drag(val item: PageMenuEntry, val grip: Float, val point: Offset)
 
 /**
- * Settings → Page Menu: the browser's page menu itself, with every entry to be
- * dragged where it should stand. Plus and minus move an entry between the
+ * Settings → Page Menu: the browser's page menu itself, to look at first.
+ * [isEditing] makes every entry draggable to where it should stand, with the
+ * menu staying where it is. Plus and minus move an entry between the
  * menu's first page and Site Settings, or out of sight. What an entry may do
  * and where a finger points is [PageMenuLayout]'s and
  * [PageMenuEditorGeometry]'s; this only draws it.
@@ -125,6 +138,7 @@ private data class Drag(val item: PageMenuEntry, val grip: Float, val point: Off
 internal fun SettingsPageMenuBody(
     layout: PageMenuLayout,
     names: PageMenuNames,
+    isEditing: Boolean,
     scrollState: ScrollState,
     onSetLayout: (PageMenuLayout) -> Unit,
 ) {
@@ -155,22 +169,24 @@ internal fun SettingsPageMenuBody(
                     edge = 6.dp.toPx(),
                 )
             }
-            val geometry = remember(layout, width, metrics, installed, listsExtensions) {
-                PageMenuEditorGeometry(layout, width, metrics, installed.orEmpty(), listsExtensions)
+            val geometry = remember(layout, width, metrics, installed, listsExtensions, isEditing) {
+                PageMenuEditorGeometry(layout, width, metrics, installed.orEmpty(), listsExtensions, isEditing)
             }
             PageMenuEditor(
-                geometry, names, scrollState, onSetLayout,
+                geometry, names, isEditing, scrollState, onSetLayout,
                 listsExtensions = listsExtensions,
                 onListExtensions = { listsExtensions = !listsExtensions },
             )
         }
-        FilledTonalButton(
-            onClick = { onSetLayout(PageMenuLayout.STANDARD) },
-            enabled = layout != PageMenuLayout.STANDARD,
-            shapes = ButtonDefaults.shapes(),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(stringResource(R.string.page_menu_reset))
+        if (isEditing) {
+            FilledTonalButton(
+                onClick = { onSetLayout(PageMenuLayout.STANDARD) },
+                enabled = layout != PageMenuLayout.STANDARD,
+                shapes = ButtonDefaults.shapes(),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(stringResource(R.string.page_menu_reset))
+            }
         }
     }
 }
@@ -179,6 +195,7 @@ internal fun SettingsPageMenuBody(
 private fun PageMenuEditor(
     geometry: PageMenuEditorGeometry,
     names: PageMenuNames,
+    isEditing: Boolean,
     scrollState: ScrollState,
     onSetLayout: (PageMenuLayout) -> Unit,
     listsExtensions: Boolean,
@@ -191,6 +208,7 @@ private fun PageMenuEditor(
     var refusal by remember { mutableStateOf<Refusal?>(null) }
     val now by rememberUpdatedState(geometry)
     val setLayout by rememberUpdatedState(onSetLayout)
+    val editing by rememberUpdatedState(isEditing)
 
     fun dragTo(point: Offset) {
         val held = drag ?: return
@@ -205,16 +223,18 @@ private fun PageMenuEditor(
         setLayout(moved)
     }
 
-    /** What a touch there picks up, and whether at once. */
-    fun lift(point: Offset): Pair<PageMenuEntry, Boolean>? = with(density) {
+    /** What a touch there picks up, and after how long a hold. */
+    fun lift(point: Offset): Pair<PageMenuEntry, Long>? = with(density) {
+        if (!editing) return null
         val (item, frame) = now.items.entries.firstOrNull { it.value.contains(point) } ?: return null
         if (now.layout.placeOf(item).zone.isTiles) {
             // The minus sits on the corner.
             val onBadge = point.x < frame.left + 26.dp.toPx() && point.y < frame.top + 24.dp.toPx()
-            return if (onBadge && now.layout.canRemove(item)) null else item to false
+            return if (onBadge && now.layout.canRemove(item)) null else item to EntryHoldMs
         }
         val inset = if (item in now.restingExtensions) ListInset else 0.dp
-        if (point.x < frame.left + (48.dp + inset).toPx()) null else item to (point.x > frame.right - 56.dp.toPx())
+        if (point.x < frame.left + (48.dp + inset).toPx()) return null
+        item to if (point.x > frame.right - 56.dp.toPx()) HandleHoldMs else EntryHoldMs
     }
 
     // Near the visible top or bottom edge the page scrolls along.
@@ -252,20 +272,16 @@ private fun PageMenuEditor(
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
-                    val (item, atOnce) = lift(down.position) ?: return@awaitEachGesture
-                    if (!atOnce) {
-                        // Let go, or on the way to a scroll: not a hold.
-                        val ended = withTimeoutOrNull(LiftHoldMs) {
-                            while (true) {
-                                val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-                                val slop = (change.position - down.position).getDistance() > viewConfiguration.touchSlop
-                                if (change.isConsumed || slop || change.changedToUpIgnoreConsumed()) break
-                            }
+                    val (item, hold) = lift(down.position) ?: return@awaitEachGesture
+                    // Let go, or on the way to a scroll: not a hold.
+                    val ended = withTimeoutOrNull(hold) {
+                        while (true) {
+                            val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                            val slop = (change.position - down.position).getDistance() > viewConfiguration.touchSlop
+                            if (change.isConsumed || slop || change.changedToUpIgnoreConsumed()) break
                         }
-                        if (ended != null) return@awaitEachGesture
-                    } else {
-                        down.consume()
                     }
+                    if (ended != null) return@awaitEachGesture
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     val grip = now.items[item]?.let { (down.position.x - it.left) / it.width } ?: 0.5f
                     drag = Drag(item, grip.coerceIn(0.06f, 0.94f), down.position)
@@ -317,6 +333,7 @@ private fun PageMenuEditor(
                     item = item,
                     names = names,
                     geometry = geometry,
+                    isEditing = isEditing,
                     onSetLayout = {
                         haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                         onSetLayout(it)
@@ -337,15 +354,13 @@ private fun PageMenuEditor(
 
 @Composable
 private fun Caption(index: Int, modifier: Modifier) {
+    if (index == 0) {
+        MenuCaption(modifier)
+        return
+    }
     Column(modifier.padding(horizontal = 16.dp)) {
         Text(
-            text = stringResource(
-                when (index) {
-                    0 -> R.string.page_menu_main
-                    1 -> R.string.browser_site_settings
-                    else -> R.string.page_menu_hidden
-                },
-            ),
+            text = stringResource(if (index == 1) R.string.browser_site_settings else R.string.page_menu_hidden),
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.primary,
             maxLines = 1,
@@ -366,11 +381,39 @@ private fun Caption(index: Int, modifier: Modifier) {
     }
 }
 
+/** Which menu this is: "Opens with ⋮ in the browser", the button's icon standing in the text. */
+@Composable
+private fun MenuCaption(modifier: Modifier) {
+    val spoken = stringResource(R.string.page_menu_opens_with, stringResource(R.string.browser_more))
+    val (before, after) = stringResource(R.string.page_menu_opens_with).split("%1\$s").map(String::trim)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .padding(horizontal = 16.dp)
+            .clearAndSetSemantics {
+                contentDescription = spoken
+                traversalIndex = 0f
+            },
+    ) {
+        val style = MaterialTheme.typography.titleSmall
+        val color = MaterialTheme.colorScheme.onSurfaceVariant
+        Text(before, style = style, color = color, maxLines = 1)
+        Icon(
+            Icons.Outlined.MoreVert,
+            contentDescription = null,
+            tint = color,
+            modifier = Modifier.size(with(LocalDensity.current) { 18.sp.toDp() }),
+        )
+        Text(after, style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
 @Composable
 private fun Entry(
     item: PageMenuEntry,
     names: PageMenuNames,
     geometry: PageMenuEditorGeometry,
+    isEditing: Boolean,
     onSetLayout: (PageMenuLayout) -> Unit,
     modifier: Modifier,
 ) {
@@ -414,14 +457,19 @@ private fun Entry(
             stateDescription = listOfNotNull(zoneName, note).joinToString(", ")
             // The list of extensions follows the row that opens it.
             traversalIndex = if (resting) 2900f + geometry.restingExtensions.indexOf(item) else order.toFloat()
-            customActions = actions
+            if (isEditing) customActions = actions
         },
     ) {
         val badge: @Composable (Modifier) -> Unit = { badgeModifier ->
-            if (adds || layout.canRemove(item)) {
+            AnimatedVisibility(
+                visible = isEditing && (adds || layout.canRemove(item)),
+                enter = fadeIn() + scaleIn(initialScale = 0.4f),
+                exit = fadeOut() + scaleOut(targetScale = 0.4f),
+                modifier = badgeModifier,
+            ) {
                 IconButton(
                     onClick = { onSetLayout(if (adds) layout.added(item) else layout.removed(item)) },
-                    modifier = badgeModifier.size(BadgeSide),
+                    modifier = Modifier.size(BadgeSide),
                 ) {
                     // The sign is cut out of the disc: this is its colour.
                     val sign = if (adds) Color.White else MaterialTheme.colorScheme.onError
@@ -476,6 +524,7 @@ private fun Entry(
                 count = if (place.zone == Zone.HIDDEN) geometry.hiddenRows else layout.groups(place.zone)[place.group].size,
                 inset = if (resting) ListInset else 0.dp,
                 note = note,
+                isEditing = isEditing,
                 icon = { names.Icon(item, MaterialTheme.colorScheme.onSurfaceVariant) },
                 badge = badge,
             )
@@ -544,6 +593,7 @@ private fun EntryRow(
     count: Int,
     inset: Dp,
     note: String?,
+    isEditing: Boolean,
     icon: @Composable () -> Unit,
     badge: @Composable (Modifier) -> Unit,
 ) {
@@ -556,7 +606,12 @@ private fun EntryRow(
             .background(zenListSegmentColor())
             .padding(start = 4.dp + inset, end = 16.dp),
     ) {
-        Box(Modifier.size(BadgeSide)) { badge(Modifier) }
+        // While the menu is only looked at, the icon stands where the menu has it.
+        val slot by animateDpAsState(
+            if (isEditing) BadgeSide else 12.dp,
+            if (rememberReducedMotion()) snap() else spring(stiffness = 700f), label = "badgeSlot",
+        )
+        Box(Modifier.width(slot).height(BadgeSide)) { badge(Modifier.requiredSize(BadgeSide)) }
         icon()
         Text(
             text = title,
@@ -573,11 +628,13 @@ private fun EntryRow(
                 modifier = Modifier.padding(end = 12.dp),
             )
         }
-        Icon(
-            imageVector = Icons.Outlined.DragHandle,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        AnimatedVisibility(isEditing, enter = fadeIn(), exit = fadeOut()) {
+            Icon(
+                imageVector = Icons.Outlined.DragHandle,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
