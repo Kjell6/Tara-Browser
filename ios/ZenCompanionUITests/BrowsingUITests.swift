@@ -231,11 +231,12 @@ final class BrowsingUITests: BrowserUITestCase {
         XCTAssertTrue(app.staticTexts["Page B"].existsWithin(60))
         openSwitcher(count: 2)
         openTabSettings()
-        app.buttons["Grid"].tap()
-        XCTAssertTrue(app.buttons["Grid"].isSelected)
         app.buttons["App Switcher"].tap()
         XCTAssertTrue(app.buttons["App Switcher"].isSelected)
-        XCTAssertFalse(app.buttons["Grid"].isSelected)
+        // Without a stored choice it would be the App Switcher again.
+        app.buttons["Grid"].tap()
+        XCTAssertTrue(app.buttons["Grid"].isSelected)
+        XCTAssertFalse(app.buttons["App Switcher"].isSelected)
         attach("settings")
 
         restart()
@@ -247,7 +248,7 @@ final class BrowsingUITests: BrowserUITestCase {
 
         openSwitcher(count: 2)
         openTabSettings()
-        XCTAssertTrue(app.buttons["App Switcher"].isSelected)
+        XCTAssertTrue(app.buttons["Grid"].isSelected)
     }
 
     /// A page's questions reach the reader, and an address without a server
