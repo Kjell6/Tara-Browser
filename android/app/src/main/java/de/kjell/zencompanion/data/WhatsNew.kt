@@ -3,17 +3,16 @@ package de.kjell.zencompanion.data
 import android.content.Context
 import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FilterNone
-import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PushPin
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Splitscreen
-import androidx.compose.material.icons.outlined.TaskAlt
+import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.ui.graphics.vector.ImageVector
 import de.kjell.zencompanion.R
 
@@ -44,6 +43,7 @@ enum class WhatsNewTint(val light: Long, val deep: Long) {
     Forest(0xFF2F6B57, 0xFF12352B),
     Sea(0xFF3F6FA3, 0xFF172F4E),
     Plum(0xFF6B5A9A, 0xFF2A2145),
+    Rose(0xFF9A4F6B, 0xFF43202E),
     Clay(0xFFB0683F, 0xFF4A2514),
     Lagoon(0xFF3B7F86, 0xFF12363B),
 }
@@ -63,7 +63,7 @@ sealed interface WhatsNewScene {
  * Either may be empty; with items alone the sheet is that one page. [VERSION]
  * is the store release they belong to, not the running build.
  *
- * Draft for 2.2: which changes go in, their texts and all scenes are open.
+ * 2.2 is the update about tabs. The scenes are still to be drawn.
  */
 object WhatsNewRelease {
     const val VERSION = "2.2"
@@ -86,10 +86,16 @@ object WhatsNewRelease {
                 WhatsNewTint.Sea,
             ),
             WhatsNewFeature(
-                R.string.whats_new_extensions,
-                R.string.whats_new_extensions_detail,
-                WhatsNewScene.Placeholder(Icons.Outlined.Extension),
-                WhatsNewTint.Plum,
+                R.string.whats_new_pinch,
+                R.string.whats_new_pinch_detail,
+                WhatsNewScene.Placeholder(Icons.Outlined.GridView),
+                WhatsNewTint.Rose,
+            ),
+            WhatsNewFeature(
+                R.string.whats_new_link_sheet,
+                R.string.whats_new_link_sheet_detail,
+                WhatsNewScene.Placeholder(Icons.Outlined.Link),
+                WhatsNewTint.Lagoon,
             ),
             WhatsNewFeature(
                 R.string.whats_new_page_menu,
@@ -98,20 +104,18 @@ object WhatsNewRelease {
                 WhatsNewTint.Clay,
             ),
             WhatsNewFeature(
-                R.string.whats_new_link_sheet,
-                R.string.whats_new_link_sheet_detail,
-                WhatsNewScene.Placeholder(Icons.Outlined.Link),
-                WhatsNewTint.Lagoon,
+                R.string.whats_new_extensions,
+                R.string.whats_new_extensions_detail,
+                WhatsNewScene.Placeholder(Icons.Outlined.Extension),
+                WhatsNewTint.Plum,
             ),
         ).filter { it.isAvailable }
 
     val items: List<WhatsNewItem>
         get() = listOf(
             WhatsNewItem(Icons.Outlined.PushPin, R.string.whats_new_keep_open, R.string.whats_new_keep_open_detail),
-            WhatsNewItem(Icons.Outlined.History, R.string.whats_new_page_history, R.string.whats_new_page_history_detail),
-            WhatsNewItem(Icons.Outlined.Search, R.string.whats_new_archive, R.string.whats_new_archive_detail),
-            WhatsNewItem(Icons.Outlined.TaskAlt, R.string.whats_new_cookies, R.string.whats_new_cookies_detail),
-            WhatsNewItem(Icons.Outlined.Delete, R.string.whats_new_clear_data, R.string.whats_new_clear_data_detail),
+            WhatsNewItem(Icons.Outlined.SwapVert, R.string.whats_new_sort_tabs, R.string.whats_new_sort_tabs_detail),
+            WhatsNewItem(Icons.Outlined.Language, R.string.whats_new_engine, R.string.whats_new_engine_detail),
             WhatsNewItem(Icons.Outlined.FavoriteBorder, R.string.whats_new_app_icons, R.string.whats_new_app_icons_detail),
         ).filter { it.isAvailable }
 }

@@ -50,6 +50,7 @@ struct WhatsNewTint: Equatable {
     static let forest = WhatsNewTint(0x2F6B57, 0x12352B)
     static let sea = WhatsNewTint(0x3F6FA3, 0x172F4E)
     static let plum = WhatsNewTint(0x6B5A9A, 0x2A2145)
+    static let rose = WhatsNewTint(0x9A4F6B, 0x43202E)
     static let clay = WhatsNewTint(0xB0683F, 0x4A2514)
     static let lagoon = WhatsNewTint(0x3B7F86, 0x12363B)
 

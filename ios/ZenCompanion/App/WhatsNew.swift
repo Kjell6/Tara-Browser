@@ -34,48 +34,52 @@ struct WhatsNewRelease: Equatable {
     var features: [WhatsNewFeature] = []
     var items: [WhatsNewItem] = []
 
-    /// Draft for 2.2: which changes go in, their texts and all scenes are open.
+    /// 2.2, the update about tabs. The scenes are still to be drawn.
     @MainActor static let latest = WhatsNewRelease(
         version: "2.2",
         features: [
             WhatsNewFeature(
                 title: "Split View",
-                detail: "Two tabs on one screen. Drag the handle to give one more room.",
+                detail: "See two tabs at once. Open it from the page menu and drag the handle to give one more room.",
                 scene: .placeholder(symbol: "rectangle.split.1x2"),
                 tint: .forest
             ),
             WhatsNewFeature(
                 title: "Tab Groups",
-                detail: "Keep tabs that belong together on one card. Hold a tab to add it.",
+                detail: "Keep tabs that belong together on one card. Hold a tab to add it to a group.",
                 scene: .placeholder(symbol: "square.on.square"),
                 tint: .sea
             ),
             WhatsNewFeature(
-                title: "Extensions",
-                detail: "Add extensions and use them from the page menu. They’re still experimental.",
-                scene: .placeholder(symbol: "puzzlepiece.extension"),
-                tint: .plum,
-                isAvailable: BrowserExtensions.isAvailable
+                title: "Pinch Your Tabs",
+                detail: "Pinch in the tab switcher to change between large cards and the grid.",
+                scene: .placeholder(symbol: "square.grid.2x2"),
+                tint: .rose
+            ),
+            WhatsNewFeature(
+                title: "Look at Links First",
+                detail: "Links from other apps can open in a sheet first. Turn on “Stage incoming links” in Settings › Tabs.",
+                scene: .placeholder(symbol: "link"),
+                tint: .lagoon
             ),
             WhatsNewFeature(
                 title: "Your Page Menu",
-                detail: "Move entries around and hide what you don’t need. It’s in Settings.",
+                detail: "Rearrange the page menu, add what you use and hide the rest. It’s in Settings.",
                 scene: .placeholder(symbol: "ellipsis.circle"),
                 tint: .clay
             ),
             WhatsNewFeature(
-                title: "Look at Links First",
-                detail: "Open links from other apps in a sheet. Turn it on in Settings › Tabs.",
-                scene: .placeholder(symbol: "link"),
-                tint: .lagoon
+                title: "Extensions",
+                detail: "Add extensions and your own userscripts, and use them from the page menu. They’re still experimental.",
+                scene: .placeholder(symbol: "puzzlepiece.extension"),
+                tint: .plum,
+                isAvailable: BrowserExtensions.isAvailable
             ),
         ],
         items: [
-            WhatsNewItem(symbol: "pin", title: "Keep Tab Open", detail: "Keep it out of the archive."),
-            WhatsNewItem(symbol: "clock.arrow.circlepath", title: "Page History", detail: "Hold Back for earlier pages."),
-            WhatsNewItem(symbol: "magnifyingglass", title: "Search the Archive", detail: "Find tabs you closed."),
-            WhatsNewItem(symbol: "checkmark.circle", title: "Cookie Banners", detail: "Tara can hide them for you."),
-            WhatsNewItem(symbol: "trash", title: "Clear Browsing Data", detail: "Choose how far back to go."),
+            WhatsNewItem(symbol: "pin", title: "Keep Tab Open", detail: "It never moves to the archive by itself."),
+            WhatsNewItem(symbol: "arrow.up.arrow.down", title: "Sort Your Tabs", detail: "By last use or by date created."),
+            WhatsNewItem(symbol: "plus.magnifyingglass", title: "Zoom Any Page", detail: "Even where a website blocks it."),
         ]
     )
 
