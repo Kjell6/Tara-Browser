@@ -1207,6 +1207,7 @@ class MiniBrowserViewModel(
     fun toggleReader() {
         if (_state.value.readerArticle != null) {
             closeReader()
+            collapseMenu()
             return
         }
         loadReader()

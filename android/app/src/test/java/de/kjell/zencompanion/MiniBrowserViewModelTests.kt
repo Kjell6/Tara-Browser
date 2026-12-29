@@ -530,6 +530,7 @@ class MiniBrowserViewModelTests {
     fun aFailedReloadHasNoPageToGoBackTo() = runTest(mainDispatcherRule.testDispatcher) {
         val vm = newViewModel(initialUrl = "https://first.example/")
         vm.onPageLoadFailed(BrowserPageError.NOT_RESPONDING, "https://first.example/", "https://first.example/")
+        assertEquals(BrowserPageError.NOT_RESPONDING, vm.state.value.pageError)
         assertFalse(vm.state.value.canStepBack)
     }
 
@@ -1024,6 +1025,13 @@ class MiniBrowserViewModelTests {
         assertEquals("Old page", vm.state.value.readerArticle?.title)
         assertEquals("Body", vm.state.value.readerArticle?.blocks?.single()?.text)
         assertFalse(vm.state.value.readerLoading)
+
+        // Left through the menu, the reader takes the menu along.
+        vm.toggleMenu()
+        assertTrue(vm.state.value.menuExpanded)
+        vm.toggleReader()
+        assertNull(vm.state.value.readerArticle)
+        assertFalse(vm.state.value.menuExpanded)
     }
 
     @Test
