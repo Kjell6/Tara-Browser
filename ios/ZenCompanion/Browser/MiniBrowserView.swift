@@ -604,14 +604,6 @@ struct MiniBrowserView: View {
         SendToDeviceMenu.isVisible(signedIn: canSave, isPrivate: model.isPrivate, url: model.effectiveURL)
     }
 
-    /// Opens the device list for the page that is on screen now.
-    private func presentSendToDevice() {
-        guard let url = model.effectiveURL else { return }
-        let title = model.pageTitle
-        withAnimation(barMotion) { model.collapseMenu() }
-        sendTabTarget = SendTabTarget(url: url, title: title)
-    }
-
     /// The pill was tapped: the bar opens out of it with the scroll's own
     /// spring (no overshoot, so the domain never swings sideways), but the
     /// controls and the dock wait for the glass instead of rising with it.
@@ -866,7 +858,7 @@ struct MiniBrowserView: View {
                 onOpenPages: openOverview,
                 overviewShown: overviewControls,
                 canSendToDevice: canSendToDevice,
-                onSendToDevice: presentSendToDevice,
+                onSendToDevice: { url, title in sendTabTarget = SendTabTarget(url: url, title: title) },
                 onNewPage: { overviewControls ? openNewPage() : openNewPageFromBar() },
                 onOpenHistory: openHistory,
                 onOpenDownloads: openDownloads,

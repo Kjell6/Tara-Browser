@@ -2244,9 +2244,11 @@ final class MiniBrowserModel {
 
     /// The system share sheet for the page. A printable page also hands its
     /// print formatter and job name over, so the sheet offers Print the way
-    /// Safari's does. [onSendToDevice] puts Send to Device among its actions.
-    func presentShare(onSendToDevice: (() -> Void)? = nil) {
+    /// Safari's does. [onSendToDevice] puts Send to Device among its actions
+    /// and gets the shared page: another may be on screen by then.
+    func presentShare(onSendToDevice: ((URL, String) -> Void)? = nil) {
         guard let url = effectiveURL else { return }
+        let title = pageTitle
         var items: [Any] = [url]
         if canPrint, let webView {
             let info = UIPrintInfo(dictionary: nil)
@@ -2267,7 +2269,7 @@ final class MiniBrowserModel {
         )
         // Once the share sheet is gone: the device list cannot come up over it.
         sheet.completionWithItemsHandler = { type, completed, _, _ in
-            if completed, type == .sendToDevice { onSendToDevice?() }
+            if completed, type == .sendToDevice { onSendToDevice?(url, title) }
         }
         // iPad shows the sheet as a popover; it points at the bottom bar.
         if let popover = sheet.popoverPresentationController {

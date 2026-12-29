@@ -244,7 +244,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
     /// Whether the page's share sheet offers "Send to Device": signed in, on a web
     /// page, never in private browsing.
     var canSendToDevice = false
-    var onSendToDevice: () -> Void = {}
+    var onSendToDevice: (URL, String) -> Void = { _, _ in }
     /// Whether a page is open behind the overview, so there is a browser to leave.
     var onNewPage: () -> Void = {}
     /// Opens the browser's own history from the overview.
@@ -1591,7 +1591,9 @@ struct MiniBrowserChrome<NavBar: View>: View {
     private var shareTile: some View {
         if model.effectiveURL != nil {
             Button {
-                model.presentShare(onSendToDevice: canSendToDevice ? { closeMenu(then: onSendToDevice) } : nil)
+                model.presentShare(onSendToDevice: canSendToDevice ? { url, title in
+                    closeMenu { onSendToDevice(url, title) }
+                } : nil)
             } label: {
                 tileLabel(systemName: "square.and.arrow.up", title: "browser.share")
             }
