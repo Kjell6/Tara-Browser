@@ -2838,6 +2838,13 @@ private extension MiniBrowserView {
         transitionEpoch += 1
         overviewHoldsCards = false
         if !showOverview { overviewGroupID = overviewLevel(for: activeTab) }
+        // The lock's own cover goes with the page in front: the plain one is
+        // there whole in its place, or a locked page would show in the fade.
+        if privateLocked, !showOverview {
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) { privateCoverFade = 1 }
+        }
         showOverview = true
         overviewControls = true
         // With no flight, a private page is covered as the deck fades in
