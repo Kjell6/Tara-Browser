@@ -530,6 +530,7 @@ class MiniBrowserViewModelTests {
     fun aFailedReloadHasNoPageToGoBackTo() = runTest(mainDispatcherRule.testDispatcher) {
         val vm = newViewModel(initialUrl = "https://first.example/")
         vm.onPageLoadFailed(BrowserPageError.NOT_RESPONDING, "https://first.example/", "https://first.example/")
+        assertEquals(BrowserPageError.NOT_RESPONDING, vm.state.value.pageError)
         assertFalse(vm.state.value.canStepBack)
     }
 
