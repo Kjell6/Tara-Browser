@@ -25,6 +25,7 @@ import de.kjell.zencompanion.data.SearchEngines
 import de.kjell.zencompanion.data.SearchEngineTemplate
 import de.kjell.zencompanion.data.SearchEngineValidation
 import de.kjell.zencompanion.data.TabLayout
+import de.kjell.zencompanion.data.PageMenuLayout
 import de.kjell.zencompanion.data.TabSortOrder
 import de.kjell.zencompanion.data.SnapshotCache
 import de.kjell.zencompanion.data.SpacesSyncCacheOps
@@ -249,6 +250,8 @@ data class PreferencesState(
     /** How open tabs are arranged in the tab switcher. */
     val tabLayout: TabLayout = TabLayout.APP_SWITCHER,
     val tabSortOrder: TabSortOrder = TabSortOrder.LAST_USED,
+    /** Where the page menu's entries stand. */
+    val pageMenuLayout: PageMenuLayout = PageMenuLayout.STANDARD,
     /** Global page zoom in percent. */
     val pageZoom: Int = 100,
     /** Pages load the desktop version of a site when it has one. */
@@ -282,6 +285,7 @@ interface PreferencesRepository {
     fun setControlsMode(mode: BrowserControlsMode)
     fun setTabLayout(layout: TabLayout)
     fun setTabSortOrder(order: TabSortOrder)
+    fun setPageMenuLayout(layout: PageMenuLayout)
     fun setPageZoom(zoom: Int)
     fun setRequestDesktopSite(enabled: Boolean)
     fun setLinkPreviews(enabled: Boolean)
@@ -316,6 +320,7 @@ internal class AndroidPreferencesRepository(private val context: Context) : Pref
         controlsMode = BrowserSettings.getControlsMode(context),
         tabLayout = BrowserSettings.getTabLayout(context),
         tabSortOrder = BrowserSettings.getTabSortOrder(context),
+        pageMenuLayout = BrowserSettings.getPageMenuLayout(context),
         pageZoom = BrowserSettings.getPageZoom(context),
         requestDesktopSite = BrowserSettings.getRequestDesktopSite(context),
         linkPreviews = BrowserSettings.getLinkPreviews(context),
@@ -366,6 +371,9 @@ internal class AndroidPreferencesRepository(private val context: Context) : Pref
         BrowserSettings.setTabSortOrder(context, order)
         OpenPagesStore.sortOrderChanged(order)
     }
+
+    override fun setPageMenuLayout(layout: PageMenuLayout) =
+        BrowserSettings.setPageMenuLayout(context, layout)
 
     override fun setPageZoom(zoom: Int) = BrowserSettings.setPageZoom(context, zoom)
 
@@ -1079,8 +1087,10 @@ class AppViewModel(
     }
 
     fun setSaveKind(kind: SaveKind) {
+        if (kind == _preferences.value.saveKind) return
         preferencesRepository.setSaveKind(kind)
         _preferences.value = _preferences.value.copy(saveKind = kind)
+        setPageMenuLayout(_preferences.value.pageMenuLayout.afterSaveKindChange())
     }
 
     fun setBookmarksZenToolbarOnly(enabled: Boolean) {
@@ -1177,6 +1187,11 @@ class AppViewModel(
     fun setTabSortOrder(order: TabSortOrder) {
         preferencesRepository.setTabSortOrder(order)
         _preferences.value = _preferences.value.copy(tabSortOrder = order)
+    }
+
+    fun setPageMenuLayout(layout: PageMenuLayout) {
+        preferencesRepository.setPageMenuLayout(layout)
+        _preferences.value = _preferences.value.copy(pageMenuLayout = layout)
     }
 
     fun setPageZoom(zoom: Int) {

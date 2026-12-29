@@ -1885,7 +1885,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pin Tab"
+            "value": "Pin Tab to Space"
           }
         }
       }
@@ -4955,7 +4955,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Only for %@. To change blocking everywhere, open Settings."
+            "value": "Blocking and permissions here are only for %@. To change blocking everywhere, open Settings."
           }
         }
       }
@@ -5927,7 +5927,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Translate this site"
+            "value": "Auto-translate site"
           }
         }
       }

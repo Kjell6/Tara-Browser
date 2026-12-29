@@ -146,6 +146,37 @@
     <string name="settings_controls_standard">Standard</string>
     <string name="settings_controls_minimal">Minimal</string>
     <string name="settings_tabs">Tabs</string>
+    <string name="page_menu_title">Page Menu</string>
+    <string name="page_menu_main">Main Menu</string>
+    <string name="page_menu_top_tiles">Top tiles</string>
+    <string name="page_menu_bottom_tiles">Bottom tiles</string>
+    <string name="page_menu_hidden">Not Shown</string>
+    <string name="page_menu_site_hint">Tap + to move an item to the main menu.</string>
+    <string name="page_menu_site_empty">Everything is in the main menu.</string>
+    <string name="page_menu_main_empty">Drag an item here.</string>
+    <string name="page_menu_hidden_empty">Items you remove appear here.</string>
+    <string name="page_menu_reset">Reset to Default</string>
+    <string name="page_menu_add">Add to Main Menu</string>
+    <string name="page_menu_remove">Remove from Main Menu</string>
+    <string name="page_menu_move_up">Move Up</string>
+    <string name="page_menu_move_down">Move Down</string>
+    <string name="page_menu_stays">Site Settings stays in the menu</string>
+    <string name="page_menu_needs_row">This item needs a full row</string>
+    <string name="page_menu_full">At most %d tiles here</string>
+    <string name="page_menu_too_few">Keep at least %d tiles</string>
+    <string name="page_menu_split_view">Split View</string>
+    <string name="page_menu_short_site">Site</string>
+    <string name="page_menu_short_desktop">Desktop</string>
+    <string name="page_menu_short_translate">Translate</string>
+    <string name="page_menu_short_original">Original</string>
+    <string name="page_menu_short_keep">Keep</string>
+    <string name="page_menu_short_split">Split</string>
+    <string name="page_menu_short_block_ads">Block Ads</string>
+    <string name="page_menu_short_send">Send</string>
+    <string name="page_menu_short_save_tab">Save Tab</string>
+    <string name="page_menu_save_bookmarks">Save to Bookmarks</string>
+    <string name="page_menu_save_to">Save Page to…</string>
+    <string name="page_menu_save_tab">Save Tab to Space</string>
     <string name="settings_archive_section">Archive</string>
     <string name="settings_search_engine">Search Engine</string>
     <string name="settings_image_search">Image Search</string>
@@ -292,7 +323,7 @@
     <string name="supporter_state_unlocked">Unlocked</string>
 
     <string name="browser_search_placeholder">Search…</string>
-    <string name="browser_pin_to_space">Pin Tab</string>
+    <string name="browser_pin_to_space">Pin Tab to Space</string>
     <string name="browser_save_to_space">Save Tab</string>
     <string name="browser_pinned">Pinned</string>
     <string name="browser_normal">Normal tab</string>
@@ -411,7 +442,7 @@
     <string name="browser_translate_download_text">To translate from %1$s to %2$s on this device, Tara Browser downloads a language pack of about %3$d MB. Page text never leaves your phone.</string>
     <string name="browser_translate_download_text_unsized">To translate from %1$s to %2$s on this device, Tara Browser downloads a language pack. Page text never leaves your phone.</string>
     <string name="browser_translate_download_confirm">Download</string>
-    <string name="browser_translate_site">Translate this site</string>
+    <string name="browser_translate_site">Auto-translate site</string>
     <string name="browser_translate_site_default">Default</string>
     <string name="browser_translate_site_always">Always translate</string>
     <string name="browser_translate_site_never">Never translate</string>
@@ -501,7 +532,7 @@
     <string name="blocking_off_in_settings">Off in Settings</string>
     <string name="blocking_regional">Regional filters</string>
     <string name="blocking_regional_footer">Block ads on sites in these languages. Turn on the languages you read.</string>
-    <string name="site_settings_footer">Only for %s. To change blocking everywhere, open Settings.</string>
+    <string name="site_settings_footer">Blocking and permissions here are only for %s. To change blocking everywhere, open Settings.</string>
 
     <!-- Page requests -->
     <string name="browser_dialog_this_page">This page</string>

@@ -44,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
@@ -51,6 +52,8 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -324,38 +327,73 @@ internal fun ZenEmptyState(
 }
 
 /** One quick action: icon over label. */
-internal class ZenTile(
+internal data class ZenTile(
     val icon: ImageVector,
     val label: String,
     val onClick: () -> Unit,
     val enabled: Boolean = true,
+    /** The tile is a switch, and on: null for one that only acts. */
+    val checked: Boolean? = null,
     /** Drawn over the tile in its own box, for a menu anchored to it. */
     val anchored: (@Composable () -> Unit)? = null,
 )
 
+/** The fill of a tile that is a switch, turned on. */
+@Composable
+internal fun zenTileColor(checked: Boolean): Color =
+    if (checked) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.22f).compositeOver(zenListSegmentColor())
+    } else {
+        zenListSegmentColor()
+    }
+
+/** What a tile that is a switch tells TalkBack. */
+internal fun Modifier.zenTileSemantics(checked: Boolean?): Modifier =
+    if (checked == null) this else semantics { toggleableState = ToggleableState(checked) }
+
 /**
- * A row of quick actions as one connected group: the segmented list turned
+ * The corners of tile [index] of [count] in row [row] of [rows]: large where
+ * the block of tiles ends, small where tiles meet.
+ */
+internal fun zenTileShape(index: Int, count: Int, row: Int, rows: Int): Shape {
+    fun corner(outer: Boolean) = if (outer) ZenListCardCorner else ZenListSegmentCorner
+    return RoundedCornerShape(
+        topStart = corner(row == 0 && index == 0),
+        topEnd = corner(row == 0 && index == count - 1),
+        bottomEnd = corner(row == rows - 1 && index == count - 1),
+        bottomStart = corner(row == rows - 1 && index == 0),
+    )
+}
+
+/**
+ * Rows of quick actions as one connected group: the segmented list turned
  * on its side, with the large corner on the outer ends and the small corner
- * where tiles meet. Each tile is an equal share of the width.
+ * where tiles meet. Each tile is an equal share of its row's width.
  */
 @Composable
-internal fun ZenTileRow(tiles: List<ZenTile>, modifier: Modifier = Modifier) {
+internal fun ZenTileRows(rows: List<List<ZenTile>>, modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(ZenListSegmentGap)) {
+        rows.forEachIndexed { row, tiles -> ZenTileRow(tiles, row, rows.size) }
+    }
+}
+
+@Composable
+private fun ZenTileRow(tiles: List<ZenTile>, row: Int, rows: Int) {
     Row(
-        modifier = modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(ZenListSegmentGap),
     ) {
         tiles.forEachIndexed { index, tile ->
-            val start = if (index == 0) ZenListCardCorner else ZenListSegmentCorner
-            val end = if (index == tiles.lastIndex) ZenListCardCorner else ZenListSegmentCorner
-            val shape = RoundedCornerShape(topStart = start, bottomStart = start, topEnd = end, bottomEnd = end)
+            val shape = zenTileShape(index, tiles.size, row, rows)
             Box(Modifier.weight(1f)) {
             Surface(
                 onClick = tile.onClick,
                 enabled = tile.enabled,
                 shape = shape,
-                color = zenListSegmentColor(),
+                color = zenTileColor(tile.checked == true),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .zenTileSemantics(tile.checked)
                     .heightIn(min = ZenTileMinHeight),
             ) {
                 Column(
@@ -383,4 +421,4 @@ internal fun ZenTileRow(tiles: List<ZenTile>, modifier: Modifier = Modifier) {
     }
 }
 
-private val ZenTileMinHeight: Dp = 64.dp
+internal val ZenTileMinHeight: Dp = 64.dp

@@ -1310,6 +1310,10 @@ private class FakePreferencesRepository : PreferencesRepository {
         state = state.copy(tabSortOrder = order)
     }
 
+    override fun setPageMenuLayout(layout: de.kjell.zencompanion.data.PageMenuLayout) {
+        state = state.copy(pageMenuLayout = layout)
+    }
+
     override fun setPageZoom(zoom: Int) {
         state = state.copy(pageZoom = zoom)
     }

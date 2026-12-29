@@ -84,8 +84,10 @@ enum MiniBrowserChromeMetrics {
     static let menuRowTextInset: CGFloat = 12
     static let menuRowMinHeight: CGFloat = 44
     /// Downloads and Extensions on top of the menu: a touch taller than a row,
-    /// well below the quick actions' 60.
+    /// well below the quick actions.
     static let menuDestinationTileHeight: CGFloat = 48
+    /// The quick actions at the bottom of the menu.
+    static let menuTileHeight: CGFloat = 60
     /// The sheet's cards: its top corner less the inset, so the first card
     /// is concentric with it, and every other card takes the same corner.
     static let menuSheetCardRadius: CGFloat = 26
@@ -389,6 +391,8 @@ struct MiniBrowserChrome<NavBar: View>: View {
     /// Whether the page's share sheet offers "Send to Device": signed in, on a web
     /// page, never in private browsing.
     var canSendToDevice = false
+    /// Opens the list of devices for the page, from the menu's own entry.
+    var onSendToDevice: () -> Void = {}
     /// Whether a page is open behind the overview, so there is a browser to leave.
     var onNewPage: () -> Void = {}
     /// Opens the browser's own history from the overview.
@@ -458,6 +462,8 @@ struct MiniBrowserChrome<NavBar: View>: View {
     /// What the menu leaves to do once its sheet is gone: a sheet or the
     /// find bar cannot come up while the menu's sheet still is.
     @State private var afterMenuSheet: (() -> Void)?
+    /// Where the menu's entries stand, as set under Settings → Page Menu.
+    @AppStorage(PreferenceKeys.pageMenuLayout) private var storedMenuLayout = ""
     /// The bookmark sheet, open over the page.
     @State private var bookmarkDraft: MiniBrowserModel.BookmarkDraft?
     /// The sheet's two pages, measured, so the sheet is exactly the height
@@ -508,7 +514,6 @@ struct MiniBrowserChrome<NavBar: View>: View {
     }
     /// The glyphs grow with their buttons.
     private var glyphSize: CGFloat { overviewShown ? 19 : 18 }
-    /// Menu tiles keep the app's own tile corner.
 
     private var motion: Animation {
         reduceMotion ? .easeOut(duration: 0.12) : .spring(response: 0.24, dampingFraction: 0.82)
@@ -1442,22 +1447,17 @@ struct MiniBrowserChrome<NavBar: View>: View {
     private func siteSettingsPage(host: String) -> some View {
         VStack(spacing: 8) {
             menuPageHeader(Text("browser.site_settings"), site: blockingSiteKey(host))
-            SiteSettingsControls(
-                host: host,
-                permissions: model.sitePermissions,
-                rules: model.siteTranslationRules,
-                canTranslate: model.canTranslatePage,
-                blockedCount: model.blockedCount,
-                scheme: scheme,
-                onTranslationRuleChange: { model.siteTranslationRuleChanged($0) },
-                onChange: {
-                    // A moved switch ends a page loaded without blocking, so
-                    // the switch never reads on over an unblocked page.
-                    model.endBlockingBypass()
-                    model.blockingSettingsDidChange()
-                }
-            )
+            menuCards(.site)
+            SiteSettingsControls(host: host, permissions: model.sitePermissions, scheme: scheme)
+            pinSavedCard
         }
+    }
+
+    /// A moved switch ends a page loaded without blocking, so the switch never
+    /// reads on over an unblocked page.
+    private func siteBlockingChanged() {
+        model.endBlockingBypass()
+        model.blockingSettingsDidChange()
     }
 
     private func menuPageHeader(_ title: Text, site: String? = nil) -> some View {
@@ -1500,98 +1500,284 @@ struct MiniBrowserChrome<NavBar: View>: View {
         .frame(minHeight: 44)
     }
 
-    /// The menu's first page: what belongs to the app, how the page is shown,
-    /// its tools, what concerns the tab, the quick actions and the save row.
-    /// Everything inside shares the panel's single outer inset, so rows, tiles
-    /// and the pin row start on the same edge on every side. Copy Link is in
-    /// the navigation row, beside the reload.
+    /// The menu's first page: wide tiles, cards of rows and the small tiles,
+    /// each entry where `menuLayout` has it. Everything inside shares the
+    /// panel's single outer inset, so rows, tiles and the pin row start on the
+    /// same edge on every side. Copy Link is in the navigation row, beside the
+    /// reload.
     private var expandedContent: some View {
         VStack(spacing: 8) {
-            destinationTiles
+            menuTiles(.top)
+            menuCards(.main)
+            menuTiles(.bottom)
+            pinSavedCard
+        }
+    }
 
-            // Desktop site and zoom are per tab. The menu stays open while the
-            // zoom moves, so each step shows on the page above.
+    // MARK: - Menu entries
+
+    private var menuLayout: PageMenuLayout { PageMenuLayout(stored: storedMenuLayout) }
+
+    private var menuNames: PageMenuNames {
+        // Without the capability every save lands as a pin, whatever the
+        // setting says.
+        PageMenuNames(
+            tabKind: model.allowsNormalTabs ? model.saveKind : .pinned,
+            bookmarks: model.offersBookmarks, essentials: offersAddToEssentials,
+            isEssential: isEssential
+        )
+    }
+
+    /// The tab's own entries. The link sheet's page is no tab yet.
+    private var offersTabEntries: Bool { onKeepTab == nil }
+
+    /// Whether an entry has something to do on this page. What is false here
+    /// takes no room, wherever the layout has it.
+    private func isOffered(_ item: PageMenuItem) -> Bool {
+        switch item {
+        case .downloads, .desktopSite, .pageZoom, .reader, .find, .share: return true
+        case .extensions: return BrowserExtensions.hasRunning && !model.isPrivate
+        // A page without a web host, as a blob: document, has no settings of
+        // its own. With every entry moved to the menu, the page is there only
+        // for what this site was granted.
+        case .siteSettings:
+            guard let host = model.blockingHost else { return false }
+            return menuLayout.items(.site).contains(where: isOffered)
+                || SiteSettingsControls.hasContent(host: host, permissions: model.sitePermissions)
+        case .translatePage: return model.canTranslatePage
+        case .keepOpen: return offersTabEntries && keepableTab != nil
+        case .splitView: return offersTabEntries
+        case .save: return model.offersBookmarks || offersAddToEssentials
+        case .pin: return canSave
+        case .pinOther: return canSave && model.allowsNormalTabs
+        case .blockAds, .cookieBanners: return model.blockingHost != nil
+        case .translateSite: return model.blockingHost != nil && model.canTranslatePage
+        case .sendToDevice: return canSendToDevice
+        }
+    }
+
+    private var keepableTab: OpenTab? {
+        pages.activeTab.flatMap { pages.offersKeepOpen(for: $0) ? $0 : nil }
+    }
+
+    /// The zone's cards, without the entries this page has no use for.
+    @ViewBuilder
+    private func menuCards(_ zone: PageMenuLayout.Zone) -> some View {
+        let cards = menuLayout.groups(zone).map { $0.filter(isOffered) }.filter { !$0.isEmpty }
+        ForEach(cards, id: \.first) { items in
             VStack(spacing: 0) {
-                // A page without a web host, as a blob: document, has no
-                // settings of its own.
-                if model.blockingHost != nil {
-                    siteSettingsRow
-                    rowDivider
+                ForEach(items) { item in
+                    if item != items.first { rowDivider }
+                    menuRow(item)
                 }
-                desktopRow
-                rowDivider
-                zoomRow
             }
             .padding(.horizontal, 14)
             .menuCard(scheme)
+        }
+    }
 
-            VStack(spacing: 0) {
-                readerRow
-                if model.canTranslatePage {
-                    rowDivider
-                    translateRow
+    @ViewBuilder
+    private func menuTiles(_ zone: PageMenuLayout.Zone) -> some View {
+        let items = menuLayout.items(zone).filter(isOffered)
+        if zone == .top {
+            if !items.isEmpty {
+                HStack(spacing: 8) {
+                    ForEach(items) { menuTile($0, wide: true) }
                 }
             }
-            .padding(.horizontal, 14)
-            .menuCard(scheme)
-
-            // The link sheet's page is no tab yet.
-            if onKeepTab == nil { tabSection }
-
-            actionRow
-
-            if model.showPinBanner, canSave {
-                // No opacity transition. The sheet just grows by this card.
-                pinSavedSection
-                    .transition(.identity)
+        } else {
+            let rows = PageMenuLayout.tileRows(items.count)
+            ForEach(rows.indices, id: \.self) { row in
+                HStack(spacing: 8) {
+                    ForEach(items.dropFirst(rows[..<row].reduce(0, +)).prefix(rows[row])) { menuTile($0, wide: false) }
+                }
             }
         }
     }
 
-    /// The saved setting, unless the capability forbids normal tabs.
-    private var effectiveSaveKind: SaveKind { model.allowsNormalTabs ? model.saveKind : .pinned }
+    /// An entry as a row. Type-erased: sixteen kinds of rows would otherwise
+    /// add up in the browser's view type, which is close to what the system
+    /// can take.
+    private func menuRow(_ item: PageMenuItem) -> AnyView {
+        switch item {
+        case .downloads: return AnyView(actionRow(item) { closeMenu(then: onOpenDownloads) })
+        case .extensions: return AnyView(actionRow(item, trailing: .chevron, action: openExtensionsPage))
+        case .siteSettings: return AnyView(actionRow(item, trailing: .chevron, action: openSiteSettingsPage))
+        case .desktopSite: return AnyView(desktopRow)
+        case .pageZoom: return AnyView(zoomRow)
+        case .reader:
+            return AnyView(actionRow(item, trailing: readerTrailing, enabled: readerEnabled, action: toggleReader))
+        case .translatePage:
+            return AnyView(actionRow(item, title: translateLabel, trailing: translateTrailing, action: translatePage))
+        case .keepOpen:
+            return AnyView(
+                actionRow(item, trailing: staysOpen ? .check : .none, action: toggleKeepOpen)
+                    .accessibilityAddTraits(staysOpen ? .isSelected : [])
+            )
+        case .splitView: return AnyView(splitRows)
+        case .find: return AnyView(actionRow(item, enabled: model.effectiveURL != nil, action: findOnPage))
+        case .share: return AnyView(actionRow(item, enabled: model.effectiveURL != nil, action: sharePage))
+        case .save: return AnyView(saveControl { actionRowLabel(item) })
+        case .pin, .pinOther: return AnyView(actionRow(item, enabled: canPin) { pinPage(item) })
+        case .blockAds:
+            return AnyView(SiteBlockingRow(
+                host: model.blockingHost ?? "", blockedCount: model.blockedCount, onChange: siteBlockingChanged
+            ))
+        case .cookieBanners:
+            return AnyView(SiteCookieBannerRow(host: model.blockingHost ?? "", onChange: siteBlockingChanged))
+        case .translateSite:
+            return AnyView(SiteTranslationRow(
+                host: model.blockingHost ?? "", rules: model.siteTranslationRules,
+                onRuleChange: { model.siteTranslationRuleChanged($0) }
+            ))
+        case .sendToDevice: return AnyView(actionRow(item) { closeMenu(then: onSendToDevice) })
+        }
+    }
 
-    /// Bottom row, trailing edge first for the thumb: Pin sits on the right.
-    /// Left to right: Find, Share, Save, Pin.
-    private var actionRow: some View {
-        HStack(spacing: 8) {
-            tile(
-                systemName: "magnifyingglass",
-                title: "browser.find_short",
-                accessibility: "browser.find_on_page"
-            ) {
-                closeMenu(then: model.presentFindOnPage)
-            }
-            shareTile
-            if model.offersBookmarks || offersAddToEssentials {
-                saveTile
-            }
-            if canSave {
-                tile(
-                    systemName: "pin",
-                    // Without the capability the save lands as a pin, whatever
-                    // the setting says.
-                    title: effectiveSaveKind == .normal ? "browser.save_short" : "browser.pin_short",
-                    accessibility: effectiveSaveKind == .normal ? "browser.save_short" : "browser.pin_to_space",
-                    // A page that failed to load has nothing worth pinning.
-                    enabled: model.pageError == nil
-                ) {
-                    // Stay open. The saved-to row grows the sheet instead of a banner.
-                    model.triggerPinBanner(spaces: allSpaces, fallbackSpace: space)
+    /// An entry as a tile: wide on top of the menu, small at the bottom. The
+    /// layout never puts an entry here that needs a row's width.
+    private func menuTile(_ item: PageMenuItem, wide: Bool) -> AnyView {
+        func tile(
+            title: Text? = nil, spoken: Text? = nil, isOn: Bool = false, enabled: Bool = true, action: @escaping () -> Void
+        ) -> AnyView {
+            AnyView(
+                Button(action: action) {
+                    tileLabel(item, title: title, wide: wide, isOn: isOn)
                 }
+                .buttonStyle(TilePressStyle())
+                .disabled(!enabled)
+                .accessibilityLabel(spoken ?? title ?? menuNames.title(item))
+                .accessibilityAddTraits(isOn ? .isSelected : [])
+            )
+        }
+        switch item {
+        case .downloads: return tile { closeMenu(then: onOpenDownloads) }
+        case .extensions: return tile(action: openExtensionsPage)
+        case .siteSettings: return tile(action: openSiteSettingsPage)
+        case .desktopSite:
+            return tile(isOn: model.showsDesktopSite, enabled: !model.needsDesktopSite) { model.toggleDesktopSite() }
+        case .reader: return tile(isOn: model.readerArticle != nil, enabled: readerEnabled, action: toggleReader)
+        case .translatePage:
+            let translated = model.translation.state == .translated
+            return tile(
+                title: wide ? translateLabel : translateShortLabel, spoken: translateLabel,
+                isOn: translated || model.translation.isWorking, action: translatePage
+            )
+        case .keepOpen: return tile(isOn: staysOpen, action: toggleKeepOpen)
+        case .splitView:
+            guard activePageAlreadySplit else {
+                return tile(enabled: model.effectiveURL != nil) { closeMenu(then: onSplitView) }
             }
+            return AnyView(
+                Menu {
+                    Button { closeMenu(then: onSwapSplit) } label: {
+                        Label(SplitViewText.swap, systemImage: "arrow.up.arrow.down")
+                    }
+                    Button { closeMenu(then: onSeparateSplit) } label: {
+                        Label(SplitViewText.separateTabs, systemImage: "rectangle.split.2x1")
+                    }
+                } label: {
+                    tileLabel(item, wide: wide, isOn: true)
+                }
+                .accessibilityLabel(menuNames.title(item))
+            )
+        case .find: return tile(enabled: model.effectiveURL != nil, action: findOnPage)
+        case .share: return tile(enabled: model.effectiveURL != nil, action: sharePage)
+        case .save: return AnyView(saveControl { tileLabel(item, wide: wide) })
+        case .pin, .pinOther: return tile(enabled: canPin) { pinPage(item) }
+        case .blockAds:
+            return tile(
+                isOn: ContentBlocker.shared.blocksAdsOrTrackers(host: model.blockingHost ?? ""),
+                enabled: ContentBlocker.shared.canBlockAdsOrTrackers
+            ) {
+                ContentBlocker.shared.toggleAdsAndTrackers(host: model.blockingHost ?? "")
+                siteBlockingChanged()
+            }
+        case .sendToDevice: return tile { closeMenu(then: onSendToDevice) }
+        case .pageZoom, .cookieBanners, .translateSite: return AnyView(EmptyView())
+        }
+    }
+
+    private func openSiteSettingsPage() {
+        withAnimation(motion) { model.openSiteSettings() }
+    }
+
+    private func openExtensionsPage() {
+        withAnimation(motion) { model.menuPage = .extensions }
+    }
+
+    /// Lifts the article out of the page.
+    private func toggleReader() {
+        model.toggleReader()
+        withAnimation(motion) { model.collapseMenu() }
+    }
+
+    private var readerEnabled: Bool { model.effectiveURL != nil && !model.readerLoading }
+
+    private var readerTrailing: RowTrailing {
+        model.readerLoading ? .busy : model.readerArticle != nil ? .check : .none
+    }
+
+    /// Translates the page on the device, and back. A second tap while it works
+    /// takes the page back as it was written. The action belongs to the document
+    /// on screen at the tap: the model drops it if another one commits before it
+    /// runs.
+    private func translatePage() {
+        model.translationRowTapped()
+        withAnimation(motion) { model.collapseMenu() }
+    }
+
+    private var translateTrailing: RowTrailing {
+        model.translation.isWorking ? .busy : model.translation.state == .translated ? .check : .none
+    }
+
+    private var staysOpen: Bool { keepableTab?.staysOpen == true }
+
+    /// The tab switcher's "Keep tab open", for the tab on screen: a check while
+    /// it is on, and another tap turns it off.
+    private func toggleKeepOpen() {
+        guard let tab = keepableTab else { return }
+        closeMenu {
+            AppServices.haptics.selectionChanged()
+            pages.setStaysOpen(!tab.staysOpen, tab: tab)
+        }
+    }
+
+    private func findOnPage() { closeMenu(then: model.presentFindOnPage) }
+
+    /// The system share sheet, which also carries Print for the page, as in
+    /// Safari, and Send to Device: the menu keeps no entry of its own for either.
+    private func sharePage() { model.presentShare(offersSendToDevice: canSendToDevice) }
+
+    /// A page that failed to load has nothing worth pinning.
+    private var canPin: Bool { model.effectiveURL != nil && model.pageError == nil }
+
+    /// The menu stays open: the saved-to card grows it instead of a banner.
+    private func pinPage(_ item: PageMenuItem) {
+        model.triggerPinBanner(spaces: allSpaces, fallbackSpace: space, as: menuNames.tabKind(of: item))
+    }
+
+    /// Where the page was saved, under whichever page of the menu has Pin.
+    @ViewBuilder
+    private var pinSavedCard: some View {
+        if model.showPinBanner, canSave {
+            // No opacity transition. The sheet just grows by this card.
+            pinSavedSection
+                .transition(.identity)
         }
     }
 
     /// The page is in the custom essentials.
     private var isEssential: Bool { essentialsStore.containsCustom(url: model.pageURL) }
 
-    /// The Save tile: bookmarks and essentials only. It only saves: its icon
-    /// never shows whether the page is saved already. A bookmark opens the
-    /// bookmark sheet (a saved page opens on its current place). With both on
-    /// it opens a menu; with one, a tap saves.
+    /// Save, as a tile or a row: bookmarks and essentials only. It only saves:
+    /// its icon never shows whether the page is saved already. A bookmark opens
+    /// the bookmark sheet (a saved page opens on its current place). With both
+    /// on it opens a menu; with one, a tap saves.
     @ViewBuilder
-    private var saveTile: some View {
+    private func saveControl(@ViewBuilder label: () -> some View) -> some View {
+        // A page with nothing to save reads dimmed, like Share without a link.
+        let label = label().opacity(model.canBookmarkPage ? 1 : 0.4)
         if model.offersBookmarks && offersAddToEssentials {
             Menu {
                 Button {
@@ -1603,7 +1789,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
 
                 essentialMenuButton
             } label: {
-                saveTileLabel
+                label
             }
             .disabled(!model.canBookmarkPage)
             .accessibilityLabel(Text("browser.save_short"))
@@ -1611,7 +1797,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
             Button {
                 beginBookmark()
             } label: {
-                saveTileLabel
+                label
             }
             .buttonStyle(TilePressStyle())
             .disabled(!model.canBookmarkPage || model.bookmarkBusy)
@@ -1620,7 +1806,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
             Button {
                 toggleEssential()
             } label: {
-                saveTileLabel
+                label
             }
             .buttonStyle(TilePressStyle())
             .disabled(!model.canBookmarkPage || (!isEssential && essentialsFull))
@@ -1667,15 +1853,6 @@ struct MiniBrowserChrome<NavBar: View>: View {
             )
         }
         .disabled(!added && essentialsFull)
-    }
-
-    private var saveTileLabel: some View {
-        tileLabel(
-            systemName: "bookmark",
-            title: "browser.save_short"
-        )
-        // A page with nothing to save reads dimmed, like Share without a link.
-        .opacity(model.canBookmarkPage ? 1 : 0.4)
     }
 
     /// Where the page was saved, and the control that changes that place.
@@ -1729,62 +1906,59 @@ struct MiniBrowserChrome<NavBar: View>: View {
         .menuCard(scheme)
     }
 
-    /// The system share sheet, which also carries Print for the page, as in
-    /// Safari, and Send to Device: the menu keeps no row of its own for either.
-    @ViewBuilder
-    private var shareTile: some View {
-        if model.effectiveURL != nil {
-            Button {
-                model.presentShare(offersSendToDevice: canSendToDevice)
-            } label: {
-                tileLabel(systemName: "square.and.arrow.up", title: "browser.share")
-            }
-            .buttonStyle(TilePressStyle())
-            .accessibilityLabel(Text("browser.share"))
-        } else {
-            tileLabel(systemName: "square.and.arrow.up", title: "browser.share")
-                .opacity(0.4)
-        }
+    /// A tile's face. One that is a switch is filled while it is on.
+    private func tileLabel(_ item: PageMenuItem, title: Text? = nil, wide: Bool, isOn: Bool = false) -> some View {
+        PageMenuTileLabel(item: item, names: menuNames, title: title, wide: wide, tint: wide ? Color.primary : ink.opacity(0.85))
+            .menuCard(scheme, isOn: isOn)
+            .contentShape(Rectangle())
     }
 
-    private func tile(
-        systemName: String,
-        title: LocalizedStringKey,
-        accessibility: LocalizedStringKey,
+    private enum RowTrailing { case none, chevron, check, busy }
+
+    /// A row that does one thing when tapped.
+    private func actionRow(
+        _ item: PageMenuItem,
+        title: Text? = nil,
+        trailing: RowTrailing = .none,
         enabled: Bool = true,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
-            tileLabel(systemName: systemName, title: title)
-        }
-        .buttonStyle(TilePressStyle())
-        .disabled(!enabled || model.effectiveURL == nil)
-        .accessibilityLabel(Text(accessibility))
+        Button(action: action) { actionRowLabel(item, title: title, trailing: trailing) }
+            .buttonStyle(CardPressStyle())
+            .disabled(!enabled)
     }
 
-    private func tileLabel(systemName: String, title: LocalizedStringKey) -> some View {
-        VStack(spacing: 6) {
-            Image(systemName: systemName)
-                .font(.system(size: 20, weight: .semibold))
-                .frame(height: 24)
-            Text(title)
-                .zenFont(11, weight: .semibold, design: .rounded)
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
+    private func actionRowLabel(
+        _ item: PageMenuItem, title: Text? = nil, trailing: RowTrailing = .none
+    ) -> some View {
+        HStack(spacing: 12) {
+            PageMenuIcon(item: item, names: menuNames)
+            (title ?? menuNames.title(item))
+                .zenFont(16, weight: .medium, design: .rounded)
+                .menuRowText()
+            Spacer(minLength: 8)
+            switch trailing {
+            case .none: EmptyView()
+            case .chevron:
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color.primary.opacity(0.35))
+            case .check:
+                Image(systemName: "checkmark")
+                    .font(.system(size: 14, weight: .semibold))
+            case .busy: ProgressView().controlSize(.small)
+            }
         }
-        .foregroundStyle(ink.opacity(0.85))
-        .frame(maxWidth: .infinity)
-        .frame(height: 60)
-        .menuCard(scheme)
+        .foregroundStyle(Color.primary)
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
     }
 
     /// The page's own desktop request. Per tab and session-only.
     private var desktopRow: some View {
         HStack(spacing: 12) {
-            Image(systemName: "laptopcomputer")
-                .font(.system(size: 16, weight: .semibold))
-                .frame(width: 24)
-            Text("browser.desktop_site")
+            PageMenuIcon(item: .desktopSite)
+            menuNames.title(.desktopSite)
                 .zenFont(16, weight: .medium, design: .rounded)
                 .menuRowText()
                 .lineLimit(2)
@@ -1808,10 +1982,8 @@ struct MiniBrowserChrome<NavBar: View>: View {
     /// The page's own zoom. Per tab and session-only.
     private var zoomRow: some View {
         HStack(spacing: 12) {
-            Image(systemName: "textformat.size")
-                .font(.system(size: 16, weight: .semibold))
-                .frame(width: 24)
-            Text("browser.page_zoom")
+            PageMenuIcon(item: .pageZoom)
+            menuNames.title(.pageZoom)
                 .zenFont(16, weight: .medium, design: .rounded)
                 .menuRowText()
                 .lineLimit(1)
@@ -1850,20 +2022,10 @@ struct MiniBrowserChrome<NavBar: View>: View {
         .frame(minHeight: 44)
     }
 
-    /// The tab's own card: Keep tab open, then one row to start a split, or the
-    /// split's Swap and Separate Tabs rows while the active tab is one.
-    private var tabSection: some View {
-        VStack(spacing: 0) { splitRows }
-            .padding(.horizontal, 14)
-            .menuCard(scheme)
-    }
-
+    /// One row to start a split, with this page in the first pane and the picker
+    /// in the second, or Swap and Separate Tabs while the active tab is one.
     @ViewBuilder
     private var splitRows: some View {
-        if let tab = pages.activeTab, pages.offersKeepOpen(for: tab) {
-            keepOpenRow(tab)
-            rowDivider
-        }
         if activePageAlreadySplit {
             splitRow(SplitViewText.swap, systemImage: "arrow.up.arrow.down") {
                 onSwapSplit()
@@ -1873,51 +2035,8 @@ struct MiniBrowserChrome<NavBar: View>: View {
                 onSeparateSplit()
             }
         } else {
-            splitViewRow
+            actionRow(.splitView, enabled: model.effectiveURL != nil) { closeMenu(then: onSplitView) }
         }
-    }
-
-    /// The tab switcher's "Keep tab open", for the tab on screen: a check while
-    /// it is on, and another tap turns it off.
-    private func keepOpenRow(_ tab: OpenTab) -> some View {
-        Button {
-            closeMenu {
-                AppServices.haptics.selectionChanged()
-                pages.setStaysOpen(!tab.staysOpen, tab: tab)
-            }
-        } label: {
-            HStack(spacing: 12) {
-                Image("anchor")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 20, height: 20)
-                    .frame(width: 24)
-                    .foregroundStyle(Color.primary)
-                Text("kept.keep_open")
-                    .zenFont(16, weight: .medium, design: .rounded)
-                    .menuRowText()
-                    .foregroundStyle(Color.primary)
-                Spacer(minLength: 8)
-                if tab.staysOpen {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Color.primary)
-                }
-            }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(CardPressStyle())
-        .accessibilityAddTraits(tab.staysOpen ? .isSelected : [])
-    }
-
-    /// Starts a split with this page in the first pane and the picker in the
-    /// second. Same shape as the other rows in the menu cards.
-    private var splitViewRow: some View {
-        splitRow(SplitViewText.splitView, systemImage: "rectangle.split.1x2") {
-            onSplitView()
-        }
-        .disabled(model.effectiveURL == nil || activePageAlreadySplit)
     }
 
     /// One row of the split card. Closes the menu, then runs its action.
@@ -1967,153 +2086,23 @@ struct MiniBrowserChrome<NavBar: View>: View {
         .accessibilityLabel(Text(label))
     }
 
-    /// Lifts the article out of the page. Same shape as the other rows.
-    private var readerRow: some View {
-        Button {
-            model.toggleReader()
-            withAnimation(motion) {
-                model.collapseMenu()
-            }
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "doc.plaintext")
-                    .font(.system(size: 16, weight: .semibold))
-                    .frame(width: 24)
-                    .foregroundStyle(Color.primary)
-                Text("browser.reader")
-                    .zenFont(16, weight: .medium, design: .rounded)
-                    .menuRowText()
-                    .foregroundStyle(Color.primary)
-                Spacer(minLength: 8)
-                if model.readerLoading {
-                    ProgressView()
-                        .controlSize(.small)
-                } else if model.readerArticle != nil {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(ink)
-                }
-            }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
+    /// `translateLabel` for a small tile; nil for the entry's own short name.
+    private var translateShortLabel: Text? {
+        switch model.translation.state {
+        case .preparing, .translating: Text(verbatim: "Cancel")
+        case .translated: Text(verbatim: "Original")
+        case .idle, .failed: nil
         }
-        .buttonStyle(CardPressStyle())
-        .disabled(model.effectiveURL == nil || model.readerLoading)
     }
 
-    /// Translates the page on the device, and back. Same shape as the others.
-    /// A second tap while it works takes the page back as it was written. The
-    /// action belongs to the document on screen at the tap: the model drops it
-    /// if another one commits before it runs.
-    private var translateRow: some View {
-        Button {
-            model.translationRowTapped()
-            withAnimation(motion) {
-                model.collapseMenu()
-            }
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "translate")
-                    .font(.system(size: 16, weight: .semibold))
-                    .frame(width: 24)
-                    .foregroundStyle(Color.primary)
-                Text(translateLabel)
-                    .zenFont(16, weight: .medium, design: .rounded)
-                    .menuRowText()
-                    .foregroundStyle(Color.primary)
-                Spacer(minLength: 8)
-                if model.translation.isWorking {
-                    ProgressView()
-                        .controlSize(.small)
-                } else if model.translation.state == .translated {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(ink)
-                }
-            }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(CardPressStyle())
-    }
-
-    private var translateLabel: LocalizedStringKey {
+    private var translateLabel: Text {
         switch model.translation.state {
         // A tap while it works cancels the run and puts the page back, so the
         // row says what it does rather than what is happening.
-        case .preparing, .translating: "browser.translate.cancel"
-        case .translated: "browser.translate.original"
-        case .idle, .failed: "browser.translate.page"
+        case .preparing, .translating: Text("browser.translate.cancel")
+        case .translated: Text("browser.translate.original")
+        case .idle, .failed: Text("browser.translate.page")
         }
-    }
-
-    /// Opens the site's own settings, a page inside the menu.
-    private var siteSettingsRow: some View {
-        Button {
-            withAnimation(motion) { model.openSiteSettings() }
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "slider.horizontal.3")
-                    .font(.system(size: 16, weight: .semibold))
-                    .frame(width: 24)
-                    .foregroundStyle(Color.primary)
-                Text("browser.site_settings")
-                    .zenFont(16, weight: .medium, design: .rounded)
-                    .menuRowText()
-                    .foregroundStyle(Color.primary)
-                Spacer(minLength: 8)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Color.primary.opacity(0.35))
-            }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(CardPressStyle())
-    }
-
-    /// Downloads and Extensions belong to the app, not to the page: two flat
-    /// tiles side by side, lower than the quick actions at the bottom, with
-    /// their icons in line with the rows below. Without extensions, Downloads
-    /// has the row to itself.
-    private var destinationTiles: some View {
-        HStack(spacing: 8) {
-            // Leaving the menu first keeps the sheet off a panel that is
-            // collapsing under it.
-            destinationTile(systemName: "arrow.down.circle", title: Text("browser.downloads.title")) {
-                closeMenu(then: onOpenDownloads)
-            }
-            if BrowserExtensions.hasRunning, !model.isPrivate {
-                destinationTile(systemName: "puzzlepiece.extension", title: Text(verbatim: "Extensions")) {
-                    withAnimation(motion) { model.menuPage = .extensions }
-                }
-            }
-        }
-    }
-
-    private func destinationTile(
-        systemName: String,
-        title: Text,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            HStack(spacing: 12) {
-                Image(systemName: systemName)
-                    .font(.system(size: 16, weight: .semibold))
-                    .frame(width: 24)
-                title
-                    .zenFont(16, weight: .medium, design: .rounded)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                Spacer(minLength: 0)
-            }
-            .foregroundStyle(Color.primary)
-            .padding(.horizontal, 14)
-            .frame(minHeight: MiniBrowserChromeMetrics.menuDestinationTileHeight)
-            .menuCard(scheme)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(TilePressStyle())
     }
 
     private var rowDivider: some View {
@@ -3532,8 +3521,9 @@ private struct ScrollsWhenTall<Content: View>: View {
 /// shape, so a pressed row's fill follows the card's rounded ends instead of
 /// squaring them off.
 extension View {
-    func menuCard(_ scheme: ColorScheme) -> some View {
-        modifier(MenuCard(scheme: scheme))
+    /// `isOn` fills it more strongly: a tile that is a switch, turned on.
+    func menuCard(_ scheme: ColorScheme, isOn: Bool = false) -> some View {
+        modifier(MenuCard(scheme: scheme, isOn: isOn))
     }
 }
 
@@ -3548,13 +3538,14 @@ extension View {
 
 private struct MenuCard: ViewModifier {
     var scheme: ColorScheme
+    var isOn = false
     @Environment(\.menuCardRadius) private var radius
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         return content
             .background(
-                scheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.05),
+                scheme == .dark ? Color.white.opacity(isOn ? 0.26 : 0.10) : Color.black.opacity(isOn ? 0.18 : 0.05),
                 in: shape
             )
             .clipShape(shape)

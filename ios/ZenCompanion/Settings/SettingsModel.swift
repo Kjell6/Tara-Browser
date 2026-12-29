@@ -197,6 +197,7 @@ final class SettingsModel {
             guard saveKind != oldValue else { return }
             preferences.setString(saveKind.rawValue, PreferenceKeys.saveKind, scope: .appGroup)
             preferences.setString(saveKind.rawValue, PreferenceKeys.saveKind, scope: .standard)
+            pageMenuLayout.saveKindChanged()
         }
     }
 
@@ -323,6 +324,17 @@ final class SettingsModel {
         }
     }
 
+    /// Where the page menu's entries stand; read by `MiniBrowserChrome`. The
+    /// standard layout is stored as nothing, so it follows the app's own.
+    var pageMenuLayout: PageMenuLayout {
+        didSet {
+            guard pageMenuLayout != oldValue else { return }
+            preferences.setString(
+                pageMenuLayout == .standard ? nil : pageMenuLayout.stored, PreferenceKeys.pageMenuLayout, scope: .standard
+            )
+        }
+    }
+
     /// The zoom every site loads at, as a percentage. 100% by default.
     var pageZoom: Int {
         didSet {
@@ -405,6 +417,9 @@ final class SettingsModel {
         self.browserControlsMode = BrowserControlsMode.stored(in: preferences)
         self.tabLayout = TabLayout.stored(in: preferences)
         self.tabSortOrder = TabSortOrder.stored(in: preferences)
+        self.pageMenuLayout = PageMenuLayout(
+            stored: preferences.string(PreferenceKeys.pageMenuLayout, scope: .standard)
+        )
         self.pageZoom = Self.loadPageZoom(preferences)
         self.requestDesktopSite = DesktopSiteSetting.stored(in: preferences)
         self.linkPreviews = LinkPreviewsSetting.enabled(in: preferences)

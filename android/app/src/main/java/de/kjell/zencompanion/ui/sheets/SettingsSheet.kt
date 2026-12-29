@@ -24,6 +24,7 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LaptopMac
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
@@ -56,15 +57,19 @@ import de.kjell.zencompanion.sync.DesktopBrowser
 import de.kjell.zencompanion.ui.DesktopSyncText
 import de.kjell.zencompanion.ui.desktopsync.DesktopBrowserChoice
 import de.kjell.zencompanion.ui.LocalDesktopBrowser
+import de.kjell.zencompanion.data.BookmarksSaving
 import de.kjell.zencompanion.data.BookmarksSource
 import de.kjell.zencompanion.data.KeptPageLifetime
 import de.kjell.zencompanion.data.EssentialsColumns
 import de.kjell.zencompanion.data.BrowserControlsMode
 import de.kjell.zencompanion.data.TabLayout
+import de.kjell.zencompanion.data.PageMenuLayout
 import de.kjell.zencompanion.data.TabSortOrder
 import de.kjell.zencompanion.data.ForceDarkSchedule
 import de.kjell.zencompanion.data.LaunchDestination
 import de.kjell.zencompanion.data.SaveKind
+import de.kjell.zencompanion.data.SearchEssentialsStore
+import de.kjell.zencompanion.ui.screens.PageMenuNames
 import de.kjell.zencompanion.data.SearchEngine
 import de.kjell.zencompanion.data.SearchEngineValidation
 import de.kjell.zencompanion.engine.Extensions
@@ -142,6 +147,7 @@ fun SettingsSheet(
     onSetControlsMode: (BrowserControlsMode) -> Unit,
     onSetTabLayout: (TabLayout) -> Unit,
     onSetTabSortOrder: (TabSortOrder) -> Unit,
+    onSetPageMenuLayout: (PageMenuLayout) -> Unit,
     onSetPageZoom: (Int) -> Unit,
     onSetRequestDesktopSite: (Boolean) -> Unit,
     onSetLinkPreviews: (Boolean) -> Unit,
@@ -315,6 +321,31 @@ fun SettingsSheet(
                         onSetKeptPageLifetime = onSetKeptPageLifetime,
                         onSetLinkPreviews = onSetLinkPreviews,
                         onSetOpenLinksInSheet = onSetOpenLinksInSheet,
+                    )
+                }
+                return@ZenSheet
+            }
+            SettingsPage.PAGE_MENU -> {
+                val context = LocalContext.current
+                LaunchedEffect(Unit) { SearchEssentialsStore.load(context) }
+                val essentials by SearchEssentialsStore.state.collectAsState()
+                SettingsSubpage(
+                    scrollState = scrollStates.getValue(page),
+                    title = stringResource(R.string.page_menu_title),
+                    onBack = { page = page.parent },
+                    onDone = onDone,
+                ) {
+                    SettingsPageMenuBody(
+                        layout = preferences.pageMenuLayout,
+                        names = PageMenuNames(
+                            tabKind = preferences.saveKind
+                                .takeIf { normalTabsCapability == ZenSpaces.NormalTabsCapability.ENABLED }
+                                ?: SaveKind.PINNED,
+                            bookmarks = BookmarksSaving.effectiveSources(context).isNotEmpty(),
+                            essentials = essentials.acceptsAdditions(signedIn),
+                        ),
+                        scrollState = scrollStates.getValue(page),
+                        onSetLayout = onSetPageMenuLayout,
                     )
                 }
                 return@ZenSheet
@@ -526,6 +557,12 @@ fun SettingsSheet(
                     title = stringResource(R.string.settings_tabs),
                     icon = Icons.Outlined.BookmarkBorder,
                     onClick = { page = SettingsPage.TABS },
+                )
+
+                SettingsNavRow(
+                    title = stringResource(R.string.page_menu_title),
+                    icon = Icons.Outlined.MoreVert,
+                    onClick = { page = SettingsPage.PAGE_MENU },
                 )
             }
 
@@ -958,7 +995,7 @@ private fun SettingsLaunchDestinationRow(
 
 /** Which screen the sheet shows; [parent] is where Back leads. */
 private enum class SettingsPage {
-    MAIN, SEARCH, ESSENTIALS, BOOKMARKS, TABS, GLOBAL, PRIVACY, REGIONAL_FILTERS, ADD_ENGINE, DESKTOP_SYNC, LICENSES,
+    MAIN, SEARCH, ESSENTIALS, BOOKMARKS, TABS, PAGE_MENU, GLOBAL, PRIVACY, REGIONAL_FILTERS, ADD_ENGINE, DESKTOP_SYNC, LICENSES,
     EXTENSIONS, EXTENSION, USERSCRIPTS, USERSCRIPT, USERSCRIPT_REVIEW, SUPPORT,
 
     /** The Essentials page opened from Desktop Sync. */

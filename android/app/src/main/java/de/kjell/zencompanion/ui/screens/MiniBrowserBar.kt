@@ -213,6 +213,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.kjell.zencompanion.R
+import de.kjell.zencompanion.data.SaveKind
 import de.kjell.zencompanion.data.BrowserVisit
 import de.kjell.zencompanion.data.SitePermissionStore
 import de.kjell.zencompanion.data.SitePermissions
@@ -458,10 +459,12 @@ internal fun MiniBrowserBar(
     onCopyLink: CopyLinkAction,
     onFind: () -> Unit,
     onShare: () -> Unit,
+    /** Null where the page cannot go to another device. */
+    onSendToDevice: (() -> Unit)?,
     /** The browser's downloads list. */
     onOpenDownloads: () -> Unit,
     onManageExtensions: (() -> Unit)?,
-    onPin: () -> Unit,
+    onPin: (SaveKind) -> Unit,
     /** The site's own switches, on the menu's second page. */
     blockingSettings: ContentBlockingSettings,
     blockingHost: String?,
@@ -719,6 +722,7 @@ internal fun MiniBrowserBar(
                 pinAvailable = pinAvailable,
                 onFind = onFind,
                 onShare = onShare,
+                onSendToDevice = onSendToDevice,
                 onOpenDownloads = onOpenDownloads,
                 onManageExtensions = onManageExtensions,
                 onPin = onPin,

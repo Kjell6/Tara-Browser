@@ -2961,7 +2961,8 @@ final class MiniBrowserModel {
 
     // MARK: - Pin save state machine
 
-    func triggerPinBanner(spaces: [ZenSpace], fallbackSpace: ZenSpace) {
+    /// Saves as [kind], or as the setting says.
+    func triggerPinBanner(spaces: [ZenSpace], fallbackSpace: ZenSpace, as kind: SaveKind? = nil) {
         // Signed out there is no account and no space to save into.
         guard canSave, let url = effectiveURL, pageError == nil else { return }
         guard !spaces.isEmpty else {
@@ -2980,8 +2981,8 @@ final class MiniBrowserModel {
                     ?? fallbackSpace.id
             )
         }
-        // The saved setting is the default for this save; the row can change it.
-        wantedPinSaveKind = saveKind
+        // The default for this save; the row can change it.
+        wantedPinSaveKind = kind ?? saveKind
         pinSaveKind = offersNormalSave ? wantedPinSaveKind : .pinned
         // A normal save ignores folders; never leave a stale folder selected.
         if pinSaveKind == .normal {

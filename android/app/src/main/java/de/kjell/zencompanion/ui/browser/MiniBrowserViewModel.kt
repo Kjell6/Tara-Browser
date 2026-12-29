@@ -848,7 +848,8 @@ class MiniBrowserViewModel(
 
     // MARK: - Deferred pin banner
 
-    fun triggerPinBanner() {
+    /** Saves as [kind], or as the setting says. */
+    fun triggerPinBanner(kind: SaveKind = repository.saveKind()) {
         // Signed out there is no space and no account: never ask where to save.
         if (!isSignedIn()) return
         val urlToPin = effectiveUrl()
@@ -865,8 +866,8 @@ class MiniBrowserViewModel(
         }
         hasPendingPinSave = true
         pendingPin = urlToPin to _state.value.currentTitle
-        // The saved setting is the default for this save; the banner can change it.
-        wantedSaveKind = repository.saveKind()
+        // The default for this save; the banner can change it.
+        wantedSaveKind = kind
         val pendingKind = wantedSaveKind.takeIf { offersNormalSave } ?: SaveKind.PINNED
         _state.update {
             it.copy(
