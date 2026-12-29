@@ -1928,7 +1928,9 @@ struct MiniBrowserChrome<NavBar: View>: View {
                     .zenFont(16, weight: .medium, design: .rounded)
                     .menuRowText()
                     .foregroundStyle(Color.primary)
-                Spacer(minLength: 8)
+                    // Not a spacer: its own gaps would push the title onto a
+                    // second line beside "Desktop, 125%".
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 if let summary = MiniBrowserTools.displaySummary(
                     zoom: model.pageZoom,
                     // An iPad gets desktop sites anyway: nothing to point out.
