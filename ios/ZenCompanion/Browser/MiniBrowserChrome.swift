@@ -1527,7 +1527,8 @@ struct MiniBrowserChrome<NavBar: View>: View {
         // setting says.
         PageMenuNames(
             tabKind: model.allowsNormalTabs ? model.saveKind : .pinned,
-            bookmarks: model.offersBookmarks, essentials: offersAddToEssentials
+            bookmarks: model.offersBookmarks, essentials: offersAddToEssentials,
+            isEssential: isEssential
         )
     }
 
@@ -1657,7 +1658,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
     /// layout never puts an entry here that needs a row's width.
     private func menuTile(_ item: PageMenuItem, wide: Bool) -> AnyView {
         func tile(
-            title: Text? = nil, isOn: Bool = false, enabled: Bool = true, action: @escaping () -> Void
+            title: Text? = nil, spoken: Text? = nil, isOn: Bool = false, enabled: Bool = true, action: @escaping () -> Void
         ) -> AnyView {
             AnyView(
                 Button(action: action) {
@@ -1665,7 +1666,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
                 }
                 .buttonStyle(TilePressStyle())
                 .disabled(!enabled)
-                .accessibilityLabel(title ?? menuNames.title(item))
+                .accessibilityLabel(spoken ?? title ?? menuNames.title(item))
                 .accessibilityAddTraits(isOn ? .isSelected : [])
             )
         }
@@ -1678,7 +1679,10 @@ struct MiniBrowserChrome<NavBar: View>: View {
         case .reader: return tile(isOn: model.readerArticle != nil, enabled: readerEnabled, action: toggleReader)
         case .translatePage:
             let translated = model.translation.state == .translated
-            return tile(isOn: translated || model.translation.isWorking, action: translatePage)
+            return tile(
+                title: wide ? translateLabel : translateShortLabel, spoken: translateLabel,
+                isOn: translated || model.translation.isWorking, action: translatePage
+            )
         case .keepOpen: return tile(isOn: staysOpen, action: toggleKeepOpen)
         case .splitView:
             guard activePageAlreadySplit else {
@@ -2163,6 +2167,15 @@ struct MiniBrowserChrome<NavBar: View>: View {
         .buttonStyle(CardPressStyle())
         .disabled(!enabled)
         .accessibilityLabel(Text(label))
+    }
+
+    /// `translateLabel` for a small tile; nil for the entry's own short name.
+    private var translateShortLabel: Text? {
+        switch model.translation.state {
+        case .preparing, .translating: Text(verbatim: "Cancel")
+        case .translated: Text(verbatim: "Original")
+        case .idle, .failed: nil
+        }
     }
 
     private var translateLabel: Text {

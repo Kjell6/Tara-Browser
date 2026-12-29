@@ -19,7 +19,7 @@ together.
 A new control is always there from the start, for everyone, also in a menu that
 was rearranged. After that it can be moved or removed like any other. An extra
 that most readers do not need, or that has a place elsewhere (Send to Device and
-Print are in the iOS share sheet, Force dark mode in Settings, History behind
+Print are in the iOS share sheet, Force Dark Mode in Settings, History behind
 the archive, groups in the tab switcher), stands under Not Shown in the standard
 layout instead: it is there for whoever wants it, and the plus puts it at the end
 of the rows.
@@ -31,6 +31,7 @@ of the rows.
    (it moves to Site Settings), none if it is about the tab, the app or saving
    (it is not shown). Set `needsRow` if its control needs a row's width.
 4. The compiler names the rest: title, icon, when it is offered, what it does.
+   Names are in title case ("Keep Tab Open").
 
 A stored layout that does not know the control gets it at its place in the
 standard layout: beside the neighbours it has there, in a card of its own if

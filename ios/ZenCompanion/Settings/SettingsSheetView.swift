@@ -61,7 +61,7 @@ struct SettingsSheet: View {
     private var pageMenuNames: PageMenuNames {
         PageMenuNames(
             tabKind: displayedSaveKind,
-            bookmarks: model.bookmarksCustomEnabled || model.bookmarksZenEnabled,
+            bookmarks: !BookmarksSaving.effectiveSources().isEmpty,
             essentials: SearchEssentialsStore.shared.acceptsAdditions(signedIn: account != nil)
         )
     }
