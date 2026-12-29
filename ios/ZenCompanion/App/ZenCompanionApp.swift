@@ -19,6 +19,9 @@ struct ZenCompanionApp: App {
 
     init() {
         guard !Self.isHostingTests else { return }
+        #if TARA_TEST
+        TaraTest.prepare()
+        #endif
         // Before any screen writes preferences: tells an update from a fresh
         // install, so the onboarding opens on the right page.
         FirstLaunch.record()
@@ -47,6 +50,9 @@ struct ZenCompanionApp: App {
                     #if DEBUG
                     .task { await StoreScreenshots.run() }
                     .task { await UITestSupport.run() }
+                    #endif
+                    #if TARA_TEST
+                    .task { await TaraTest.takePictures() }
                     #endif
             }
         }
