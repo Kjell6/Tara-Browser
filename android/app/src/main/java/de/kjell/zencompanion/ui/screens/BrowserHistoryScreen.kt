@@ -12,15 +12,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +46,7 @@ import de.kjell.zencompanion.data.ClosedPages
 import de.kjell.zencompanion.data.KeptPageLifetime
 import de.kjell.zencompanion.data.closedEntries
 import de.kjell.zencompanion.data.searchVisits
+import de.kjell.zencompanion.data.searchWords
 import de.kjell.zencompanion.ui.components.Favicon
 import de.kjell.zencompanion.ui.sheets.SettingsKeptLifetimeRow
 import de.kjell.zencompanion.ui.theme.LocalZenColors
@@ -186,7 +190,7 @@ internal fun BrowserHistoryContent(
  *
  * The lifetime row on top is the same choice as Settings → Tabs, so the page
  * says what it holds and where that comes from; it stays in reach when the
- * list is empty.
+ * list is empty. A search leaves only the matches, right under the field.
  */
 @Composable
 internal fun ClosedTabsContent(
@@ -204,77 +208,102 @@ internal fun ClosedTabsContent(
     val dayHeader = remember(todayLabel, yesterdayLabel) {
         HistoryDayHeader(todayLabel, yesterdayLabel)
     }
-    val days = remember(entries) {
+    var query by remember { mutableStateOf("") }
+    val words = remember(query) { searchWords(query) }
+    // Every day's rows, each with the tabs in it the search found.
+    val days = remember(entries, words) {
         // One calendar for the whole grouping: `dayOf` resets it on every call.
         val calendar = Calendar.getInstance()
-        entries.groupBy { dayOf(it.closedAt, calendar) }.map { (day, pages) -> day to closedEntries(pages) }
+        entries.groupBy { dayOf(it.closedAt, calendar) }
+            .mapValues { (_, pages) -> closedEntries(pages).mapNotNull { entry -> entry.matches(words)?.let { entry to it } } }
+            .filterValues { it.isNotEmpty() }
     }
     val context = androidx.compose.ui.platform.LocalContext.current
     var includeGroups by remember {
         mutableStateOf(de.kjell.zencompanion.data.BrowserSettings.getArchiveTabsInGroups(context))
     }
-    /** The groups whose tabs are listed. */
-    var openGroups by remember { mutableStateOf(emptySet<String>()) }
+    /**
+     * The groups whose arrow was tapped. Groups start closed, but a search
+     * that found tabs inside one starts it open.
+     */
+    var toggledGroups by remember(query) { mutableStateOf(emptySet<String>()) }
     val deleteLabel = stringResource(R.string.history_delete)
+    val listState = rememberLazyListState()
+    // The list holds on to the row it shows first, which would leave the
+    // matches, or the lifetime row coming back, above the top.
+    LaunchedEffect(words) { listState.scrollToItem(0) }
 
-    LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .background(zen.grouped),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
-    ) {
-        item(key = LIFETIME_KEY) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ZenListGroup {
-                    SettingsKeptLifetimeRow(lifetime, onSetLifetime) { includeGroups = it }
+    Column(modifier = modifier.fillMaxSize().background(zen.grouped)) {
+        ZenSearchField(
+            query = query,
+            onQueryChange = { query = it },
+            placeholder = stringResource(R.string.archive_search),
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+        )
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
+        ) {
+            // Out of the way of the matches while searching.
+            if (words.isEmpty()) item(key = LIFETIME_KEY) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ZenListGroup {
+                        SettingsKeptLifetimeRow(lifetime, onSetLifetime) { includeGroups = it }
+                    }
+                    Text(
+                        text = lifetime.archiveFooter() + if (lifetime == KeptPageLifetime.NEVER) "" else " " +
+                            stringResource(if (includeGroups) R.string.archive_groups else R.string.archive_groups_stay),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
                 }
-                Text(
-                    text = lifetime.archiveFooter() + if (lifetime == KeptPageLifetime.NEVER) "" else " " +
-                        stringResource(if (includeGroups) R.string.archive_groups else R.string.archive_groups_stay),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
             }
-        }
-        if (entries.isEmpty()) {
-            item(key = EMPTY_KEY) {
-                ZenEmptyState(
-                    title = stringResource(R.string.archive_empty_title),
-                    message = stringResource(R.string.archive_empty_text),
-                    icon = Icons.Outlined.Inventory2,
-                    fillHeight = false,
-                    modifier = Modifier.padding(top = 48.dp),
-                )
+            if (days.isEmpty()) {
+                item(key = EMPTY_KEY) {
+                    val searching = words.isNotEmpty()
+                    ZenEmptyState(
+                        title = stringResource(if (searching) R.string.archive_no_results else R.string.archive_empty_title),
+                        message = if (searching) null else stringResource(R.string.archive_empty_text),
+                        icon = if (searching) Icons.Outlined.Search else Icons.Outlined.Inventory2,
+                        fillHeight = false,
+                        modifier = Modifier.padding(top = 48.dp),
+                    )
+                }
             }
-        }
-        days.forEach { (day, group) ->
-            item(key = DAY_KEY + day) {
-                ZenListSectionLabel(text = dayHeader.textFor(day), spaced = true)
-            }
-            // An opened group's tabs are rows of their own, right under it.
-            val rows = group.flatMap { entry ->
-                val tabs = if (entry.group != null && entry.id in openGroups) entry.pages else emptyList()
-                listOf(entry) + tabs.map { ClosedEntry(null, listOf(it)) }
-            }
-            itemsIndexed(rows, key = { _, entry -> entry.id }) { index, entry ->
-                ZenSwipeToDelete(
-                    deleteLabel = deleteLabel,
-                    onDelete = { ClosedPages.remove(entry) },
-                    modifier = Modifier.zenLazySegment(index, rows.size),
-                ) {
-                    if (entry.group != null) {
-                        ClosedGroupItem(
-                            entry = entry,
-                            isOpen = entry.id in openGroups,
-                            onOpen = { onOpenGroup(entry) },
-                            onToggle = {
-                                openGroups = if (entry.id in openGroups) openGroups - entry.id else openGroups + entry.id
-                            },
-                        )
-                    } else {
-                        val page = entry.pages[0]
-                        ClosedPageItem(page = page, isInGroup = page.group != null, onOpen = { onOpen(page) })
+            days.forEach { (day, group) ->
+                item(key = DAY_KEY + day) {
+                    ZenListSectionLabel(text = dayHeader.textFor(day), spaced = true)
+                }
+                // An opened group's tabs are rows of their own, right under it.
+                val openIds = group.filter { (entry, found) ->
+                    entry.group != null && (entry.id in toggledGroups) == found.isEmpty()
+                }.map { it.first.id }.toSet()
+                val rows = group.flatMap { (entry, found) ->
+                    val tabs = if (entry.id in openIds) found.ifEmpty { entry.pages } else emptyList()
+                    listOf(entry) + tabs.map { ClosedEntry(null, listOf(it)) }
+                }
+                itemsIndexed(rows, key = { _, entry -> entry.id }) { index, entry ->
+                    ZenSwipeToDelete(
+                        deleteLabel = deleteLabel,
+                        onDelete = { ClosedPages.remove(entry) },
+                        modifier = Modifier.zenLazySegment(index, rows.size),
+                    ) {
+                        if (entry.group != null) {
+                            ClosedGroupItem(
+                                entry = entry,
+                                isOpen = entry.id in openIds,
+                                onOpen = { onOpenGroup(entry) },
+                                onToggle = {
+                                    toggledGroups =
+                                        if (entry.id in toggledGroups) toggledGroups - entry.id else toggledGroups + entry.id
+                                },
+                            )
+                        } else {
+                            val page = entry.pages[0]
+                            ClosedPageItem(page = page, isInGroup = page.group != null, onOpen = { onOpen(page) })
+                        }
                     }
                 }
             }
