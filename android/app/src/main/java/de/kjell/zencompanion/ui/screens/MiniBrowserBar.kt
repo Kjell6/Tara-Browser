@@ -1211,6 +1211,15 @@ private fun AddressDockRow(
         if (!slides || minimized || span <= 0f) 0f else currentSwipe.offset() * travel() / span
     }
     val share = { offset: Float -> (1f - abs(offset) / (rowWidth * 0.3f).coerceAtLeast(1f)).coerceIn(0f, 1f) }
+    // A long address reaches the buttons before it has faded: cut off there.
+    val clearOfSides = Modifier.drawWithContent {
+        if (slide() == 0f) {
+            drawContent()
+        } else {
+            val air = (rowWidth - size.width) / 2 - PageDockSide.toPx()
+            clipRect(left = -air, right = size.width + air) { this@drawWithContent.drawContent() }
+        }
+    }
     SwipeTouchArea(
         swipe = swipe,
         allowsUp = true,
@@ -1274,14 +1283,14 @@ private fun AddressDockRow(
             }
             if (slides && !minimized) {
                 swipe.previous?.let { peek ->
-                    AddressDockPeek(peek, fill, Modifier.align(Alignment.Center).graphicsLayer {
+                    AddressDockPeek(peek, fill, Modifier.align(Alignment.Center).then(clearOfSides).graphicsLayer {
                         val offset = slide()
                         translationX = offset - travel()
                         alpha = if (offset > 0f) share(translationX) else 0f
                     })
                 }
                 swipe.next?.let { peek ->
-                    AddressDockPeek(peek, fill, Modifier.align(Alignment.Center).graphicsLayer {
+                    AddressDockPeek(peek, fill, Modifier.align(Alignment.Center).then(clearOfSides).graphicsLayer {
                         val offset = slide()
                         translationX = offset + travel()
                         alpha = if (offset < 0f) share(translationX) else 0f
@@ -1296,6 +1305,7 @@ private fun AddressDockRow(
             Box(
                 modifier = Modifier
                     .align(Alignment.Center)
+                    .then(clearOfSides)
                     .graphicsLayer {
                         scaleX = pressScale
                         scaleY = pressScale

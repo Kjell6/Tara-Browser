@@ -656,7 +656,12 @@ struct MiniBrowserView: View {
     /// chrome's old fixed lift normally, and the dock where that is all there
     /// is.
     private var noticeLift: CGFloat {
-        MiniBrowserChromeMetrics.toastLift(
+        if chromeIsOneRow && overviewControls {
+            // The overview's dock is taller and sits further up.
+            return chromeBottomPadding + MiniBrowserChromeMetrics.overviewDockLift
+                + MiniBrowserChromeMetrics.overviewDockHeight + MiniBrowserChromeMetrics.toastAir
+        }
+        return MiniBrowserChromeMetrics.toastLift(
             minimal: chromeIsOneRow, bottomPadding: chromeBottomPadding
         )
     }
