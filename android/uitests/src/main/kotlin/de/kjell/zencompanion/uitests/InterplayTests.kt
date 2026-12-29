@@ -192,7 +192,7 @@ class InterplayTests : BrowserTest() {
         tap("New Group")
         see("the group", matches = card("New Group"))
         tap("New Page")
-        tap("Private")
+        tap("Private") { it.startsWith("Private. ") }
         see("You’re browsing privately")
         type(pages.c)
         device.pressEnter()

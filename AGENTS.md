@@ -98,20 +98,23 @@ run the following from the repo root, choosing one command:
 
 - `scripts/test` runs both unit suites and the JavaScript tests for ordinary
   changes.
-- `scripts/test --full` also runs every UI test of both platforms. Use it for changes that
-  can affect the tested interactions (including split view, tab groups,
-  navigation, gestures and their underlying logic) and before releases.
+- `scripts/test --full` also runs every UI test of both platforms. Use it for
+  changes that can affect the tested interactions (including split view, tab
+  groups, navigation, gestures and their underlying logic) and before releases.
 
 For platform-only checks use `scripts/test ios`, `scripts/test ios --full`,
 `scripts/test android`, `scripts/test android --full` or `scripts/test js`.
 Android unit tests run on the JVM without an emulator. The Android UI tests
-(`android/uitests`) need a running one and drive a release-like build of their
-own app id there, so the installed app keeps its data; screenshots of failed
-tests are in `android/uitests/build/outputs`. The runner queues worktrees, limits build workers and reuses
-a dedicated iPhone 17 simulator, shutting it down after each run. Keep manual
-testing on other devices. Xcode reports stalled tests as
-failures after a default allowance of 5 minutes per test (10 minutes in
-full runs for the longer UI flows). Avoid parallel manual runs.
+(`android/uitests`) need a running one and drive a release-like build with an
+app id of its own there, so the installed app keeps its data; screenshots of
+failed tests are in `android/uitests/build/outputs`. No other tool may drive
+that emulator meanwhile.
+
+The runner queues worktrees, limits build workers and reuses a dedicated iPhone
+17 simulator, shutting it down after each run. Keep manual testing on other
+devices. Xcode reports stalled tests as failures after a default allowance of 5
+minutes per test (10 minutes in full runs for the longer UI flows). Avoid
+parallel manual runs.
 After the main suite passes, the runner runs the WebKit process recovery
 test in a fresh test host using the same build. Its failure fails the run.
 The unfiltered ZenCompanion scheme still includes all UI tests.

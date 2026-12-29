@@ -1,5 +1,6 @@
 package de.kjell.zencompanion.uitests
 
+import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.kjell.zencompanion.uitests.SyncServer.Companion.json
 import de.kjell.zencompanion.uitests.SyncServer.Trouble
@@ -190,7 +191,11 @@ class SyncTests : BrowserTest() {
         see("Back to browser")
     }
 
-    private fun pull() = swipe(0.4, 0.4, 0.4, 0.85, steps = 60)
+    private fun pull() {
+        // The list takes no pull while the first load's spinner still leaves.
+        SystemClock.sleep(1_000)
+        swipe(0.4, 0.4, 0.4, 0.85, steps = 60)
+    }
 
     private fun pinned(url: String) =
         sync.records("spaces").firstOrNull { it.optJSONObject("data")?.optString("url") == url }

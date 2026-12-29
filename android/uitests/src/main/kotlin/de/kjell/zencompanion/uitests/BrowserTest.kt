@@ -213,7 +213,8 @@ abstract class BrowserTest {
     protected fun tap(what: String, matches: (Node) -> Boolean) {
         var place = see(what, matches = matches).bounds
         for (attempt in 0 until 20) {
-            SystemClock.sleep(150)
+            // Longer than it takes Android to report a move.
+            SystemClock.sleep(250)
             val now = find(matches)?.bounds ?: continue
             if (now == place) break
             place = now
@@ -223,7 +224,8 @@ abstract class BrowserTest {
 
     protected fun hold(what: String, matches: (Node) -> Boolean) {
         val place = see(what, matches = matches).bounds
-        device.swipe(place.centerX(), place.centerY(), place.centerX(), place.centerY(), 200)
+        val (x, y) = place.centerX() to place.centerY()
+        shell("input swipe $x $y $x $y 1000")
     }
 
     /** In parts of the screen; [steps] of 5 ms each. */
