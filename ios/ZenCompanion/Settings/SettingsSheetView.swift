@@ -81,6 +81,9 @@ struct SettingsSheet: View {
                     feedbackSection
                     aboutSection
                     footer
+                    #if TARA_TEST
+                    TaraTestStartOverButton()
+                    #endif
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 16)

@@ -2055,7 +2055,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
 
     private nonisolated static let shotWidth = 240.0
 
-    private func writeShot(_ image: UIImage, of page: OpenPage) {
+    func writeShot(_ image: UIImage, of page: OpenPage) {
         page.shotStored = false
         let file = fileURL(page.id, "jpg")
         Self.disk.async { [directory, weak page, weak self] in

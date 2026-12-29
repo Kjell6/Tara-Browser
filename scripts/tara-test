@@ -1,0 +1,435 @@
+#!/usr/bin/python3
+"""Builds, keeps and switches the branches tried out in "Tara Test".
+
+  scripts/tara-test              build this worktree's branch and put it on the iPhone
+  scripts/tara-test list         every finished build and the space it takes
+  scripts/tara-test clean [-n]   remove what is no longer needed (-n: only show it)
+  scripts/tara-test setup        (re)start the service the menu on the iPhone asks
+
+Finished builds are in ~/Tara Test Builds, one folder per branch. The service
+takes signed requests from Tara Test only, and can do nothing but install one of
+those builds on the iPhone.
+"""
+import contextlib, fcntl, hashlib, hmac, http.server, json, os, plistlib, re, secrets, shutil
+import subprocess, sys, tempfile, threading, time
+from pathlib import Path
+from urllib.parse import unquote
+
+VERSION = 2  # Raise it with every change: the newest one becomes the service.
+DEVICE = os.environ.get("TARA_TEST_DEVICE", "00008150-000225560250C01C")
+BUNDLE = "de.kjell.zencompanion.test"
+PORT = 8377
+HOME = Path.home()
+STORE = HOME / "Tara Test Builds"
+SUPPORT = HOME / "Library/Application Support/Tara Test"
+AGENT = HOME / "Library/LaunchAgents/de.kjell.tara-test.plist"
+DERIVED = HOME / "Library/Developer/Xcode/DerivedData"
+CACHE_DAYS, IDLE_DAYS, ABANDONED_DAYS = 1, 2, 14
+
+
+def run(*command, timeout=60, cwd=None):
+    try:
+        return subprocess.run([str(c) for c in command], capture_output=True, text=True, timeout=timeout, cwd=cwd)
+    except subprocess.TimeoutExpired:
+        return subprocess.CompletedProcess(command, 124, "", "timed out")
+
+
+def git(*arguments, cwd):
+    result = run("git", *arguments, cwd=cwd)
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
+@contextlib.contextmanager
+def lock(name, wait=True):
+    """Yields False when someone else has it and `wait` is off."""
+    SUPPORT.mkdir(parents=True, exist_ok=True)
+    with open(SUPPORT / f"{name}.lock", "w") as file:
+        try:
+            fcntl.flock(file, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+        except BlockingIOError:
+            yield False
+            return
+        yield True
+
+
+def read_json(path):
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def write_json(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}")
+    temporary.write_text(json.dumps(value, indent=1))
+    temporary.replace(path)
+
+
+def state(**changes):
+    with lock("state"):
+        value = read_json(SUPPORT / "state.json")
+        if changes:
+            value.update(changes)
+            write_json(SUPPORT / "state.json", value)
+        return value
+
+
+def entries():
+    """Folder and description of every branch's folder, the newest build first."""
+    found = [(f.parent, read_json(f)) for f in STORE.glob("*/build.json")]
+    return sorted((e for e in found if e[1].get("branch")), key=lambda e: -e[1].get("builtAt", 0))
+
+
+def branch_lock(branch):
+    return "branch-" + hashlib.sha256(branch.encode()).hexdigest()[:16]
+
+
+# --- The iPhone -------------------------------------------------------------
+
+def devicectl(*arguments, timeout=60):
+    return run("xcrun", "devicectl", *arguments, "--device", DEVICE, "--timeout", timeout, timeout=timeout + 10)
+
+
+def unlocked():
+    return "passcodeRequired: false" in devicectl("device", "info", "lockState", timeout=10).stdout
+
+
+def key():
+    file = SUPPORT / "key"
+    if not file.exists():
+        SUPPORT.mkdir(parents=True, exist_ok=True)
+        with open(os.open(file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as handle:
+            handle.write(secrets.token_hex(32))
+    return file.read_text()
+
+
+def tell_app_where():
+    """Tara Test learns this Mac's address and the key over the paired connection."""
+    host = run("scutil", "--get", "LocalHostName").stdout.strip() + ".local"
+    with tempfile.TemporaryDirectory() as folder:
+        file = Path(folder) / "tara-test-mac.json"
+        file.write_text(json.dumps({"url": f"http://{host}:{PORT}", "key": key()}))
+        return devicectl("device", "copy", "to", "--domain-type", "appDataContainer", "--domain-identifier", BUNDLE,
+                         "--source", file, "--destination", "Library/tara-test-mac.json", timeout=20).returncode == 0
+
+
+def install(identifier, launch, tell):
+    """None when it worked, otherwise what went wrong."""
+    with lock("iphone"):
+        app = STORE / identifier / "Tara Test.app"
+        if not app.exists():
+            return "This build is no longer on your Mac."
+        result = devicectl("device", "install", "app", app, timeout=90)
+        if result.returncode:
+            print(result.stderr[-1500:], file=sys.stderr, flush=True)
+            return "Your Mac could not install it. Keep the iPhone unlocked and on the same Wi-Fi, then try again."
+        told = tell_app_where() if tell else True
+        state(installed=identifier, untold=not told)
+        if launch:
+            devicectl("device", "process", "launch", "--terminate-existing", BUNDLE, timeout=20)
+    return None
+
+
+# --- Building ---------------------------------------------------------------
+
+def folder_for(branch, label):
+    """The branch keeps its folder; it is named after the label."""
+    label = re.sub(r"[/:\\\x00-\x1f]", "-", label).strip(". ") or "Unnamed"
+    with lock("folders"):
+        old = next((f for f, info in entries() if info["branch"] == branch), None)
+        name = label
+        while (STORE / name).exists() and read_json(STORE / name / "build.json").get("branch") != branch:
+            name = f"{label} ({branch.split('/')[-1]})" if name == label else name + "+"
+        folder = STORE / name
+        if old and old != folder:
+            old.rename(folder)
+            if state().get("installed") == old.name:
+                state(installed=name)
+        folder.mkdir(parents=True, exist_ok=True)
+        info = read_json(folder / "build.json")
+        info.update(branch=branch, label=label, startedAt=time.time())
+        write_json(folder / "build.json", info)
+        return folder
+
+
+def build():
+    root = git("rev-parse", "--show-toplevel", cwd=".")
+    if not root:
+        sys.exit("Not in a git checkout.")
+    root = Path(root)
+    branch = git("symbolic-ref", "--short", "HEAD", cwd=root)
+    if not branch or branch == "main":
+        sys.exit("Tara Test is for branches; main goes to Tara.")
+    label_file = root / "test-label.xcconfig"
+    match = re.search(r"^\s*TEST_LABEL\s*=\s*(\S.*?)\s*$", label_file.read_text() if label_file.exists() else "", re.M)
+    if not match:
+        sys.exit("Name the feature first: TEST_LABEL = ... in test-label.xcconfig (AGENTS.md, \"Test label\").")
+    setup(only_if_newer=True)
+
+    with lock(branch_lock(branch)):
+        folder = folder_for(branch, match[1])
+        cache, log = folder / "Build cache", folder / "build.log"
+        print(f"Building {match[1]} ...", flush=True)
+        with open(log, "w") as output:
+            result = subprocess.run(
+                ["xcodebuild", "-project", root / "ios/ZenCompanion.xcodeproj", "-scheme", "ZenCompanion",
+                 "-configuration", "TaraTest", "-destination", "generic/platform=iOS",
+                 "-derivedDataPath", cache, "-allowProvisioningUpdates", "build"],
+                stdout=output, stderr=subprocess.STDOUT)
+        built = cache / "Build/Products/TaraTest-iphoneos/ZenCompanion.app"
+        if result.returncode or not (built / "ZenCompanion").exists():
+            errors = {line for line in log.read_text(errors="replace").splitlines() if "error:" in line}
+            sys.exit("\n".join(sorted(errors)[:20]) + f"\nBuild failed, see {log}")
+        app, fresh = folder / "Tara Test.app", folder / ".new.app"
+        shutil.rmtree(fresh, ignore_errors=True)
+        subprocess.run(["cp", "-Rc", built, fresh], check=True)
+        with lock("iphone"):  # Not while this very app is on its way.
+            shutil.rmtree(app, ignore_errors=True)
+            fresh.rename(app)
+        write_json(folder / "build.json", {
+            "branch": branch, "label": match[1], "builtAt": time.time(), "startedAt": time.time(), "root": str(root),
+            "commit": git("rev-parse", "HEAD", cwd=root)})
+    state(pending=folder.name)
+    problem = install(folder.name, launch=True, tell=True) if unlocked() else "The iPhone is locked or away."
+    if problem:
+        print(f"{problem} The service installs it as soon as the iPhone is unlocked.")
+    else:
+        state(pending=None)
+        print(f"{match[1]} is on the iPhone.")
+
+
+# --- Cleaning up ------------------------------------------------------------
+
+def why_gone(info):
+    """Why a branch's build is no longer needed, None while it is."""
+    root = next((r for r in (info.get("root"), main_checkout()) if r and Path(r).exists()), None)
+    if not root:
+        return None
+    tip = git("rev-parse", "--verify", "-q", f"refs/heads/{info['branch']}", cwd=root)
+    if not tip:
+        return "branch deleted"
+    # On main's own line sits a branch without a commit of its own yet.
+    main = git("rev-list", "--first-parent", "-n", "3000", "origin/main", cwd=root)
+    if main and tip not in main.split() and run("git", "merge-base", "--is-ancestor", tip, "origin/main", cwd=root).returncode == 0:
+        return "merged"
+    if time.time() - info.get("startedAt", time.time()) > ABANDONED_DAYS * 86400:
+        return f"no new build for {ABANDONED_DAYS} days"
+    return None
+
+
+def main_checkout():
+    return read_json(SUPPORT / "service.json").get("main")
+
+
+def idle(folder, days):
+    """Nothing in it changed lately and no running program was started with it."""
+    recent = run("find", folder, "-mtime", f"-{days}", "-print", "-quit", timeout=120)
+    return recent.returncode == 0 and not recent.stdout and str(folder) not in run("ps", "-axww", "-o", "command").stdout
+
+
+def leftovers():
+    """Xcode's and Gradle's own folders of the worktrees, never anything else in them."""
+    main = main_checkout()
+    if main:
+        for line in (git("worktree", "list", "--porcelain", cwd=main) or "").splitlines():
+            root = Path(line[9:]) if line.startswith("worktree ") else None
+            if not root or root == Path(main):
+                continue
+            yield from (d for d in (root / "ios/build").glob("*") if (d / "Build/Intermediates.noindex").is_dir())
+            if (root / "ios/build/Build/Intermediates.noindex").is_dir():
+                yield root / "ios/build"
+            yield from (d for d in (root / "android/build", root / "android/app/build") if d.is_dir())
+    # Not the logs and test results next to them.
+    for name in ("Build", "Index.noindex"):
+        yield from DERIVED.glob(f"ZenCompanion-*/{name}")
+
+
+def size(folder):
+    result = run("du", "-sk", folder, timeout=120)
+    return int(result.stdout.split()[0]) * 1024 if result.stdout else 0
+
+
+def shown(count):
+    return f"{count / 1e9:.1f} GB" if count >= 1e9 else f"{count / 1e6:.0f} MB"
+
+
+def clean(dry=False):
+    if main_checkout():
+        run("git", "fetch", "-q", "origin", "main", cwd=main_checkout())
+    freed = 0
+
+    def remove(folder, reason):
+        nonlocal freed
+        space = size(folder)
+        freed += space
+        print(f"{shown(space):>8}  {folder}  ({reason})", flush=True)
+        if not dry:
+            shutil.rmtree(folder, ignore_errors=True)
+
+    for folder, info in entries():
+        with lock(branch_lock(info["branch"]), wait=False) as free, lock("iphone", wait=False) as quiet:
+            if not (free and quiet):
+                continue
+            reason = why_gone(info)
+            cache = folder / "Build cache"
+            if reason:
+                remove(folder, reason)
+                if not dry and state().get("pending") == folder.name:
+                    state(pending=None)
+            elif cache.exists() and time.time() - info.get("startedAt", 0) > CACHE_DAYS * 86400:
+                remove(cache, "build cache not used for a day")
+    for folder in leftovers():
+        if idle(folder, IDLE_DAYS):
+            remove(folder, f"not used for {IDLE_DAYS} days")
+    print(f"{shown(freed)} {'could be freed' if dry else 'freed'}", flush=True)
+
+
+def show_list():
+    installed = state().get("installed")
+    for folder, info in entries():
+        app, cache = size(folder / "Tara Test.app"), size(folder / "Build cache")
+        mark = "on the iPhone" if folder.name == installed else ""
+        print(f"{folder.name:28} app {shown(app):>7}  cache {shown(cache):>7}  {info['branch']}  {mark}")
+    print(STORE)
+
+
+# --- The service ------------------------------------------------------------
+
+class Service(http.server.BaseHTTPRequestHandler):
+    timeout = 10
+    seen, busy, problem = {}, None, None
+    guard = threading.Lock()
+
+    def allowed(self):
+        """Signed with the key only Tara Test on this iPhone has, just now, once."""
+        moment, nonce = self.headers.get("X-Tara-Time", ""), self.headers.get("X-Tara-Nonce", "")
+        message = f"{self.command}\n{self.path}\n{moment}\n{nonce}".encode()
+        expected = hmac.new(key().encode(), message, hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(expected.encode(), self.headers.get("X-Tara-Signature", "").encode()):
+            return False
+        now = time.time()
+        if not moment.isdigit() or abs(now - int(moment)) > 120:
+            return False
+        with self.guard:
+            for old in [n for n, at in self.seen.items() if now - at > 300]:
+                del self.seen[old]
+            if nonce in self.seen:
+                return False
+            self.seen[nonce] = now
+        return True
+
+    def answer(self, status, value=None):
+        body = json.dumps(value or {}).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        if not self.allowed():
+            return self.answer(403)
+        if self.path != "/builds":
+            return self.answer(404)
+        installed = state().get("installed")
+        self.answer(200, {
+            "builds": [{"id": f.name, "label": i["label"], "builtAt": i["builtAt"], "installed": f.name == installed}
+                       for f, i in entries() if i.get("builtAt") and (f / "Tara Test.app").exists()],
+            "installing": Service.busy, "problem": Service.problem})
+
+    def do_POST(self):
+        if not self.allowed():
+            return self.answer(403)
+        known = {f.name for f, i in entries() if i.get("builtAt")}
+        name = unquote(self.path[len("/install/"):]) if self.path.startswith("/install/") else None
+        if name not in known:
+            return self.answer(404)
+        with self.guard:
+            if Service.busy:
+                return self.answer(409)
+            Service.busy, Service.problem = name, None
+        self.answer(202)
+
+        def work():
+            try:
+                # Chosen by hand: a build still waiting must not replace it.
+                state(pending=None)
+                Service.problem = install(name, launch=True, tell=False)
+            except Exception as error:
+                Service.problem = "Something went wrong on your Mac."
+                print(repr(error), file=sys.stderr, flush=True)
+            finally:
+                Service.busy = None
+        threading.Thread(target=work, daemon=True).start()
+
+    def log_message(self, *arguments):
+        pass
+
+
+def serve():
+    def deliver():
+        pause = 15
+        while True:
+            time.sleep(pause)
+            pause = 15
+            try:
+                waiting = state()
+                name = waiting.get("pending")
+                if not (name or waiting.get("untold")) or Service.busy or not unlocked():
+                    continue
+                if not name:
+                    state(untold=not tell_app_where())
+                # The reader may be in another app by now: nothing comes to the front.
+                elif not (STORE / name / "Tara Test.app").exists() or install(name, launch=False, tell=True) is None:
+                    if state().get("pending") == name:
+                        state(pending=None)
+                else:
+                    pause = 120
+            except Exception as error:
+                print(repr(error), file=sys.stderr, flush=True)
+
+    def tidy():
+        while True:
+            try:
+                clean()
+            except Exception as error:
+                print(repr(error), file=sys.stderr, flush=True)
+            time.sleep(3600)
+
+    for work in (deliver, tidy):
+        threading.Thread(target=work, daemon=True).start()
+    http.server.ThreadingHTTPServer(("", PORT), Service).serve_forever()
+
+
+def setup(only_if_newer=False):
+    running = read_json(SUPPORT / "service.json").get("version", 0)
+    if only_if_newer and running >= VERSION and AGENT.exists():
+        return
+    common = git("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=Path(__file__).resolve().parent)
+    STORE.mkdir(exist_ok=True)
+    key()
+    # A copy, so it outlives the worktree it came from.
+    script = SUPPORT / "tara-test"
+    shutil.copy(Path(__file__).resolve(), script)
+    write_json(SUPPORT / "service.json", {"version": VERSION, "main": str(Path(common).parent)})
+    log = str(HOME / "Library/Logs/tara-test.log")
+    AGENT.write_bytes(plistlib.dumps({
+        "Label": AGENT.stem, "ProgramArguments": ["/usr/bin/python3", str(script), "serve"],
+        "RunAtLoad": True, "KeepAlive": True, "StandardOutPath": log, "StandardErrorPath": log}))
+    domain = f"gui/{os.getuid()}"
+    run("launchctl", "bootout", f"{domain}/{AGENT.stem}")
+    for _ in range(10):  # The old one may take a moment to go.
+        if run("launchctl", "bootstrap", domain, AGENT).returncode == 0:
+            return
+        time.sleep(0.5)
+    sys.exit("The service did not start.")
+
+
+if __name__ == "__main__":
+    command = sys.argv[1] if len(sys.argv) > 1 else "build"
+    actions = {"build": build, "list": show_list, "clean": lambda: clean("-n" in sys.argv),
+               "setup": setup, "serve": serve}
+    if command not in actions:
+        sys.exit(__doc__)
+    actions[command]()

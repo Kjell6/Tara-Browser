@@ -208,6 +208,7 @@
 		50B3A871E288FF962A3341D7 /* FaviconDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4457DD7508DE68B268E278B7 /* FaviconDiscovery.swift */; };
 		50E4B41D0988C8B713BDD9FC /* PageTitle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 827188806D099B9F7AF2BEDB /* PageTitle.swift */; };
 		5161BC3F5465FAC8C8B223BC /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = C8D50C623D2931E26F14A157 /* AppIcon.icon */; };
+		A7E57A7E570000000000000B /* AppIconTest.icon in Resources */ = {isa = PBXBuildFile; fileRef = A7E57A7E570000000000000A /* AppIconTest.icon */; };
 		51A93778BD8EC859B0C58CE8 /* LinkLift.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CBAD279EF1D7E9EADFAA6E9 /* LinkLift.swift */; };
 		52B65DC07680A4DB5380748C /* TabRowViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B372DB3B775C012A7B86247 /* TabRowViews.swift */; };
 		52B8ADE1AB383437C2F32F93 /* wire-layout-essentials-dup-url.json in Resources */ = {isa = PBXBuildFile; fileRef = 774BDC57ADB1BF5ECD08396E /* wire-layout-essentials-dup-url.json */; };
@@ -514,6 +515,8 @@
 		E4F238228B9E8CCAD1EF5684 /* PageTranslationCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28E64CF053EA67CB6EE63285 /* PageTranslationCache.swift */; };
 		E4F63FA059B564D2C26F610C /* wire-folder-live-object.json in Resources */ = {isa = PBXBuildFile; fileRef = E5AA9B74D42F89749B696BE8 /* wire-folder-live-object.json */; };
 		E51D8D241C71F0E3A117D77E /* UITestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6CF1E79E3C90379D55CF8BA /* UITestSupport.swift */; };
+		A7E57A7E5700000000000009 /* TaraTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7E57A7E5700000000000008 /* TaraTest.swift */; };
+		A7E57A7E5800000000000009 /* TaraTestBuilds.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7E57A7E5800000000000008 /* TaraTestBuilds.swift */; };
 		E6141848F27710CB77518FB6 /* SpacesSyncService.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB4EBDF9AB517249F1B92769 /* SpacesSyncService.swift */; };
 		E85653BB2F9DFC8A8EF771AB /* HawkAuth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87F67934C58A3E31F34DE9F1 /* HawkAuth.swift */; };
 		E858C6F68A41AA8F904623C3 /* wire-prefs-normal-tabs-capability.json in Resources */ = {isa = PBXBuildFile; fileRef = 1F92AC300511C5607B88A417 /* wire-prefs-normal-tabs-capability.json */; };
@@ -797,6 +800,7 @@
 		7B40DD5198A76DEC25D7BA95 /* crypto-bso-envelope-tampered-hmac.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "crypto-bso-envelope-tampered-hmac.json"; sourceTree = "<group>"; };
 		7B686947C7D23CC9EDDE805D /* SiteTranslationRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SiteTranslationRules.swift; sourceTree = "<group>"; };
 		7B826660118D98FEDA254814 /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
+		A7E57A7E5700000000000001 /* TaraTest.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = TaraTest.xcconfig; sourceTree = "<group>"; };
 		7C0256D7A7DAE94BAF001747 /* WebKeyboardAccessory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebKeyboardAccessory.swift; sourceTree = "<group>"; };
 		7C2AFCDE724CF4B31BC73E8A /* AppServices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppServices.swift; sourceTree = "<group>"; };
 		7C6A281B783890BC1D710543 /* BrowserInputTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserInputTests.swift; sourceTree = "<group>"; };
@@ -860,6 +864,8 @@
 		A403AE125F901BAE747513A6 /* BrowserDownloadsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserDownloadsView.swift; sourceTree = "<group>"; };
 		A6C388C611FB1166A3CE1133 /* OnboardingStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingStore.swift; sourceTree = "<group>"; };
 		A6CF1E79E3C90379D55CF8BA /* UITestSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UITestSupport.swift; sourceTree = "<group>"; };
+		A7E57A7E5700000000000008 /* TaraTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaraTest.swift; sourceTree = "<group>"; };
+		A7E57A7E5800000000000008 /* TaraTestBuilds.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaraTestBuilds.swift; sourceTree = "<group>"; };
 		A727F7BC4CE5157D03FBB23E /* BrowserHistoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserHistoryView.swift; sourceTree = "<group>"; };
 		A7902B14B98731E70CA1C100 /* WebPushECETests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebPushECETests.swift; sourceTree = "<group>"; };
 		A9D4C76264E8837741EC3E67 /* ardia-sync-2.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "ardia-sync-2.json"; sourceTree = "<group>"; };
@@ -915,6 +921,7 @@
 		C6B5003E63533B039CF8CAD3 /* SupporterStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SupporterStore.swift; sourceTree = "<group>"; };
 		C7FA3FD03F98EA4B359250C7 /* SavedPageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedPageTests.swift; sourceTree = "<group>"; };
 		C8D50C623D2931E26F14A157 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = AppIcon.icon; sourceTree = "<group>"; };
+		A7E57A7E570000000000000A /* AppIconTest.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = AppIconTest.icon; sourceTree = "<group>"; };
 		C998229E4023E51EF7B0BA2C /* http-get-500-hawk.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "http-get-500-hawk.json"; sourceTree = "<group>"; };
 		CA417A832ECC45BB82457FFB /* PopupBlockingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopupBlockingTests.swift; sourceTree = "<group>"; };
 		CABBB3726008273641F25468 /* EssentialsColumnsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EssentialsColumnsTests.swift; sourceTree = "<group>"; };
@@ -1118,6 +1125,8 @@
 				0645E086D905B55853588FF6 /* SessionModel.swift */,
 				D5A029656975AE47C2778BF2 /* StoreScreenshots.swift */,
 				A6CF1E79E3C90379D55CF8BA /* UITestSupport.swift */,
+				A7E57A7E5700000000000008 /* TaraTest.swift */,
+				A7E57A7E5800000000000008 /* TaraTestBuilds.swift */,
 				C2D09DCC579960C1799DCF39 /* WhatsNew.swift */,
 				8B7261F8E8A17C9C26B21DCB /* WhatsNewSheet.swift */,
 				4C4E522AC8B5011DEF4016CD /* WidgetPublisher.swift */,
@@ -1428,6 +1437,7 @@
 			isa = PBXGroup;
 			children = (
 				7B826660118D98FEDA254814 /* Signing.xcconfig */,
+				A7E57A7E5700000000000001 /* TaraTest.xcconfig */,
 				E6303F3A5A789A979505BFBE /* Tips.storekit */,
 			);
 			path = Config;
@@ -1592,6 +1602,7 @@
 			isa = PBXGroup;
 			children = (
 				C8D50C623D2931E26F14A157 /* AppIcon.icon */,
+				A7E57A7E570000000000000A /* AppIconTest.icon */,
 				4D2E537DB008372CB8A2695C /* AppIcons */,
 				7B09C50D4DA4A19EA4028E56 /* Config */,
 				F204BEC62E1FEC88439ECC35 /* Shared */,
@@ -1879,6 +1890,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				5161BC3F5465FAC8C8B223BC /* AppIcon.icon in Resources */,
+				A7E57A7E570000000000000B /* AppIconTest.icon in Resources */,
 				D291DCD8FE289C3FDA065A4B /* AppIconASCII.icon in Resources */,
 				AB006858F018AE8D8AA5C6A5 /* AppIconEmbossed.icon in Resources */,
 				40CBE6AF7E619ED278083DDD /* AppIconFluted.icon in Resources */,
@@ -2185,6 +2197,8 @@
 				52B65DC07680A4DB5380748C /* TabRowViews.swift in Sources */,
 				27831AD28445C5DBD8A29B5D /* ThemeViews.swift in Sources */,
 				E51D8D241C71F0E3A117D77E /* UITestSupport.swift in Sources */,
+				A7E57A7E5700000000000009 /* TaraTest.swift in Sources */,
+				A7E57A7E5800000000000009 /* TaraTestBuilds.swift in Sources */,
 				3985CD5A90472E055483D0D4 /* WebKeyboardAccessory.swift in Sources */,
 				5A2AA87C7FC758472B5BF7E4 /* WebPushECE.swift in Sources */,
 				246424CBCC3EFA0D11C5B30D /* WhatsNew.swift in Sources */,
@@ -2860,6 +2874,179 @@
 			};
 			name = Release;
 		};
+		A7E57A7E5700000000000002 /* TaraTest */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = NO;
+				CODE_SIGN_ENTITLEMENTS = TaraWidgets/TaraWidgets.entitlements;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = TaraWidgets/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 2.1;
+				PRODUCT_BUNDLE_IDENTIFIER = de.kjell.zencompanion.test.widgets;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = TaraTest;
+		};
+		A7E57A7E5700000000000003 /* TaraTest */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = de.kjell.zencompanion.uitests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = ZenCompanion;
+			};
+			name = TaraTest;
+		};
+		A7E57A7E5700000000000004 /* TaraTest */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "AppIconHalftone AppIconPlain AppIconASCII AppIconEmbossed AppIconSpray AppIconFluted AppIconGlow AppIconPixel";
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIconTest;
+				CODE_SIGN_ENTITLEMENTS = ZenCompanion/TaraTest.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = ZenCompanion/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 2.1;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-weak_framework",
+					Translation,
+					"-weak_framework",
+					_Translation_SwiftUI,
+					"-weak_framework",
+					BrowserKit,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = de.kjell.zencompanion.test;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = TaraTest;
+		};
+		A7E57A7E5700000000000005 /* TaraTest */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = ShareExtension/ShareExtension.entitlements;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = ShareExtension/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 2.1;
+				PRODUCT_BUNDLE_IDENTIFIER = de.kjell.zencompanion.test.share;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = TaraTest;
+		};
+		A7E57A7E5700000000000006 /* TaraTest */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = A7E57A7E5700000000000001 /* TaraTest.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = TaraTest;
+		};
+		A7E57A7E5700000000000007 /* TaraTest */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-weak_framework",
+					Translation,
+					"-weak_framework",
+					_Translation_SwiftUI,
+					"-weak_framework",
+					BrowserKit,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = de.kjell.zencompanion.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/ZenCompanion.app/ZenCompanion";
+			};
+			name = TaraTest;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -2868,6 +3055,7 @@
 			buildConfigurations = (
 				77B65BFB6BFA4543E3E77771 /* Debug */,
 				F8629023CA6DBCA6EB669690 /* Release */,
+				A7E57A7E5700000000000007 /* TaraTest */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
@@ -2877,6 +3065,7 @@
 			buildConfigurations = (
 				F6E528EC659C92B0847E3502 /* Debug */,
 				3F532AED8D094A882939256E /* Release */,
+				A7E57A7E5700000000000002 /* TaraTest */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
@@ -2886,6 +3075,7 @@
 			buildConfigurations = (
 				CF076E22BD1A0A182A06AF35 /* Debug */,
 				E8CE9E9F4DF376748022827D /* Release */,
+				A7E57A7E5700000000000005 /* TaraTest */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
@@ -2895,6 +3085,7 @@
 			buildConfigurations = (
 				258FE7634742FC1C72F528B8 /* Debug */,
 				8F41EE3A10B9E2A53F8E7801 /* Release */,
+				A7E57A7E5700000000000003 /* TaraTest */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
@@ -2904,6 +3095,7 @@
 			buildConfigurations = (
 				1E6435BDF7AC91843A914D3A /* Debug */,
 				F79D2DFAF91D0351AA05CD52 /* Release */,
+				A7E57A7E5700000000000006 /* TaraTest */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
@@ -2913,6 +3105,7 @@
 			buildConfigurations = (
 				52B1664537587AC514C8880E /* Debug */,
 				A8810D844435D793649EE122 /* Release */,
+				A7E57A7E5700000000000004 /* TaraTest */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
