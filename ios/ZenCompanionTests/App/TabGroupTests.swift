@@ -567,8 +567,8 @@ final class TabGroupTests: XCTestCase {
             (CGSize(width: 330, height: 200), 16), (CGSize(width: 700, height: 930), 14),
         ]
         for (size, corner) in places {
-            for count in 1...5 {
-                let hand = TabGroupHand(size: size, corner: corner, count: count)
+            for (count, gridShare) in (1...5).flatMap({ count in [0, 0.5, 1].map { (count, CGFloat($0)) } }) {
+                let hand = TabGroupHand(size: size, corner: corner, count: count, gridShare: gridShare)
                 let last = min(TabGroupHand.shown, count) - 1
                 var all = CGRect.null
                 for behind in 0...last { all = all.union(bounds(of: behind, in: hand)) }

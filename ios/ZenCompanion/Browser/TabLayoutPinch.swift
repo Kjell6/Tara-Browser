@@ -173,6 +173,32 @@ final class GridScroll {
     /// same back in insets; the content stays where it is, and so does this.
     var offset: CGFloat? { view.map { $0.contentOffset.y + $0.adjustedContentInset.top } }
 
+    /// The width the grid is laid out for.
+    var width: CGFloat = 0
+    /// Where the grid that is about to come up starts. It has not taken its
+    /// place before this is nil again.
+    var start: CGFloat?
+    /// Where the top level was when a group was opened from it.
+    var outerOffset: CGFloat?
+
+    /// How much of the content shows at once.
+    var visibleHeight: CGFloat? {
+        view.map { $0.bounds.height - $0.adjustedContentInset.top - $0.adjustedContentInset.bottom }
+    }
+
+    /// The new grid is there: it goes to its start.
+    func takeStart() {
+        guard let start else { return }
+        self.start = nil
+        guard let view else { return }
+        view.layoutIfNeeded()
+        let highest = max(0, view.contentSize.height - (visibleHeight ?? 0))
+        view.setContentOffset(
+            CGPoint(x: view.contentOffset.x, y: min(highest, max(0, start)) - view.adjustedContentInset.top),
+            animated: false
+        )
+    }
+
     /// Scrolls a card to the middle and says where the content now is. Nil
     /// while there is no scroll view to ask.
     func center(_ slot: CGRect) -> CGFloat? {
@@ -289,7 +315,8 @@ struct MorphingPageCard: View, Animatable {
         let gridShare = Double(min(1, max(0, t)))
         let place = CGSize(width: max(1, rect.width), height: max(1, rect.height))
         let width = tab.group == nil
-            ? place.width : TabGroupHand(size: place, corner: corner, count: tab.members.count).width
+            ? place.width
+            : TabGroupHand(size: place, corner: corner, count: tab.members.count, gridShare: t).width
         return TabPicture(tab: face, store: store, splitLayout: splitLayout, corner: corner)
         .frame(width: face.fitsHand ? width : place.width, height: max(1, pictureHeight))
         .frame(height: place.height, alignment: .top)
@@ -308,13 +335,16 @@ struct MorphingPageCard: View, Animatable {
             shape.strokeBorder(Color.primary.opacity(0.08 * gridShare), lineWidth: 0.5)
         }
         .compositingGroup()
-        .shadow(color: .black.opacity(0.26 * deckShare), radius: 14, x: -3, y: 0)
+        .shadow(
+            color: .black.opacity(0.26 * (tab.group == nil ? deckShare : 1)),
+            radius: 14 - 8 * gridShare, x: -3 + gridShare, y: 0
+        )
         .frame(width: place.width, height: place.height, alignment: .trailing)
         .background {
             if tab.group != nil {
                 TabGroupFan(
                     tab: tab, store: store, splitLayout: splitLayout, size: place, corner: corner,
-                    offset: offset * (1 - t)
+                    offset: offset * (1 - t), gridShare: t
                 )
             }
         }
