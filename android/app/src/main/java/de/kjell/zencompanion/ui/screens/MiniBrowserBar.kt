@@ -757,7 +757,7 @@ internal fun MiniBrowserBar(
                             action()
                         }
                         NavBar(
-                            canGoBack = state.canGoBack || canReturnToOpener,
+                            canGoBack = state.canStepBack || canReturnToOpener,
                             canGoForward = state.canGoForward,
                             effectiveUrl = effectiveUrl,
                             pageFailed = state.pageError != null,
@@ -765,7 +765,7 @@ internal fun MiniBrowserBar(
                             title = state.currentTitle,
                             isLoading = state.isLoading,
                             progress = { currentProgress },
-                            onBack = { closing(if (state.canGoBack) onBack else onReturnToOpener) },
+                            onBack = { closing(if (state.canStepBack) onBack else onReturnToOpener) },
                             onForward = { closing(onForward) },
                             backHistory = backHistory?.after(viewModel::collapseMenu),
                             forwardHistory = forwardHistory?.after(viewModel::collapseMenu),
@@ -931,7 +931,7 @@ internal fun MiniBrowserBar(
                             SwipeableNavBar(swipe = swipe, peeks = barFull, swipes = !minimized) {
                                 NavBar(
                                     pillSwipes = Modifier.pillSwipes(swipe, active = minimized),
-                                    canGoBack = state.canGoBack || canReturnToOpener,
+                                    canGoBack = state.canStepBack || canReturnToOpener,
                                     canGoForward = state.canGoForward,
                                     effectiveUrl = effectiveUrl,
                                     pageFailed = state.pageError != null,
@@ -939,7 +939,7 @@ internal fun MiniBrowserBar(
                                     title = state.currentTitle,
                                     isLoading = state.isLoading,
                                     progress = { currentProgress },
-                                    onBack = if (state.canGoBack) onBack else onReturnToOpener,
+                                    onBack = if (state.canStepBack) onBack else onReturnToOpener,
                                     onForward = onForward,
                                     backHistory = backHistory,
                                     forwardHistory = forwardHistory,

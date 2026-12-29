@@ -246,11 +246,11 @@ private fun WebAppScreen(app: WebApp, session: PageSession, onClose: () -> Unit)
     }
     SystemBars(ground = ground, hidden = app.display == WebAppDisplay.FULLSCREEN, videoFullscreen = requests.isFullscreen)
 
-    BackHandler(enabled = state.canGoBack) {
+    BackHandler(enabled = state.canStepBack) {
         val view = session.pageView
         val reveals = state.pageError != null &&
             browserErrorExit(view?.url, state.failedUrl, view?.canGoBack() == true) == BrowserErrorExit.REVEAL
-        if (reveals) viewModel.revealPage(view?.url.orEmpty()) else view?.goBack()
+        if (reveals) viewModel.revealPage(view?.url.orEmpty(), view?.title) else view?.goBack()
     }
     BackHandler(enabled = requests.isFullscreen) { requests.exitFullscreen() }
 

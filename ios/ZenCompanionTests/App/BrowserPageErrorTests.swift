@@ -18,6 +18,9 @@ final class BrowserPageErrorTests: XCTestCase {
             (NSURLErrorServerCertificateUntrusted, .insecure),
             (NSURLErrorServerCertificateHasUnknownRoot, .insecure),
             (NSURLErrorServerCertificateNotYetValid, .insecure),
+            // Anything else must not leave the reader before an unchanged page.
+            (NSURLErrorHTTPTooManyRedirects, .notResponding),
+            (NSURLErrorBadServerResponse, .notResponding),
         ]
         for (code, expected) in cases {
             XCTAssertEqual(BrowserPageError.forLoadFailure(domain: NSURLErrorDomain, code: code), expected, "\(code)")
@@ -29,6 +32,7 @@ final class BrowserPageErrorTests: XCTestCase {
             NSURLErrorTimedOut,
             NSURLErrorCannotConnectToHost,
             NSURLErrorNetworkConnectionLost,
+            NSURLErrorHTTPTooManyRedirects,
             NSURLErrorSecureConnectionFailed,
         ] {
             XCTAssertEqual(
@@ -58,8 +62,13 @@ final class BrowserPageErrorTests: XCTestCase {
     func testCancelledAndInterruptedLoadsShowNoPanel() {
         XCTAssertNil(BrowserPageError.forLoadFailure(domain: NSURLErrorDomain, code: NSURLErrorCancelled))
         XCTAssertNil(BrowserPageError.forLoadFailure(domain: NSURLErrorDomain, code: NSURLErrorUnsupportedURL))
+        XCTAssertNil(BrowserPageError.forLoadFailure(domain: NSURLErrorDomain, code: NSURLErrorUserCancelledAuthentication))
         // WebKit's "frame load interrupted": a download or an app link ended the navigation.
         XCTAssertNil(BrowserPageError.forLoadFailure(domain: "WebKitErrorDomain", code: 102))
+    }
+
+    func testAPortWebKitRefusesShowsAPanel() {
+        XCTAssertEqual(BrowserPageError.forLoadFailure(domain: "WebKitErrorDomain", code: 103), .notResponding)
     }
 
     func testGoBackShowsThePageUnderneathWhenTheLoadNeverReplacedIt() {

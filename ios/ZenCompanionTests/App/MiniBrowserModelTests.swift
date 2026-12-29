@@ -1198,6 +1198,45 @@ final class MiniBrowserModelTests: XCTestCase {
         XCTAssertEqual(model.addressText, "wikipeida.org")
     }
 
+    func testAFailedLoadOnATabsFirstPageHasAWayBack() {
+        let (model, _) = makeModel(initialURL: nil)
+        let webView = FakeWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        webView.stubbedURL = URL(string: "https://first.example")
+        model.webView = webView
+        XCTAssertFalse(model.canStepBack)
+
+        model.loadDidFail(loadError(NSURLErrorCannotFindHost, failing: URL(string: "https://typo.example")!))
+        XCTAssertTrue(model.canStepBack)
+
+        model.goBack()
+        XCTAssertNil(model.pageError)
+        XCTAssertEqual(webView.wentBack, 0, "The page underneath never went")
+        XCTAssertFalse(model.canStepBack)
+    }
+
+    func testAGivenUpLoadKeepsThePagesTitle() {
+        let (model, _) = makeModel(initialURL: nil)
+        let webView = FakeWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        webView.stubbedTitle = "Files"
+        model.webView = webView
+        let page = URL(string: "https://files.example/list")!
+        model.updateCurrentURL(page)
+        model.adoptPageTitle("Files")
+
+        // A download starts as a load of its own and never becomes a page.
+        model.updateCurrentURL(URL(string: "https://files.example/notes.bin"))
+        XCTAssertEqual(model.pageTitle, "")
+        model.updateCurrentURL(page)
+        XCTAssertEqual(model.pageTitle, "Files")
+
+        // The next page did load: its title is not the old page's.
+        model.updateCurrentURL(URL(string: "https://files.example/next"))
+        webView.stubbedTitle = "Next"
+        model.adoptPageTitle("Next")
+        model.updateCurrentURL(page)
+        XCTAssertEqual(model.pageTitle, "", "Until the page before says it itself")
+    }
+
     func testCancelledLoadsShowNoPanel() {
         let (model, _) = makeModel(initialURL: nil)
         model.loadDidFail(loadError(NSURLErrorCancelled, failing: URL(string: "https://example.com")!))
@@ -2168,6 +2207,7 @@ final class LocalPageServer: @unchecked Sendable {
 
 private final class FakeWebView: WKWebView {
     var stubbedURL: URL?
+    var stubbedTitle: String?
     var stubbedCanGoBack = false
     var stubbedIsLoading = false
     private(set) var loaded: [URL] = []
@@ -2187,6 +2227,7 @@ private final class FakeWebView: WKWebView {
     private(set) var reloads = 0
 
     override var url: URL? { stubbedURL }
+    override var title: String? { stubbedTitle }
     override var canGoBack: Bool { stubbedCanGoBack }
     override var isLoading: Bool { stubbedIsLoading }
 
