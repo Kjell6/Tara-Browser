@@ -29,15 +29,6 @@ enum MiniBrowserTools {
         "\(Int((plainZoom(value) * 100).rounded()))%"
     }
 
-    /// What the page menu says about a page shown differently from usual, or
-    /// nil for a page at 100 % as phones get it.
-    static func displaySummary(zoom: Double, desktop: Bool) -> String? {
-        var parts: [String] = []
-        if desktop { parts.append("Desktop") }
-        if abs(zoom - defaultZoom) > 0.001 { parts.append(zoomPercentLabel(zoom)) }
-        return parts.isEmpty ? nil : parts.joined(separator: ", ")
-    }
-
     /// The next level on the menu's 10 % ladder in [direction], whatever the
     /// page sits on now. A settings level between two rungs (85 %, 115 %, ...)
     /// steps onto the next one (90 % / 80 %, 120 % / 110 %), so both buttons
@@ -2253,8 +2244,8 @@ final class MiniBrowserModel {
 
     /// The system share sheet for the page. A printable page also hands its
     /// print formatter and job name over, so the sheet offers Print the way
-    /// Safari's does.
-    func presentShare() {
+    /// Safari's does. [onSendToDevice] puts Send to Device among its actions.
+    func presentShare(onSendToDevice: (() -> Void)? = nil) {
         guard let url = effectiveURL else { return }
         var items: [Any] = [url]
         if canPrint, let webView {
@@ -2270,7 +2261,14 @@ final class MiniBrowserModel {
             items.append(webView)
         }
         guard let presenter = BrowserDownloads.topViewController() else { return }
-        let sheet = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        let sheet = UIActivityViewController(
+            activityItems: items,
+            applicationActivities: onSendToDevice == nil ? nil : [SendToDeviceActivity()]
+        )
+        // Once the share sheet is gone: the device list cannot come up over it.
+        sheet.completionWithItemsHandler = { type, completed, _, _ in
+            if completed, type == .sendToDevice { onSendToDevice?() }
+        }
         // iPad shows the sheet as a popover; it points at the bottom bar.
         if let popover = sheet.popoverPresentationController {
             popover.sourceView = presenter.view

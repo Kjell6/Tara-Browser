@@ -11,7 +11,7 @@ private typealias AppSendTabProviding = ZenCompanion.SendTabProviding
 private typealias AppDeviceModel = ZenCompanion.SendToDeviceModel
 private typealias AppDeviceKind = ZenCompanion.SendToDeviceKind
 
-/// The Send Tab UI rules: where the menu row shows, the arrival hint's
+/// The Send Tab UI rules: where it is offered, the arrival hint's
 /// wording, the order received pages open in, and the device list's one send
 /// at a time.
 @MainActor
@@ -41,9 +41,19 @@ final class SendTabUITests: XCTestCase {
         )
     }
 
-    // MARK: - Menu row
+    // MARK: - Share sheet
 
-    func testMenuRowNeedsAnAccountAWebPageAndNoPrivateBrowsing() {
+    func testTheShareSheetActionIsNamedAndTakesThePage() {
+        let action = SendToDeviceActivity()
+        XCTAssertEqual(action.activityType, .sendToDevice)
+        XCTAssertEqual(action.activityTitle, "Send to Device")
+        XCTAssertNotNil(action.activityImage)
+        XCTAssertTrue(action.canPerform(withActivityItems: [url]))
+    }
+
+    // MARK: - Where it is offered
+
+    func testSendingNeedsAnAccountAWebPageAndNoPrivateBrowsing() {
         XCTAssertTrue(SendToDeviceMenu.isVisible(signedIn: true, isPrivate: false, url: url))
         XCTAssertTrue(SendToDeviceMenu.isVisible(
             signedIn: true,

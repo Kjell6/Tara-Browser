@@ -491,13 +491,6 @@ final class MiniBrowserModelTests: XCTestCase {
         XCTAssertEqual(model.pageZoom, 1, accuracy: 0.001)
     }
 
-    func testTheMenuNamesOnlyWhatDiffersFromAnOrdinaryPage() {
-        XCTAssertNil(MiniBrowserTools.displaySummary(zoom: 1, desktop: false))
-        XCTAssertEqual(MiniBrowserTools.displaySummary(zoom: 1.25, desktop: false), "125%")
-        XCTAssertEqual(MiniBrowserTools.displaySummary(zoom: 1, desktop: true), "Desktop")
-        XCTAssertEqual(MiniBrowserTools.displaySummary(zoom: 0.9, desktop: true), "Desktop, 90%")
-    }
-
     /// The domain ends before Copy Link while that shows beside the reload.
     func testCopyLinkTakesItsRoomFromTheAddress() {
         let slot = BrowserNavigationControls.glyphSlot + BrowserNavigationControls.glyphSpacing

@@ -598,7 +598,7 @@ struct MiniBrowserView: View {
 
     private var privateChrome: Bool { model.isPrivate && (!overviewControls || searchLeaves) }
 
-    /// Whether the page menu offers "Send to Device": the same signed-in flag
+    /// Whether the page's share sheet offers "Send to Device": the same signed-in flag
     /// that unlocks saving, a web page, never a private one.
     private var canSendToDevice: Bool {
         SendToDeviceMenu.isVisible(signedIn: canSave, isPrivate: model.isPrivate, url: model.effectiveURL)

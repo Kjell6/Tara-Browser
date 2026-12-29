@@ -241,7 +241,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
     /// The overview is up. The dock stays in place and its outer controls turn
     /// into the overview's: one set of buttons, never two stacked on each other.
     var overviewShown = false
-    /// Whether the page menu offers "Send to Device": signed in, on a web
+    /// Whether the page's share sheet offers "Send to Device": signed in, on a web
     /// page, never in private browsing.
     var canSendToDevice = false
     var onSendToDevice: () -> Void = {}
@@ -1025,8 +1025,8 @@ struct MiniBrowserChrome<NavBar: View>: View {
 
     @ViewBuilder
     private var menuPage: some View {
-        if model.menuPage == .siteSettings {
-            siteSettingsPage(host: model.blockingHost)
+        if model.menuPage == .siteSettings, let host = model.blockingHost {
+            siteSettingsPage(host: host)
         } else if #available(iOS 18.4, *), model.menuPage == .extensions {
             VStack(spacing: 8) {
                 menuPageHeader(Text(verbatim: "Extensions"))
@@ -1294,38 +1294,25 @@ struct MiniBrowserChrome<NavBar: View>: View {
     /// The menu's second page. Its header is a quiet inline nav bar: the
     /// chevron at the leading edge, title and site centred, both a touch
     /// smaller so the row still belongs to the panel. Its groups are the
-    /// menu's own flat cards. Without a web host, as on a blob: document, there
-    /// is only how the page is shown.
-    private func siteSettingsPage(host: String?) -> some View {
+    /// menu's own flat cards.
+    private func siteSettingsPage(host: String) -> some View {
         VStack(spacing: 8) {
-            menuPageHeader(Text("browser.site_settings"), site: host.map(blockingSiteKey))
-            // How this page is shown, first: per tab and session-only, unlike
-            // the site's own settings below. The page stays open while the
-            // zoom moves, so each step shows on the page above.
-            VStack(spacing: 0) {
-                zoomRow
-                rowDivider
-                desktopRow
-            }
-            .padding(.horizontal, 16)
-            .menuCard(scheme)
-            if let host {
-                SiteSettingsControls(
-                    host: host,
-                    permissions: model.sitePermissions,
-                    rules: model.siteTranslationRules,
-                    canTranslate: model.canTranslatePage,
-                    blockedCount: model.blockedCount,
-                    scheme: scheme,
-                    onTranslationRuleChange: { model.siteTranslationRuleChanged($0) },
-                    onChange: {
-                        // A moved switch ends a page loaded without blocking, so
-                        // the switch never reads on over an unblocked page.
-                        model.endBlockingBypass()
-                        model.blockingSettingsDidChange()
-                    }
-                )
-            }
+            menuPageHeader(Text("browser.site_settings"), site: blockingSiteKey(host))
+            SiteSettingsControls(
+                host: host,
+                permissions: model.sitePermissions,
+                rules: model.siteTranslationRules,
+                canTranslate: model.canTranslatePage,
+                blockedCount: model.blockedCount,
+                scheme: scheme,
+                onTranslationRuleChange: { model.siteTranslationRuleChanged($0) },
+                onChange: {
+                    // A moved switch ends a page loaded without blocking, so
+                    // the switch never reads on over an unblocked page.
+                    model.endBlockingBypass()
+                    model.blockingSettingsDidChange()
+                }
+            )
         }
     }
 
@@ -1369,8 +1356,8 @@ struct MiniBrowserChrome<NavBar: View>: View {
         .frame(minHeight: 44)
     }
 
-    /// The menu's first page: what belongs to the app, the page's settings and
-    /// tools, what concerns the tab, the quick actions and the save row.
+    /// The menu's first page: what belongs to the app, how the page is shown,
+    /// its tools, what concerns the tab, the quick actions and the save row.
     /// Everything inside shares the panel's single outer inset, so rows, tiles
     /// and the pin row start on the same edge on every side. Copy Link is in
     /// the navigation row, beside the reload.
@@ -1378,19 +1365,34 @@ struct MiniBrowserChrome<NavBar: View>: View {
         VStack(spacing: 8) {
             destinationTiles
 
+            // Desktop site and zoom are per tab. The menu stays open while the
+            // zoom moves, so each step shows on the page above.
             VStack(spacing: 0) {
-                siteSettingsRow
-                if model.canTranslatePage {
+                // A page without a web host, as a blob: document, has no
+                // settings of its own.
+                if model.blockingHost != nil {
+                    siteSettingsRow
                     rowDivider
-                    translateRow
                 }
+                desktopRow
                 rowDivider
-                readerRow
+                zoomRow
             }
             .padding(.horizontal, 14)
             .menuCard(scheme)
 
-            tabSection
+            VStack(spacing: 0) {
+                readerRow
+                if model.canTranslatePage {
+                    rowDivider
+                    translateRow
+                }
+            }
+            .padding(.horizontal, 14)
+            .menuCard(scheme)
+
+            // The link sheet's page is no tab yet.
+            if onKeepTab == nil { tabSection }
 
             actionRow
 
@@ -1583,13 +1585,13 @@ struct MiniBrowserChrome<NavBar: View>: View {
         .menuCard(scheme)
     }
 
-    @ViewBuilder
     /// The system share sheet, which also carries Print for the page, as in
-    /// Safari: the menu keeps no print row of its own.
+    /// Safari, and Send to Device: the menu keeps no row of its own for either.
+    @ViewBuilder
     private var shareTile: some View {
         if model.effectiveURL != nil {
             Button {
-                model.presentShare()
+                model.presentShare(onSendToDevice: canSendToDevice ? { closeMenu(then: onSendToDevice) } : nil)
             } label: {
                 tileLabel(systemName: "square.and.arrow.up", title: "browser.share")
             }
@@ -1704,24 +1706,12 @@ struct MiniBrowserChrome<NavBar: View>: View {
         .frame(minHeight: 44)
     }
 
-    /// What concerns the tab, apart from the page's own tools: Send to Device,
-    /// Keep tab open, then one row to start a split, or the split's Swap and
-    /// Separate Tabs rows while the active tab is one. The link sheet's page is
-    /// no tab yet: it can only be sent.
-    @ViewBuilder
+    /// The tab's own card: Keep tab open, then one row to start a split, or the
+    /// split's Swap and Separate Tabs rows while the active tab is one.
     private var tabSection: some View {
-        let isTab = onKeepTab == nil
-        if canSendToDevice || isTab {
-            VStack(spacing: 0) {
-                if canSendToDevice {
-                    sendToDeviceRow
-                    if isTab { rowDivider }
-                }
-                if isTab { splitRows }
-            }
+        VStack(spacing: 0) { splitRows }
             .padding(.horizontal, 14)
             .menuCard(scheme)
-        }
     }
 
     @ViewBuilder
@@ -1913,8 +1903,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
         }
     }
 
-    /// Opens Site & Display Settings, and says when this page is shown
-    /// differently from usual: its zoom, and the desktop site.
+    /// Opens the site's own settings, a page inside the menu.
     private var siteSettingsRow: some View {
         Button {
             withAnimation(motion) { model.openSiteSettings() }
@@ -1928,20 +1917,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
                     .zenFont(16, weight: .medium, design: .rounded)
                     .menuRowText()
                     .foregroundStyle(Color.primary)
-                    // Not a spacer: its own gaps would push the title onto a
-                    // second line beside "Desktop, 125%".
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if let summary = MiniBrowserTools.displaySummary(
-                    zoom: model.pageZoom,
-                    // An iPad gets desktop sites anyway: nothing to point out.
-                    desktop: model.showsDesktopSite && !DesktopSiteSetting.isDefault
-                ) {
-                    Text(verbatim: summary)
-                        .zenFont(15, design: .rounded)
-                        .monospacedDigit()
-                        .foregroundStyle(Color.primary.opacity(0.6))
-                        .lineLimit(1)
-                }
+                Spacer(minLength: 8)
                 Image(systemName: "chevron.right")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Color.primary.opacity(0.35))
@@ -1994,32 +1970,6 @@ struct MiniBrowserChrome<NavBar: View>: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(TilePressStyle())
-    }
-
-    /// Sends this page to another of the account's devices: the device list
-    /// opens over the page.
-    private var sendToDeviceRow: some View {
-        Button {
-            closeMenu(then: onSendToDevice)
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "laptopcomputer.and.iphone")
-                    .font(.system(size: 16, weight: .semibold))
-                    .frame(width: 24)
-                    .foregroundStyle(Color.primary)
-                Text("send_tab.title")
-                    .zenFont(16, weight: .medium, design: .rounded)
-                    .menuRowText()
-                    .foregroundStyle(Color.primary)
-                Spacer(minLength: 8)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Color.primary.opacity(0.35))
-            }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(CardPressStyle())
     }
 
     private var rowDivider: some View {

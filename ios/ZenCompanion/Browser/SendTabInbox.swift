@@ -1,8 +1,9 @@
 import Foundation
 import Observation
 import os
+import UIKit
 
-/// Whether the page menu offers "Send to Device": a signed-in account (demo
+/// Whether a page offers "Send to Device": a signed-in account (demo
 /// included) with a browser that takes pages, an http(s) page, and never in
 /// private browsing.
 enum SendToDeviceMenu {
@@ -15,6 +16,21 @@ enum SendToDeviceMenu {
         guard signedIn, browser.sendsTabs, !isPrivate, let scheme = url?.scheme?.lowercased() else { return false }
         return scheme == "http" || scheme == "https"
     }
+}
+
+/// "Send to Device" in a page's share sheet. It does nothing itself: the sheet
+/// closes, and whoever presented it opens the device list.
+final class SendToDeviceActivity: UIActivity {
+    override class var activityCategory: UIActivity.Category { .action }
+    override var activityType: UIActivity.ActivityType? { .sendToDevice }
+    override var activityTitle: String? { String(localized: "send_tab.title") }
+    override var activityImage: UIImage? { UIImage(systemName: "laptopcomputer.and.iphone") }
+    override func canPerform(withActivityItems activityItems: [Any]) -> Bool { true }
+    override func perform() { activityDidFinish(true) }
+}
+
+extension UIActivity.ActivityType {
+    static let sendToDevice = UIActivity.ActivityType("tara.send-to-device")
 }
 
 /// The short line after tabs arrive. One tab names its sender; several from
