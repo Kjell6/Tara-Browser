@@ -44,13 +44,14 @@ class InterplayTests : BrowserTest() {
         launch(pages.e)
         openPageMenu()
         tap("Downloads")
-        seeNoMore("Site Settings")
+        see("No downloads")
         device.pressBack()
         if (!showsWithin(3, "More")) device.pressBack()
 
         openPageMenu()
         tap("Reader")
         seeNoMore("Downloads")
+        see("the article in the reader") { it.startsWith("Paragraph 1 ") }
         waitUntil("The reader leaves the navigation out") { !shows("Page navigation") }
         openPageMenu()
         tap("Reader")
@@ -256,6 +257,7 @@ class InterplayTests : BrowserTest() {
         open("${pages.c}?$name")
         see("$count open pages")
         seePage(pages.c)
+        see("?$name")
     }
 
     private fun turnThereAndBack() {

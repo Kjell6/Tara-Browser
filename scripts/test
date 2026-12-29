@@ -89,7 +89,15 @@ def ios(full):
 
 def emulator():
     sdk = os.environ.get("ANDROID_HOME") or str(Path.home() / "Library/Android/sdk")
-    adb = shutil.which("adb") or f"{sdk}/platform-tools/adb"
+    properties = ROOT / "android/local.properties"
+    if properties.exists():
+        # As Gradle does it, the file comes first.
+        for line in properties.read_text().splitlines():
+            if line.startswith("sdk.dir="):
+                sdk = line.removeprefix("sdk.dir=").strip()
+    adb = f"{sdk}/platform-tools/adb"
+    if not Path(adb).exists():
+        adb = shutil.which("adb") or sys.exit("adb is missing: point android/local.properties at the Android SDK.")
     listing = subprocess.check_output([adb, "devices"], text=True).splitlines()[1:]
     running = [line.split()[0] for line in listing if line.startswith("emulator-") and line.endswith("device")]
     if not running:

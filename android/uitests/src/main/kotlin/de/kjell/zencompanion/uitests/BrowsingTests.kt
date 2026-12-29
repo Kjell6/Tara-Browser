@@ -113,13 +113,12 @@ class BrowsingTests : BrowserTest() {
     /** The tabs and a changed setting are still there after the app was ended. */
     @Test
     fun tabsAndSettingsSurviveARestart() {
+        // Neither what is stored now nor what counts without a stored choice.
+        preferences("zen_prefs", "tab_layout" to "app_switcher")
         launch()
         openSwitcher(count = 2)
         openTabSettings()
-        assertTrue(see("Grid").isOn)
-        tap("App Switcher")
-        waitUntil("App Switcher is chosen") { see("App Switcher").isOn }
-        // Without a stored choice it would be the App Switcher again.
+        assertTrue(see("App Switcher").isOn)
         tap("Grid")
         waitUntil("Grid is chosen") { see("Grid").isOn && !see("App Switcher").isOn }
 

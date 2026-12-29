@@ -112,7 +112,12 @@ class LocalPages : LocalServer() {
             <script>site.textContent=/Mobile/.test(navigator.userAgent)?'mobile site':'desktop site'</script>
             <input placeholder="Bottom input"><div style="height:1400px"></div>""",
         )
-        "/c" -> page("Page C", "<p>Searched page</p>")
+        "/c" -> page(
+            // With what follows the address, to tell two of them apart.
+            "Page C",
+            """<p>Searched page</p><p id="from"></p>
+            <script>document.getElementById('from').textContent=location.search</script>""",
+        )
         "/d" -> page(
             "Page D",
             """<p><button onclick="out.textContent='answer '+confirm('Really?')">Ask</button></p>
