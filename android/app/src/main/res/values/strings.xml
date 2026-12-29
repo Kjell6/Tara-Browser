@@ -611,6 +611,7 @@
         <item quantity="one">%d tab</item>
         <item quantity="other">%d tabs</item>
     </plurals>
+    <string name="archive_restore">Restore</string>
     <string name="archive_show_tabs">Show tabs</string>
     <string name="archive_hide_tabs">Hide tabs</string>
     <string name="archive_closed_automatically">Archived</string>

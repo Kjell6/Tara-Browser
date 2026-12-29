@@ -199,6 +199,8 @@ internal fun ClosedTabsContent(
     onOpen: (ClosedPage) -> Unit,
     /** Brings a whole group back. */
     onOpenGroup: (ClosedEntry) -> Unit,
+    /** Puts a row back among the open tabs, with the archive staying up. */
+    onRestore: (ClosedEntry) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val zen = LocalZenColors.current
@@ -228,6 +230,7 @@ internal fun ClosedTabsContent(
      */
     var toggledGroups by remember(query) { mutableStateOf(emptySet<String>()) }
     val deleteLabel = stringResource(R.string.history_delete)
+    val restoreLabel = stringResource(R.string.archive_restore)
     val listState = rememberLazyListState()
     // The list holds on to the row it shows first, which would leave the
     // matches, or the lifetime row coming back, above the top.
@@ -289,6 +292,8 @@ internal fun ClosedTabsContent(
                         deleteLabel = deleteLabel,
                         onDelete = { ClosedPages.remove(entry) },
                         modifier = Modifier.zenLazySegment(index, rows.size),
+                        restoreLabel = restoreLabel,
+                        onRestore = { onRestore(entry) },
                     ) {
                         if (entry.group != null) {
                             ClosedGroupItem(

@@ -1415,6 +1415,8 @@ struct MiniBrowserView: View {
                 onOpen: openVisit,
                 onOpenClosed: openClosedPage,
                 onOpenClosedGroup: openClosedGroup,
+                onRestoreClosed: restoreClosedPage,
+                onRestoreClosedGroup: restoreClosedGroup,
                 onOpenURL: openArchiveURL
             ))
             .modifier(BrowserDownloadsPresenter(isPresented: $downloadsShown, onOpen: openDownloadPage))
@@ -3190,6 +3192,20 @@ private extension MiniBrowserView {
         closeOverview(to: tab)
     }
 
+    /// A page swiped back out of the archive: open again, but not on screen.
+    private func restoreClosedPage(_ closed: ClosedPage) {
+        guard pages.restoreTab(closed, activates: false) != nil else { return }
+        ClosedPagesStore.shared.remove(id: closed.id)
+    }
+
+    private func restoreClosedGroup(_ entry: ClosedEntry) {
+        guard let group = entry.group, pages.openGroup(
+            name: group.name, color: group.color.flatMap(TabGroupColor.init),
+            pages: entry.pages.reversed().map(\.address), activates: false
+        ) != nil else { return }
+        ClosedPagesStore.shared.remove(entry)
+    }
+
     /// A page that was asleep has an empty web view at first, and fading the
     /// card away would flash it. The card stays over it until the page has
     /// drawn its first frames, briefly. It lets touches through meanwhile, so
@@ -4220,6 +4236,8 @@ private struct BrowserArchivePresenter: ViewModifier {
     var onOpen: (BrowserVisit) -> Void
     var onOpenClosed: (ClosedPage) -> Void
     var onOpenClosedGroup: (ClosedEntry) -> Void
+    var onRestoreClosed: (ClosedPage) -> Void
+    var onRestoreClosedGroup: (ClosedEntry) -> Void
     var onOpenURL: (URL) -> Void
 
     func body(content: Content) -> some View {
@@ -4231,6 +4249,8 @@ private struct BrowserArchivePresenter: ViewModifier {
                 onOpen: onOpen,
                 onOpenClosed: onOpenClosed,
                 onOpenClosedGroup: onOpenClosedGroup,
+                onRestoreClosed: onRestoreClosed,
+                onRestoreClosedGroup: onRestoreClosedGroup,
                 onOpenURL: { url, _ in onOpenURL(url) }
             )
             .presentationDragIndicator(.visible)

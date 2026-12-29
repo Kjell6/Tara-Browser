@@ -259,11 +259,17 @@ object ClosedPages {
         return removed
     }
 
-    /** Takes a whole row out of the list. */
-    fun remove(entry: ClosedEntry) {
+    /** Takes a whole row out of the list. False when it was not there any more. */
+    fun remove(entry: ClosedEntry): Boolean {
         val gone = entry.pages.map { it.id }.toSet()
-        synchronized(lock) { _entries.update { pages -> pages.filterNot { it.id in gone } } }
-        scheduleSave()
+        val removed = synchronized(lock) {
+            val current = _entries.value
+            val left = current.filterNot { it.id in gone }
+            _entries.value = left
+            left.size < current.size
+        }
+        if (removed) scheduleSave()
+        return removed
     }
 
     /** Takes out every page closed at [since] or later. */
