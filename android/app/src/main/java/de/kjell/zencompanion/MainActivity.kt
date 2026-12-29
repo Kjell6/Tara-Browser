@@ -898,6 +898,7 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
                 onSetForceDark = viewModel::setForceDark,
                 forceDarkSchedule = preferences.forceDarkSchedule,
                 minimalChrome = preferences.controlsMode == BrowserControlsMode.MINIMAL,
+                compactChrome = preferences.controlsMode == BrowserControlsMode.COMPACT,
                 tabLayout = preferences.tabLayout,
                 onSetTabLayout = { viewModel.setTabLayout(it) },
                 linkPreviews = preferences.linkPreviews,

@@ -36,6 +36,14 @@ class ControlsModeTests {
     }
 
     @Test
+    fun compactPersists() {
+        repository().setControlsMode(BrowserControlsMode.COMPACT)
+
+        assertEquals("compact", context.prefs.getString("browser_controls_mode", null))
+        assertEquals(BrowserControlsMode.COMPACT, repository().load().controlsMode)
+    }
+
+    @Test
     fun oldMinimalSwitchOnBecomesMinimal() {
         context.prefs.edit().putBoolean("browser_minimal_mode", true).apply()
 

@@ -42,11 +42,13 @@ enum ForceDarkSchedule: String, CaseIterable, Identifiable, Equatable {
     }
 }
 
-/// How the browser's controls are laid out: the standard two bottom bars, or
-/// only the lower dock with the rest of the controls moved into the page menu.
+/// How the browser's controls are laid out: the standard two bottom bars, one
+/// row with the address between the tabs and the page menu, or only the lower
+/// dock with the address moved into the page menu too.
 /// Replaces the old minimal-mode switch.
 enum BrowserControlsMode: String, CaseIterable, Identifiable, Equatable {
     case standard
+    case compact
     case minimal
 
     var id: String { rawValue }
@@ -54,6 +56,7 @@ enum BrowserControlsMode: String, CaseIterable, Identifiable, Equatable {
     var title: String {
         switch self {
         case .standard: return String(localized: "settings.controls.standard")
+        case .compact: return String(localized: "settings.controls.compact")
         case .minimal: return String(localized: "settings.controls.minimal")
         }
     }

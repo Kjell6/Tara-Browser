@@ -92,11 +92,13 @@ enum class ForceDarkSchedule(val storageValue: String) {
 }
 
 /**
- * How much browser chrome the mini browser shows: both bars (the default) or
- * only the lower dock.
+ * How much browser chrome the mini browser shows: both bars (the default), one
+ * row with the address between the tabs and the page menu, or only the lower
+ * dock's buttons.
  */
 enum class BrowserControlsMode(val storageValue: String) {
     STANDARD("standard"),
+    COMPACT("compact"),
     MINIMAL("minimal"),
     ;
 

@@ -143,7 +143,8 @@
 
     <string name="settings_title">Settings</string>
     <string name="settings_controls">Controls</string>
-    <string name="settings_controls_standard">Standard</string>
+    <string name="settings_controls_standard">Full</string>
+    <string name="settings_controls_compact">Compact</string>
     <string name="settings_controls_minimal">Minimal</string>
     <string name="settings_tabs">Tabs</string>
     <string name="page_menu_title">Page Menu</string>
