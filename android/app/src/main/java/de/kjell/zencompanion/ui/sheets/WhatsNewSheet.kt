@@ -70,7 +70,7 @@ import kotlinx.coroutines.launch
 private val CardShape = RoundedCornerShape(34.dp)
 private val RowShape = RoundedCornerShape(26.dp)
 private val CardGap = 16.dp
-private const val CardShare = 0.77f
+private const val CardShare = 0.86f
 private const val CardAspect = 400f / 620f
 
 /**
@@ -109,7 +109,8 @@ fun WhatsNewSheet(onDismiss: () -> Unit) {
                 Text(
                     stringResource(R.string.whats_new_title),
                     color = Color.White,
-                    fontSize = 16.sp,
+                    fontSize = 19.sp,
+                    lineHeight = 24.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(bottom = 12.dp).semantics { heading() },
                 )
@@ -127,7 +128,7 @@ fun WhatsNewSheet(onDismiss: () -> Unit) {
                     ListPage(page, items, pager, isAlone = features.isEmpty())
                 }
             }
-            if (tints.size > 1) Dots(pager, Modifier.padding(top = 14.dp))
+            if (tints.size > 1) Dots(pager, Modifier.padding(top = 10.dp))
             Box(Modifier.padding(horizontal = 24.dp).padding(top = 16.dp, bottom = 16.dp)) {
                 val isLast = pager.targetPage >= tints.lastIndex
                 OnboardingPrimaryButton(
@@ -204,7 +205,7 @@ private fun FeaturePage(page: Int, features: List<WhatsNewFeature>, pager: Pager
                 Box(Modifier.weight(1f, fill = false).width(pageWidth * CardShare), contentAlignment = Alignment.TopCenter) {
                     WhatsNewSceneView(feature.scene, isPlaying, card)
                 }
-                FeatureText(feature, features, hasLink, text.padding(top = 20.dp).width(pageWidth * CardShare))
+                FeatureText(feature, features, hasLink, text.padding(top = 16.dp).width(pageWidth * CardShare))
             }
         }
     }

@@ -31,14 +31,14 @@ struct WhatsNewSheet: View {
             // Alone, the last page has this as its own large title.
             if !features.isEmpty {
                 Text(verbatim: "What’s new in Tara")
-                    .zenFont(16, weight: .semibold, design: .rounded)
+                    .zenFont(19, weight: .semibold, design: .rounded)
                     .accessibilityAddTraits(.isHeader)
                     .padding(.bottom, 12)
             }
             pages
             if pageCount > 1 {
                 WhatsNewDots(count: pageCount, pager: pager)
-                    .padding(.top, 14)
+                    .padding(.top, 10)
                     .accessibilityElement()
                     .accessibilityLabel(Text("whats_new.page \(current + 1) \(pageCount)"))
             }
@@ -50,7 +50,7 @@ struct WhatsNewSheet: View {
             .padding(.top, 16)
             .padding(.bottom, 12)
         }
-        .padding(.top, 30)
+        .padding(.top, 26)
         .frame(maxWidth: verticalSizeClass == .compact ? .infinity : SpacesLayout.maxWidth)
         .frame(maxWidth: .infinity)
         .foregroundStyle(.white)

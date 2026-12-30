@@ -53,7 +53,7 @@ struct WhatsNewRelease: Equatable {
             ),
             WhatsNewFeature(
                 title: "Keep Incoming Links Separate",
-                detail: "Open links from other apps in a sheet, like in Little Zen. Keep a page as a regular tab if you need it later. Turn on “Stage incoming links” in Settings › Tabs.",
+                detail: "Open links from other apps in a sheet, like in Little Zen. Keep a page as a regular tab if you need it later.",
                 scene: .links,
                 tint: .lagoon
             ),

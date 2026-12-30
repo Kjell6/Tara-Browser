@@ -35,17 +35,18 @@ struct WhatsNewFeaturePage: View {
 
     private static let cardShape = RoundedRectangle(cornerRadius: 34, style: .continuous)
     private static let gap: CGFloat = 16
+    private static let cardShare: CGFloat = 0.86
 
     var body: some View {
         let sideways = verticalSizeClass == .compact
         let layout = sideways
             ? AnyLayout(HStackLayout(spacing: 28))
-            : AnyLayout(VStackLayout(spacing: 20))
+            : AnyLayout(VStackLayout(spacing: 16))
         layout {
             card(sideways: sideways)
             text
                 .containerRelativeFrame(.horizontal, alignment: .leading) { width, _ in
-                    sideways ? width * 0.45 : width * 0.77
+                    sideways ? width * 0.45 : width * Self.cardShare
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .layoutPriority(1)
@@ -66,7 +67,7 @@ struct WhatsNewFeaturePage: View {
             .aspectRatio(
                 WhatsNewSceneView.canvas.width / WhatsNewSceneView.canvas.height, contentMode: .fit
             )
-            .containerRelativeFrame(.horizontal) { width, _ in sideways ? width * 0.35 : width * 0.77 }
+            .containerRelativeFrame(.horizontal) { width, _ in sideways ? width * 0.39 : width * Self.cardShare }
             .accessibilityHidden(true)
             .visualEffect { content, proxy in
                 let page = proxy.whatsNewViewport
