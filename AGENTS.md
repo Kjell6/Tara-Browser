@@ -85,12 +85,11 @@ The maintainer gets a release-like build on the emulator, never a debug build:
 debug starts more than twice as slowly. It has the same app id and the debug
 key, so it installs over what is there and keeps the data.
 
-    scripts/android-emulator --abi arm64-v8a --install emulator-5554
-
-`--install` builds once and installs when that device is free; a newer request
-replaces an older one that has not installed yet. Without `--install` it only
-builds. Use `--abi all` for an APK that also runs on an x86_64 emulator. Debug
-builds remain for debugging and store screenshots.
+Emulator builds and installs go through `scripts/android-emulator`. Installing
+only happens on a requested emulator and only when it is free; a newer request
+replaces an older pending one, and building alone does not install. APKs that
+should also run on x86_64 emulators must still do so. Debug builds remain for
+debugging and store screenshots.
 
 ## Testing
 
@@ -122,35 +121,21 @@ The unfiltered ZenCompanion scheme still includes all UI tests.
 
 ## Shared jobs
 
-`scripts/tara_jobs.py` shows the live Tara jobs on this Mac, the host load and
-the reserved resources. It makes no model call. Run it before starting another
-build, test or device job, and decide from the load and running jobs whether
-parallel work makes sense; there is no fixed number of parallel builds.
+Before starting a build, test or device job, check the shared overview of Tara
+jobs and host load (`scripts/tara_jobs.py`). Decide from the overview and the
+current load whether parallel work makes sense; there is no fixed limit on
+parallel builds.
 
-Heavy commands that target a worktree output or a device reserve their
-resources through the same queue:
+Builds, tests, emulator installs and Tara Test builds reserve their worktree
+outputs and devices through the same shared queue. One job owns a device or
+shared output at a time; unrelated outputs may run in parallel. A newer
+install request wins over an older pending one.
 
-    scripts/tara_jobs.py --label "Android build" --output android -- \
-        android/gradlew -p android assembleEmulator -Pabi=arm64-v8a
-    scripts/tara_jobs.py --label "iPhone UI" --device <simulator-UUID> -- xcodebuild ...
-
-`scripts/test` and `scripts/tara-test` already do this, and
-`scripts/android-emulator` does it for the emulator build and install. Never
-target a device or shared build output another job lists as used, and never
-remove job files or lock files by hand.
-
-Wait limits and load ceilings can be passed to the job:
-
-- `TARA_WAIT_SECONDS` ends waiting after the given seconds (default 900) with
-  exit code 75 and the job that blocked it. Check `scripts/tara_jobs.py`, then
-  choose another target or start a new wait.
-- `TARA_MAX_LOAD` waits while the 1-minute load is above that number; it is
-  checked again while waiting. Leave it unset to let the agent decide from the
-  overview instead.
-- `TARA_AFTER="<job-id> ..."` waits for those jobs to finish first.
-- Only one job owns a device or worktree output at a time. Jobs on unrelated
-  outputs may run in parallel, and a waiting install does not block a newer
-  build, which replaces an older pending install.
+Waiting in the queue happens locally and must always end: either the job starts
+or it stops with a clear reason and the blocking job. Never wait indefinitely,
+never target a device or shared output another job has reserved, and never
+bypass or remove a reservation by hand. A waiting job must not block work that
+does not need its contested resource.
 
 ## Elsewhere
 
