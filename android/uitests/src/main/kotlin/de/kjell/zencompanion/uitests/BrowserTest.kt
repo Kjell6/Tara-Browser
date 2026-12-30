@@ -249,6 +249,11 @@ abstract class BrowserTest {
         shell("input swipe $x $y $x $y 1000")
     }
 
+    /** Presses, keeps still long enough to lift a menu entry, then moves to the end. */
+    protected fun dragAfterHold(fromX: Int, fromY: Int, toX: Int, toY: Int) {
+        shell("input draganddrop $fromX $fromY $toX $toY 600")
+    }
+
     /** In parts of the screen; [steps] of 5 ms each. */
     protected fun swipe(fromX: Double, fromY: Double, toX: Double, toY: Double, steps: Int = 40) {
         val width = device.displayWidth

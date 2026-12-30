@@ -1,5 +1,6 @@
 package de.kjell.zencompanion.uitests
 
+import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -122,12 +123,14 @@ class BrowsingTests : BrowserTest() {
         swipe(0.5, 0.8, 0.5, 0.24)
         tap("Edit Page Menu") { it.has("Edit Page Menu") }
         see("Edit Page Menu")
+        // The editor grows out of the preview before its rows hold still.
+        SystemClock.sleep(800)
         val zoom = see("Page Zoom").bounds
         val desktop = see("Request Desktop Site").bounds
         assertTrue(zoom.centerY() > desktop.centerY())
-        device.drag(
+        dragAfterHold(
             zoom.centerX(), zoom.centerY(),
-            desktop.centerX(), desktop.top + desktop.height() / 4, 60,
+            desktop.centerX(), desktop.top + desktop.height() / 4,
         )
         waitUntil("Zoom moved above the desktop switch") {
             see("Page Zoom").bounds.centerY() < see("Request Desktop Site").bounds.centerY()

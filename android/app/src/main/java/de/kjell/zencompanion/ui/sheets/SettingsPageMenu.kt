@@ -218,7 +218,7 @@ internal fun SettingsCustomizeControlsBody(
                         Box(Modifier.padding(vertical = 10.dp).size(32.dp, 4.dp)
                             .background(MaterialTheme.colorScheme.onSurfaceVariant, CircleShape))
                         Box(Modifier.onGloballyPositioned { picture = it.positionInRoot() }) {
-                            PageMenuEditorSection(layout, names, false, scrollState, onSetLayout)
+                            PageMenuEditorSection(layout, names, false, false, scrollState, onSetLayout)
                         }
                     }
                 }
@@ -248,7 +248,7 @@ internal fun SettingsCustomizeControlsBody(
                         scaleY = scaleX
                         alpha = (growth / 0.35f).coerceAtMost(1f)
                     }) {
-                        PageMenuEditorSection(layout, names, true, editorScroll, onSetLayout)
+                        PageMenuEditorSection(layout, names, true, isEditing, editorScroll, onSetLayout)
                     }
                 }
             }
@@ -267,7 +267,8 @@ internal fun SettingsCustomizeControlsBody(
 private fun PageMenuEditorSection(
     layout: PageMenuLayout,
     names: PageMenuNames,
-    isEditing: Boolean,
+    showsEditor: Boolean,
+    editable: Boolean,
     scrollState: ScrollState,
     onSetLayout: (PageMenuLayout) -> Unit,
 ) {
@@ -297,19 +298,19 @@ private fun PageMenuEditorSection(
                     edge = 6.dp.toPx(),
                 )
             }
-            val geometry = remember(layout, width, metrics, installed, listsExtensions, isEditing) {
-                PageMenuEditorGeometry(layout, width, metrics, installed.orEmpty(), listsExtensions, isEditing)
+            val geometry = remember(layout, width, metrics, installed, listsExtensions, showsEditor) {
+                PageMenuEditorGeometry(layout, width, metrics, installed.orEmpty(), listsExtensions, showsEditor)
             }
             PageMenuEditor(
-                geometry, names, isEditing, scrollState, onSetLayout,
+                geometry, names, showsEditor, editable, scrollState, onSetLayout,
                 listsExtensions = listsExtensions,
                 onListExtensions = { listsExtensions = !listsExtensions },
             )
         }
-        if (isEditing) {
+        if (showsEditor) {
             FilledTonalButton(
                 onClick = { onSetLayout(PageMenuLayout.STANDARD) },
-                enabled = layout != PageMenuLayout.STANDARD,
+                enabled = editable && layout != PageMenuLayout.STANDARD,
                 shapes = ButtonDefaults.shapes(),
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -323,7 +324,8 @@ private fun PageMenuEditorSection(
 private fun PageMenuEditor(
     geometry: PageMenuEditorGeometry,
     names: PageMenuNames,
-    isEditing: Boolean,
+    showsEditor: Boolean,
+    editable: Boolean,
     scrollState: ScrollState,
     onSetLayout: (PageMenuLayout) -> Unit,
     listsExtensions: Boolean,
@@ -336,9 +338,10 @@ private fun PageMenuEditor(
     var refusal by remember { mutableStateOf<Refusal?>(null) }
     val now by rememberUpdatedState(geometry)
     val setLayout by rememberUpdatedState(onSetLayout)
-    val editing by rememberUpdatedState(isEditing)
+    val editing by rememberUpdatedState(editable)
 
     fun dragTo(point: Offset) {
+        if (!editing) return
         val held = drag ?: return
         val item = held.item
         drag = held.copy(point = point)
@@ -390,13 +393,22 @@ private fun PageMenuEditor(
         }
     }
 
+    // Closing starts before the exit animation ends: stop dragging at once,
+    // while the editor geometry stays on screen until it has shrunk away.
+    LaunchedEffect(editable) {
+        if (!editable) {
+            drag = null
+            refusal = null
+        }
+    }
+
     val sheetColor = MaterialTheme.colorScheme.surfaceContainerHigh
     Box(
         Modifier
             .fillMaxWidth()
             .height(with(density) { geometry.height.toDp() })
             .drawBehind {
-                if (isEditing) {
+                if (showsEditor) {
                     // Surround only the main menu. Keep the captions and drop targets in place.
                     val bottom = geometry.cards.last { it.zone == Zone.BOTTOM }.frame.bottom
                     val inset = EditorInset.toPx()
@@ -474,7 +486,8 @@ private fun PageMenuEditor(
                     item = item,
                     names = names,
                     geometry = geometry,
-                    isEditing = isEditing,
+                    showsEditor = showsEditor,
+                    editable = editable,
                     onSetLayout = {
                         haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                         onSetLayout(it)
@@ -487,7 +500,7 @@ private fun PageMenuEditor(
             }
         }
         geometry.extensionsRow?.let { frame ->
-            ExtensionsRow(geometry, names, listsExtensions, onListExtensions, Modifier.gliding(frame))
+            ExtensionsRow(geometry, names, listsExtensions, editable, onListExtensions, Modifier.gliding(frame))
         }
         drag?.let { Hand(it, names, refusal, geometry) }
     }
@@ -514,7 +527,8 @@ private fun Entry(
     item: PageMenuEntry,
     names: PageMenuNames,
     geometry: PageMenuEditorGeometry,
-    isEditing: Boolean,
+    showsEditor: Boolean,
+    editable: Boolean,
     onSetLayout: (PageMenuLayout) -> Unit,
     modifier: Modifier,
 ) {
@@ -558,18 +572,19 @@ private fun Entry(
             stateDescription = listOfNotNull(zoneName, note).joinToString(", ")
             // The list of extensions follows the row that opens it.
             traversalIndex = if (resting) 2900f + geometry.restingExtensions.indexOf(item) else order.toFloat()
-            if (isEditing) customActions = actions
+            if (editable) customActions = actions
         },
     ) {
         val badge: @Composable (Modifier) -> Unit = { badgeModifier ->
             AnimatedVisibility(
-                visible = isEditing && (adds || layout.canRemove(item)),
+                visible = showsEditor && (adds || layout.canRemove(item)),
                 enter = fadeIn() + scaleIn(initialScale = 0.4f),
                 exit = fadeOut() + scaleOut(targetScale = 0.4f),
                 modifier = badgeModifier,
             ) {
                 IconButton(
                     onClick = { onSetLayout(if (adds) layout.added(item) else layout.removed(item)) },
+                    enabled = editable,
                     modifier = Modifier.size(BadgeSide),
                 ) {
                     // The sign is cut out of the disc: this is its colour.
@@ -612,7 +627,7 @@ private fun Entry(
                 count = if (place.zone == Zone.HIDDEN) geometry.hiddenRows else layout.groups(place.zone)[place.group].size,
                 inset = if (resting) ListInset else 0.dp,
                 note = note,
-                isEditing = isEditing,
+                showsEditor = showsEditor,
                 icon = { names.Icon(item, MaterialTheme.colorScheme.onSurfaceVariant) },
                 badge = badge,
             )
@@ -629,6 +644,7 @@ private fun ExtensionsRow(
     geometry: PageMenuEditorGeometry,
     names: PageMenuNames,
     isOpen: Boolean,
+    enabled: Boolean,
     onToggle: () -> Unit,
     modifier: Modifier,
 ) {
@@ -643,7 +659,7 @@ private fun ExtensionsRow(
             .padding(top = if (index > 0) ZenListSegmentGap else 0.dp)
             .clip(zenSegmentShape(index, geometry.hiddenRows))
             .background(zenListSegmentColor())
-            .clickable(role = Role.Button, onClick = onToggle)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onToggle)
             .semantics {
                 stateDescription = state
                 traversalIndex = 2800f
@@ -681,7 +697,7 @@ private fun EntryRow(
     count: Int,
     inset: Dp,
     note: String?,
-    isEditing: Boolean,
+    showsEditor: Boolean,
     icon: @Composable () -> Unit,
     badge: @Composable (Modifier) -> Unit,
 ) {
@@ -696,7 +712,7 @@ private fun EntryRow(
     ) {
         // While the menu is only looked at, the icon stands where the menu has it.
         val slot by animateDpAsState(
-            if (isEditing) BadgeSide else 12.dp,
+            if (showsEditor) BadgeSide else 12.dp,
             if (rememberReducedMotion()) snap() else spring(stiffness = 700f), label = "badgeSlot",
         )
         Box(Modifier.width(slot).height(BadgeSide)) { badge(Modifier.requiredSize(BadgeSide)) }
@@ -716,7 +732,7 @@ private fun EntryRow(
                 modifier = Modifier.padding(end = 12.dp),
             )
         }
-        AnimatedVisibility(isEditing, enter = fadeIn(), exit = fadeOut()) {
+        AnimatedVisibility(showsEditor, enter = fadeIn(), exit = fadeOut()) {
             Icon(
                 imageVector = Icons.Outlined.DragHandle,
                 contentDescription = null,
