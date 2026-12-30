@@ -3,16 +3,11 @@ package de.kjell.zencompanion.data
 import android.content.Context
 import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.FilterNone
-import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Language
-import androidx.compose.material.icons.outlined.Link
-import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PushPin
-import androidx.compose.material.icons.outlined.Splitscreen
-import androidx.compose.material.icons.outlined.SwapVert
+import androidx.compose.material.icons.outlined.Computer
+import androidx.compose.material.icons.outlined.Build
 import androidx.compose.ui.graphics.vector.ImageVector
 import de.kjell.zencompanion.R
 
@@ -34,6 +29,7 @@ class WhatsNewItem(
     val icon: ImageVector,
     @StringRes val title: Int,
     @StringRes val detail: Int,
+    val url: String? = null,
     val isAvailable: Boolean = true,
 )
 
@@ -52,10 +48,7 @@ enum class WhatsNewTint(val light: Long, val deep: Long) {
  * The moving pictures on the cards. A new release adds its scenes here and
  * draws them in `WhatsNewSceneView`; the sheet needs no change.
  */
-sealed interface WhatsNewScene {
-    /** Stands in until the feature's own scene is drawn. */
-    class Placeholder(val icon: ImageVector) : WhatsNewScene
-}
+enum class WhatsNewScene { Split, Groups, Links, Views, Menu, Extensions }
 
 /**
  * The notes on the What's New sheet, replaced as a whole for a release that
@@ -63,7 +56,7 @@ sealed interface WhatsNewScene {
  * Either may be empty; with items alone the sheet is that one page. [VERSION]
  * is the store release they belong to, not the running build.
  *
- * 2.2 is the update about tabs. The scenes are still to be drawn.
+ * 2.2 is the update about tabs.
  */
 object WhatsNewRelease {
     const val VERSION = "2.2"
@@ -76,37 +69,37 @@ object WhatsNewRelease {
             WhatsNewFeature(
                 R.string.whats_new_split_view,
                 R.string.whats_new_split_view_detail,
-                WhatsNewScene.Placeholder(Icons.Outlined.Splitscreen),
+                WhatsNewScene.Split,
                 WhatsNewTint.Forest,
             ),
             WhatsNewFeature(
                 R.string.whats_new_tab_groups,
                 R.string.whats_new_tab_groups_detail,
-                WhatsNewScene.Placeholder(Icons.Outlined.FilterNone),
+                WhatsNewScene.Groups,
                 WhatsNewTint.Sea,
-            ),
-            WhatsNewFeature(
-                R.string.whats_new_pinch,
-                R.string.whats_new_pinch_detail,
-                WhatsNewScene.Placeholder(Icons.Outlined.GridView),
-                WhatsNewTint.Rose,
             ),
             WhatsNewFeature(
                 R.string.whats_new_link_sheet,
                 R.string.whats_new_link_sheet_detail,
-                WhatsNewScene.Placeholder(Icons.Outlined.Link),
+                WhatsNewScene.Links,
                 WhatsNewTint.Lagoon,
+            ),
+            WhatsNewFeature(
+                R.string.whats_new_pinch,
+                R.string.whats_new_pinch_detail,
+                WhatsNewScene.Views,
+                WhatsNewTint.Rose,
             ),
             WhatsNewFeature(
                 R.string.whats_new_page_menu,
                 R.string.whats_new_page_menu_detail,
-                WhatsNewScene.Placeholder(Icons.Outlined.MoreVert),
+                WhatsNewScene.Menu,
                 WhatsNewTint.Clay,
             ),
             WhatsNewFeature(
                 R.string.whats_new_extensions,
                 R.string.whats_new_extensions_detail,
-                WhatsNewScene.Placeholder(Icons.Outlined.Extension),
+                WhatsNewScene.Extensions,
                 WhatsNewTint.Plum,
             ),
         ).filter { it.isAvailable }
@@ -114,9 +107,11 @@ object WhatsNewRelease {
     val items: List<WhatsNewItem>
         get() = listOf(
             WhatsNewItem(Icons.Outlined.PushPin, R.string.whats_new_keep_open, R.string.whats_new_keep_open_detail),
-            WhatsNewItem(Icons.Outlined.SwapVert, R.string.whats_new_sort_tabs, R.string.whats_new_sort_tabs_detail),
             WhatsNewItem(Icons.Outlined.Language, R.string.whats_new_engine, R.string.whats_new_engine_detail),
             WhatsNewItem(Icons.Outlined.FavoriteBorder, R.string.whats_new_app_icons, R.string.whats_new_app_icons_detail),
+            WhatsNewItem(Icons.Outlined.Build, R.string.whats_new_improvements, R.string.whats_new_improvements_detail),
+            WhatsNewItem(Icons.Outlined.Computer, R.string.whats_new_sync, R.string.whats_new_sync_detail,
+                "https://github.com/Kjell6/Tara-Browser/issues/new?template=feature_request.yml"),
         ).filter { it.isAvailable }
 }
 

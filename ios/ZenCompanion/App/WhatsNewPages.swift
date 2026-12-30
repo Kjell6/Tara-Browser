@@ -96,12 +96,18 @@ struct WhatsNewFeaturePage: View {
         }
     }
 
+    private func detail(_ feature: WhatsNewFeature) -> Text {
+        let parts = feature.detail.components(separatedBy: "•••")
+        guard parts.count == 2 else { return Text(verbatim: feature.detail) }
+        return Text("\(parts[0])\(Image(systemName: "ellipsis"))\(parts[1])")
+    }
+
     private func text(of feature: WhatsNewFeature) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(verbatim: feature.title)
                 .zenFont(27, weight: .bold, design: .rounded)
                 .accessibilityAddTraits(.isHeader)
-            Text(verbatim: feature.detail)
+            detail(feature)
                 .zenFont(17, weight: .medium, design: .rounded)
                 .foregroundStyle(.white.opacity(0.88))
             if let changelogURL {
@@ -133,7 +139,13 @@ struct WhatsNewListPage: View {
                     .accessibilityAddTraits(.isHeader)
                     .padding(.bottom, 8)
                 ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                    row(item).modifier(arrival(index))
+                    Group {
+                        if let url = item.url {
+                            Link(destination: url) { row(item) }.buttonStyle(.plain)
+                        } else {
+                            row(item)
+                        }
+                    }.modifier(arrival(index))
                 }
                 WhatsNewChangelogLink(url: changelogURL)
                     .frame(maxWidth: .infinity)

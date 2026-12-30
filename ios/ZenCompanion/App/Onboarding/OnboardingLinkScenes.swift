@@ -40,6 +40,7 @@ struct LinkAppScreen: View {
     let sample: LinkSample
     /// The finger is on the link.
     let pressed: Bool
+    var roomNotes = false
     @Environment(\.colorScheme) private var scheme
 
     private static let blue = Color(red: 0.04, green: 0.52, blue: 1)
@@ -183,9 +184,9 @@ struct LinkAppScreen: View {
     private var mail: some View {
         bar(trailing: "ellipsis")
         HStack(spacing: 12) {
-            avatar("C", size: 46, [Color(red: 0.88, green: 0.66, blue: 0.45), Color(red: 0.60, green: 0.38, blue: 0.25)])
+            avatar(roomNotes ? "R" : "C", size: 46, [Color(red: 0.88, green: 0.66, blue: 0.45), Color(red: 0.60, green: 0.38, blue: 0.25)])
             VStack(alignment: .leading, spacing: 1) {
-                Text(verbatim: "Café Tati").font(.system(size: 18, weight: .semibold))
+                Text(verbatim: roomNotes ? "Room Notes" : "Café Tati").font(.system(size: 18, weight: .semibold))
                 Text(verbatim: "To: Anna").font(.system(size: 15)).foregroundStyle(soft)
             }
             Spacer()
@@ -196,13 +197,13 @@ struct LinkAppScreen: View {
         Rectangle().fill(ink.opacity(0.12))
             .frame(width: MockScreenSize.width - 48, height: 1)
             .offset(x: 24, y: 156)
-        at(24, 178) { Text(verbatim: "Your table is booked").font(.system(size: 26, weight: .bold)) }
+        at(24, 178) { Text(verbatim: roomNotes ? "A calmer living room" : "Your table is booked").font(.system(size: 26, weight: .bold)) }
         at(24, 226) {
-            Text(verbatim: "Hi Anna,\nsee you on Friday at 8 pm.\nHave a look at the menu before you come:")
+            Text(verbatim: roomNotes ? "Hi Anna,\nsee you on Friday at 6 pm.\nI found a guide for your new flat:" : "Hi Anna,\nsee you on Friday at 8 pm.\nHave a look at the menu before you come:")
                 .font(.system(size: 18))
                 .lineSpacing(5)
         }
-        at(18, 334) { link("cafe-tati.com/menu", tint: Self.blue) }
+        at(18, 334) { link(roomNotes ? "roomnotes.com/calmer-living" : "cafe-tati.com/menu", tint: Self.blue) }
         MockTextLines(widths: [330, 300, 180], height: 11).offset(x: 24, y: 392)
         toolbar(["trash", "folder", "arrowshape.turn.up.left", "square.and.pencil"], tint: Self.blue)
     }

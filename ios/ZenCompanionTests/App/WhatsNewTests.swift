@@ -60,8 +60,8 @@ final class WhatsNewTests: XCTestCase {
     }
 
     func testEveryNoteHasASymbolThatExists() {
-        var symbols = WhatsNewRelease.latest.items.map(\.symbol)
-        for case .placeholder(let symbol) in WhatsNewRelease.latest.features.map(\.scene) { symbols.append(symbol) }
+        let symbols = WhatsNewRelease.latest.items.map(\.symbol)
+
         for symbol in symbols {
             XCTAssertNotNil(UIImage(systemName: symbol), symbol)
         }

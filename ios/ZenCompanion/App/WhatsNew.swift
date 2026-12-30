@@ -19,6 +19,7 @@ struct WhatsNewItem: Identifiable, Equatable {
     let symbol: String
     let title: String
     let detail: String
+    var url: URL? = nil
     var isAvailable = true
 
     var id: String { title }
@@ -34,52 +35,52 @@ struct WhatsNewRelease: Equatable {
     var features: [WhatsNewFeature] = []
     var items: [WhatsNewItem] = []
 
-    /// 2.2, the update about tabs. The scenes are still to be drawn.
+    /// 2.2, the update about tabs.
     @MainActor static let latest = WhatsNewRelease(
         version: "2.2",
         features: [
             WhatsNewFeature(
                 title: "Split View",
-                detail: "See two tabs at once. Open it from the page menu and drag the handle to give one more room.",
-                scene: .placeholder(symbol: "rectangle.split.1x2"),
+                detail: "Compare prices or check a map while you read. Keep both tabs in view without switching back and forth.",
+                scene: .split,
                 tint: .forest
             ),
             WhatsNewFeature(
                 title: "Tab Groups",
-                detail: "Keep tabs that belong together on one card. Hold a tab to add it to a group.",
-                scene: .placeholder(symbol: "square.on.square"),
+                detail: "Keep your tabs organized by grouping pages that belong together.",
+                scene: .groups,
                 tint: .sea
             ),
             WhatsNewFeature(
-                title: "Pinch Your Tabs",
-                detail: "Pinch in the tab switcher to change between large cards and the grid.",
-                scene: .placeholder(symbol: "square.grid.2x2"),
-                tint: .rose
-            ),
-            WhatsNewFeature(
-                title: "Look at Links First",
-                detail: "Links from other apps can open in a sheet first. Turn on “Stage incoming links” in Settings › Tabs.",
-                scene: .placeholder(symbol: "link"),
+                title: "Keep Incoming Links Separate",
+                detail: "Open links from other apps in a sheet, like in Little Zen. Keep a page as a regular tab if you need it later. Turn on “Stage incoming links” in Settings › Tabs.",
+                scene: .links,
                 tint: .lagoon
             ),
             WhatsNewFeature(
-                title: "Your Page Menu",
-                detail: "Rearrange the page menu, add what you use and hide the rest. It’s in Settings.",
-                scene: .placeholder(symbol: "ellipsis.circle"),
+                title: "Switch Between Views",
+                detail: "Pinch to switch quickly between App Switcher and Grid. The updated grid makes it easier to keep track of your tabs.",
+                scene: .views,
+                tint: .rose
+            ),
+            WhatsNewFeature(
+                title: "Customize Your Menu",
+                detail: "Choose what appears in the ••• menu and keep your favorite actions within easy reach.",
+                scene: .menu,
                 tint: .clay
             ),
             WhatsNewFeature(
-                title: "Extensions",
-                detail: "Add extensions and your own userscripts, and use them from the page menu. They’re still experimental.",
-                scene: .placeholder(symbol: "puzzlepiece.extension"),
+                title: "Extension Support",
+                detail: "Install extensions directly from the Chrome or Firefox store. Support is experimental, so some extensions may not work as expected.",
+                scene: .extensions,
                 tint: .plum,
                 isAvailable: BrowserExtensions.isAvailable
             ),
         ],
         items: [
-            WhatsNewItem(symbol: "pin", title: "Keep Tab Open", detail: "It never moves to the archive by itself."),
-            WhatsNewItem(symbol: "arrow.up.arrow.down", title: "Sort Your Tabs", detail: "By last use or by date created."),
-            WhatsNewItem(symbol: "plus.magnifyingglass", title: "Zoom Any Page", detail: "Even where a website blocks it."),
+            WhatsNewItem(symbol: "pin", title: "Keep a Tab Open", detail: "Choose “Keep Tab Open” to stop a tab from being archived automatically."),
+            WhatsNewItem(symbol: "wrench.and.screwdriver", title: "Everyday Improvements", detail: "Fixed an issue where the toolbar covered buttons and text fields at the bottom of a page."),
+            WhatsNewItem(symbol: "desktopcomputer", title: "Desktop Sync", detail: "Sync is coming to more desktop browsers. Have one in mind? Share your suggestion on GitHub.", url: URL(string: "https://github.com/Kjell6/Tara-Browser/issues/new?template=feature_request.yml")),
         ]
     )
 
