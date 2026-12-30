@@ -15,7 +15,7 @@ import subprocess, sys, tempfile, threading, time
 from pathlib import Path
 from urllib.parse import unquote
 
-VERSION = 3  # Raise it with every change: the newest one becomes the service.
+VERSION = 4  # Raise it with every change: the newest one becomes the service.
 DEVICE = "00008150-000225560250C01C"
 BUNDLE = "de.kjell.zencompanion.test"
 PORT = 8377
@@ -45,10 +45,21 @@ def lock(name, wait=True):
     SUPPORT.mkdir(parents=True, exist_ok=True)
     with open(SUPPORT / f"{name}.lock", "w") as file:
         try:
-            fcntl.flock(file, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            yield False
-            return
+            if not wait:
+                yield False
+                return
+            deadline = time.monotonic() + 180
+            while True:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError(f"Tara Test timed out waiting for {name}.")
+                time.sleep(1)
+                try:
+                    fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    pass
         yield True
 
 
@@ -66,9 +77,11 @@ def write_json(path, value):
     temporary.replace(path)
 
 
-def state(**changes):
+def state(*, expected=None, **changes):
     with lock("state"):
         value = read_json(SUPPORT / "state.json")
+        if expected and any(value.get(k) != v for k, v in expected.items()):
+            return None
         if changes:
             value.update(changes)
             write_json(SUPPORT / "state.json", value)
@@ -169,7 +182,12 @@ def build():
         sys.exit("Name the feature first: TEST_LABEL = ... in test-label.xcconfig (AGENTS.md, \"Test label\").")
     setup(only_if_newer=True)
 
-    with lock(branch_lock(branch)):
+    # The service runs from a standalone copy. Only a checkout starts a build.
+    sys.dont_write_bytecode = True
+    from tara_jobs import reserve
+    request = secrets.token_hex(12)
+    state(request=request)
+    with reserve("Tara Test", [branch_lock(branch)]) as fd, lock(branch_lock(branch)):
         folder = folder_for(branch, match[1])
         cache, log = folder / "Build cache", folder / "build.log"
         print(f"Building {match[1]} ...", flush=True)
@@ -178,7 +196,7 @@ def build():
                 ["xcodebuild", "-project", root / "ios/ZenCompanion.xcodeproj", "-scheme", "ZenCompanion",
                  "-configuration", "TaraTest", "-destination", "generic/platform=iOS",
                  "-derivedDataPath", cache, "-allowProvisioningUpdates", "build"],
-                stdout=output, stderr=subprocess.STDOUT)
+                stdout=output, stderr=subprocess.STDOUT, pass_fds=(fd,))
         built = cache / "Build/Products/TaraTest-iphoneos/ZenCompanion.app"
         if result.returncode or not (built / "ZenCompanion").exists():
             errors = {line for line in log.read_text(errors="replace").splitlines() if "error:" in line}
@@ -192,12 +210,13 @@ def build():
         write_json(folder / "build.json", {
             "branch": branch, "label": match[1], "builtAt": time.time(), "startedAt": time.time(), "root": str(root),
             "commit": git("rev-parse", "HEAD", cwd=root)})
-    state(pending=folder.name)
-    problem = install(folder.name, launch=True, tell=True) if unlocked() else "The iPhone is locked or away."
+    if state(expected={"request": request}, pending=folder.name) is None:
+        print(f"Saved {match[1]}. A newer choice takes precedence on the iPhone.")
+        return
+    problem = install(folder.name, launch=True, tell=True, only_pending=True) if unlocked() else "The iPhone is locked or away."
     if problem:
         print(f"{problem} The service installs it as soon as the iPhone is unlocked.")
-    else:
-        state(pending=None)
+    elif state(expected={"pending": folder.name, "request": request}, pending=None) is not None:
         print(f"{match[1]} is on the iPhone.")
 
 
@@ -359,7 +378,7 @@ class Service(http.server.BaseHTTPRequestHandler):
         def work():
             try:
                 # Chosen by hand: a build still waiting must not replace it.
-                state(pending=None)
+                state(request=None, pending=None)
                 Service.problem = install(name, launch=True, tell=False)
             except Exception as error:
                 Service.problem = "Something went wrong on your Mac."
@@ -388,8 +407,7 @@ def serve():
                 # The reader may be in another app by now: nothing comes to the front.
                 elif not (STORE / name / "Tara Test.app").exists() or install(
                         name, launch=False, tell=True, only_pending=True) is None:
-                    if state().get("pending") == name:
-                        state(pending=None)
+                    state(expected={"pending": name}, pending=None)
                 else:
                     pause = 120
             except Exception as error:

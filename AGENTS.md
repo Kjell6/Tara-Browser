@@ -85,11 +85,12 @@ The maintainer gets a release-like build on the emulator, never a debug build:
 debug starts more than twice as slowly. It has the same app id and the debug
 key, so it installs over what is there and keeps the data.
 
-    cd android && ./gradlew assembleEmulator -Pabi=arm64-v8a
-    adb -s emulator-5554 install -r app/build/outputs/apk/emulator/app-emulator.apk
+    scripts/android-emulator --abi arm64-v8a --install emulator-5554
 
-Leave out `-Pabi` for an APK that also runs on an x86_64 emulator. Debug builds
-remain for debugging and store screenshots.
+`--install` builds once and installs when that device is free; a newer request
+replaces an older one that has not installed yet. Without `--install` it only
+builds. Use `--abi all` for an APK that also runs on an x86_64 emulator. Debug
+builds remain for debugging and store screenshots.
 
 ## Testing
 
@@ -110,14 +111,46 @@ app id of its own there, so the installed app keeps its data; screenshots of
 failed tests are in `android/uitests/build/outputs`. No other tool may drive
 that emulator meanwhile.
 
-The runner queues worktrees, limits build workers and reuses a dedicated iPhone
-17 simulator, shutting it down after each run. Keep manual testing on other
-devices. Xcode reports stalled tests as failures after a default allowance of 5
-minutes per test (10 minutes in full runs for the longer UI flows). Avoid
-parallel manual runs.
+The runner reserves worktree outputs, limits build workers and reuses a
+dedicated iPhone 17 simulator, shutting it down after each run. Keep manual
+testing on other devices. Xcode reports stalled tests as failures after a
+default allowance of 5 minutes per test (10 minutes in full runs for the longer
+UI flows). Avoid parallel manual runs.
 After the main suite passes, the runner runs the WebKit process recovery
 test in a fresh test host using the same build. Its failure fails the run.
 The unfiltered ZenCompanion scheme still includes all UI tests.
+
+## Shared jobs
+
+`scripts/tara_jobs.py` shows the live Tara jobs on this Mac, the host load and
+the reserved resources. It makes no model call. Run it before starting another
+build, test or device job, and decide from the load and running jobs whether
+parallel work makes sense; there is no fixed number of parallel builds.
+
+Heavy commands that target a worktree output or a device reserve their
+resources through the same queue:
+
+    scripts/tara_jobs.py --label "Android build" --output android -- \
+        android/gradlew -p android assembleEmulator -Pabi=arm64-v8a
+    scripts/tara_jobs.py --label "iPhone UI" --device <simulator-UUID> -- xcodebuild ...
+
+`scripts/test` and `scripts/tara-test` already do this, and
+`scripts/android-emulator` does it for the emulator build and install. Never
+target a device or shared build output another job lists as used, and never
+remove job files or lock files by hand.
+
+Wait limits and load ceilings can be passed to the job:
+
+- `TARA_WAIT_SECONDS` ends waiting after the given seconds (default 900) with
+  exit code 75 and the job that blocked it. Check `scripts/tara_jobs.py`, then
+  choose another target or start a new wait.
+- `TARA_MAX_LOAD` waits while the 1-minute load is above that number; it is
+  checked again while waiting. Leave it unset to let the agent decide from the
+  overview instead.
+- `TARA_AFTER="<job-id> ..."` waits for those jobs to finish first.
+- Only one job owns a device or worktree output at a time. Jobs on unrelated
+  outputs may run in parallel, and a waiting install does not block a newer
+  build, which replaces an older pending install.
 
 ## Elsewhere
 
