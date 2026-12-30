@@ -10,7 +10,7 @@ enum WhatsNewScene: Equatable {
         case .links: 7.2
         case .views: 2.95
         case .menu: 8.35
-        case .extensions: 9.1
+        case .extensions: 8.8
         }
     }
 
@@ -388,9 +388,9 @@ private struct NewsFrame: View {
     var extensions: some View {
         let menu = spring(0.58, 0.36, 0.9) - spring(1.66, 0.26, 0.9)
         let list = spring(1.9, 0.32, 0.9) - spring(2.74, 0.28, 0.9)
-        let popup = spring(2.92, 0.38, 0.88) - spring(5.78, 0.36, 0.9)
-        let discount = spring(6.46, 0.46, 0.86)
-        let flash = sin(.pi * progress(6.46, 7.26))
+        let popup = spring(2.92, 0.38, 0.88) - spring(5.48, 0.36, 0.9)
+        let discount = spring(6.16, 0.46, 0.86)
+        let flash = sin(.pi * progress(6.16, 6.96))
         return ZStack {
             // Make room for the discount line between the description and size choices.
             Color(red: 239 / 255, green: 240 / 255, blue: 234 / 255)
@@ -400,7 +400,7 @@ private struct NewsFrame: View {
                 .font(.system(size: 21, weight: .bold, design: .rounded))
                 .foregroundStyle(flash > 0.4 ? .white : .black)
                 .frame(width: 72, height: 32).background(.orange.opacity(flash), in: Capsule())
-                .scaleEffect(1 + 0.13 * sin(.pi * progress(6.46, 7.04))).position(x: 344, y: 331)
+                .scaleEffect(1 + 0.13 * sin(.pi * progress(6.16, 6.74))).position(x: 344, y: 331)
             Text("SORA10 applied · you save €74").font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Color(red: 0.66, green: 0.27, blue: 0.13))
                 .padding(.horizontal, 9).padding(.vertical, 4)
@@ -416,8 +416,8 @@ private struct NewsFrame: View {
             finger(289 + 80 * reach, NewsMenu.extensionsY + 96 * reach, 1.26, 1.64)
             let select = pow(1 - linear(2.2, 2.46), 3)
             finger(200 + 34 * select, 438 + 30 * select, 2.32, 2.68)
-            let apply = pow(1 - linear(4.86, 5.14), 3)
-            finger(200 - 26 * apply, 550 + 42 * apply, 4.98, 5.46, dark: true)
+            let apply = pow(1 - linear(4.56, 4.84), 3)
+            finger(200 - 26 * apply, 550 + 42 * apply, 4.68, 5.16, dark: true)
         }
     }
 
@@ -439,7 +439,7 @@ private struct NewsFrame: View {
     }
 
     var coupon: some View {
-        let applied = t >= 5.38
+        let applied = t >= 5.08
         return VStack(spacing: 0) {
             Capsule().fill(.black.opacity(0.2)).frame(width: 36, height: 5).padding(.top, 8)
             Text("Coupon Finder").font(.headline).frame(maxWidth: .infinity, minHeight: 40)
@@ -468,7 +468,7 @@ private struct NewsFrame: View {
                 Text(applied ? "Applied" : "Apply code")
             }.foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 50)
                 .background(applied ? Color(red: 0.18, green: 0.42, blue: 0.29) : Color(white: 0.1), in: Capsule())
-                .scaleEffect((5.30...5.44).contains(t) ? 0.96 : 1).padding(.top, 14).padding(.bottom, 36)
+                .scaleEffect((5.00...5.14).contains(t) ? 0.96 : 1).padding(.top, 14).padding(.bottom, 36)
         }.padding(.horizontal, 22).frame(width: 384, height: 436)
             .background(Color(red: 0.984, green: 0.969, blue: 0.941), in: RoundedRectangle(cornerRadius: 40))
     }
@@ -543,7 +543,9 @@ private struct NewsMenu: View {
             Layout(top + [.reader, .find, .sendToDevice, .history], [], [.share, .save, .pin, .print, .forceDark, .tabGroup, .keepOpen, .splitView]),
             Layout(top, rows + [.sendToDevice], bottom),
             Layout([], [.splitView, .tabGroup, .keepOpen, .extensions], []),
-            Layout(top, Array(rows.prefix(5)) + [.sendToDevice, .history], bottom)
+            Layout([.downloads, .history, .find, .extensions],
+                   [.siteSettings, .desktopSite, .pageZoom, .keepOpen, .splitView],
+                   [.share, .save, .pin])
         ]
     }()
     static var splitY: Double { 612 - layouts[0].height + layouts[0].slots[.splitView]!.rect.midY }

@@ -3,7 +3,6 @@ package de.kjell.zencompanion.ui.sheets
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -272,12 +271,9 @@ private fun ListPage(page: Int, items: List<WhatsNewItem>, pager: PagerState, is
 
 @Composable
 private fun NoteRow(item: WhatsNewItem, modifier: Modifier) {
-    val context = LocalContext.current
-    val link = item.url?.let { url -> Modifier.clickable { openURLExternally(context, url) } } ?: Modifier
     Row(
         modifier
             .fillMaxWidth()
-            .then(link)
             .background(Color.White.copy(alpha = 0.16f), RowShape)
             .padding(horizontal = 18.dp, vertical = 16.dp)
             .semantics(mergeDescendants = true) {},

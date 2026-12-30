@@ -928,18 +928,14 @@
     <string name="whats_new_page_menu_detail">Choose what appears in the ⋮ menu and keep your favorite actions within easy reach.</string>
     <string name="whats_new_extensions">Extension Support</string>
     <string name="whats_new_extensions_detail">Install extensions directly from the Firefox store. Support is experimental, so some extensions may not work as expected.</string>
-    <string name="whats_new_keep_open">Keep a Tab Open</string>
+    <string name="whats_new_keep_open">Keep Tab Open</string>
     <string name="whats_new_keep_open_detail">Choose “Keep Tab Open” to stop a tab from being archived automatically.</string>
     <string name="whats_new_speed">Faster Browsing</string>
     <string name="whats_new_speed_detail">Tara Browser feels faster and more responsive.</string>
-    <string name="whats_new_improvements">Bug Fixes</string>
-    <string name="whats_new_improvements_detail">We fixed several issues to make everyday browsing more reliable.</string>
-    <string name="whats_new_sync">Desktop Sync</string>
-    <string name="whats_new_sync_detail">Sync is coming to more desktop browsers. Have one in mind? Share your suggestion on GitHub.</string>
     <string name="whats_new_engine">New Browser Engine</string>
-    <string name="whats_new_engine_detail">Firefox technology makes extensions possible. Some sites may ask you to sign in again.</string>
-    <string name="whats_new_app_icons">New App Icons</string>
-    <string name="whats_new_app_icons_detail">Leave a tip to unlock eight new app icons.</string>
+    <string name="whats_new_engine_detail">Tara Browser now uses Gecko (the Firefox engine) to support extensions. Some sites may ask you to sign in again.</string>
+    <string name="whats_new_app_icons">App icons for supporters</string>
+    <string name="whats_new_app_icons_detail">Leave a tip for Tara, and get eight new icons as a thank-you.</string>
     <string name="whats_new_changelog">Full release notes on GitHub</string>
 
     <!-- Desktop Sync: which browser, then how to connect Ardia -->

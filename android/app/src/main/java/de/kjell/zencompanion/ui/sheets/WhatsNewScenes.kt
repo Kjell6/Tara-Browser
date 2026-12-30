@@ -64,7 +64,7 @@ internal fun WhatsNewSceneView(scene: WhatsNewScene, isPlaying: Boolean, modifie
         WhatsNewScene.Links -> 7.2f to 2f
         WhatsNewScene.Views -> 2.95f to 1.2f
         WhatsNewScene.Menu -> 8.35f to 0f
-        WhatsNewScene.Extensions -> 9.1f to 4f
+        WhatsNewScene.Extensions -> 8.8f to 4f
     }
     var time by remember(scene, isPlaying) { mutableFloatStateOf(still) }
     LaunchedEffect(scene, isPlaying) {
@@ -401,9 +401,9 @@ private fun Links(frame: Frame) = with(frame) {
 private fun Extensions(frame: Frame) = with(frame) {
     val menu = spring(.58f, .36f, .9f) - spring(1.66f, .26f, .9f)
     val list = spring(1.9f, .32f, .9f) - spring(2.74f, .28f, .9f)
-    val popup = spring(2.92f, .38f, .88f) - spring(5.78f, .36f, .9f)
-    val discount = spring(6.46f, .46f, .86f)
-    val flash = sin(PI.toFloat() * progress(6.46f, 7.26f))
+    val popup = spring(2.92f, .38f, .88f) - spring(5.48f, .36f, .9f)
+    val discount = spring(6.16f, .46f, .86f)
+    val flash = sin(PI.toFloat() * progress(6.16f, 6.96f))
     Box(Modifier.fillMaxSize().background(Color(0xFFEFF0EA))) {
         Box(Modifier.fillMaxWidth().height(372.dp).clipToBounds()) {
             Site(Page.Offer, Modifier.wrapContentSize(Alignment.TopStart, unbounded = true))
@@ -413,7 +413,7 @@ private fun Extensions(frame: Frame) = with(frame) {
         }
     }
     Box(
-        Modifier.offset(308.dp, 315.dp).size(72.dp, 32.dp).scale(1 + .13f * sin(PI.toFloat() * progress(6.46f, 7.04f)))
+        Modifier.offset(308.dp, 315.dp).size(72.dp, 32.dp).scale(1 + .13f * sin(PI.toFloat() * progress(6.16f, 6.74f)))
             .background(Color(0xFFC4552D).copy(alpha = flash), CircleShape),
         contentAlignment = Alignment.Center,
     ) {
@@ -426,14 +426,14 @@ private fun Extensions(frame: Frame) = with(frame) {
     Dim(.28f * maxOf(menu, list, popup))
     if (menu > 0) Menu(0f, 590 * (1 - menu), "underwood.shop")
     if (list > 0) ExtensionList(346 + 310 * (1 - list))
-    if (popup > 0) Coupon(184 + 470 * (1 - popup), t >= 5.38f)
+    if (popup > 0) Coupon(184 + 470 * (1 - popup), t >= 5.08f)
     finger(355f, 578f, .34f, .5f)
     val reach = (1 - linear(1.14f, 1.42f)).pow(3)
     finger(289 + 80 * reach, layouts.first().center(EXTENSIONS) + 96 * reach, 1.26f, 1.64f)
     val select = (1 - linear(2.2f, 2.46f)).pow(3)
     finger(200 + 34 * select, 446 + 30 * select, 2.32f, 2.68f)
-    val apply = (1 - linear(4.86f, 5.14f)).pow(3)
-    finger(200 - 26 * apply, 558 + 42 * apply, 4.98f, 5.46f, dark = true)
+    val apply = (1 - linear(4.56f, 4.84f)).pow(3)
+    finger(200 - 26 * apply, 558 + 42 * apply, 4.68f, 5.16f, dark = true)
 }
 
 @Composable
@@ -540,7 +540,11 @@ private val layouts = run {
         MenuLayout(top + listOf(READER, FIND, SEND_TO_DEVICE, HISTORY), emptyList(), listOf(SHARE, SAVE, PIN, PRINT, FORCE_DARK, TAB_GROUP, KEEP_OPEN, SPLIT_VIEW)),
         MenuLayout(top, rows + SEND_TO_DEVICE, bottom),
         MenuLayout(emptyList(), listOf(SPLIT_VIEW, TAB_GROUP, KEEP_OPEN, EXTENSIONS), emptyList()),
-        MenuLayout(top, rows.take(5) + listOf(SEND_TO_DEVICE, HISTORY), bottom),
+        MenuLayout(
+            listOf(DOWNLOADS, HISTORY, FIND, EXTENSIONS),
+            listOf(SITE_SETTINGS, DESKTOP_SITE, PAGE_ZOOM, KEEP_OPEN, SPLIT_VIEW),
+            listOf(SHARE, SAVE, PIN),
+        ),
     )
 }
 
