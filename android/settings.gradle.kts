@@ -20,3 +20,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "Z-Sync"
 include(":app")
+include(":uitests")

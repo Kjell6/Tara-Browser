@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Only in the build the UI tests drive. Exported for the tests' own app. -->
+        <provider
+            android:name=".UITestSupport"
+            android:authorities="${applicationId}.support"
+            android:exported="true" />
+    </application>
+</manifest>

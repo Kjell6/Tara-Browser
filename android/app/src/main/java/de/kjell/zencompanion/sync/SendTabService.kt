@@ -444,6 +444,7 @@ class SendTabService internal constructor(
             return SendTabService(
                 store = PrefsSendTabStateStore.open(app),
                 account = ::loadAccount,
+                transport = AccountStore.authTransport,
                 // The drain must tell "signed out" from "storage failed":
                 // only the former may drop the inbox.
                 liveAccount = {
