@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""Run Tara tests serially across local worktrees, with a private iOS simulator."""
+"""Run Tara tests with shared resource reservations, with a private iOS simulator."""
 
 import argparse
-import fcntl
 import json
 import os
 from pathlib import Path
@@ -12,14 +11,17 @@ import subprocess
 import sys
 import time
 
+sys.dont_write_bytecode = True
+from tara_jobs import reserve, worktree
+
 ROOT = Path(__file__).resolve().parents[1]
 SIMCTL = ["xcrun", "simctl"]
 
 
-def run(command, **options):
+def run(command, fd, **options):
     # A group of its own, so that a cancelled run takes the workers of its
     # tools along before the next one gets the lock.
-    process = subprocess.Popen(command, start_new_session=True, **options)
+    process = subprocess.Popen(command, start_new_session=True, pass_fds=(fd,), **options)
     try:
         return process.wait()
     except BaseException:
@@ -48,16 +50,18 @@ def test_device():
     ).strip()
     name = f"Tara unit and UI tests ({version})"
     for device in available_devices():
-        if device["name"] != name:
-            continue
-        if device["state"] != "Shutdown":
-            sys.exit(f"{name} is already in use. Leave it shut down between runs.")
-        return device["udid"]
+        if device["name"] == name:
+            return device["udid"]
     return subprocess.check_output(SIMCTL + ["create", name, "iPhone 17"], text=True).strip()
 
 
-def ios(full):
-    device = test_device()
+def require_shutdown(device):
+    for entry in available_devices():
+        if entry["udid"] == device and entry["state"] != "Shutdown":
+            sys.exit(f"{entry['name']} is already in use. Leave it shut down between runs.")
+
+
+def ios(full, device, fd):
     try:
         command = [
             "-scheme", "ZenCompanion",
@@ -73,13 +77,13 @@ def ios(full):
         suite = ["xcodebuild", "test", *command, f"-skip-testing:{recovery}"]
         if not full:
             suite.append("-only-testing:ZenCompanionTests")
-        result = run(suite, cwd=ROOT / "ios")
+        result = run(suite, fd, cwd=ROOT / "ios")
         if result:
             return result
         print("Running WebKit recovery in a separate test host…", flush=True)
         return run(
             ["xcodebuild", "test-without-building", *command, f"-only-testing:{recovery}"],
-            cwd=ROOT / "ios",
+            fd, cwd=ROOT / "ios",
         )
     finally:
         # A build failure can leave the simulator already shut down.
@@ -110,24 +114,23 @@ def emulator():
     return chosen, abi.strip()
 
 
-def android(full):
+def android(ui, fd):
     command = ["./gradlew", "--max-workers=4"]
-    result = run([*command, ":app:testDebugUnitTest"], cwd=ROOT / "android")
-    if result or not full:
-        return result
+    if not ui:
+        return run([*command, ":app:testDebugUnitTest"], fd, cwd=ROOT / "android")
     # An app of its own beside the installed one; Gradle removes it afterwards.
-    serial, abi = emulator()
+    serial, abi = ui
     print(f"Running the Android UI tests on {serial}…", flush=True)
     return run(
         [*command, ":uitests:connectedUitestAndroidTest", f"-Pabi={abi}"],
-        cwd=ROOT / "android", env={**os.environ, "ANDROID_SERIAL": serial},
+        fd, cwd=ROOT / "android", env={**os.environ, "ANDROID_SERIAL": serial},
     )
 
 
-def js():
+def js(fd):
     page_translation = ROOT / "scripts/page-translation"
     if not (page_translation / "node_modules").exists():
-        result = run(["npm", "ci", "--no-audit", "--no-fund"], cwd=page_translation)
+        result = run(["npm", "ci", "--no-audit", "--no-fund"], fd, cwd=page_translation)
         if result:
             return result
     return run([
@@ -135,7 +138,7 @@ def js():
         *map(str, sorted((page_translation / "test").glob("*.test.js"))),
         str(ROOT / "scripts/mozilla-sign-in/bridge.test.mjs"),
         *map(str, sorted((ROOT / "android/app/src/test/js").glob("*.test.mjs"))),
-    ])
+    ], fd)
 
 
 def main():
@@ -143,30 +146,36 @@ def main():
     parser.add_argument("platform", choices=["ios", "android", "js", "all"], nargs="?", default="all")
     parser.add_argument("--full", action="store_true", help="include the UI tests of iOS and Android")
     args = parser.parse_args()
-    # A per-user lock outside the checkout also covers other T3 worktrees.
-    # The kernel releases it on exit, even if the runner crashes.
-    with (Path.home() / ".tara-tests.lock").open("a") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            print("Waiting for another Tara test run to finish…", flush=True)
-            fcntl.flock(lock, fcntl.LOCK_EX)
-        failed = False
-        for platform in ("js", "android", "ios"):
-            if args.platform not in (platform, "all"):
-                continue
-            label = {"js": "JavaScript", "android": "Android unit", "ios": "iOS unit"}[platform]
-            if platform != "js" and args.full:
-                label += " + UI"
-            print(f"Running {label} tests…", flush=True)
+    failed = False
+    for platform in ("js", "android", "ios"):
+        if args.platform not in (platform, "all"):
+            continue
+        label = {"js": "JavaScript", "android": "Android unit", "ios": "iOS unit"}[platform]
+        if platform == "ios" and args.full:
+            label += " + UI"
+        resources = [worktree(platform)]
+        device = None
+        if platform == "ios":
+            with reserve("iOS simulator discovery", ["tara-test-simulator"], test=True, light=True):
+                device = test_device()
+            resources.append(device)
+        with reserve(label, resources, test=True, light=platform == "js") as fd:
+            if device:
+                require_shutdown(device)
             start = time.monotonic()
-            result = {"js": js, "android": lambda: android(args.full), "ios": lambda: ios(args.full)}[platform]()
-            status = "failed" if result else "passed"
-            print(f"{label} tests {status} in {time.monotonic() - start:.1f}s", flush=True)
-            if result < 0:
-                return 128 - result
-            failed |= result != 0
-        return int(failed)
+            result = {"js": js, "android": lambda f: android(None, f),
+                      "ios": lambda f: ios(args.full, device, f)}[platform](fd)
+        print(f"{label} tests {'failed' if result else 'passed'} in {time.monotonic() - start:.1f}s", flush=True)
+        if platform == "android" and args.full and not result:
+            target = emulator()
+            with reserve("Android UI", [*resources, target[0]], test=True) as fd:
+                start = time.monotonic()
+                result = android(target, fd)
+            print(f"Android UI tests {'failed' if result else 'passed'} in {time.monotonic() - start:.1f}s", flush=True)
+        if result < 0:
+            return 128 - result
+        failed |= result != 0
+    return int(failed)
 
 
 if __name__ == "__main__":

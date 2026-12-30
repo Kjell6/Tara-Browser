@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""Build for the emulator. Only install when a target is explicitly requested."""
+import argparse
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import uuid
+
+sys.dont_write_bytecode = True
+from tara_jobs import DIRECTORY, ROOT, registry, reserve, worktree
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--install", metavar="SERIAL", help="Install on this emulator when it is free")
+parser.add_argument("--abi", choices=["arm64-v8a", "all"], default="arm64-v8a")
+args = parser.parse_args()
+target = args.install
+if target and not re.fullmatch(r"emulator-[0-9]+", target):
+    parser.error("Use an emulator serial such as emulator-5554.")
+
+def version(path):
+    info = path.stat()
+    return info.st_ino, info.st_size, info.st_mtime_ns
+
+
+def find_adb():
+    sdk = os.environ.get("ANDROID_HOME") or str(Path.home() / "Library/Android/sdk")
+    properties = ROOT / "android/local.properties"
+    if properties.exists():
+        for line in properties.read_text().splitlines():
+            if line.startswith("sdk.dir="):
+                sdk = line.removeprefix("sdk.dir=").strip()
+    candidate = Path(sdk) / "platform-tools/adb"
+    if candidate.exists():
+        return str(candidate)
+    found = shutil.which("adb")
+    if not found:
+        sys.exit("adb is missing: point android/local.properties at the Android SDK.")
+    return found
+
+
+android = ROOT / "android"
+output = worktree("android")
+command = ["./gradlew", "assembleEmulator"]
+if args.abi != "all":
+    command.append("-Pabi=" + args.abi)
+if target:
+    # Remember the most recent request across worktrees, regardless of build order.
+    ticket = DIRECTORY / (target + ".request")
+    request = uuid.uuid4().hex
+    with registry():
+        ticket.write_text(request)
+
+with reserve("Android emulator build", [output]) as fd:
+    result = subprocess.run(command, cwd=android, pass_fds=(fd,))
+    if result.returncode or not target:
+        sys.exit(result.returncode)
+    apk = android / "app/build/outputs/apk/emulator/app-emulator.apk"
+    if not apk.exists():
+        sys.exit("The emulator APK was not built.")
+    built = version(apk)
+
+# Release the build slot before waiting for a device. Reject stale output if
+# another invocation rebuilt this checkout in the meantime.
+with reserve("Android install", [output, target], light=True) as fd:
+    with registry():
+        if ticket.read_text() != request or not apk.exists() or version(apk) != built:
+            sys.exit("Install skipped. A newer request or build replaced this one.")
+    adb = find_adb()
+    # Start the server before the descriptor is inheritable, or it keeps the job alive.
+    if subprocess.run([adb, "start-server"]).returncode:
+        sys.exit("adb start-server failed.")
+    os.set_inheritable(fd, True)
+    os.execlp(adb, "adb", "-s", target, "install", "-r", str(apk))
