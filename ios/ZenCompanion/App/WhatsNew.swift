@@ -59,7 +59,7 @@ struct WhatsNewRelease: Equatable {
             ),
             WhatsNewFeature(
                 title: "Switch Between Views",
-                detail: "Pinch to switch quickly between App Switcher and Grid. The updated grid makes it easier to keep track of your tabs.",
+                detail: "Pinch to switch quickly between Tab Switcher and Grid. The updated grid makes it easier to keep track of your tabs.",
                 scene: .views,
                 tint: .rose
             ),
