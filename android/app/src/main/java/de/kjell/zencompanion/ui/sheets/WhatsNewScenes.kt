@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.*
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -33,6 +34,7 @@ import de.kjell.zencompanion.data.WhatsNewScene
 import de.kjell.zencompanion.ui.onboarding.ChromeMock
 import de.kjell.zencompanion.ui.onboarding.Fingertip
 import de.kjell.zencompanion.ui.onboarding.RoomNotesMail
+import de.kjell.zencompanion.ui.screens.TabGroupHand
 import de.kjell.zencompanion.ui.screens.PageMenuNames
 import de.kjell.zencompanion.ui.theme.LocalZenColors
 import de.kjell.zencompanion.ui.theme.NebelwaldBackground
@@ -92,7 +94,6 @@ internal fun WhatsNewSceneView(scene: WhatsNewScene, isPlaying: Boolean, modifie
                     WhatsNewScene.Links -> Links(frame)
                     WhatsNewScene.Views -> Views(frame)
                     WhatsNewScene.Menu -> {
-                        Site(Page.Article)
                         Dim(0.22f)
                         Menu(time)
                     }
@@ -103,7 +104,23 @@ internal fun WhatsNewSceneView(scene: WhatsNewScene, isPlaying: Boolean, modifie
     }
 }
 
+private fun springStep(dt: Float, response: Float, damping: Float): Float {
+    val phase = max(0f, dt) * 2 * PI.toFloat() / response
+    if (damping >= 1) return 1 - exp(-phase) * (1 + phase)
+    val frequency = sqrt(1 - damping * damping)
+    return 1 - exp(-damping * phase) * (cos(frequency * phase) + damping / frequency * sin(frequency * phase))
+}
+
 private class Frame(val t: Float) {
+    fun linear(a: Float, b: Float) = ((t - a) / (b - a)).coerceIn(0f, 1f)
+
+    fun dragPhase(a: Float, b: Float): Float {
+        val p = linear(a, b)
+        return if (p < .5f) 4 * p * p * p else 1 - 4 * (1 - p).pow(3)
+    }
+
+    fun spring(start: Float, response: Float, damping: Float) = springStep(t - start, response, damping).coerceAtMost(1f)
+
     fun progress(a: Float, b: Float): Float {
         val p = ((t - a) / (b - a)).coerceIn(0f, 1f)
         return p * p * (3 - 2 * p)
@@ -136,109 +153,202 @@ private fun Pane(page: Page, h: Float, y: Float, radius: Float, opacity: Float =
 
 @Composable
 private fun Split(frame: Frame) = with(frame) {
-    val open = progress(1.36f, 1.76f)
-    val pick = progress(3.34f, 3.66f)
-    val drag = 116 * progress(4.18f, 4.62f) - 242 * progress(4.7f, 5.14f) + 126 * progress(5.22f, 5.66f)
-    val swap = progress(6.32f, 6.78f)
-    val close = progress(8f, 8.36f)
-    val top = (620 - 341 * open + drag - 204 * progress(7.36f, 8f)) * (1 - close)
+    val open = spring(1.36f, .42f, .9f)
+    val pick = spring(3.34f, .32f, .9f)
+    val drag = 116 * dragPhase(4.18f, 4.62f) - 242 * dragPhase(4.7f, 5.14f) + 126 * dragPhase(5.22f, 5.66f)
+    val swap = spring(6.32f, .42f, .86f)
+    val close = spring(8f, .36f, .92f)
+    val top = (620 - 341 * open + drag - 225 * dragPhase(7.18f, 7.98f)) * (1 - close)
     val gap = 14 * open * (1 - close)
     val bottom = 620 - top - gap
-    val radius = 30 * open * (1 - close)
-    val menu = progress(.46f, .78f) - progress(1.32f, 1.6f)
+    val radius = 36 * open * (1 - close)
+    val menu = spring(.46f, .34f, .92f) - spring(1.32f, .28f, .92f)
     Dim(1f)
     Pane(Page.Article, top + (bottom - top) * swap, (top + gap) * swap, radius)
     if (pick < 1) {
         Column(
-            Modifier.offset(y = (620 - bottom + 330 * pick).dp).requiredSize(400.dp, 328.dp),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+            Modifier.offset(y = (620 - bottom).dp).requiredSize(400.dp, 328.dp).alpha(1 - pick)
+                .clip(RoundedCornerShape(36.dp)).background(surface).padding(top = 28.dp, bottom = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            Row(Modifier.offset(x = (-30 + 37 * progress(2f, 2.55f)).dp).requiredWidth(400.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(Modifier.offset(x = (-23 + 34 * dragPhase(2.42f, 2.86f)).dp).requiredWidth(409.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 listOf(Page.Guide, Page.Table, Page.Collection).forEach {
-                    Image(painterResource(it.image), null, Modifier.size(124.dp, 192.dp).clip(RoundedCornerShape(18.dp)))
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Image(painterResource(it.image), null, Modifier.size(127.dp, 197.dp).shadow(5.dp, RoundedCornerShape(16.dp)))
+                        Text(it.title, fontSize = 13.sp)
+                    }
                 }
             }
-            Text("Choose a tab", color = Color.White, modifier = Modifier.padding(top = 18.dp))
+            Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.weight(1f).height(48.dp).background(Color.White, CircleShape).padding(12.dp)) {
+                    Icon(Icons.Outlined.Search, null)
+                    Text("Search…")
+                }
+                Icon(Icons.Outlined.Close, null, Modifier.size(48.dp).background(Color.White, CircleShape).padding(12.dp))
+            }
         }
     }
-    if (pick > 0) Pane(Page.Table, bottom + (top - bottom) * swap, (top + gap) * (1 - swap) + 330 * (1 - pick), radius, 1 - close)
-    Box(Modifier.offset(176.dp, (top + gap / 2 - 2.5f).dp).size(48.dp, 5.dp).alpha(open - close).background(Color.White, CircleShape))
-    ChromeMock(listOf(if (swap < .5f) "roomnotes.com" else "underwood.shop"), 0f, 0f, Modifier.alpha(1 - open + pick))
+    if (pick > 0) Pane(Page.Table, bottom + (top - bottom) * swap, (top + gap) * (1 - swap), radius, pick * (1 - close))
+    if (t < 8) {
+        val held = t in 4.16f..5.72f || t >= 7.1f
+        val width = if (held) 56f else 40f
+        Box(Modifier.offset((200 - width / 2).dp, (top + gap / 2 - 2.5f).dp).size(width.dp, 5.dp).alpha(open * if (held) .85f else .5f).background(Color.White, CircleShape))
+        Box(Modifier.offset(y = (top - 34).dp).fillMaxWidth().alpha(open * (1 - dragPhase(7.18f, 7.98f)) * (1 - 4 * swap * (1 - swap))), contentAlignment = Alignment.Center) {
+            Text(if (swap < .5f) "roomnotes.com" else "underwood.shop", Modifier.background(surface, CircleShape).padding(horizontal = 11.dp), fontSize = 12.sp)
+        }
+        Row(Modifier.offset(10.dp, 556.dp).width(380.dp).alpha(pick), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.size(42.dp).background(surface, CircleShape), contentAlignment = Alignment.Center) { Text("3") }
+            Box(Modifier.weight(1f).height(42.dp).background(surface, CircleShape), contentAlignment = Alignment.Center) {
+                Text(if (t < 6.78f) "underwood.shop" else "roomnotes.com")
+            }
+            Icon(Icons.Outlined.MoreVert, null, Modifier.size(42.dp).background(surface, CircleShape).padding(10.dp))
+        }
+    }
+    if (t < 1.36f || close >= .86f) ChromeMock(listOf("roomnotes.com"), 0f, 0f, Modifier)
     if (menu > 0) {
         Dim(.22f * menu)
         Menu(0f, 590 * (1 - menu))
     }
     finger(355f, 578f, .3f, .46f)
-    finger(165f, 612 - layouts.first().slots.getValue(SPLIT_VIEW).y, 1.02f, 1.21f)
-    finger(130 + 100 * progress(2f, 2.55f), 420f, 2f, 2.55f)
-    finger(207f, 420f, 3.12f, 3.32f)
+    finger(165f, layouts.first().center(SPLIT_VIEW), 1.02f, 1.21f)
+    finger(252 + 34 * dragPhase(2.42f, 2.86f), 389f, 2.25f, 2.88f)
+    finger(211f, 420f, 3.12f, 3.42f)
     finger(200f, top + 7, 4.16f, 5.7f)
     finger(200f, 286f, 6.03f, 6.07f)
     finger(200f, 286f, 6.26f, 6.3f)
-    finger(200f, top + 7, 7.36f, 7.96f)
+    finger(200f, top + 7, 7.08f, 7.98f)
+}
+
+private data class TabFrame(val x: Float, val y: Float, val w: Float, val h: Float)
+
+private fun slot(index: Int, focus: Float, last: Float = 2f): TabFrame {
+    val d = index - focus
+    val scale = 1 + .01527f * d.coerceIn(-4f, 2f)
+    val shift = if (d < 0) .369f * .669f * (2.39f.pow(d) - 1) else .3876f * (2.29f.pow(d) - 1)
+    val near = (1 - last + focus).coerceIn(0f, 1f)
+    val x = 116 + 400 * shift - 53.5f * near * near * (3 - 2 * near)
+    return TabFrame(x, 298 - 198 * scale, 275 * scale, 396 * scale)
 }
 
 @Composable
-private fun Tab(page: Page, x: Float, y: Float = 298f, w: Float = 275f, h: Float = 396f, angle: Float = 0f, label: Float = 1f) {
-    Box(Modifier.offset((x - w / 2).dp, (y - h / 2).dp).requiredSize(w.dp, h.dp).rotate(angle)) {
-        Image(
-            painterResource(page.image), null, Modifier.fillMaxSize().shadow(8.dp, RoundedCornerShape((w * .09f).dp)),
-            alignment = Alignment.TopCenter, contentScale = ContentScale.FillWidth,
-        )
-        Text(page.title, Modifier.offset(12.dp, (-26).dp).alpha(label), fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+private fun Caption(page: Page, grid: Boolean, modifier: Modifier) {
+    val shop = page == Page.Table || page == Page.Shelf || page == Page.Collection
+    val color = if (shop) Color.Black else if (page == Page.Rumlune) Color(0xFF650000) else Color(0xFF24406E)
+    val size = if (grid) 13 else 22
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.size(size.dp).background(color, RoundedCornerShape(4.dp)), contentAlignment = Alignment.Center) {
+            Text(if (shop) "U" else if (page == Page.Avenhus) "A" else "R", color = Color.White, fontSize = (size * .65f).sp, lineHeight = size.sp)
+        }
+        Text(page.title, fontWeight = FontWeight.SemiBold, fontSize = if (grid) 13.sp else 16.sp, lineHeight = 18.sp)
     }
+}
+
+@Composable
+private fun Tab(page: Page, rect: TabFrame, label: Float, grid: Float = 0f, angle: Float = 0f,
+                scale: Float = 1f, dim: Float = 0f, pageWidth: Float = rect.w) {
+    Box(Modifier.offset(rect.x.dp, rect.y.dp).requiredSize(rect.w.dp, rect.h.dp).graphicsLayer {
+        transformOrigin = TransformOrigin(.5f, 1f)
+        rotationZ = angle
+        scaleX = scale
+        scaleY = scale
+    }) {
+        Box(Modifier.fillMaxSize().shadow(10.dp, RoundedCornerShape((30 - 14 * grid).dp))) {
+            Image(painterResource(page.image), null, Modifier.wrapContentSize(Alignment.TopStart, unbounded = true)
+                .requiredSize(pageWidth.dp, (pageWidth * 1.55f).dp), contentScale = ContentScale.FillBounds)
+            if (dim > 0) Dim(dim)
+        }
+        if (label > 0) Caption(page, false, Modifier.offset(20.dp, (-30).dp).alpha(label))
+        if (grid > .5f) Caption(page, true, Modifier.offset(y = (rect.h + 7).dp).alpha(2 * grid - 1))
+    }
+}
+
+@Composable
+private fun Overview() {
+    ChromeMock(emptyList(), 0f, 1f, Modifier)
+    Icon(Icons.Outlined.Settings, null, Modifier.offset(338.dp, 10.dp).size(44.dp).background(surface, CircleShape).padding(11.dp))
 }
 
 private val tabs = listOf(Page.Rumlune, Page.Table, Page.Avenhus, Page.Article)
 
 @Composable
-private fun Deck(grid: Float) {
-    tabs.forEachIndexed { i, page ->
-        val x = 200 - 99 * (1 - 2.39f.pow(i - 3))
-        val gx = 109.5f + 181 * (i % 2)
-        val gy = 178f + 244 * (i / 2)
-        Tab(page, x + (gx - x) * grid, 298 + (gy - 298) * grid, 275 - 112 * grid, 396 - 192 * grid, label = if (i == 3) 1f else grid)
+private fun Deck(grid: Float, focus: Float = 3f, scale: Float = 1f) {
+    Overview()
+    Box(Modifier.fillMaxSize().graphicsLayer {
+        transformOrigin = TransformOrigin(.5f, 300f / 620)
+        scaleX = scale
+        scaleY = scale
+    }) {
+        tabs.forEachIndexed { i, page ->
+            val d = slot(i, focus, 3f)
+            val x = d.x + (28 + 181 * (i % 2) - d.x) * grid
+            val y = d.y + (76 + 243.75f * (i / 2) - d.y) * grid
+            val rect = TabFrame(x, y, d.w + (163 - d.w) * grid, d.h + (203.75f - d.h) * grid)
+            Tab(page, rect, if (i == focus.toInt()) max(0f, 1 - 2.5f * grid) else 0f, grid)
+        }
     }
-    ChromeMock(emptyList(), 0f, 1f, Modifier)
 }
 
 @Composable
 private fun Views(frame: Frame) = with(frame) {
-    val grid = progress(.26f, .88f) - progress(1.58f, 2.17f)
-    val spread = 75 - 41 * grid
-    Deck(grid)
+    val inward = spring(.26f + .34f * 48 / 56, .38f, 1f)
+    val outward = spring(1.58f + .5f * 27.2f / 82, .42f, 1f)
+    val pinch = linear(.26f, .6f)
+    val spread = linear(1.58f, 2.08f)
+    val zoom = .08f * (1 - exp(-spread * 164 / 68))
+    val scale = 1 - min(.32f, pinch * 56 / 150) * (1 - inward) + min(.044f, zoom) * (1 - outward)
+    Deck(inward - outward, 1f, scale)
     for (sign in listOf(-1, 1)) {
-        val x = 200 + spread * sign
-        val y = 300 + .65f * spread * sign
-        finger(x, y, .25f, .65f)
-        finger(x, y, 1.56f, 2.09f)
+        finger(200 + (75 - 28 * pinch) * sign, 300f, .29f, .76f)
+        finger(200 + (34 + 41 * spread) * sign, 300f, 1.61f, 2.18f)
     }
 }
 
 @Composable
+private fun Member(page: Page, index: Int, outer: TabFrame, focus: Float, open: Float) {
+    val spread = (3.4f - 2.25f) / 2.75f
+    val behind = 2 - index
+    val folded = 1 - open
+    val target = slot(index, focus)
+    val factor = outer.w / 275
+    val width = TabGroupHand.width(3, 275f, 396f, 30f, spread)
+    val scale = TabGroupHand.scale(behind, 275f, 396f, 30f, spread)
+    val shift = TabGroupHand.shift(behind, width, 396f, 30f, scale, spread)
+    val lift = scale * TabGroupHand.lift(behind, width, 30f, spread)
+    val x = (outer.x + outer.w - (width - shift) * factor) * folded + target.x * open
+    val y = (outer.y - lift * factor) * folded + target.y * open
+    val rect = TabFrame(x, y, width * factor * folded + target.w * open, outer.h * folded + target.h * open)
+    Tab(page, rect, max(0f, 1 - abs(index - focus) * 1.55f) * max(0f, 2 * open - 1),
+        angle = TabGroupHand.angle(behind, spread) * folded, scale = scale * folded + open,
+        dim = behind * .075f * folded, pageWidth = outer.w * folded + target.w * open)
+}
+
+@Composable
 private fun Groups(frame: Frame) = with(frame) {
-    val focus = progress(.45f, 1.1f) - progress(6.32f, 6.92f)
-    val open = progress(2.18f, 2.66f) - progress(4.82f, 5.5f)
-    val swipe = progress(3.45f, 4.1f)
-    val center = 465 - 265 * focus
-    ChromeMock(emptyList(), 0f, 1f, Modifier)
+    val focus = 1 + dragPhase(.45f, 1.1f) - dragPhase(6.32f, 6.92f)
+    val edge = dragPhase(4.82f, 5.5f)
+    val open = spring(2.18f, .46f, .86f) * (1 - .54f * edge) * (1 - spring(5.5f, .38f, .9f))
+    val swipe = dragPhase(3.45f, 4.1f)
+    val inside = 2 - (200 * swipe + 10 * spring(4.1f, .32f, .88f)) / 210
+    val outer = slot(2, focus)
+    Overview()
     Box(Modifier.fillMaxSize().alpha(1 - open)) {
-        Tab(Page.Article, 120 - 65 * focus, label = 0f)
-        Tab(Page.Guide, 230 - 145 * focus, label = 1 - focus)
+        Tab(Page.Article, slot(0, focus), 0f)
+        Tab(Page.Guide, slot(1, focus), max(0f, 1 - (focus - 1) * 1.55f))
     }
-    Text("Underwood", Modifier.offset((center - 55).dp, (57 - 25 * open).dp).alpha(focus), fontWeight = FontWeight.Bold)
-    listOf(Page.Collection, Page.Shelf, Page.Table).forEachIndexed { i, page ->
-        val depth = 2f - i
-        val folded = center + (1 - depth) * 13
-        val expanded = 200 - min(105f, max(0f, depth - swipe) * 84) + max(0f, swipe - depth) * 235
-        Tab(page, folded + (expanded - folded) * open, w = 228 + 47 * open, h = 348 + 48 * open,
-            angle = (1 - depth) * 3.4f * (1 - open), label = open * max(0f, 1 - abs(depth - swipe)))
+    Text("Underwood", Modifier.offset((outer.x + 20).dp, 70.dp)
+        .alpha(max(0f, 1 - 2 * open) * max(0f, 1 - (2 - focus) * 1.55f)), fontWeight = FontWeight.Bold)
+    Row(Modifier.offset(18.dp, 10.dp).alpha(((open - .45f) / .4f).coerceIn(0f, 1f)),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Icon(Icons.AutoMirrored.Outlined.ArrowBack, null, Modifier.size(44.dp).background(surface, CircleShape).padding(11.dp))
+        Text("Underwood", fontWeight = FontWeight.Bold)
+        Icon(Icons.Outlined.KeyboardArrowDown, null)
     }
-    finger(310 - 210 * progress(.45f, 1.1f), 300f, .4f, 1.1f)
+    listOf(Page.Collection, Page.Shelf, Page.Table).forEachIndexed { i, page -> Member(page, i, outer, inside, open) }
+    finger(310 - 210 * dragPhase(.45f, 1.1f), 300f, .4f, 1.1f)
     finger(200f, 298f, 2f, 2.2f)
     finger(100 + 200 * swipe, 300f, 3.4f, 4.1f)
-    finger(16 + 220 * progress(4.82f, 5.5f), 300f, 4.82f, 5.5f)
-    finger(100 + 210 * progress(6.32f, 6.92f), 300f, 6.32f, 6.92f)
+    finger(16 + 216 * edge, 300f, 4.82f, 5.5f)
+    finger(100 + 200 * dragPhase(6.32f, 6.92f), 300f, 6.32f, 6.92f)
 }
 
 private val panel = RoundedCornerShape(40.dp)
@@ -260,8 +370,8 @@ private fun Address(domain: String, modifier: Modifier = Modifier) {
 private fun Links(frame: Frame) = with(frame) {
     val app = progress(.8f, 1.16f) - progress(6.36f, 6.64f)
     // Rise during the swipe, finishing after Tara has settled.
-    val sheet = progress(.8f, 1.51f) - progress(5.34f, 5.68f)
-    val scroll = progress(3.72f, 4.18f)
+    val sheet = progress(.8f, 1.51f) - spring(5.34f, .34f, .9f)
+    val scroll = dragPhase(3.72f, 4.18f)
     val reach = progress(4.62f, 4.92f)
     Box(Modifier.fillMaxSize().offset(x = (400 * (1 - app)).dp).clipToBounds()) {
         Deck(0f)
@@ -282,21 +392,21 @@ private fun Links(frame: Frame) = with(frame) {
         finger(224 - 174 * reach, 420 + 150 * reach, 4.75f, 5.19f)
     }
     Box(Modifier.fillMaxSize().offset(x = (-400 * app).dp).background(Color.White)) {
-        RoomNotesMail(t in .5f.. .66f)
+        RoomNotesMail(t in 0.5f..0.66f)
         finger(164f, 348f, .42f, .72f)
     }
 }
 
 @Composable
 private fun Extensions(frame: Frame) = with(frame) {
-    val menu = progress(.58f, .94f) - progress(1.66f, 1.92f)
-    val list = progress(1.9f, 2.22f) - progress(2.74f, 3.02f)
-    val popup = progress(2.92f, 3.3f) - progress(5.78f, 6.14f)
-    val discount = progress(6.46f, 6.92f) - progress(8.7f, 9.1f)
-    val flash = progress(6.46f, 6.62f) - progress(7f, 7.44f)
+    val menu = spring(.58f, .36f, .9f) - spring(1.66f, .26f, .9f)
+    val list = spring(1.9f, .32f, .9f) - spring(2.74f, .28f, .9f)
+    val popup = spring(2.92f, .38f, .88f) - spring(5.78f, .36f, .9f)
+    val discount = spring(6.46f, .46f, .86f)
+    val flash = sin(PI.toFloat() * progress(6.46f, 7.26f))
     Site(Page.Offer)
     Box(
-        Modifier.offset(308.dp, 315.dp).size(72.dp, 32.dp).scale(1 + .15f * flash)
+        Modifier.offset(308.dp, 315.dp).size(72.dp, 32.dp).scale(1 + .13f * sin(PI.toFloat() * progress(6.46f, 7.04f)))
             .background(Color(0xFFC4552D).copy(alpha = flash), CircleShape),
         contentAlignment = Alignment.Center,
     ) {
@@ -311,9 +421,12 @@ private fun Extensions(frame: Frame) = with(frame) {
     if (list > 0) ExtensionList(338 + 310 * (1 - list))
     if (popup > 0) Coupon(176 + 470 * (1 - popup), t >= 5.38f)
     finger(355f, 578f, .34f, .5f)
-    finger(288f, 602 - layouts.first().slots.getValue(EXTENSIONS).y, 1.45f, 1.62f)
-    finger(160f, 438f, 2.46f, 2.68f)
-    finger(200f, 550f, 5.28f, 5.44f, dark = true)
+    val reach = (1 - linear(1.14f, 1.42f)).pow(3)
+    finger(289 + 80 * reach, layouts.first().center(EXTENSIONS) + 96 * reach, 1.26f, 1.64f)
+    val select = (1 - linear(2.2f, 2.46f)).pow(3)
+    finger(200 + 34 * select, 438 + 30 * select, 2.32f, 2.68f)
+    val apply = (1 - linear(4.86f, 5.14f)).pow(3)
+    finger(200 - 26 * apply, 550 + 42 * apply, 4.98f, 5.46f, dark = true)
 }
 
 @Composable
@@ -364,27 +477,45 @@ private fun Coupon(y: Float, applied: Boolean) {
     }
 }
 
-// Slots are measured up from the bottom so the address bar stays anchored.
-private data class Slot(val x: Float, val y: Float, val tile: Boolean)
+private enum class Kind { Wide, Small, Row }
+private data class Slot(val x: Float, val y: Float, val w: Float, val h: Float, val kind: Kind) {
+    fun mix(to: Slot, p: Float) = Slot(x + (to.x - x) * p, y + (to.y - y) * p,
+        w + (to.w - w) * p, h + (to.h - h) * p, kind)
+}
+
 private class MenuLayout(top: List<PageMenuItem>, rows: List<PageMenuItem>, bottom: List<PageMenuItem>) {
     val slots = mutableMapOf<PageMenuItem, Slot>()
-    var height = 72f
+    val cards = mutableListOf<Slot>()
+    var height = 20f
         private set
 
+    fun center(item: PageMenuItem) = slots.getValue(item).let { 612 - height + it.y + it.h / 2 }
+
     init {
-        tiles(bottom)
-        for (item in rows.reversed()) {
-            slots[item] = Slot(34f, height + 21, false)
-            height += 42
-        }
         tiles(top)
-        height += 16
+        val groups = if (rows.firstOrNull() == SPLIT_VIEW) listOf(rows) else listOf(rows.take(3), rows.drop(3).take(2), rows.drop(5))
+        for (group in groups.filter { it.isNotEmpty() }) {
+            cards += Slot(18f, height, 348f, group.size * 44f, Kind.Row)
+            for (item in group) {
+                slots[item] = Slot(18f, height, 348f, 44f, Kind.Row)
+                height += 44
+            }
+            height += 8
+        }
+        tiles(bottom)
+        height += 78
     }
 
     private fun tiles(items: List<PageMenuItem>) {
-        items.chunked(4).forEach { line ->
-            line.forEachIndexed { index, item -> slots[item] = Slot(16 + (index + .5f) * 352 / line.size, height + 36, true) }
-            height += 72
+        if (items.isEmpty()) return
+        val wide = items.size <= 2
+        val h = if (wide) 48f else 60f
+        items.chunked(if (items.size > 4) items.size / 2 else items.size).forEach { line ->
+            val step = 356f / line.size
+            line.forEachIndexed { index, item ->
+                slots[item] = Slot(18 + index * step, height, step - 8, h, if (wide) Kind.Wide else Kind.Small)
+            }
+            height += h + 8
         }
     }
 }
@@ -410,35 +541,62 @@ private fun Menu(time: Float, offset: Float = 0f, domain: String = "roomnotes.co
     val a = layouts[index]
     val b = layouts[(index + 1) % layouts.size]
     val dt = max(0f, time % 1.67f - 1.05f)
-    val p = 1 - exp(-10 * dt) * (cos(13 * dt) + 10f / 13 * sin(13 * dt))
+    val p = springStep(dt, .44f, .82f)
     val height = a.height + (b.height - a.height) * p
     Box(Modifier.offset(8.dp, (612 - height + offset).dp).requiredSize(384.dp, height.dp).shadow(12.dp, panel).background(surface)) {
+        repeat(max(a.cards.size, b.cards.size)) { i ->
+            val from = a.cards.getOrNull(i) ?: b.cards[i]
+            val rect = from.mix(b.cards.getOrNull(i) ?: from, p)
+            val alpha = when {
+                i >= a.cards.size -> (p - .45f) / .45f
+                i >= b.cards.size -> 1 - p / .35f
+                else -> 1f
+            }
+            Box(Modifier.offset(rect.x.dp, rect.y.dp).size(rect.w.dp, rect.h.dp)
+                .background(Color.Black.copy(alpha = .048f * alpha.coerceIn(0f, 1f)), RoundedCornerShape(26.dp)))
+        }
         for (item in PageMenuItem.entries) {
             val from = a.slots[item] ?: b.slots[item] ?: continue
             val to = b.slots[item] ?: from
             val alpha = when {
-                item !in a.slots -> 2 * p - 1
-                item !in b.slots -> 1 - 3 * p
+                item !in a.slots -> (p - .5f) / .45f
+                item !in b.slots -> 1 - p / .32f
                 else -> 1f
             }
-            if (alpha > 0) MenuAction(item, from, to, p, height, alpha.coerceAtMost(1f))
+            if (alpha > 0) MenuAction(item, from, to, p, alpha.coerceAtMost(1f))
         }
-        Address(domain, Modifier.offset(18.dp, (height - 61).dp))
+        Address(domain, Modifier.offset(18.dp, (height - 68).dp))
     }
 }
 
 @Composable
-private fun MenuAction(item: PageMenuItem, a: Slot, b: Slot, p: Float, height: Float, alpha: Float) {
-    val tile = (if (a.tile) 1 - p else 0f) + (if (b.tile) p else 0f)
-    val x = a.x + (b.x - a.x) * p
-    val y = height - a.y - (b.y - a.y) * p
-    val w = 350 - 268 * tile
-    val h = 41 + 24 * tile
-    Box(Modifier.offset((192 + (x - 192) * tile - w / 2).dp, (y - h / 2).dp).requiredSize(w.dp, h.dp)
-        .background(Color.White.copy(alpha = alpha), RoundedCornerShape(16.dp)))
-    Icon(names.icon(item), null, Modifier.offset((x - 10).dp, (y - 10 * tile - 10).dp).size(20.dp).alpha(alpha))
-    if (tile < 1) Text(names.name(item), Modifier.offset(58.dp, (y - 12).dp).alpha((alpha * (1 - tile)).coerceIn(0f, 1f)), fontSize = 16.sp, maxLines = 1)
-    if (tile > 0) Box(Modifier.offset((x - 41).dp, (y + 3).dp).size(82.dp, 24.dp).alpha((alpha * tile).coerceIn(0f, 1f)), contentAlignment = Alignment.Center) {
-        Text(names.shortName(item), fontSize = 12.sp, maxLines = 1)
+private fun MenuAction(item: PageMenuItem, a: Slot, b: Slot, p: Float, alpha: Float) {
+    val rect = a.mix(b, p)
+    val tile = (if (a.kind == Kind.Row) 0f else 1 - p) + (if (b.kind == Kind.Row) 0f else p)
+    Box(Modifier.offset(rect.x.dp, rect.y.dp).requiredSize(rect.w.dp, rect.h.dp).alpha(alpha)
+        .clip(RoundedCornerShape(26.dp)).background(Color.Black.copy(alpha = .048f * tile.coerceIn(0f, 1f))),
+        contentAlignment = Alignment.Center) {
+        MenuFace(item, a.kind, if (a.kind == b.kind) 1f else 1 - (p - .22f) / .36f)
+        if (a.kind != b.kind) MenuFace(item, b.kind, (p - .42f) / .36f)
+    }
+}
+
+@Composable
+private fun MenuFace(item: PageMenuItem, kind: Kind, alpha: Float) {
+    if (alpha <= 0) return
+    val modifier = Modifier.alpha(alpha.coerceAtMost(1f))
+    if (kind == Kind.Small) {
+        Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Icon(names.icon(item), null, Modifier.size(20.dp))
+            Text(names.shortName(item), fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1)
+        }
+    } else {
+        Row(modifier.fillMaxWidth().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(names.icon(item), null, Modifier.size(20.dp))
+            Text(names.name(item), Modifier.weight(1f), fontSize = 16.sp, maxLines = 1)
+            if (item == SITE_SETTINGS) Icon(Icons.Outlined.KeyboardArrowRight, null)
+            if (item == PAGE_ZOOM) Text("−    100%    +")
+        }
     }
 }

@@ -42,7 +42,9 @@ struct WhatsNewSceneView: View {
             }
             .onChange(of: playing, initial: true) { _, active in if active { start = Date() } }
             .environment(\.colorScheme, .light)
+            .dynamicTypeSize(.large)
             .foregroundStyle(.black)
+            .accessibilityElement(children: .ignore)
             .frame(width: 400, height: 620)
             .clipped()
             .scaleEffect(min(geo.size.width / 400, geo.size.height / 620))
@@ -53,9 +55,29 @@ struct WhatsNewSceneView: View {
 
 /// All coordinates are in the onboarding mock's 400 × 620 space. Derive
 /// gestures and their targets from the same clock, including during a swipe.
+private func springStep(_ dt: Double, _ response: Double, _ damping: Double) -> Double {
+    let phase = max(0, dt) * 2 * Double.pi / response
+    if damping >= 1 { return 1 - exp(-phase) * (1 + phase) }
+    let frequency = sqrt(1 - damping * damping)
+    return 1 - exp(-damping * phase) * (cos(frequency * phase) + damping / frequency * sin(frequency * phase))
+}
+
 private struct NewsFrame: View {
     let scene: WhatsNewScene
     let t: Double
+
+    func linear(_ a: Double, _ b: Double) -> Double {
+        min(1, max(0, (t - a) / (b - a)))
+    }
+
+    func dragPhase(_ a: Double, _ b: Double) -> Double {
+        let p = linear(a, b)
+        return p < 0.5 ? 4 * p * p * p : 1 - 4 * pow(1 - p, 3)
+    }
+
+    func spring(_ start: Double, _ response: Double, _ damping: Double) -> Double {
+        min(1, springStep(t - start, response, damping))
+    }
 
     func progress(_ a: Double, _ b: Double) -> Double {
         let p = min(1, max(0, (t - a) / (b - a)))
@@ -74,13 +96,13 @@ private struct NewsFrame: View {
 
     var body: some View {
         ZStack {
+            NebelwaldBackground(drifts: false)
             switch scene {
             case .split: split
             case .groups: groups
             case .links: links
             case .views: views
             case .menu:
-                page("article")
                 Color.black.opacity(0.22)
                 NewsMenu(time: t)
             case .extensions: extensions
@@ -107,56 +129,81 @@ private struct NewsFrame: View {
     }
 
     var split: some View {
-        let open = progress(1.36, 1.76)
-        let pick = progress(3.34, 3.66)
-        let drag = 116 * progress(4.18, 4.62) - 242 * progress(4.70, 5.14) + 126 * progress(5.22, 5.66)
-        let swap = progress(6.32, 6.78)
-        let squeeze = progress(7.36, 8.0)
-        let close = progress(8.0, 8.36)
-        let top = (620 - 341 * open + drag - 204 * squeeze) * (1 - close)
+        let open = spring(1.36, 0.42, 0.9)
+        let pick = spring(3.34, 0.32, 0.9)
+        let drag = 116 * dragPhase(4.18, 4.62) - 242 * dragPhase(4.70, 5.14) + 126 * dragPhase(5.22, 5.66)
+        let swap = spring(6.32, 0.42, 0.86)
+        let squeeze = dragPhase(7.18, 7.98)
+        let close = spring(8, 0.36, 0.92)
+        let top = (620 - 341 * open + drag - 225 * squeeze) * (1 - close)
         let gap = 14 * open * (1 - close)
         let bottom = 620 - top - gap
-        let radius = 30 * open * (1 - close)
-        let menu = progress(0.46, 0.78) - progress(1.32, 1.6)
+        let radius = 36 * open * (1 - close)
+        let menu = spring(0.46, 0.34, 0.92) - spring(1.32, 0.28, 0.92)
         return ZStack {
             Color.black
             pane("article", height: top + (bottom - top) * swap, y: (top + gap) * swap, radius: radius)
             if pick < 1 {
-                picker.offset(y: 620 - bottom + 164 + 330 * pick)
+                picker.opacity(1 - pick).position(x: 200, y: 620 - bottom + 164)
             }
             if pick > 0 {
                 pane("table", height: bottom + (top - bottom) * swap,
-                     y: (top + gap) * (1 - swap) + 330 * (1 - pick), radius: radius)
-                    .opacity(1 - close)
+                     y: (top + gap) * (1 - swap), radius: radius)
+                    .opacity(pick * (1 - close))
             }
-            Capsule().fill(.white.opacity(0.82)).frame(width: 48, height: 5)
-                .position(x: 200, y: top + gap / 2).opacity(open - close)
-            chrome(swap < 0.5 ? "roomnotes.com" : "underwood.shop").opacity(1 - open + pick)
+            if t < 8 {
+                let held = (4.16...5.72).contains(t) || t >= 7.1
+                Capsule().fill(.white.opacity(held ? 0.85 : 0.5)).frame(width: held ? 56 : 40, height: 5)
+                    .position(x: 200, y: top + gap / 2).opacity(open)
+                Text(swap < 0.5 ? "roomnotes.com" : "underwood.shop")
+                    .font(.system(size: 12, weight: .semibold)).padding(.horizontal, 11)
+                    .frame(height: 24).floatingGlassCapsule().position(x: 200, y: top - 22)
+                    .opacity(open * (1 - squeeze) * (1 - 4 * swap * (1 - swap)))
+                splitDock.opacity(pick)
+            }
+            if t < 1.36 || close >= 0.86 { chrome("roomnotes.com") }
             if menu > 0 {
                 Color.black.opacity(0.22 * menu)
                 NewsMenu(time: 0).offset(y: 590 * (1 - menu))
             }
             finger(355, 572, 0.3, 0.46)
             finger(165, NewsMenu.splitY, 1.02, 1.21)
-            finger(130 + 100 * progress(2, 2.55), 420, 2, 2.55)
-            finger(207, 420, 3.12, 3.32)
+            finger(252 + 34 * dragPhase(2.42, 2.86), 389, 2.25, 2.88)
+            finger(211, 420, 3.12, 3.42)
             finger(200, top + 7, 4.16, 5.7)
             finger(200, 286, 6.03, 6.07)
             finger(200, 286, 6.26, 6.3)
-            finger(200, top + 7, 7.36, 7.96)
+            finger(200, top + 7, 7.08, 7.98)
         }
     }
 
+    var splitDock: some View {
+        HStack(spacing: 8) {
+            PageCountBadge(count: 3).frame(width: 42, height: 42).floatingGlassCapsule()
+            Text(t < 6.78 ? "underwood.shop" : "roomnotes.com")
+                .frame(maxWidth: .infinity, minHeight: 42).floatingGlassCapsule()
+            Image(systemName: "ellipsis").frame(width: 42, height: 42).floatingGlassCapsule()
+        }.frame(width: 380).position(x: 200, y: 577)
+    }
+
     var picker: some View {
-        VStack(spacing: 18) {
+        VStack(spacing: 0) {
             HStack(spacing: 14) {
                 ForEach(["guide", "table", "collection"], id: \.self) { key in
-                    page(key).scaleEffect(0.31).frame(width: 124, height: 192)
-                        .clipShape(RoundedRectangle(cornerRadius: 18))
+                    VStack(alignment: .leading, spacing: 8) {
+                        page(key).scaleEffect(0.318).frame(width: 127, height: 197)
+                            .clipShape(RoundedRectangle(cornerRadius: 16)).shadow(radius: 5)
+                        Text(verbatim: Self.titles[key] ?? key).font(.system(size: 13, weight: .semibold))
+                    }
                 }
-            }.offset(x: -30 + 37 * progress(2, 2.55))
-            Text("Choose a tab").foregroundStyle(.white)
-        }.frame(width: 400, height: 328)
+            }.offset(x: -23 + 34 * dragPhase(2.42, 2.86)).padding(.top, 28)
+            Spacer()
+            HStack {
+                Label("Search…", systemImage: "magnifyingglass").frame(maxWidth: .infinity, minHeight: 48).floatingGlassCapsule()
+                Image(systemName: "xmark").frame(width: 48, height: 48).floatingGlassCapsule()
+            }.padding(.horizontal, 18).padding(.bottom, 14)
+        }.frame(width: 400, height: 328).background(Color(white: 0.96))
+            .clipShape(RoundedRectangle(cornerRadius: 36))
     }
 
     // MARK: Tab switcher
@@ -165,70 +212,130 @@ private struct NewsFrame: View {
     private static let titles = ["article": "Room Notes", "avenhus": "Avenhus", "table": "Sora table",
                                  "rumlune": "Rumlune", "collection": "New in", "shelf": "Ledge shelf", "guide": "Oak care"]
 
-    func tab(_ key: String, x: Double, y: Double = 298, width: Double = 275, height: Double = 396,
-             angle: Double = 0, label: Double = 1) -> some View {
-        page(key).scaleEffect(width / 400, anchor: .top)
-            .frame(width: width, height: height, alignment: .top)
-            .clipShape(RoundedRectangle(cornerRadius: width * 0.09))
-            .shadow(color: .black.opacity(0.2), radius: 8, y: 4)
-            .overlay(alignment: .topLeading) {
-                Text(verbatim: Self.titles[key] ?? key).font(.system(size: 15, weight: .semibold))
-                    .offset(x: 12, y: -25).opacity(label)
-            }
-            .rotationEffect(.degrees(angle)).position(x: x, y: y)
+    /// The deck's resting position shifts left as the newest tab comes into focus.
+    private func slot(_ index: Int, _ focus: Double, last: Double = 2) -> CGRect {
+        let d = Double(index) - focus
+        let scale = 1 + 0.01527 * min(2, max(-4, d))
+        let shift = d < 0 ? 0.369 * 0.669 * (pow(2.39, d) - 1) : 0.3876 * (pow(2.29, d) - 1)
+        let near = max(0, min(1, 1 - last + focus))
+        let x = 116 + 400 * shift - 53.5 * near * near * (3 - 2 * near)
+        return CGRect(x: x, y: 298 - 198 * scale, width: 275 * scale, height: 396 * scale)
     }
 
-    func deck(_ grid: Double) -> some View {
-        ZStack {
-            ForEach(0..<4) { i in
-                let x = 200 - 99 * (1 - pow(2.39, Double(i - 3)))
-                let gx = 109.5 + 181 * Double(i % 2)
-                let gy = 178 + 244 * Double(i / 2)
-                tab(Self.tabs[i], x: x + (gx - x) * grid, y: 298 + (gy - 298) * grid,
-                    width: 275 - 112 * grid, height: 396 - 192 * grid, label: i == 3 ? 1 : grid)
+    private func caption(_ key: String, size: Double) -> some View {
+        let shop = ["table", "shelf", "collection"].contains(key)
+        let tint: Color = shop ? .black : key == "rumlune" ? .red : .blue
+        return HStack(spacing: 6) {
+            Text(shop ? "U" : key == "avenhus" ? "A" : "R")
+                .font(.system(size: size * 0.65, weight: .bold)).foregroundStyle(.white)
+                .frame(width: size, height: size).background(tint, in: RoundedRectangle(cornerRadius: size / 4))
+            Text(verbatim: Self.titles[key] ?? key).font(.system(size: size == 22 ? 16 : 13, weight: .semibold))
+        }
+    }
+
+    func tab(_ key: String, _ rect: CGRect, label: Double, grid: Double = 0,
+             angle: Double = 0, scale: Double = 1, dim: Double = 0, pageWidth: Double? = nil) -> some View {
+        page(key).scaleEffect((pageWidth ?? rect.width) / 400, anchor: .topLeading)
+            .frame(width: rect.width, height: rect.height, alignment: .topLeading)
+            .overlay(.black.opacity(dim))
+            .clipShape(RoundedRectangle(cornerRadius: 30 - 14 * grid))
+            .shadow(color: .black.opacity(0.18), radius: 12, y: 7)
+            .overlay(alignment: .topLeading) {
+                caption(key, size: 22).offset(x: 20, y: -30).opacity(label)
+                caption(key, size: 13).offset(y: rect.height + 7).opacity(max(0, 2 * grid - 1))
             }
+            .scaleEffect(scale, anchor: .bottom).rotationEffect(.degrees(angle), anchor: .bottom)
+            .position(x: rect.midX, y: rect.midY)
+    }
+
+    var overview: some View {
+        ZStack {
             chrome("", overview: 1)
+            Image(systemName: "gearshape").frame(width: 44, height: 44).floatingGlassCapsule().position(x: 360, y: 32)
+        }
+    }
+
+    func deck(_ grid: Double, scale: Double = 1) -> some View {
+        ZStack {
+            overview
+            ZStack {
+                ForEach(0..<4) { i in
+                    let focus = scene == .links ? 3.0 : 1.0
+                    let d = slot(i, focus, last: 3)
+                    let x = d.minX + (28 + 181 * Double(i % 2) - d.minX) * grid
+                    let y = d.minY + (76 + 243.75 * Double(i / 2) - d.minY) * grid
+                    let w = d.width + (163 - d.width) * grid
+                    let h = d.height + (203.75 - d.height) * grid
+                    tab(Self.tabs[i], CGRect(x: x, y: y, width: w, height: h),
+                        label: Double(i) == focus ? max(0, 1 - 2.5 * grid) : 0, grid: grid)
+                }
+            }.scaleEffect(scale, anchor: UnitPoint(x: 0.5, y: 300.0 / 620))
         }
     }
 
     var views: some View {
-        let grid = progress(0.26, 0.88) - progress(1.58, 2.17)
-        let spread = 75 - 41 * grid
+        let snapIn = 0.26 + 0.34 * 48 / 56
+        let snapOut = 1.58 + 0.5 * 27.2 / 82
+        let inward = spring(snapIn, 0.38, 1)
+        let outward = spring(snapOut, 0.42, 1)
+        let pinch = linear(0.26, 0.6)
+        let spread = linear(1.58, 2.08)
+        let zoom = 0.08 * (1 - exp(-spread * 164 / 68))
+        let scale = 1 - min(0.32, pinch * 56 / 150) * (1 - inward) + min(0.044, zoom) * (1 - outward)
         return ZStack {
-            deck(grid)
+            deck(inward - outward, scale: scale)
             ForEach([-1.0, 1.0], id: \.self) { sign in
-                let x = 200 + spread * sign
-                let y = 300 + 0.65 * spread * sign
-                finger(x, y, 0.25, 0.65)
-                finger(x, y, 1.56, 2.09)
+                finger(200 + (75 - 28 * pinch) * sign, 300, 0.29, 0.76)
+                finger(200 + (34 + 41 * spread) * sign, 300, 1.61, 2.18)
             }
         }
     }
 
+    private static let hand = TabGroupHand(size: CGSize(width: 275, height: 396), corner: 30,
+                                          count: 3, gridShare: (3.4 - 2.25) / 2.75)
+
+    func member(_ i: Int, outer: CGRect, focus: Double, open: Double) -> some View {
+        let hand = Self.hand
+        let behind = 2 - i
+        let folded = 1 - open
+        let target = slot(i, focus)
+        let factor = outer.width / 275
+        let w = hand.width * factor
+        let x = (outer.maxX - w + hand.shift(behind: behind) * factor) * folded + target.minX * open
+        let y = (outer.minY - hand.lift(behind: behind) * factor) * folded + target.minY * open
+        let frame = CGRect(x: x, y: y, width: w * folded + target.width * open,
+                           height: outer.height * folded + target.height * open)
+        return tab(["collection", "shelf", "table"][i], frame,
+                   label: max(0, 1 - abs(Double(i) - focus) * 1.55) * max(0, 2 * open - 1),
+                   angle: hand.angle(behind: behind).degrees * folded,
+                   scale: hand.scale(behind: behind) * folded + open, dim: Double(behind) * 0.075 * folded,
+                   pageWidth: outer.width * folded + target.width * open)
+    }
+
     var groups: some View {
-        let focus = progress(0.45, 1.1) - progress(6.32, 6.92)
-        let open = progress(2.18, 2.66) - progress(4.82, 5.5)
-        let swipe = progress(3.45, 4.1)
-        let center = 465 - 265 * focus
+        let focus = 1 + dragPhase(0.45, 1.1) - dragPhase(6.32, 6.92)
+        let edge = dragPhase(4.82, 5.5)
+        let open = spring(2.18, 0.46, 0.86) * (1 - 0.54 * edge) * (1 - spring(5.5, 0.38, 0.9))
+        let swipe = dragPhase(3.45, 4.1)
+        let inside = 2 - (200 * swipe + 10 * spring(4.1, 0.32, 0.88)) / 210
+        let outer = slot(2, focus)
         return ZStack {
-            chrome("", overview: 1)
-            tab("article", x: 120 - 65 * focus, label: 0).opacity(1 - open)
-            tab("guide", x: 230 - 145 * focus, label: 1 - focus).opacity(1 - open)
-            Label("Underwood", systemImage: "square.stack").position(x: center, y: 69 - 25 * open).opacity(focus)
-            ForEach(0..<3) { i in
-                let depth = Double(2 - i)
-                let folded = center + (1 - depth) * 13
-                let expanded = 200 - min(105, max(0, depth - swipe) * 84) + max(0, swipe - depth) * 235
-                let selected = max(0, 1 - abs(depth - swipe))
-                tab(["collection", "shelf", "table"][i], x: folded + (expanded - folded) * open,
-                    width: 228 + 47 * open, height: 348 + 48 * open,
-                    angle: (1 - depth) * 3.4 * (1 - open), label: open * selected)
-            }
-            finger(310 - 210 * progress(0.45, 1.1), 300, 0.4, 1.1)
+            overview
+            tab("article", slot(0, focus), label: 0).opacity(1 - open)
+            tab("guide", slot(1, focus), label: max(0, 1 - (focus - 1) * 1.55)).opacity(1 - open)
+            Label("Underwood", systemImage: "square.stack").position(x: outer.minX + 90, y: 81)
+                .opacity(max(0, 1 - 2 * open) * max(0, 1 - (2 - focus) * 1.55))
+            HStack {
+                Image(systemName: "chevron.left").frame(width: 44, height: 44).floatingGlassCapsule()
+                Label("Underwood", systemImage: "square.stack")
+                Image(systemName: "chevron.down")
+            }.position(x: 130, y: 32).opacity(min(1, max(0, (open - 0.45) / 0.4)))
+            ForEach(0..<3) { i in member(i, outer: outer, focus: inside, open: open) }
+            finger(310 - 210 * dragPhase(0.45, 1.1), 300, 0.4, 1.1)
             finger(200, 298, 2, 2.2)
             finger(100 + 200 * swipe, 300, 3.4, 4.1)
-            finger(16 + 220 * progress(4.82, 5.5), 300, 4.82, 5.5)
-            finger(100 + 210 * progress(6.32, 6.92), 300, 6.32, 6.92)
+            finger(16 + 216 * edge, 300, 4.82, 5.5)
+            finger(100 + 200 * dragPhase(6.32, 6.92), 300, 6.32, 6.92)
         }
     }
 
@@ -237,8 +344,8 @@ private struct NewsFrame: View {
     var links: some View {
         let app = progress(0.8, 1.16) - progress(6.36, 6.64)
         // The sheet travels with Tara and starts rising during the app switch.
-        let sheet = progress(0.8, 1.51) - progress(5.34, 5.68)
-        let scroll = progress(3.72, 4.18)
+        let sheet = progress(0.8, 1.51) - spring(5.34, 0.34, 0.9)
+        let scroll = dragPhase(3.72, 4.18)
         let reach = progress(4.62, 4.92)
         return ZStack {
             ZStack {
@@ -277,18 +384,18 @@ private struct NewsFrame: View {
     // MARK: Extensions
 
     var extensions: some View {
-        let menu = progress(0.58, 0.94) - progress(1.66, 1.92)
-        let list = progress(1.9, 2.22) - progress(2.74, 3.02)
-        let popup = progress(2.92, 3.3) - progress(5.78, 6.14)
-        let discount = progress(6.46, 6.92) - progress(8.7, 9.1)
-        let flash = progress(6.46, 6.62) - progress(7, 7.44)
+        let menu = spring(0.58, 0.36, 0.9) - spring(1.66, 0.26, 0.9)
+        let list = spring(1.9, 0.32, 0.9) - spring(2.74, 0.28, 0.9)
+        let popup = spring(2.92, 0.38, 0.88) - spring(5.78, 0.36, 0.9)
+        let discount = spring(6.46, 0.46, 0.86)
+        let flash = sin(.pi * progress(6.46, 7.26))
         return ZStack {
             page("offer")
             Text(verbatim: "€\(Int((740 - 74 * discount).rounded()))")
                 .font(.system(size: 21, weight: .bold, design: .rounded))
                 .foregroundStyle(flash > 0.4 ? .white : .black)
                 .frame(width: 72, height: 32).background(.orange.opacity(flash), in: Capsule())
-                .scaleEffect(1 + 0.15 * flash).position(x: 344, y: 331)
+                .scaleEffect(1 + 0.13 * sin(.pi * progress(6.46, 7.04))).position(x: 344, y: 331)
             Text("SORA10 applied · you save €74").font(.system(size: 16, weight: .bold))
                 .foregroundStyle(.white).frame(width: 356, height: 40)
                 .background(.green.gradient, in: Capsule()).position(x: 200, y: 399).opacity(discount)
@@ -298,9 +405,12 @@ private struct NewsFrame: View {
             if list > 0 { extensionList.offset(y: 165 + 310 * (1 - list)) }
             if popup > 0 { coupon.offset(y: 84 + 470 * (1 - popup)) }
             finger(355, 572, 0.34, 0.5)
-            finger(288, NewsMenu.extensionsY, 1.45, 1.62)
-            finger(160, 438, 2.46, 2.68)
-            finger(200, 550, 5.28, 5.44, dark: true)
+            let reach = 1 - pow(1 - linear(1.14, 1.42), 3)
+            finger(289 + 80 * (1 - reach), NewsMenu.extensionsY + 96 * (1 - reach), 1.26, 1.64)
+            let select = pow(1 - linear(2.2, 2.46), 3)
+            finger(200 + 34 * select, 438 + 30 * select, 2.32, 2.68)
+            let apply = pow(1 - linear(4.86, 5.14), 3)
+            finger(200 - 26 * apply, 550 + 42 * apply, 4.98, 5.46, dark: true)
         }
     }
 
@@ -361,31 +471,43 @@ private struct NewsMenu: View {
     let time: Double
     var domain = "roomnotes.com"
 
+    enum Kind { case wide, small, row }
     struct Slot {
-        let x, y: Double
-        let tile: Bool
+        let rect: CGRect
+        let kind: Kind
     }
 
     struct Layout {
         var slots: [PageMenuItem: Slot] = [:]
-        var height = 72.0
+        var cards: [CGRect] = []
+        var height = 20.0
 
         init(_ top: [PageMenuItem], _ rows: [PageMenuItem], _ bottom: [PageMenuItem]) {
-            tiles(bottom)
-            for item in rows.reversed() {
-                slots[item] = Slot(x: 34, y: height + 21, tile: false)
-                height += 42
-            }
             tiles(top)
-            height += 16
+            let groups = rows.first == .splitView ? [rows] : [Array(rows.prefix(3)), Array(rows.dropFirst(3).prefix(2)), Array(rows.dropFirst(5))]
+            for group in groups where !group.isEmpty {
+                cards.append(CGRect(x: 18, y: height, width: 348, height: Double(group.count) * 44))
+                for item in group {
+                    slots[item] = Slot(rect: CGRect(x: 18, y: height, width: 348, height: 44), kind: .row)
+                    height += 44
+                }
+                height += 8
+            }
+            tiles(bottom)
+            height += 78
         }
 
         mutating func tiles(_ items: [PageMenuItem]) {
+            guard !items.isEmpty else { return }
+            let columns = items.count > 4 ? items.count / 2 : items.count
+            let wide = items.count <= 2
+            let h = wide ? 48.0 : 60.0
+            let step = 356 / Double(columns)
             for i in items.indices {
-                let count = min(4, items.count - (i / 4) * 4)
-                let x = 16 + (Double(i % 4) + 0.5) * 352 / Double(count)
-                slots[items[i]] = Slot(x: x, y: height + 36, tile: true)
-                if i % 4 == 3 || i == items.count - 1 { height += 72 }
+                let x = 18 + Double(i % columns) * step
+                let rect = CGRect(x: x, y: height, width: step - 8, height: h)
+                slots[items[i]] = Slot(rect: rect, kind: wide ? .wide : .small)
+                if i % columns == columns - 1 { height += h + 8 }
             }
         }
     }
@@ -402,44 +524,69 @@ private struct NewsMenu: View {
             Layout(top, Array(rows.prefix(5)) + [.sendToDevice, .history], bottom)
         ]
     }()
-    static var splitY: Double { 612 - layouts[0].slots[.splitView]!.y }
-    static var extensionsY: Double { 612 - layouts[0].slots[.extensions]!.y - 10 }
+    static var splitY: Double { 612 - layouts[0].height + layouts[0].slots[.splitView]!.rect.midY }
+    static var extensionsY: Double { 612 - layouts[0].height + layouts[0].slots[.extensions]!.rect.midY }
 
     var body: some View {
         let index = Int(time / 1.67) % Self.layouts.count
         let a = Self.layouts[index]
         let b = Self.layouts[(index + 1) % Self.layouts.count]
         let dt = max(0, time.truncatingRemainder(dividingBy: 1.67) - 1.05)
-        let p = 1 - exp(-10 * dt) * (cos(13 * dt) + 10 / 13 * sin(13 * dt))
+        let p = springStep(dt, 0.44, 0.82)
         let height = a.height + (b.height - a.height) * p
         return ZStack {
+            ForEach(0..<max(a.cards.count, b.cards.count), id: \.self) { i in
+                let from = a.cards.indices.contains(i) ? a.cards[i] : b.cards[i]
+                let to = b.cards.indices.contains(i) ? b.cards[i] : from
+                let rect = mix(from, to, p)
+                RoundedRectangle(cornerRadius: 26).fill(.black.opacity(0.048))
+                    .frame(width: rect.width, height: rect.height).position(x: rect.midX, y: rect.midY)
+                    .opacity(i >= a.cards.count ? (p - 0.45) / 0.45 : i >= b.cards.count ? 1 - p / 0.35 : 1)
+            }
             ForEach(PageMenuItem.allCases) { item in
                 if let from = a.slots[item] ?? b.slots[item], let to = b.slots[item] ?? a.slots[item] {
-                    action(item, from, to, p, height)
-                        .opacity(a.slots[item] == nil ? max(0, 2 * p - 1) : b.slots[item] == nil ? max(0, 1 - 3 * p) : 1)
+                    action(item, from, to, p)
+                        .opacity(a.slots[item] == nil ? (p - 0.5) / 0.45 : b.slots[item] == nil ? 1 - p / 0.32 : 1)
                 }
             }
-            NewsAddress(domain: domain).frame(width: 350).position(x: 192, y: height - 38)
+            NewsAddress(domain: domain).frame(width: 348).floatingGlassCapsule().position(x: 192, y: height - 45)
         }
         .frame(width: 384, height: height)
         .floatingGlassPanel(cornerRadius: 40)
         .position(x: 200, y: 612 - height / 2)
     }
 
-    func action(_ item: PageMenuItem, _ a: Slot, _ b: Slot, _ p: Double, _ height: Double) -> some View {
-        let tile = (a.tile ? 1.0 : 0) + ((b.tile ? 1.0 : 0) - (a.tile ? 1.0 : 0)) * p
-        let x = a.x + (b.x - a.x) * p
-        let y = height - a.y - (b.y - a.y) * p
+    func mix(_ a: CGRect, _ b: CGRect, _ p: Double) -> CGRect {
+        CGRect(x: a.minX + (b.minX - a.minX) * p, y: a.minY + (b.minY - a.minY) * p,
+               width: a.width + (b.width - a.width) * p, height: a.height + (b.height - a.height) * p)
+    }
+
+    @ViewBuilder func face(_ item: PageMenuItem, _ kind: Kind) -> some View {
         let names = PageMenuNames()
-        return ZStack {
-            RoundedRectangle(cornerRadius: 16).fill(.white.opacity(0.48))
-                .frame(width: 350 - 268 * tile, height: 41 + 24 * tile)
-                .position(x: 192 + (x - 192) * tile, y: y)
-            PageMenuIcon(item: item, size: 19).position(x: x, y: y - 10 * tile)
-            names.title(item).frame(width: 285, alignment: .leading).position(x: 200, y: y).opacity(1 - tile)
-            names.shortTitle(item).font(.system(size: 12, weight: .semibold)).lineLimit(1)
-                .minimumScaleFactor(0.65).frame(width: 80).position(x: x, y: y + 15).opacity(tile)
+        if kind == .small {
+            VStack(spacing: 5) {
+                PageMenuIcon(item: item, size: 20)
+                names.shortTitle(item).font(.system(size: 11, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.7)
+            }
+        } else {
+            HStack(spacing: 12) {
+                PageMenuIcon(item: item, size: 17).frame(width: 24)
+                names.title(item).font(.system(size: 16, weight: .medium)).lineLimit(1)
+                Spacer(minLength: 0)
+                if item == .siteSettings { Image(systemName: "chevron.right").opacity(0.35) }
+                if item == .pageZoom { Text("−    100%    +") }
+            }.padding(.horizontal, 14)
         }
+    }
+
+    func action(_ item: PageMenuItem, _ a: Slot, _ b: Slot, _ p: Double) -> some View {
+        let rect = mix(a.rect, b.rect, p)
+        let tile = (a.kind == .row ? 0 : 1 - p) + (b.kind == .row ? 0 : p)
+        return ZStack {
+            RoundedRectangle(cornerRadius: 26).fill(.black.opacity(0.048 * max(0, tile)))
+            face(item, a.kind).opacity(a.kind == b.kind ? 1 : 1 - (p - 0.22) / 0.36)
+            if a.kind != b.kind { face(item, b.kind).opacity((p - 0.42) / 0.36) }
+        }.frame(width: rect.width, height: rect.height).clipped().position(x: rect.midX, y: rect.midY)
     }
 }
 
