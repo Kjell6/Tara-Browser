@@ -265,15 +265,13 @@ private fun Tab(page: Page, rect: TabFrame, label: Float, grid: Float = 0f, angl
 
 @Composable
 private fun Overview() {
-    ChromeMock(emptyList(), 0f, 1f, Modifier)
-    Icon(Icons.Outlined.Settings, null, Modifier.offset(338.dp, 10.dp).size(44.dp).background(surface, CircleShape).padding(11.dp))
+    ChromeMock(emptyList(), 0f, 1f, Modifier.offset(y = (-2).dp))
 }
 
 private val tabs = listOf(Page.Rumlune, Page.Table, Page.Avenhus, Page.Article)
 
 @Composable
 private fun Deck(grid: Float, focus: Float = 3f, scale: Float = 1f) {
-    Overview()
     Box(Modifier.fillMaxSize().graphicsLayer {
         transformOrigin = TransformOrigin(.5f, 300f / 620)
         scaleX = scale
@@ -338,7 +336,7 @@ private fun Groups(frame: Frame) = with(frame) {
     }
     Text("Underwood", Modifier.offset((outer.x + 20).dp, 70.dp)
         .alpha(max(0f, 1 - 2 * open) * max(0f, 1 - (2 - focus) * 1.55f)), fontWeight = FontWeight.Bold)
-    Row(Modifier.offset(18.dp, 10.dp).alpha(((open - .45f) / .4f).coerceIn(0f, 1f)),
+    Row(Modifier.offset(18.dp, 20.dp).alpha(((open - .45f) / .4f).coerceIn(0f, 1f)),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Icon(Icons.AutoMirrored.Outlined.ArrowBack, null, Modifier.size(44.dp).background(surface, CircleShape).padding(11.dp))
         Text("Underwood", fontWeight = FontWeight.Bold)
@@ -375,6 +373,7 @@ private fun Links(frame: Frame) = with(frame) {
     val scroll = dragPhase(3.72f, 4.18f)
     val reach = progress(4.62f, 4.92f)
     Box(Modifier.fillMaxSize().offset(x = (400 * (1 - app)).dp).clipToBounds()) {
+        Overview()
         Deck(0f)
         Dim(.26f * sheet)
         Box(Modifier.offset(8.dp, (48 + 580 * (1 - sheet)).dp).requiredSize(384.dp, 564.dp).shadow(12.dp, panel).background(surface)) {

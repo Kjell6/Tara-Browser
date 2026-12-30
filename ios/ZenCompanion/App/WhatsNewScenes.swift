@@ -99,7 +99,9 @@ private struct NewsFrame: View {
             NebelwaldBackground(drifts: false)
             switch scene {
             case .split: split
-            case .groups: groups
+            case .groups:
+                // Balance the 10 pt gear inset against the mock dock’s 42 pt inset.
+                groups.offset(y: 16)
             case .links: links
             case .views: views
             case .menu:
@@ -257,7 +259,7 @@ private struct NewsFrame: View {
 
     func deck(_ grid: Double, scale: Double = 1) -> some View {
         ZStack {
-            overview
+            if scene == .links { overview }
             ZStack {
                 ForEach(0..<4) { i in
                     let focus = scene == .links ? 3.0 : 1.0

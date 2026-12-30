@@ -8,6 +8,7 @@ import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Computer
 import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.ui.graphics.vector.ImageVector
 import de.kjell.zencompanion.R
 
@@ -109,6 +110,7 @@ object WhatsNewRelease {
             WhatsNewItem(Icons.Outlined.PushPin, R.string.whats_new_keep_open, R.string.whats_new_keep_open_detail),
             WhatsNewItem(Icons.Outlined.Language, R.string.whats_new_engine, R.string.whats_new_engine_detail),
             WhatsNewItem(Icons.Outlined.FavoriteBorder, R.string.whats_new_app_icons, R.string.whats_new_app_icons_detail),
+            WhatsNewItem(Icons.Outlined.Speed, R.string.whats_new_speed, R.string.whats_new_speed_detail),
             WhatsNewItem(Icons.Outlined.Build, R.string.whats_new_improvements, R.string.whats_new_improvements_detail),
             WhatsNewItem(Icons.Outlined.Computer, R.string.whats_new_sync, R.string.whats_new_sync_detail,
                 "https://github.com/Kjell6/Tara-Browser/issues/new?template=feature_request.yml"),
