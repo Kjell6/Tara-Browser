@@ -80,7 +80,7 @@ private struct NewsFrame: View {
     }
 
     func progress(_ a: Double, _ b: Double) -> Double {
-        let p = min(1, max(0, (t - a) / (b - a)))
+        let p = linear(a, b)
         return p * p * (3 - 2 * p)
     }
 
@@ -390,23 +390,28 @@ private struct NewsFrame: View {
         let discount = spring(6.46, 0.46, 0.86)
         let flash = sin(.pi * progress(6.46, 7.26))
         return ZStack {
-            page("offer")
+            // Make room for the discount line between the description and size choices.
+            Color(red: 239 / 255, green: 240 / 255, blue: 234 / 255)
+            page("offer").frame(height: 372, alignment: .top).clipped().position(x: 200, y: 186)
+            page("offer").frame(height: 248, alignment: .bottom).clipped().position(x: 200, y: 496 + 30 * discount)
             Text(verbatim: "€\(Int((740 - 74 * discount).rounded()))")
                 .font(.system(size: 21, weight: .bold, design: .rounded))
                 .foregroundStyle(flash > 0.4 ? .white : .black)
                 .frame(width: 72, height: 32).background(.orange.opacity(flash), in: Capsule())
                 .scaleEffect(1 + 0.13 * sin(.pi * progress(6.46, 7.04))).position(x: 344, y: 331)
-            Text("SORA10 applied · you save €74").font(.system(size: 16, weight: .bold))
-                .foregroundStyle(.white).frame(width: 356, height: 40)
-                .background(.green.gradient, in: Capsule()).position(x: 200, y: 399).opacity(discount)
+            Text("SORA10 applied · you save €74").font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Color(red: 0.66, green: 0.27, blue: 0.13))
+                .padding(.horizontal, 9).padding(.vertical, 4)
+                .background(Color(red: 0.98, green: 0.89, blue: 0.85), in: RoundedRectangle(cornerRadius: 8))
+                .frame(width: 356, alignment: .leading).position(x: 200, y: 388).opacity(discount)
             chrome("underwood.shop")
             Color.black.opacity(0.28 * max(menu, list, popup))
             if menu > 0 { NewsMenu(time: 0, domain: "underwood.shop").offset(y: 590 * (1 - menu)) }
             if list > 0 { extensionList.offset(y: 165 + 310 * (1 - list)) }
             if popup > 0 { coupon.offset(y: 84 + 470 * (1 - popup)) }
             finger(355, 572, 0.34, 0.5)
-            let reach = 1 - pow(1 - linear(1.14, 1.42), 3)
-            finger(289 + 80 * (1 - reach), NewsMenu.extensionsY + 96 * (1 - reach), 1.26, 1.64)
+            let reach = pow(1 - linear(1.14, 1.42), 3)
+            finger(289 + 80 * reach, NewsMenu.extensionsY + 96 * reach, 1.26, 1.64)
             let select = pow(1 - linear(2.2, 2.46), 3)
             finger(200 + 34 * select, 438 + 30 * select, 2.32, 2.68)
             let apply = pow(1 - linear(4.86, 5.14), 3)
@@ -416,39 +421,54 @@ private struct NewsFrame: View {
 
     var extensionList: some View {
         VStack(spacing: 10) {
-            Label("Extensions", systemImage: "chevron.left").font(.headline)
+            Text("Extensions").font(.headline).frame(maxWidth: .infinity)
+                .overlay(alignment: .leading) { Image(systemName: "chevron.left").padding(.leading, 14) }
             VStack(spacing: 0) {
                 ForEach(["coupon", "watch"], id: \.self) { icon in
                     HStack {
-                        Image("news_" + icon).resizable().frame(width: 36, height: 36).clipShape(RoundedRectangle(cornerRadius: 10))
+                        Image("news_" + icon).resizable().frame(width: 28, height: 28).clipShape(RoundedRectangle(cornerRadius: 10))
                         Text(icon == "coupon" ? "Coupon Finder" : "Price Watch")
                         Spacer()
-                    }.padding(.horizontal).frame(height: 58)
+                    }.padding(.horizontal).frame(height: 56)
                 }
-            }.background(.white.opacity(0.65), in: RoundedRectangle(cornerRadius: 22))
-            NewsAddress(domain: "underwood.shop")
+            }.background(.black.opacity(0.048), in: RoundedRectangle(cornerRadius: 26))
+            NewsAddress(domain: "underwood.shop").floatingGlassCapsule()
         }.padding(18).frame(width: 384, height: 274).floatingGlassPanel(cornerRadius: 40)
     }
 
     var coupon: some View {
-        VStack(spacing: 16) {
-            Capsule().fill(.black.opacity(0.2)).frame(width: 36, height: 5)
-            Text("Coupon Finder").font(.headline)
-            Image("news_coupon").resizable().frame(width: 76, height: 76).clipShape(RoundedRectangle(cornerRadius: 22))
-            Text("Code found").font(.system(size: 32, weight: .bold))
-            Text("10% off your order at underwood.shop")
+        let applied = t >= 5.38
+        return VStack(spacing: 0) {
+            Capsule().fill(.black.opacity(0.2)).frame(width: 36, height: 5).padding(.top, 8)
+            Text("Coupon Finder").font(.headline).frame(maxWidth: .infinity, minHeight: 40)
+                .overlay(alignment: .leading) {
+                    Image(systemName: "xmark").font(.system(size: 14)).frame(width: 34, height: 34)
+                        .background(.black.opacity(0.07), in: Circle())
+                }.padding(.top, 15)
+            Image("news_coupon").resizable().frame(width: 58, height: 58)
+                .clipShape(RoundedRectangle(cornerRadius: 16)).shadow(radius: 8, y: 4).padding(.top, 10)
+            Text("Code found").font(.system(size: 26, weight: .bold)).padding(.top, 14)
+            Text("10% off your order at underwood.shop").font(.system(size: 14))
+                .foregroundStyle(.secondary).multilineTextAlignment(.center).frame(width: 240).padding(.top, 4)
+            Spacer()
             HStack {
-                VStack(alignment: .leading) {
-                    Text("SORA10").font(.title2.bold())
-                    Text("Saves €74 on your order").font(.subheadline)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("SORA10").font(.system(size: 21, weight: .bold, design: .monospaced))
+                    Text("Saves €74 on your order").font(.system(size: 13)).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Text("10% off").foregroundStyle(.orange)
-            }.padding().background(.white, in: RoundedRectangle(cornerRadius: 20))
-            Text(t < 5.38 ? "Apply code" : "Applied").foregroundStyle(.white)
-                .frame(maxWidth: .infinity, minHeight: 54).background(Color(red: 0.18, green: 0.33, blue: 0.26), in: Capsule())
+                Text("10% off").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                    .padding(.horizontal, 10).padding(.vertical, 7)
+                    .background(Color(red: 0.77, green: 0.33, blue: 0.18), in: Capsule())
+            }.padding().background(.white, in: RoundedRectangle(cornerRadius: 22))
+            HStack {
+                if applied { Image(systemName: "checkmark") }
+                Text(applied ? "Applied" : "Apply code")
+            }.foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 50)
+                .background(applied ? Color(red: 0.18, green: 0.42, blue: 0.29) : Color(white: 0.1), in: Capsule())
+                .scaleEffect((5.30...5.44).contains(t) ? 0.96 : 1).padding(.top, 14).padding(.bottom, 36)
         }.padding(.horizontal, 22).frame(width: 384, height: 436)
-            .background(Color(red: 0.98, green: 0.96, blue: 0.93), in: RoundedRectangle(cornerRadius: 40))
+            .background(Color(red: 0.984, green: 0.969, blue: 0.941), in: RoundedRectangle(cornerRadius: 40))
     }
 }
 

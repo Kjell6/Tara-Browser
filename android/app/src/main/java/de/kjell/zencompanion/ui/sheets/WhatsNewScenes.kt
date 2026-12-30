@@ -7,6 +7,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
@@ -404,7 +405,14 @@ private fun Extensions(frame: Frame) = with(frame) {
     val popup = spring(2.92f, .38f, .88f) - spring(5.78f, .36f, .9f)
     val discount = spring(6.46f, .46f, .86f)
     val flash = sin(PI.toFloat() * progress(6.46f, 7.26f))
-    Site(Page.Offer)
+    Box(Modifier.fillMaxSize().background(Color(0xFFEFF0EA))) {
+        Box(Modifier.fillMaxWidth().height(372.dp).clipToBounds()) {
+            Site(Page.Offer, Modifier.wrapContentSize(Alignment.TopStart, unbounded = true))
+        }
+        Box(Modifier.offset(y = (372 + 30 * discount).dp).fillMaxWidth().height(248.dp).clipToBounds()) {
+            Site(Page.Offer, Modifier.wrapContentSize(Alignment.BottomStart, unbounded = true))
+        }
+    }
     Box(
         Modifier.offset(308.dp, 315.dp).size(72.dp, 32.dp).scale(1 + .13f * sin(PI.toFloat() * progress(6.46f, 7.04f)))
             .background(Color(0xFFC4552D).copy(alpha = flash), CircleShape),
@@ -412,9 +420,9 @@ private fun Extensions(frame: Frame) = with(frame) {
     ) {
         Text("€${(740 - 74 * discount).roundToInt()}", color = if (flash > .4f) Color.White else Color.Black, fontSize = 21.sp, fontWeight = FontWeight.Bold)
     }
-    Box(Modifier.offset(22.dp, 379.dp).size(356.dp, 40.dp).alpha(discount).background(Color(0xFF245740), CircleShape), contentAlignment = Alignment.Center) {
-        Text("SORA10 applied · you save €74", color = Color.White, fontWeight = FontWeight.Bold)
-    }
+    Text("SORA10 applied · you save €74", Modifier.offset(22.dp, 376.dp).alpha(discount)
+        .background(Color(0xFFFBE4DA), RoundedCornerShape(8.dp)).padding(horizontal = 9.dp, vertical = 4.dp),
+        color = Color(0xFFA84522), fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold)
     ChromeMock(listOf("underwood.shop"), 0f, 0f, Modifier)
     Dim(.28f * maxOf(menu, list, popup))
     if (menu > 0) Menu(0f, 590 * (1 - menu), "underwood.shop")
@@ -443,7 +451,7 @@ private fun ExtensionList(y: Float) {
             listOf(R.drawable.news_coupon to "Coupon Finder", R.drawable.news_watch to "Price Watch").forEach { (icon, name) ->
                 Row(Modifier.fillMaxWidth().height(58.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Image(painterResource(icon), null, Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)))
+                    Image(painterResource(icon), null, Modifier.size(28.dp).clip(RoundedCornerShape(7.dp)))
                     Text(name)
                 }
             }
@@ -459,19 +467,23 @@ private fun Coupon(y: Float, applied: Boolean) {
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceEvenly,
     ) {
         Box(Modifier.size(36.dp, 5.dp).background(Color.LightGray, CircleShape))
-        Text("Coupon Finder", fontWeight = FontWeight.Bold)
-        Image(painterResource(R.drawable.news_coupon), null, Modifier.size(76.dp).clip(RoundedCornerShape(22.dp)))
-        Text("Code found", fontSize = 32.sp, fontWeight = FontWeight.Bold)
-        Text("10% off your order at underwood.shop", fontSize = 16.sp)
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Text("Coupon Finder", fontWeight = FontWeight.Bold)
+            Icon(Icons.Outlined.Close, null, Modifier.align(Alignment.CenterStart).size(34.dp).background(Color.Black.copy(alpha = .07f), CircleShape).padding(10.dp))
+        }
+        Image(painterResource(R.drawable.news_coupon), null, Modifier.size(58.dp).clip(RoundedCornerShape(16.dp)))
+        Text("Code found", fontSize = 26.sp, fontWeight = FontWeight.Bold)
+        Text("10% off your order at underwood.shop", fontSize = 14.sp, color = Color(0xFF74695C))
         Row(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(20.dp)).padding(16.dp),
             horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column {
                 Text("SORA10", fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 Text("Saves €74 on your order", fontSize = 14.sp)
             }
-            Text("10% off", color = Color(0xFFB34319))
+            Text("10% off", Modifier.background(Color(0xFFC4552D), CircleShape).padding(horizontal = 10.dp, vertical = 7.dp),
+                fontSize = 12.sp, lineHeight = 14.sp, color = Color.White)
         }
-        Box(Modifier.fillMaxWidth().height(54.dp).background(Color(0xFF2E5442), CircleShape), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().height(50.dp).background(if (applied) Color(0xFF2F6B4A) else Color(0xFF1D1A15), CircleShape), contentAlignment = Alignment.Center) {
             Text(if (applied) "Applied" else "Apply code", color = Color.White)
         }
     }
@@ -595,7 +607,7 @@ private fun MenuFace(item: PageMenuItem, kind: Kind, alpha: Float) {
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Icon(names.icon(item), null, Modifier.size(20.dp))
             Text(names.name(item), Modifier.weight(1f), fontSize = 16.sp, maxLines = 1)
-            if (item == SITE_SETTINGS) Icon(Icons.Outlined.KeyboardArrowRight, null)
+            if (item == SITE_SETTINGS) Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null)
             if (item == PAGE_ZOOM) Text("−    100%    +")
         }
     }
