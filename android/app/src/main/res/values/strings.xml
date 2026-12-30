@@ -921,7 +921,7 @@
     <string name="whats_new_tab_groups">Tab Groups</string>
     <string name="whats_new_tab_groups_detail">Keep your tabs organized by grouping pages that belong together.</string>
     <string name="whats_new_pinch">Switch Between Views</string>
-    <string name="whats_new_pinch_detail">Pinch to switch quickly between Tab Switcher and Grid View. The updated grid makes it easier to keep track of your tabs.</string>
+    <string name="whats_new_pinch_detail">Pinch to switch quickly between Tab Switcher and Grid View.</string>
     <string name="whats_new_link_sheet">Keep Incoming Links Separate</string>
     <string name="whats_new_link_sheet_detail">Open links from other apps in a sheet, like in Little Zen. Keep a page as a regular tab if you need it later.</string>
     <string name="whats_new_page_menu">Customize Your Menu</string>
