@@ -3614,7 +3614,8 @@ private fun BrowserPageScreen(
             } else {
                 null
             }
-            val splitTouchesBottom = activeBarFrame?.let { it.bottom >= splitScreenDp.height - 1f } ?: false
+            val splitBarAtTop = wantsSplitBar && !splitUiSideBySide && activeSplitSide == SplitPane.FIRST
+            val splitTouchesBottom = !splitBarAtTop && (activeBarFrame?.let { it.bottom >= splitScreenDp.height - 1f } ?: false)
             val splitBarBottomGap = lerpFloat(
                 splitActiveBottomGap(splitTouchesBottom, splitNavigationInsetDp),
                 splitPillBottomGap(splitTouchesBottom, splitNavigationInsetDp),
@@ -4179,7 +4180,7 @@ private fun BrowserPageScreen(
                 // The strip under a split's bar takes on the sheet standing on
                 // it, like the ordinary bar's ground does, inside the pane's
                 // own corners.
-                if (activeBarFrame != null && activeSplitSide != null) {
+                if (!splitBarAtTop && activeBarFrame != null && activeSplitSide != null) {
                     val paneFrame = splitGeometry.paneFrame(activeSplitSide)
                     val stripShape = SplitPaneShape(
                         SplitStyle.paneRadii(
@@ -4232,8 +4233,15 @@ private fun BrowserPageScreen(
                 exit = slideOutVertically(targetOffsetY = { it }),
                 modifier = if (wantsSplitBar && activeBarFrame != null) {
                     Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = splitBarBottomInset.dp)
+                        .align(if (splitBarAtTop) Alignment.TopCenter else Alignment.BottomCenter)
+                        .padding(
+                            top = if (splitBarAtTop) (splitTopInsetDp + splitBarBottomGap).dp else 0.dp,
+                            bottom = when {
+                                !splitBarAtTop -> splitBarBottomInset.dp
+                                ridesKeyboard -> imeBottomDp.dp
+                                else -> 0.dp
+                            },
+                        )
                         .offset {
                             val span = (paneWidth + pageGapPx).coerceAtLeast(1f)
                             // The pill stays put, as below a single page.
@@ -4282,6 +4290,7 @@ private fun BrowserPageScreen(
                             scroll.downRun = 0
                         },
                         splitBar = wantsSplitBar,
+                        splitBarAtTop = splitBarAtTop,
                         onPillDrag = activePillDrag,
                         splitActive = activeSplit != null,
                         keepOpen = activeTab?.let { tab -> tab.staysOpen.takeIf { pages.offersKeepOpen(tab) } },
@@ -5105,12 +5114,12 @@ private fun PageStack(
                     if (side == SplitPane.FIRST) 1f else 0f
                 }
                 val baseTop = if (sideBySide || side == SplitPane.FIRST) splitInsets.top else 0f
-                val topInset = baseTop + (splitInsets.top - baseTop) * expanding
+                val barAtTop = pane && !sideBySide && side == SplitPane.FIRST
                 val baseLeading = if (sideBySide && side == SplitPane.FIRST) splitInsets.left else 0f
                 val baseTrailing = if (sideBySide && side == SplitPane.SECOND) splitInsets.right else 0f
                 val leading = baseLeading * (1f - expanding)
                 val trailing = baseTrailing * (1f - expanding)
-                val touchesBottom = frame.bottom >= screenDp.height - 1f
+                val touchesBottom = !barAtTop && frame.bottom >= screenDp.height - 1f
                 val baseClearance = if (startingSplitId != null) {
                     0f
                 } else if (session.id != active.id) {
@@ -5122,7 +5131,10 @@ private fun PageStack(
                         activeBarMini,
                     )
                 }
-                val clearance = baseClearance + (splitInsets.singleClearance - baseClearance) * expanding
+                val topBarHeight = if (barAtTop) baseClearance * (1f - expanding) else 0f
+                val topInset = baseTop + (splitInsets.top - baseTop) * expanding + topBarHeight
+                val clearance = (if (barAtTop) 0f else baseClearance * (1f - expanding)) +
+                    splitInsets.singleClearance * expanding
                 val contentSize = if (pane && side != null && activeSplit != null) {
                     splitPaneContentSize(side, geo, controller, morphPane)
                 } else {
@@ -5533,7 +5545,7 @@ private fun PageStack(
                         // rows of its own page right above it. Drawn over the page:
                         // while the handle is dragged the page is laid out taller
                         // than its pane and would cover the ground.
-                        if (pane && clearance > 0f) {
+                        if (pane && (topBarHeight > 0f || clearance > 0f)) {
                             SplitPaneGround(
                                 pageId = session.id,
                                 isPrivate = session.isPrivate,
@@ -5546,9 +5558,9 @@ private fun PageStack(
                                 // other one keeps the app's light bar.
                                 dark = session.isPrivate || LocalZenColors.current.isDark,
                                 modifier = Modifier
-                                    .align(Alignment.BottomCenter)
+                                    .align(if (barAtTop) Alignment.TopCenter else Alignment.BottomCenter)
                                     .fillMaxWidth()
-                                    .height(clearance.dp),
+                                    .height(if (barAtTop) topInset.dp else clearance.dp),
                             )
                         }
                     }

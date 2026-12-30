@@ -142,46 +142,27 @@ data class SplitLayoutInsets(
     val barTravel: Float = 0f,
 )
 
-/** Bottom gap metrics of the split bars, in dp (ported from iOS metrics). */
+/** Leave space on both sides of each split control, including above the gesture handle. */
 internal const val SplitPillHeightDp = 24f
-internal const val SplitPillGapDp = 6f
+internal const val SplitPillGapDp = 4f
 internal const val SplitActiveBarHeightDp = 44f
-internal const val SplitActiveBarGapDp = 12f
+internal const val SplitActiveBarGapDp = 6f
+internal const val SplitContentGapDp = 5f
 
-/**
- * Air under the small pill: against the screen edge it sits just above the
- * gesture bar, otherwise 6 dp above the gap (iOS `splitMinimizedGapPadding`).
- */
 internal fun splitPillBottomGap(touchesBottom: Boolean, navigationInset: Float): Float =
-    if (!touchesBottom) {
-        SplitPillGapDp
-    } else {
-        max(10f, navigationInset - 17f)
-    }
+    if (touchesBottom) max(SplitPillGapDp, navigationInset - 4f) else SplitPillGapDp
 
-/**
- * Air under the active split bar: its tailored bottom gap where the pane
- * touches the screen edge, and a small margin above the gap otherwise.
- */
 internal fun splitActiveBottomGap(touchesBottom: Boolean, navigationInset: Float): Float =
-    if (!touchesBottom) {
-        SplitActiveBarGapDp
-    } else {
-        max(8f, navigationInset - 14f).coerceAtLeast(10f)
-    }
+    if (touchesBottom) max(SplitActiveBarGapDp, navigationInset - 4f) else SplitActiveBarGapDp
 
-/**
- * Height a split pane's page keeps clear at its foot for its bar: the full
- * one-row bar, or the small pill (iOS `splitPageClearance`).
- */
 internal fun splitPageClearance(
     touchesBottom: Boolean,
     minimized: Boolean,
     navigationInset: Float,
 ): Float = if (minimized) {
-    splitPillBottomGap(touchesBottom, navigationInset) + SplitPillHeightDp
+    splitPillBottomGap(touchesBottom, navigationInset) + SplitPillHeightDp + SplitContentGapDp
 } else {
-    splitActiveBottomGap(touchesBottom, navigationInset) + SplitActiveBarHeightDp
+    splitActiveBottomGap(touchesBottom, navigationInset) + SplitActiveBarHeightDp + SplitContentGapDp
 }
 
 /** The stable page layout size (dp) while the handle is dragged or settling. */
@@ -438,14 +419,18 @@ internal fun SplitRestingPillOverlay(
         )
         val frame = splitChromeFrame(geo, side, sideBySide, splitInsets.left, splitInsets.right)
         val touchesBottom = frame.bottom >= screen.height - 1f
+        val atTop = !sideBySide && side == SplitPane.FIRST
         val bottomInset = screen.height - frame.bottom +
             splitPillBottomGap(touchesBottom, splitInsets.navigation)
         val centerOffset = (frame.left + frame.width / 2f) - screen.width / 2f
         SplitPill(
             label = label,
             modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = bottomInset.dp)
+                .align(if (atTop) Alignment.TopCenter else Alignment.BottomCenter)
+                .padding(
+                    top = if (atTop) (splitInsets.top + SplitPillGapDp).dp else 0.dp,
+                    bottom = if (atTop) 0.dp else bottomInset.dp,
+                )
                 .offset {
                     IntOffset(
                         (centerOffset * density).roundToInt(),

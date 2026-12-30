@@ -145,7 +145,7 @@ class SplitOverviewLogicTests {
             safeBottom = 21f,
         )
 
-        assertEquals(16f, metrics.bottom, 0.01f)
+        assertEquals(21f, metrics.bottom, 0.01f)
         assertEquals(62f, metrics.topPadding, 0.01f)
         assertEquals(280f, metrics.cardWidth, 0.01f)
         assertEquals(280f / 2.16f, metrics.cardHeight, 0.01f)
@@ -163,7 +163,7 @@ class SplitOverviewLogicTests {
             safeTrailing = 24f,
         )
 
-        assertEquals(16f, metrics.bottom, 0.01f)
+        assertEquals(20f, metrics.bottom, 0.01f)
         assertEquals(86f, metrics.topPadding, 0.01f)
         assertEquals(976f, metrics.contentWidth, 0.01f)
         assertEquals(280f, metrics.cardWidth, 0.01f)
@@ -189,10 +189,10 @@ class SplitOverviewLogicTests {
 
         val tight = splitPickerMetrics(390f, 844f, 0.5f, safeTop = 40f, safeBottom = 10f)
         assertEquals(102f, tight.topPadding, 0.01f)
-        assertEquals(16f, tight.bottom, 0.01f)
+        assertEquals(20f, tight.bottom, 0.01f)
 
         val roomy = splitPickerMetrics(390f, 844f, 0.5f, safeBottom = 40f)
         assertEquals(62f, roomy.topPadding, 0.01f)
-        assertEquals(32f, roomy.bottom, 0.01f)
+        assertEquals(40f, roomy.bottom, 0.01f)
     }
 }

@@ -101,7 +101,7 @@ object SplitStyle {
         screenRadius: Float,
         expansion: Float = 0f,
     ): SplitPaneRadii {
-        val screen = screenRadius
+        val screen = if (sideBySide) screenRadius else 0f
         val inner = innerCorner
         val base = when {
             side == SplitPane.FIRST && !sideBySide -> SplitPaneRadii(
