@@ -350,7 +350,7 @@ private fun Groups(frame: Frame) = with(frame) {
     finger(100 + 200 * dragPhase(6.32f, 6.92f), 300f, 6.32f, 6.92f)
 }
 
-private val panel = RoundedCornerShape(40.dp)
+private val panel = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 private val surface = Color(0xFFF0F3F4)
 
 @Composable
@@ -376,11 +376,11 @@ private fun Links(frame: Frame) = with(frame) {
         Overview()
         Deck(0f)
         Dim(.26f * sheet)
-        Box(Modifier.offset(8.dp, (48 + 580 * (1 - sheet)).dp).requiredSize(384.dp, 564.dp).shadow(12.dp, panel).background(surface)) {
-            Image(painterResource(Page.Article.image), null, Modifier.offset(y = (16 - 118 * scroll).dp).requiredSize(384.dp, 595.dp))
-            Box(Modifier.offset(174.dp, 7.dp).size(36.dp, 5.dp).background(Color.Gray, CircleShape))
+        Box(Modifier.offset(y = (10 + 610 * (1 - sheet)).dp).requiredSize(400.dp, 610.dp).shadow(12.dp, panel).background(surface)) {
+            Image(painterResource(Page.Article.image), null, Modifier.offset(y = (16 - 118 * scroll).dp).requiredSize(400.dp, 620.dp))
+            Box(Modifier.offset(182.dp, 7.dp).size(36.dp, 5.dp).background(Color.Gray, CircleShape))
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(surface).padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Address("roomnotes.com/calmer-living")
+                Address("roomnotes.com/calmer-living", Modifier.align(Alignment.CenterHorizontally))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.Close, null, Modifier.size(48.dp).background(Color.White, CircleShape).padding(12.dp))
                     Text("Keep tab", Modifier.background(Color.White, CircleShape).padding(horizontal = 32.dp, vertical = 12.dp))
@@ -389,7 +389,7 @@ private fun Links(frame: Frame) = with(frame) {
             }
         }
         finger(210f, 348 - 118 * scroll, 3.72f, 4.18f)
-        finger(224 - 174 * reach, 420 + 150 * reach, 4.75f, 5.19f)
+        finger(224 - 182 * reach, 420 + 158 * reach, 4.75f, 5.19f)
     }
     Box(Modifier.fillMaxSize().offset(x = (-400 * app).dp).background(Color.White)) {
         RoomNotesMail(t in 0.5f..0.66f)
@@ -425,21 +425,21 @@ private fun Extensions(frame: Frame) = with(frame) {
     ChromeMock(listOf("underwood.shop"), 0f, 0f, Modifier)
     Dim(.28f * maxOf(menu, list, popup))
     if (menu > 0) Menu(0f, 590 * (1 - menu), "underwood.shop")
-    if (list > 0) ExtensionList(338 + 310 * (1 - list))
-    if (popup > 0) Coupon(176 + 470 * (1 - popup), t >= 5.38f)
+    if (list > 0) ExtensionList(346 + 310 * (1 - list))
+    if (popup > 0) Coupon(184 + 470 * (1 - popup), t >= 5.38f)
     finger(355f, 578f, .34f, .5f)
     val reach = (1 - linear(1.14f, 1.42f)).pow(3)
     finger(289 + 80 * reach, layouts.first().center(EXTENSIONS) + 96 * reach, 1.26f, 1.64f)
     val select = (1 - linear(2.2f, 2.46f)).pow(3)
-    finger(200 + 34 * select, 438 + 30 * select, 2.32f, 2.68f)
+    finger(200 + 34 * select, 446 + 30 * select, 2.32f, 2.68f)
     val apply = (1 - linear(4.86f, 5.14f)).pow(3)
-    finger(200 - 26 * apply, 550 + 42 * apply, 4.98f, 5.46f, dark = true)
+    finger(200 - 26 * apply, 558 + 42 * apply, 4.98f, 5.46f, dark = true)
 }
 
 @Composable
 private fun ExtensionList(y: Float) {
     Column(
-        Modifier.offset(8.dp, y.dp).size(384.dp, 274.dp).background(surface, panel).padding(18.dp),
+        Modifier.offset(y = y.dp).size(400.dp, 274.dp).background(surface, panel).padding(horizontal = 26.dp, vertical = 18.dp),
         verticalArrangement = Arrangement.SpaceEvenly,
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -462,7 +462,7 @@ private fun ExtensionList(y: Float) {
 @Composable
 private fun Coupon(y: Float, applied: Boolean) {
     Column(
-        Modifier.offset(8.dp, y.dp).size(384.dp, 436.dp).background(Color(0xFFFAF5ED), panel).padding(horizontal = 22.dp),
+        Modifier.offset(y = y.dp).size(400.dp, 436.dp).background(Color(0xFFFAF5ED), panel).padding(horizontal = 22.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceEvenly,
     ) {
         Box(Modifier.size(36.dp, 5.dp).background(Color.LightGray, CircleShape))
@@ -500,7 +500,7 @@ private class MenuLayout(top: List<PageMenuItem>, rows: List<PageMenuItem>, bott
     var height = 20f
         private set
 
-    fun center(item: PageMenuItem) = slots.getValue(item).let { 612 - height + it.y + it.h / 2 }
+    fun center(item: PageMenuItem) = slots.getValue(item).let { 620 - height + it.y + it.h / 2 }
 
     init {
         tiles(top)
@@ -554,7 +554,9 @@ private fun Menu(time: Float, offset: Float = 0f, domain: String = "roomnotes.co
     val dt = max(0f, time % 1.67f - 1.05f)
     val p = springStep(dt, .44f, .82f)
     val height = a.height + (b.height - a.height) * p
-    Box(Modifier.offset(8.dp, (612 - height + offset).dp).requiredSize(384.dp, height.dp).shadow(12.dp, panel).background(surface)) {
+    Box(Modifier.offset(y = (620 - height + offset).dp).requiredSize(400.dp, height.dp)
+        .shadow(12.dp, panel).background(surface).padding(horizontal = 8.dp)) {
+        Box(Modifier.align(Alignment.TopCenter).padding(top = 8.dp).size(32.dp, 4.dp).background(Color.Gray, CircleShape))
         repeat(max(a.cards.size, b.cards.size)) { i ->
             val from = a.cards.getOrNull(i) ?: b.cards[i]
             val rect = from.mix(b.cards.getOrNull(i) ?: from, p)
