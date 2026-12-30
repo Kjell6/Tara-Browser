@@ -94,7 +94,9 @@ def repair_poster_state(device):
         "Library/Application Support/com.apple.PosterKit",
         "Library/Caches/com.apple.PosterBoard",
     ):
-        shutil.rmtree(data / relative, ignore_errors=True)
+        path = data / relative
+        if path.exists():
+            shutil.rmtree(path)
     return True
 
 
