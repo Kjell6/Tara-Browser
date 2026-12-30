@@ -1,72 +1,213 @@
 import SwiftUI
 import UIKit
 
-/// Settings → Customize Controls: what the browser shows around a page. The
-/// toolbar as a picture of the real one with its styles under it, then the
-/// page menu.
-struct CustomizeControlsPage: View {
+/// Settings → Customize Controls: what the browser shows around a page, as two
+/// pictures of the real thing. The toolbar has its styles under it, the page
+/// menu a button that lets the menu grow out of its picture to be edited.
+struct ToolbarMenuSettingsPage: View {
+    static let title: LocalizedStringKey = "Customize Controls"
+
     @Bindable var model: SettingsModel
     let names: PageMenuNames
     let scheme: ColorScheme
 
-    /// Whether the page menu can be changed.
-    @State private var isEditingMenu = false
+    /// Where the menu stands in the picture and in the editor, on the screen.
+    /// Not observed: scrolling changes both all the time, and only the start
+    /// of a move reads them.
+    private final class Places {
+        var picture = CGRect.zero
+        var editor = CGRect.zero
+    }
+
+    @State private var places = Places()
+    /// The editor is over the page, also while it comes and goes.
+    @State private var showsEditor = false
+    @State private var isEditing = false
+    /// 0 with the menu in its picture, 1 with it grown to the editor.
+    @State private var growth: CGFloat = 0
+    /// The ends of the move that runs.
+    @State private var path = PageMenuGrowth.Path()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        SettingsSubpage(title: "Customize Controls", scheme: scheme) {
-            SettingsSection(title: "Toolbar", scheme: scheme) {
-                ToolbarStylePicker(mode: $model.browserControlsMode, scheme: scheme)
-            }
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    SettingsSectionTitle(title: "Page Menu", scheme: scheme)
-                    Spacer()
-                    editButton
+        SettingsSubpage(title: isEditing ? "Edit Page Menu" : Self.title, scheme: scheme) {
+            VStack(spacing: 40) {
+                SettingsSection(title: "Toolbar", scheme: scheme) {
+                    ToolbarStylePicker(mode: $model.browserControlsMode, scheme: scheme)
                 }
-                PageMenuEditor(model: model, names: names, scheme: scheme, isEditing: isEditingMenu)
+                SettingsSection(title: "Page Menu", scheme: scheme) {
+                    VStack(spacing: 14) {
+                        PageMenuPicture(layout: model.pageMenuLayout, names: names, scheme: scheme) {
+                            places.picture = $0
+                        }
+                        .contentShape(Rectangle())
+                        .onTapGesture(perform: open)
+                        editButton
+                    }
+                }
+            }
+        }
+        .accessibilityHidden(showsEditor)
+        .overlay {
+            if showsEditor { editor }
+        }
+        .navigationBarBackButtonHidden(showsEditor)
+        .toolbar {
+            if isEditing {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(action: close) {
+                        Text("common.done")
+                            .zenFont(16, weight: .semibold, design: .rounded)
+                    }
+                }
             }
         }
     }
 
+    @ViewBuilder
     private var editButton: some View {
-        Button {
-            withAnimation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.26)) { isEditingMenu.toggle() }
-        } label: {
-            Text(verbatim: isEditingMenu ? "Done" : "Edit")
-                .zenFont(15, weight: .semibold, design: .rounded)
-                .foregroundStyle(Palette.ink(scheme))
-                .padding(.horizontal, 4)
-                .frame(minWidth: 60, minHeight: 44, alignment: .trailing)
-                .contentShape(Rectangle())
+        let button = Button(action: open) {
+            Text(verbatim: "Edit")
+                .zenFont(16, weight: .semibold, design: .rounded)
+                .foregroundStyle(Palette.onAccent(scheme))
+                .frame(maxWidth: .infinity)
         }
-        .buttonStyle(.plain)
-        // A full touch target in a title's height.
-        .padding(.vertical, -14)
-        .accessibilityLabel(Text(verbatim: isEditingMenu ? "Done" : "Edit Page Menu"))
+        .controlSize(.large)
+        .buttonBorderShape(.capsule)
+        .tint(Palette.accent(scheme))
+        .accessibilityLabel(Text(verbatim: "Edit Page Menu"))
+
+        if #available(iOS 26.0, *) {
+            button.buttonStyle(.glassProminent)
+        } else {
+            button.buttonStyle(.borderedProminent)
+        }
+    }
+
+    private var editor: some View {
+        ScrollView {
+            PageMenuEditor(model: model, names: names, scheme: scheme, growth: growth, path: path) { frame in
+                places.editor = frame
+                // Laid out for the first time: now it is known where to grow to.
+                if isEditing, growth == 0 { grow() }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 16)
+            .padding(.bottom, 32)
+        }
+        .scrollClipDisabled()
+        .scrollDisabled(!isEditing)
+        .background {
+            Palette.groupedBackground(scheme)
+                .ignoresSafeArea()
+                .modifier(GrowthFade(growth: growth, start: 0, end: 0.6))
+        }
+        .allowsHitTesting(isEditing)
+    }
+
+    // MARK: Growing
+
+    private func open() {
+        guard !showsEditor else { return }
+        growth = 0
+        showsEditor = true
+        isEditing = true
+    }
+
+    private func grow() {
+        path = currentPath
+        withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .timingCurve(0.2, 0.85, 0.2, 1, duration: 0.46)) {
+            growth = 1
+        }
+    }
+
+    /// Its own curve, not the opening one backwards: that would start slowly.
+    private func close() {
+        guard isEditing else { return }
+        path = currentPath
+        withAnimation(reduceMotion ? .easeOut(duration: 0.12) : .timingCurve(0.25, 0.9, 0.3, 1, duration: 0.3)) {
+            growth = 0
+            isEditing = false
+        } completion: {
+            if !isEditing { showsEditor = false }
+        }
+    }
+
+    private var currentPath: PageMenuGrowth.Path {
+        // With less motion the editor only fades in at its place.
+        .init(picture: reduceMotion ? places.editor : places.picture, editor: places.editor)
+    }
+}
+
+/// The menu on its way between its picture and the editor.
+private struct PageMenuGrowth: ViewModifier, Animatable {
+    struct Path: Equatable {
+        var picture = CGRect.zero
+        var editor = CGRect.zero
+    }
+
+    var growth: CGFloat
+    let path: Path
+
+    var animatableData: CGFloat {
+        get { growth }
+        set { growth = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let left = 1 - growth
+        let known = path.editor.width > 0 && path.editor.height > 0 && path.picture.width > 0
+        let x = known ? path.picture.width / path.editor.width : 1
+        let y = known ? path.picture.height / path.editor.height : 1
+        content
+            .scaleEffect(x: 1 + (x - 1) * left, y: 1 + (y - 1) * left, anchor: .topLeading)
+            .offset(
+                x: known ? (path.picture.minX - path.editor.minX) * left : 0,
+                y: known ? (path.picture.minY - path.editor.minY) * left : 0
+            )
+            .opacity(min(1, max(0, growth / 0.3)))
+    }
+}
+
+/// Comes in over a part of the growth: the page's ground at once, what the
+/// menu does not show later, and the plus and minus last.
+private struct GrowthFade: ViewModifier, Animatable {
+    var growth: CGFloat
+    let start: CGFloat
+    let end: CGFloat
+    var scale: CGFloat = 1
+
+    var animatableData: CGFloat {
+        get { growth }
+        set { growth = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let share = min(1, max(0, (growth - start) / (end - start)))
+        content
+            .scaleEffect(scale + (1 - scale) * share)
+            .opacity(share)
     }
 }
 
 // MARK: - The toolbar
 
 /// The browser's own controls over a piece of a page, in the picked style, and
-/// the styles to pick from. The card is built like the page menu's under it.
+/// the styles to pick from under the picture.
 private struct ToolbarStylePicker: View {
     @Binding var mode: BrowserControlsMode
     let scheme: ColorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var selection
 
-    private var motion: Animation { reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.3) }
+    private var motion: Animation { reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.42, extraBounce: 0.05) }
 
     var body: some View {
-        VStack(spacing: 8) {
-            ToolbarPreview(mode: mode, scheme: scheme)
+        VStack(spacing: 14) {
+            ToolbarPicture(mode: mode, scheme: scheme)
                 .animation(motion, value: mode)
             switcher
         }
-        .padding(12)
-        .groupedCard(scheme)
     }
 
     private var switcher: some View {
@@ -77,16 +218,15 @@ private struct ToolbarStylePicker: View {
                     withAnimation(motion) { mode = option }
                 } label: {
                     Text(option.title)
-                        .zenFont(15, weight: mode == option ? .semibold : .medium, design: .rounded)
+                        .zenFont(15, weight: .semibold, design: .rounded)
                         .foregroundStyle(Palette.ink(scheme))
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
-                        .frame(maxWidth: .infinity, minHeight: 40)
+                        .frame(maxWidth: .infinity, minHeight: 38)
                         .background {
                             if mode == option {
-                                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                Capsule()
                                     .fill(scheme == .dark ? Color.white.opacity(0.18) : .white)
-                                    .shadow(color: .black.opacity(scheme == .dark ? 0 : 0.10), radius: 3, y: 1)
                                     .matchedGeometryEffect(id: "selection", in: selection)
                             }
                         }
@@ -97,41 +237,64 @@ private struct ToolbarStylePicker: View {
             }
         }
         .padding(4)
-        .menuCard(scheme)
+        .background(Palette.ink(scheme).opacity(scheme == .dark ? 0.1 : 0.05), in: Capsule())
     }
 }
 
-/// The foot of a page with the real address bar and dock, only to look at.
-private struct ToolbarPreview: View {
+/// The foot of a page with the real address bar and dock, only to look at. The
+/// address is one bar in all three styles: it glides into the dock's row, and
+/// from there shrinks to the plus.
+private struct ToolbarPicture: View {
     let mode: BrowserControlsMode
     let scheme: ColorScheme
+    @State private var barWidth: CGFloat = 0
 
     private static let side = MiniBrowserChromeMetrics.dockHeight
     private var ink: Color { Palette.ink(scheme) }
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            page
-            BrowserNavigationBar(
-                canGoBack: true, canGoForward: false, isLoading: false, progress: 0,
-                addressText: "example.com", addressTitle: "", addressDimmed: false,
-                width: .constant(0),
-                onBack: {}, onForward: {}, onAddress: {}, onReload: {},
-                splitPlace: mode == .compact ? .address : nil
-            )
-            .padding(.bottom, mode == .standard ? Self.side + MiniBrowserChromeMetrics.rowSpacing : 0)
-            .opacity(mode == .minimal ? 0 : 1)
-            .padding(.horizontal, 12)
-            .padding(.bottom, 14)
             dock
-                .padding(.horizontal, 12)
-                .padding(.bottom, 14)
+            address
+                .padding(.bottom, mode == .standard ? Self.side + MiniBrowserChromeMetrics.rowSpacing : 0)
         }
-        .frame(height: 178)
-        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .padding(.horizontal, 18)
+        .padding(.bottom, 20)
+        .frame(maxWidth: .infinity)
+        .frame(height: 184, alignment: .bottom)
+        .background(alignment: .top) { MockPageLines(widths: [0.46, 1, 0.88, 0.96, 0.72, 0.84, 0.62, 0.9, 0.7]) }
+        .groupedCard(scheme)
+        .clipShape(RoundedRectangle(cornerRadius: Palette.groupedCornerRadius, style: .continuous))
         .allowsHitTesting(false)
         .accessibilityElement(children: .ignore)
         .accessibilityHidden(true)
+    }
+
+    private var address: some View {
+        let isPlus = mode == .minimal
+        // The bar's plus is the tab switcher's, a little larger than the dock's.
+        let plusScale = MiniBrowserChromeMetrics.newPageWidth / MiniBrowserChromeMetrics.overviewNewPageSize.width
+        return BrowserNavigationBar(
+            canGoBack: true, canGoForward: false, isLoading: false, progress: 0,
+            addressText: "example.com", addressTitle: "", addressDimmed: false,
+            width: $barWidth,
+            onBack: {}, onForward: {}, onAddress: {}, onReload: {},
+            splitPlace: mode == .standard ? nil : isPlus ? .newPage : .address
+        )
+        .scaleEffect(isPlus ? plusScale : 1)
+        .overlay {
+            plus
+                .scaleEffect(isPlus ? 1 : 0.6)
+                .blur(radius: isPlus ? 0 : 5)
+                .opacity(isPlus ? 1 : 0)
+        }
+        .frame(height: Self.side)
+    }
+
+    private var plus: some View {
+        Image(systemName: "plus")
+            .font(.system(size: 19, weight: .semibold))
+            .foregroundStyle(ink)
     }
 
     private var dock: some View {
@@ -141,12 +304,10 @@ private struct ToolbarPreview: View {
                 .frame(width: Self.side, height: Self.side)
                 .floatingGlassCapsule()
             Spacer(minLength: 0)
-            Image(systemName: "plus")
-                .font(.system(size: 19, weight: .semibold))
-                .foregroundStyle(ink)
+            plus
                 .frame(width: MiniBrowserChromeMetrics.newPageWidth, height: 42)
                 .floatingGlassCapsule()
-                .opacity(mode == .compact ? 0 : 1)
+                .opacity(mode == .standard ? 1 : 0)
             Spacer(minLength: 0)
             Image(systemName: "ellipsis")
                 .font(.system(size: 18, weight: .semibold))
@@ -155,47 +316,227 @@ private struct ToolbarPreview: View {
                 .floatingGlassCapsule()
         }
     }
+}
 
-    /// A page's headline and text, as plain lines.
-    private var page: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            line(width: 150, height: 16)
-            line(width: nil, height: 9)
-            line(width: nil, height: 9).padding(.trailing, 30)
-            line(width: nil, height: 9)
-            line(width: nil, height: 9).padding(.trailing, 70)
-            line(width: nil, height: 9).padding(.trailing, 12)
-            line(width: nil, height: 9).padding(.trailing, 50)
+/// A page's text as pale lines, fading in from the picture's top.
+private struct MockPageLines: View {
+    let widths: [CGFloat]
+
+    var body: some View {
+        VStack(spacing: 10) {
+            ForEach(widths.indices, id: \.self) { index in
+                Capsule()
+                    .fill(Color.primary.opacity(0.09))
+                    .frame(height: 8)
+                    .scaleEffect(x: widths[index], anchor: .leading)
+            }
         }
-        .padding(18)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(
-            scheme == .dark ? Color(red: 44 / 255, green: 51 / 255, blue: 55 / 255)
-                : Color(red: 223 / 255, green: 230 / 255, blue: 234 / 255)
-        )
-    }
-
-    private func line(width: CGFloat?, height: CGFloat) -> some View {
-        RoundedRectangle(cornerRadius: height / 2, style: .continuous)
-            .fill(ink.opacity(0.14))
-            .frame(maxWidth: width ?? .infinity)
-            .frame(height: height)
+        .padding(20)
+        .mask(LinearGradient(colors: [.black.opacity(0.2), .black], startPoint: .top, endPoint: .bottom))
     }
 }
 
-// MARK: - The page menu
+// MARK: - The page menu's picture
 
-/// The page menu itself, to look at first. Editing makes every entry draggable
-/// to where it should stand, with the menu staying where it is: the controls
-/// and what is not in it come and go around it. Plus and minus move an entry
-/// between the menu's first page and Site Settings, or out of sight. What an
+/// The page menu as it opens in the browser: the sheet over the foot of a
+/// dimmed page, with the entries where they stand now. Laid out at the width
+/// of the screen and scaled into the card, so the proportions are the real ones.
+private struct PageMenuPicture: View {
+    let layout: PageMenuLayout
+    let names: PageMenuNames
+    let scheme: ColorScheme
+    /// Where the sheet is on the screen.
+    let onPlace: (CGRect) -> Void
+
+    @State private var availableWidth: CGFloat = 0
+    @State private var contentHeight: CGFloat = 0
+    @State private var barWidth: CGFloat = 0
+
+    /// The gap iOS leaves around a sheet.
+    private static let sheetMargin: CGFloat = 8
+    private static let sheetBottomRadius: CGFloat = 34
+
+    // The picture is clipped after scaling. Keep its lower corners concentric with the sheet.
+    private var pictureShape: UnevenRoundedRectangle {
+        let bottom = (Self.sheetBottomRadius + Self.sheetMargin) * scale
+        return UnevenRoundedRectangle(
+            topLeadingRadius: Palette.groupedCornerRadius, bottomLeadingRadius: bottom,
+            bottomTrailingRadius: bottom, topTrailingRadius: Palette.groupedCornerRadius,
+            style: .continuous
+        )
+    }
+
+    private var layoutWidth: CGFloat { min(UIScreen.main.bounds.width, UIScreen.main.bounds.height, 440) }
+    private var scale: CGFloat { availableWidth > 0 ? min(1, availableWidth / layoutWidth) : 1 }
+
+    var body: some View {
+        Color.clear
+            .frame(height: contentHeight * scale)
+            .frame(maxWidth: .infinity)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { availableWidth = $0 }
+            .overlay(alignment: .top) {
+                screen
+                    .frame(width: layoutWidth)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+                    .scaleEffect(scale, anchor: .top)
+            }
+            .background(Palette.cell(scheme))
+            .clipShape(pictureShape)
+            .accessibilityElement(children: .ignore)
+            .accessibilityHidden(true)
+    }
+
+    private var screen: some View {
+        sheet
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { onPlace($0) }
+            // More of the page over the sheet than beside it.
+            .padding(.top, 68)
+            .padding([.horizontal, .bottom], Self.sheetMargin)
+            .background(alignment: .top) {
+                MockPageLines(widths: [0.46, 1, 0.88, 0.96, 0.72, 0.84, 0.62, 0.9])
+            }
+            .background(scheme == .dark ? Color.white.opacity(0.06) : Color.black.opacity(0.12))
+            .allowsHitTesting(false)
+    }
+
+    private var sheet: some View {
+        VStack(spacing: MiniBrowserChromeMetrics.menuSheetNavSpacing) {
+            VStack(spacing: 8) {
+                tiles(.top)
+                ForEach(layout.groups(.main).filter { !$0.isEmpty }, id: \.first) { card($0) }
+                tiles(.bottom)
+            }
+            BrowserNavigationBar(
+                canGoBack: true, canGoForward: false, isLoading: false, progress: 0,
+                addressText: "example.com", addressTitle: "", addressDimmed: false,
+                width: $barWidth,
+                onBack: {}, onForward: {}, onAddress: {}, onReload: {},
+                onCopy: CopyLinkAction(copy: { false }, done: {}),
+                height: MiniBrowserChromeMetrics.menuNavBarHeight
+            )
+            .padding(.horizontal, MiniBrowserChromeMetrics.menuNavBarSpread)
+        }
+        .padding(.horizontal, MiniBrowserChromeMetrics.menuSheetSideInset)
+        .padding(.top, MiniBrowserChromeMetrics.menuSheetTopInset)
+        .padding(.bottom, 26)
+        .environment(\.menuCardRadius, MiniBrowserChromeMetrics.menuSheetCardRadius)
+        .background { ground }
+    }
+
+    @ViewBuilder
+    private var ground: some View {
+        let shape = UnevenRoundedRectangle(
+            topLeadingRadius: 42, bottomLeadingRadius: Self.sheetBottomRadius,
+            bottomTrailingRadius: Self.sheetBottomRadius, topTrailingRadius: 42,
+            style: .continuous
+        )
+        if #available(iOS 26.0, *) {
+            Color.clear
+                .glassEffect(.regular, in: shape)
+                .shadow(color: .black.opacity(0.15), radius: 13)
+        } else {
+            shape.fill(.regularMaterial)
+                .shadow(color: .black.opacity(0.15), radius: 13)
+        }
+    }
+
+    @ViewBuilder
+    private func tiles(_ zone: PageMenuLayout.Zone) -> some View {
+        let items = layout.items(zone)
+        let wide = PageMenuLayout.tilesAreWide(items.count)
+        let rows = PageMenuLayout.tileRows(items.count)
+        ForEach(rows.indices, id: \.self) { row in
+            HStack(spacing: 8) {
+                ForEach(items.dropFirst(rows[..<row].reduce(0, +)).prefix(rows[row])) { item in
+                    PageMenuTileLabel(
+                        item: item, names: names, wide: wide, tint: Palette.ink(scheme).opacity(wide ? 1 : 0.85)
+                    )
+                    .menuCard(scheme)
+                }
+            }
+        }
+    }
+
+    private func card(_ items: [PageMenuItem]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(items) { item in
+                if item != items.first {
+                    Rectangle()
+                        .fill(Color.primary.opacity(0.08))
+                        .frame(height: 0.5)
+                        .padding(.leading, 36)
+                }
+                row(item)
+            }
+        }
+        .padding(.horizontal, 14)
+        .menuCard(scheme)
+    }
+
+    private func row(_ item: PageMenuItem) -> some View {
+        HStack(spacing: 12) {
+            PageMenuIcon(item: item, names: names)
+            names.title(item)
+                .zenFont(16, weight: .medium, design: .rounded)
+                .lineLimit(1)
+                .minimumScaleFactor(item.shrinks(to: 0.7))
+            Spacer(minLength: 8)
+            control(item)
+        }
+        .foregroundStyle(Palette.ink(scheme))
+        .frame(minHeight: MiniBrowserChromeMetrics.menuRowMinHeight)
+    }
+
+    /// What a row has at its end in the menu.
+    @ViewBuilder
+    private func control(_ item: PageMenuItem) -> some View {
+        switch item {
+        case .siteSettings, .extensions:
+            Image(systemName: "chevron.right")
+                .font(.system(size: 13, weight: .semibold))
+                .opacity(0.35)
+        case .desktopSite, .forceDark, .blockAds, .cookieBanners:
+            Toggle("", isOn: .constant(item == .blockAds))
+                .labelsHidden()
+                .tint(Palette.switchOn)
+        case .pageZoom:
+            HStack(spacing: 0) {
+                Image(systemName: "minus")
+                    .font(.system(size: 14, weight: .bold))
+                    .frame(width: 36, height: 32)
+                Text(verbatim: "100%")
+                    .zenFont(15, weight: .semibold, design: .rounded)
+                    .fixedSize()
+                    .frame(minWidth: 52)
+                Image(systemName: "plus")
+                    .font(.system(size: 14, weight: .bold))
+                    .frame(width: 36, height: 32)
+            }
+            .padding(2)
+            .background(Color.primary.opacity(scheme == .dark ? 0.12 : 0.06), in: Capsule())
+        default:
+            EmptyView()
+        }
+    }
+}
+
+// MARK: - The editor
+
+/// The page menu to edit: every entry can be dragged to where it should stand.
+/// Plus and minus move it between the menu's first page and Site Settings, or
+/// out of sight. What an
 /// entry may do and where a finger points is `PageMenuLayout`'s and
 /// `PageMenuEditorGeometry`'s; this only draws it.
 private struct PageMenuEditor: View {
     @Bindable var model: SettingsModel
     let names: PageMenuNames
     let scheme: ColorScheme
-    let isEditing: Bool
+    /// How far the menu has grown out of its picture, and from where.
+    let growth: CGFloat
+    let path: PageMenuGrowth.Path
+    /// Where the menu's own sheet is on the screen, without the growth.
+    let onPlace: (CGRect) -> Void
 
     /// An entry in the hand, and where the finger is on the page.
     private struct Drag {
@@ -230,16 +571,32 @@ private struct PageMenuEditor: View {
         metrics.addressHeight *= scale
         return PageMenuEditorGeometry(
             layout: layout, extensions: installed, listsExtensions: listsExtensions,
-            isEditing: isEditing, width: width, metrics: metrics
+            width: width, metrics: metrics
         )
+    }
+
+    /// What the picture does not show.
+    private var late: GrowthFade { GrowthFade(growth: growth, start: 0.25, end: 1) }
+
+    private func fade(_ zone: PageMenuLayout.Zone) -> GrowthFade {
+        zone == .site || zone == .hidden ? late : GrowthFade(growth: growth, start: -1, end: 0)
+    }
+
+    private func place(at frame: CGRect) {
+        guard width > 0, let sheet = geometry.sheets.first else { return }
+        onPlace(CGRect(x: frame.minX, y: frame.minY, width: sheet.width, height: sheet.height))
     }
 
     private var installed: [String] { BrowserExtensions.installed.map(\.id) }
 
     var body: some View {
-        VStack(spacing: 20) {
+        VStack(spacing: 32) {
             menu
-            if isEditing { resetButton }
+                .modifier(PageMenuGrowth(growth: growth, path: path))
+                // Outside the growth: this is where the menu rests.
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { place(at: $0) }
+            resetButton
+                .modifier(late)
         }
         .onChange(of: installed, initial: true) {
             if BrowserExtensions.knowsInstalled { model.pageMenuLayout.keepExtensions(installed) }
@@ -261,7 +618,6 @@ private struct PageMenuEditor: View {
         .groupedCard(scheme)
         .disabled(model.pageMenuLayout == .standard)
         .opacity(model.pageMenuLayout == .standard ? 0.5 : 1)
-        .transition(.opacity)
     }
 
     // MARK: The menu
@@ -283,20 +639,23 @@ private struct PageMenuEditor: View {
                 }
             )
 
-            ForEach(Array(geometry.sheets.enumerated()), id: \.offset) { _, frame in
+            ForEach(Array(geometry.sheets.enumerated()), id: \.offset) { index, frame in
                 RoundedRectangle(cornerRadius: Palette.groupedCornerRadius, style: .continuous)
                     .fill(Palette.cell(scheme))
                     .placed(frame)
+                    .modifier(fade(index == 0 ? .main : .site))
             }
             ForEach(geometry.cards) { card in
                 if !card.zone.isTiles {
                     cardFace(card)
+                        .modifier(fade(card.zone))
                 }
             }
             ForEach(Array(geometry.captions.enumerated()), id: \.offset) { index, top in
                 SettingsSectionTitle(title: index == 0 ? "In Site Settings" : "Not Shown", scheme: scheme)
                     .accessibilityAddTraits(.isHeader)
                     .offset(y: top)
+                    .modifier(late)
             }
             if let address = geometry.address {
                 addressRow.placed(address)
@@ -307,6 +666,7 @@ private struct PageMenuEditor: View {
                 if let frame = geometry.items[item] {
                     entry(item, at: layout.place(of: item))
                         .placed(frame)
+                        .modifier(fade(layout.place(of: item).zone))
                         .zIndex(drag?.item == item ? 0 : 1)
                         .accessibilitySortPriority(-Double(frame.minY * 10 + frame.minX / 100))
                 }
@@ -314,6 +674,7 @@ private struct PageMenuEditor: View {
             if let row = geometry.extensionsRow {
                 extensionsRow(count: geometry.restingExtensions.count, isFirst: layout.items(.hidden).isEmpty)
                     .placed(row)
+                    .modifier(late)
                     .accessibilitySortPriority(-Double(row.minY * 10))
             }
             if let drag { hand(drag) }
@@ -377,14 +738,12 @@ private struct PageMenuEditor: View {
         .accessibilityLabel(names.title(item))
         .accessibilityValue(Text(verbatim: Self.name(of: place.zone) + (isOff(item) ? ", Off" : "")))
         .accessibilityActions {
-            if isEditing {
-                Button("Move Up") { change { $0.step(item, by: -1) } }
-                Button("Move Down") { change { $0.step(item, by: 1) } }
-                if place.zone == .site || place.zone == .hidden {
-                    Button("Add to Main Menu") { change { $0.add(item) } }
-                } else if model.pageMenuLayout.canRemove(item) {
-                    Button("Remove from Main Menu") { change { $0.remove(item) } }
-                }
+            Button("Move Up") { change { $0.step(item, by: -1) } }
+            Button("Move Down") { change { $0.step(item, by: 1) } }
+            if place.zone == .site || place.zone == .hidden {
+                Button("Add to Main Menu") { change { $0.add(item) } }
+            } else if model.pageMenuLayout.canRemove(item) {
+                Button("Remove from Main Menu") { change { $0.remove(item) } }
             }
         }
     }
@@ -416,12 +775,9 @@ private struct PageMenuEditor: View {
                     .zenFont(15, design: .rounded)
                     .foregroundStyle(Palette.ink(scheme).opacity(0.7))
             }
-            if isEditing {
-                Image(systemName: "line.3.horizontal")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(Palette.ink(scheme).opacity(0.5))
-                    .transition(.opacity)
-            }
+            Image(systemName: "line.3.horizontal")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Palette.ink(scheme).opacity(0.5))
         }
         .foregroundStyle(Palette.ink(scheme))
         .padding(.horizontal, 14)
@@ -501,12 +857,11 @@ private struct PageMenuEditor: View {
 
     private static let badgeSide: CGFloat = 36
 
-    /// Plus or minus. Nothing where the entry has to stay, or while the menu is
-    /// only looked at.
+    /// Plus or minus, the last to come in. Nothing where the entry has to stay.
     @ViewBuilder
     private func badge(_ item: PageMenuItem, in zone: PageMenuLayout.Zone) -> some View {
         let adds = zone == .site || zone == .hidden
-        if isEditing, adds || model.pageMenuLayout.canRemove(item) {
+        if adds || model.pageMenuLayout.canRemove(item) {
             Button {
                 AppServices.haptics.selectionChanged()
                 change { if adds { $0.add(item) } else { $0.remove(item) } }
@@ -520,6 +875,7 @@ private struct PageMenuEditor: View {
             }
             .buttonStyle(.plain)
             .transition(.scale(scale: 0.4).combined(with: .opacity))
+            .modifier(GrowthFade(growth: growth, start: 0.55, end: 1, scale: 0.3))
         }
     }
 
@@ -607,7 +963,7 @@ private struct PageMenuEditor: View {
     /// needs a moment: it is where the thumb lands to scroll.
     private func lift(at point: CGPoint) -> (item: PageMenuItem, hold: TimeInterval)? {
         let handleHold = 0.15, entryHold = 0.3
-        guard isEditing, let (item, frame) = geometry.items.first(where: { $0.value.contains(point) }) else { return nil }
+        guard let (item, frame) = geometry.items.first(where: { $0.value.contains(point) }) else { return nil }
         let zone = model.pageMenuLayout.place(of: item).zone
         if zone.isTiles {
             // The minus sits on the corner.

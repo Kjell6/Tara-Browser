@@ -110,6 +110,41 @@ class BrowsingTests : BrowserTest() {
         assertFalse("The private page is not in the history", shows("Page C"))
     }
 
+    /** Reordering must survive a restart and move the actual controls in the browser. */
+    @Test
+    fun aCustomPageMenuSurvivesARestart() {
+        launch()
+        openSwitcher(count = 2)
+        tap("Settings")
+        tap("Customize Controls")
+        tap("Compact")
+        waitUntil("Compact is chosen") { see("Compact").isOn }
+        swipe(0.5, 0.8, 0.5, 0.24)
+        tap("Edit Page Menu") { it.has("Edit Page Menu") }
+        see("Edit Page Menu")
+        val zoom = see("Page Zoom").bounds
+        val desktop = see("Request Desktop Site").bounds
+        assertTrue(zoom.centerY() > desktop.centerY())
+        device.drag(
+            zoom.centerX(), zoom.centerY(),
+            desktop.centerX(), desktop.top + desktop.height() / 4, 60,
+        )
+        waitUntil("Zoom moved above the desktop switch") {
+            see("Page Zoom").bounds.centerY() < see("Request Desktop Site").bounds.centerY()
+        }
+        tap("Save") { it.isNamed("Save") && it.bounds.top < device.displayHeight / 4 }
+        see("Customize Controls")
+
+        restart()
+        openCard("Page B")
+        openPageMenu()
+        val zoomIn = see("Zoom in")
+        val switch = see("desktop switch") { it.has("Request Desktop Site") }
+        assertTrue("The browser uses the saved order", zoomIn.bounds.centerY() < switch.bounds.centerY())
+        tap("Zoom in")
+        see("Reset page zoom")
+    }
+
     /** The tabs and a changed setting are still there after the app was ended. */
     @Test
     fun tabsAndSettingsSurviveARestart() {

@@ -65,12 +65,11 @@ entry with the whole list. `PageMenuItem.webExtension(id)` on iOS and
 
 ## The settings page
 
-- Settings → Customize Controls holds what the browser shows around a page: the
-  toolbar, as a picture in its real sizes with the styles under it, then the page
-  menu.
-- The menu is there to look at first. Edit starts editing: the menu stays exactly
-  where it is, the controls appear on it, and In Site Settings, Not Shown and the
-  reset come under it. Done ends it. Changes are kept at once.
+- Settings → Customize Controls previews the toolbar and the current page menu.
+  Choose Full, Compact or Minimal under the toolbar preview.
+- Tap the menu preview or Edit to expand it into the editor. In Site Settings,
+  Not Shown and Reset to Default appear below the menu. Changes are saved
+  immediately. Done on iOS and Save on Android return to the preview.
 - The entry under the finger has the shape of the place it has at that moment: a
   row, a wide tile or a small one.
 - Dragging needs a short hold everywhere, the handle a shorter one than the rest

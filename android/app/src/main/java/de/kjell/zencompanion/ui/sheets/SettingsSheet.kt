@@ -24,7 +24,7 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LaptopMac
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material.icons.outlined.TableRows
+import androidx.compose.material.icons.outlined.DashboardCustomize
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
@@ -329,28 +329,23 @@ fun SettingsSheet(
                 val context = LocalContext.current
                 LaunchedEffect(Unit) { SearchEssentialsStore.load(context) }
                 val essentials by SearchEssentialsStore.state.collectAsState()
-                SettingsSubpage(
-                    scrollState = scrollStates.getValue(page),
-                    title = stringResource(R.string.settings_customize_controls),
+                SettingsCustomizeControlsBody(
                     onBack = { page = page.parent },
                     onDone = onDone,
-                ) {
-                    SettingsCustomizeControlsBody(
-                        controlsMode = preferences.controlsMode,
-                        onSetControlsMode = onSetControlsMode,
-                        layout = preferences.pageMenuLayout,
-                        names = PageMenuNames(
-                            tabKind = preferences.saveKind
-                                .takeIf { normalTabsCapability == ZenSpaces.NormalTabsCapability.ENABLED }
-                                ?: SaveKind.PINNED,
-                            bookmarks = BookmarksSaving.effectiveSources(context).isNotEmpty(),
-                            essentials = essentials.acceptsAdditions(signedIn),
-                            extensions = Extensions.installed.collectAsState().value,
-                        ),
-                        scrollState = scrollStates.getValue(page),
-                        onSetLayout = onSetPageMenuLayout,
-                    )
-                }
+                    controlsMode = preferences.controlsMode,
+                    onSetControlsMode = onSetControlsMode,
+                    layout = preferences.pageMenuLayout,
+                    names = PageMenuNames(
+                        tabKind = preferences.saveKind
+                            .takeIf { normalTabsCapability == ZenSpaces.NormalTabsCapability.ENABLED }
+                            ?: SaveKind.PINNED,
+                        bookmarks = BookmarksSaving.effectiveSources(context).isNotEmpty(),
+                        essentials = essentials.acceptsAdditions(signedIn),
+                        extensions = Extensions.installed.collectAsState().value,
+                    ),
+                    scrollState = scrollStates.getValue(page),
+                    onSetLayout = onSetPageMenuLayout,
+                )
                 return@ZenSheet
             }
             SettingsPage.GLOBAL -> {
@@ -547,8 +542,7 @@ fun SettingsSheet(
             ZenListGroup(modifier = Modifier.fillMaxWidth()) {
                 SettingsNavRow(
                     title = stringResource(R.string.settings_customize_controls),
-                    subtitle = stringResource(R.string.settings_customize_controls_subtitle),
-                    icon = Icons.Outlined.TableRows,
+                    icon = Icons.Outlined.DashboardCustomize,
                     onClick = { page = SettingsPage.CUSTOMIZE_CONTROLS },
                 )
 

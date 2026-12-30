@@ -443,11 +443,10 @@ struct SettingsSheet: View {
     private var controlsCard: some View {
         VStack(spacing: 0) {
             NavigationLink {
-                CustomizeControlsPage(model: model, names: pageMenuNames, scheme: scheme)
+                ToolbarMenuSettingsPage(model: model, names: pageMenuNames, scheme: scheme)
             } label: {
                 SettingsRow(
-                    title: "Customize Controls", systemImage: "slider.horizontal.below.rectangle", scheme: scheme,
-                    subtitle: "Toolbar and page menu"
+                    title: ToolbarMenuSettingsPage.title, systemImage: "switch.2", scheme: scheme
                 ) {
                     SettingsChevron(scheme: scheme)
                 }

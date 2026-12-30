@@ -1,5 +1,16 @@
 package de.kjell.zencompanion.ui.sheets
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import de.kjell.zencompanion.ui.theme.ZenSheetTopBar
+import de.kjell.zencompanion.ui.theme.LocalZenColors
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -36,6 +47,7 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.RemoveCircle
 import androidx.compose.material.icons.outlined.DragHandle
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -43,7 +55,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -56,6 +67,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
@@ -66,9 +80,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
-import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
@@ -123,19 +135,19 @@ private val BadgeSide = 40.dp
 /** How far the extensions stand in from the row that lists them. */
 private val ListInset = 8.dp
 
+private val EditorInset = 8.dp
+private val PreviewInset = 12.dp
+
 /**
  * An entry in the hand, and where the finger is on the page. [grip] is how far
  * along the entry it was taken, 0 to 1: the card keeps that spot under the finger.
  */
 private data class Drag(val item: PageMenuEntry, val grip: Float, val point: Offset)
 
-/**
- * Settings → Customize Controls: what the browser shows around a page. The
- * toolbar as a picture of the real one with its styles under it, then the page
- * menu.
- */
 @Composable
 internal fun SettingsCustomizeControlsBody(
+    onBack: () -> Unit,
+    onDone: () -> Unit,
     controlsMode: BrowserControlsMode,
     onSetControlsMode: (BrowserControlsMode) -> Unit,
     layout: PageMenuLayout,
@@ -144,43 +156,106 @@ internal fun SettingsCustomizeControlsBody(
     onSetLayout: (PageMenuLayout) -> Unit,
 ) {
     var isEditing by rememberSaveable { mutableStateOf(false) }
-    var page by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    var editor by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    Column(Modifier.onPlaced { page = it }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SettingsSectionLabel(stringResource(R.string.settings_toolbar))
-        SettingsToolbarPicker(selected = controlsMode, onSelect = onSetControlsMode)
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
-            Text(
-                text = stringResource(R.string.page_menu_title),
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(start = 16.dp).weight(1f).semantics { heading() },
-            )
-            val spoken = stringResource(if (isEditing) R.string.common_done else R.string.page_menu_edit_spoken)
-            TextButton(
-                onClick = { isEditing = !isEditing },
-                shapes = ButtonDefaults.shapes(),
-                modifier = Modifier.semantics { contentDescription = spoken },
-            ) {
-                Text(stringResource(if (isEditing) R.string.common_done else R.string.page_menu_edit))
+    val reduced = rememberReducedMotion()
+    val growth by animateFloatAsState(
+        targetValue = if (isEditing) 1f else 0f,
+        animationSpec = when {
+            reduced -> snap()
+            isEditing -> tween(460, easing = CubicBezierEasing(0.2f, 0.85f, 0.2f, 1f))
+            else -> tween(300, easing = CubicBezierEasing(0.25f, 0.9f, 0.3f, 1f))
+        },
+        label = "pageMenuEditor",
+    )
+    val close = { isEditing = false }
+    BackHandler(enabled = isEditing, onBack = close)
+    val colors = LocalZenColors.current
+    var picture by remember { mutableStateOf(Offset.Zero) }
+    Column(Modifier.settingsSheetPage()) {
+        ZenSheetTopBar(
+            title = stringResource(if (isEditing) R.string.page_menu_edit_spoken else R.string.settings_customize_controls),
+            onBack = if (isEditing) null else onBack,
+            onClose = if (isEditing) null else onDone,
+        ) {
+            if (isEditing) {
+                Button(onClick = close, modifier = Modifier.padding(end = 12.dp)) {
+                    Text(stringResource(R.string.page_menu_save))
+                }
             }
         }
-        Box(Modifier.onPlaced { editor = it }) {
-            PageMenuEditorSection(
-                layout, names, isEditing, scrollState,
-                top = {
-                    val at = editor?.takeIf { it.isAttached }
-                    page?.takeIf { it.isAttached && at != null }?.localPositionOf(at!!, Offset.Zero)?.y ?: 0f
-                },
-                onSetLayout = onSetLayout,
-            )
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            val covered = isEditing || growth > 0f
+            Column(
+                Modifier.fillMaxWidth()
+                    .then(if (covered) Modifier.clearAndSetSemantics { } else Modifier)
+                    .verticalScroll(scrollState, enabled = !covered)
+                    .padding(horizontal = 16.dp + EditorInset).padding(top = EditorInset, bottom = SheetContentBottomSpacing),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                SettingsSectionLabel(stringResource(R.string.settings_toolbar))
+                SettingsToolbarPicker(selected = controlsMode, onSelect = onSetControlsMode)
+                Box(Modifier.padding(top = 20.dp)) {
+                    SettingsSectionLabel(stringResource(R.string.page_menu_title))
+                }
+                // Only the sheet belongs in this picture. The toolbar has its own preview above.
+                Box(
+                    Modifier.fillMaxWidth().clip(ZenListCardShape).background(colors.cell)
+                        .clickable(enabled = !covered) { isEditing = true }.clearAndSetSemantics { },
+                ) {
+                    MockPageLines()
+                    Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.12f)))
+                    Column(
+                        Modifier.padding(top = 58.dp).fillMaxWidth()
+                            .background(
+                                MaterialTheme.colorScheme.surfaceContainerHigh,
+                                RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                            )
+                            .padding(horizontal = PreviewInset).padding(bottom = 14.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Box(Modifier.padding(vertical = 10.dp).size(32.dp, 4.dp)
+                            .background(MaterialTheme.colorScheme.onSurfaceVariant, CircleShape))
+                        Box(Modifier.onGloballyPositioned { picture = it.positionInRoot() }) {
+                            PageMenuEditorSection(layout, names, false, scrollState, onSetLayout)
+                        }
+                    }
+                }
+                val spoken = stringResource(R.string.page_menu_edit_spoken)
+                Button(
+                    onClick = { isEditing = true },
+                    enabled = !covered,
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier.fillMaxWidth().height(48.dp).semantics { contentDescription = spoken },
+                ) { Text(stringResource(R.string.page_menu_edit)) }
+            }
+            if (covered) {
+                val editorScroll = rememberScrollState()
+                var origin by remember { mutableStateOf(Offset.Zero) }
+                Box(Modifier.matchParentSize().graphicsLayer { alpha = (growth / 0.6f).coerceAtMost(1f) }
+                    .background(colors.grouped))
+                // Measure outside the transformed layer so scrolling also updates the return path.
+                Box(Modifier.fillMaxSize().verticalScroll(editorScroll, enabled = isEditing)
+                    .padding(horizontal = 16.dp + EditorInset).padding(top = EditorInset, bottom = SheetContentBottomSpacing)
+                    .onGloballyPositioned { origin = it.positionInRoot() }) {
+                    Box(Modifier.graphicsLayer {
+                        val left = 1f - growth
+                        transformOrigin = TransformOrigin(0f, 0f)
+                        translationX = (picture.x - origin.x) * left
+                        translationY = (picture.y - origin.y) * left
+                        scaleX = 1f - 2 * (PreviewInset - EditorInset).toPx() / size.width.coerceAtLeast(1f) * left
+                        scaleY = scaleX
+                        alpha = (growth / 0.35f).coerceAtMost(1f)
+                    }) {
+                        PageMenuEditorSection(layout, names, true, editorScroll, onSetLayout)
+                    }
+                }
+            }
         }
     }
 }
 
 /**
- * The page menu itself, to look at first. [isEditing] makes every entry draggable to where it should stand, with the
- * menu staying where it is. Plus and minus move an entry between the
+ * The preview and editor share entry placement. Only the editor accepts drags.
+ * Plus and minus move an entry between the
  * menu's first page and Site Settings, or out of sight. What an entry may do
  * and where a finger points is [PageMenuLayout]'s and
  * [PageMenuEditorGeometry]'s; this only draws it.
@@ -191,8 +266,6 @@ private fun PageMenuEditorSection(
     names: PageMenuNames,
     isEditing: Boolean,
     scrollState: ScrollState,
-    /** How far down the scrolled page this stands. */
-    top: () -> Float,
     onSetLayout: (PageMenuLayout) -> Unit,
 ) {
     val installed = names.extensions?.map { it.id }
@@ -225,7 +298,7 @@ private fun PageMenuEditorSection(
                 PageMenuEditorGeometry(layout, width, metrics, installed.orEmpty(), listsExtensions, isEditing)
             }
             PageMenuEditor(
-                geometry, names, isEditing, scrollState, top, onSetLayout,
+                geometry, names, isEditing, scrollState, onSetLayout,
                 listsExtensions = listsExtensions,
                 onListExtensions = { listsExtensions = !listsExtensions },
             )
@@ -249,7 +322,6 @@ private fun PageMenuEditor(
     names: PageMenuNames,
     isEditing: Boolean,
     scrollState: ScrollState,
-    top: () -> Float,
     onSetLayout: (PageMenuLayout) -> Unit,
     listsExtensions: Boolean,
     onListExtensions: () -> Unit,
@@ -293,6 +365,7 @@ private fun PageMenuEditor(
     // Near the visible top or bottom edge the page scrolls along.
     LaunchedEffect(drag?.item) {
         if (drag == null) return@LaunchedEffect
+        val inset = with(density) { EditorInset.toPx() }
         val zone = with(density) { 72.dp.toPx() }
         val speed = with(density) { 620.dp.toPx() }
         var last = withFrameNanos { it }
@@ -301,7 +374,7 @@ private fun PageMenuEditor(
             val seconds = (frame - last) / 1_000_000_000f
             last = frame
             val point = drag?.point ?: break
-            val y = point.y + top() - scrollState.value
+            val y = point.y + inset - scrollState.value
             val depth = when {
                 y < zone -> ((y - zone) / zone).coerceAtLeast(-1f)
                 y > scrollState.viewportSize - zone -> ((y - scrollState.viewportSize + zone) / zone).coerceAtMost(1f)
@@ -314,10 +387,24 @@ private fun PageMenuEditor(
         }
     }
 
+    val sheetColor = MaterialTheme.colorScheme.surfaceContainerHigh
     Box(
         Modifier
             .fillMaxWidth()
             .height(with(density) { geometry.height.toDp() })
+            .drawBehind {
+                if (isEditing) {
+                    // Surround only the main menu. Keep the captions and drop targets in place.
+                    val bottom = geometry.cards.last { it.zone == Zone.BOTTOM }.frame.bottom
+                    val inset = EditorInset.toPx()
+                    drawRoundRect(
+                        color = sheetColor,
+                        topLeft = Offset(-inset, -inset),
+                        size = Size(size.width + 2 * inset, bottom + 2 * inset),
+                        cornerRadius = CornerRadius(28.dp.toPx()),
+                    )
+                }
+            }
             // On the whole menu rather than on each entry: the finger keeps
             // its hold while the entries under it change places.
             .pointerInput(Unit) {

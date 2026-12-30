@@ -143,7 +143,7 @@
 
     <string name="settings_title">Settings</string>
     <string name="settings_customize_controls">Customize Controls</string>
-    <string name="settings_customize_controls_subtitle">Toolbar and page menu</string>
+    <string name="page_menu_save">Save</string>
     <string name="settings_toolbar">Toolbar</string>
     <string name="settings_controls_standard">Full</string>
     <string name="settings_controls_compact">Compact</string>

@@ -261,20 +261,6 @@ final class PageMenuLayoutTests: XCTestCase {
         XCTAssertNil(PageMenuEditorGeometry(layout: layout, extensions: ["a", "b"], width: 370, metrics: .init()).extensionsRow)
     }
 
-    func testTheMenuStaysWhereItIsWhenEditingStarts() {
-        let editing = geometry(.standard)
-        let looking = PageMenuEditorGeometry(layout: .standard, extensions: ["a"], isEditing: false, width: 370, metrics: .init())
-        for zone in [PageMenuLayout.Zone.top, .main, .bottom] {
-            for item in PageMenuLayout.standard.items(zone) { XCTAssertEqual(looking.items[item], editing.items[item]) }
-        }
-        XCTAssertEqual(looking.address, editing.address)
-        XCTAssertEqual(looking.sheets, [editing.sheets[0]])
-        XCTAssertEqual(looking.height, looking.sheets[0].maxY)
-        XCTAssertNil(looking.items[.blockAds])
-        XCTAssertNil(looking.items[.print])
-        XCTAssertNil(looking.extensionsRow)
-    }
-
     func testDropTargets() {
         let geometry = geometry(.standard)
         let reader = geometry.items[.reader]!

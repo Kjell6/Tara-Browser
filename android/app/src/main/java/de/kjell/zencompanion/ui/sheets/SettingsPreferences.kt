@@ -56,6 +56,7 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -966,7 +967,7 @@ internal fun SettingsToolbarPicker(
     // The picture switches on the tap itself, like the buttons.
     var shown by remember { mutableStateOf(selected) }
     LaunchedEffect(selected) { shown = selected }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         ToolbarPreview(shown)
         SettingsConnectedChoice(
             options = BrowserControlsMode.entries,
@@ -985,6 +986,7 @@ internal fun SettingsToolbarPicker(
                 )
             },
             inset = 0.dp,
+            unselectedColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         )
     }
 }
@@ -1005,18 +1007,12 @@ private fun ToolbarPreview(mode: BrowserControlsMode) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(176.dp)
+            .height(174.dp)
             .clip(ZenListCardShape)
-            .background(if (dark) Color(0xFF2C3337) else Color(0xFFDFE6EA))
+            .background(LocalZenColors.current.cell)
             .clearAndSetSemantics { },
     ) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            val line = ink.copy(alpha = 0.14f)
-            Box(Modifier.fillMaxWidth(0.45f).height(16.dp).background(line, CircleShape))
-            listOf(1f, 0.9f, 1f, 0.78f, 0.95f).forEach { share ->
-                Box(Modifier.fillMaxWidth(share).height(9.dp).background(line, CircleShape))
-            }
-        }
+        MockPageLines()
         Box(
             Modifier
                 .align(Alignment.BottomCenter)
@@ -1044,9 +1040,9 @@ private fun ToolbarPreview(mode: BrowserControlsMode) {
                     .align(Alignment.BottomCenter)
                     .padding(horizontal = 57.dp * (1f - raised))
                     .padding(bottom = 1.dp + 44.dp * raised)
+                    .widthIn(max = 76.dp + 144.dp * address + 400.dp * raised)
                     .alpha(address)
-                    .widthIn(max = 220.dp + 400.dp * raised)
-                    .then(pane(null, 38.dp)),
+                    .then(pane(null, 34.dp + 4.dp * address)),
             ) {
                 Icon(
                     Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = null, tint = ink,
@@ -1066,6 +1062,17 @@ private fun ToolbarPreview(mode: BrowserControlsMode) {
                     modifier = Modifier.align(Alignment.CenterEnd).padding(end = 10.dp).size(22.dp).alpha(raised),
                 )
             }
+        }
+    }
+}
+
+
+@Composable
+internal fun MockPageLines() {
+    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        listOf(0.46f, 1f, 0.88f, 0.96f, 0.72f, 0.84f, 0.62f, 0.9f, 0.7f).forEachIndexed { index, share ->
+            val ink = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.035f + index * 0.008f)
+            Box(Modifier.fillMaxWidth(share).height(8.dp).background(ink, CircleShape))
         }
     }
 }
@@ -1111,6 +1118,7 @@ private fun <T> SettingsConnectedChoice(
     icon: ((T) -> ImageVector)? = null,
     /** Beside the buttons, for a choice inside a card. */
     inset: Dp = 16.dp,
+    unselectedColor: Color = Color.Unspecified,
 ) {
     // The choice is stored and read back before `selected` changes; the
     // buttons switch on the tap itself, and follow the stored value after.
@@ -1125,6 +1133,7 @@ private fun <T> SettingsConnectedChoice(
         options.forEachIndexed { index, option ->
             ToggleButton(
                 checked = option == shown,
+                colors = ToggleButtonDefaults.colors(containerColor = unselectedColor),
                 onCheckedChange = {
                     shown = option
                     onSelect(option)

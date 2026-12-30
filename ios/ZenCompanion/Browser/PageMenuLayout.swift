@@ -455,7 +455,7 @@ struct PageMenuEditorGeometry {
         var addressHeight: CGFloat = 50
         var gap: CGFloat = 8
         var sheetInset: CGFloat = 12
-        var sectionGap: CGFloat = 20
+        var sectionGap: CGFloat = 32
     }
 
     struct Card: Identifiable {
@@ -471,8 +471,7 @@ struct PageMenuEditorGeometry {
     /// The cards of rows, and the drop areas of the tiles.
     private(set) var cards: [Card] = []
     private(set) var sheets: [CGRect] = []
-    /// The top of the captions: In Site Settings, Not Shown. The menu's own is
-    /// not part of this, it carries the Edit button.
+    /// The top of the captions: In Site Settings, Not Shown.
     private(set) var captions: [CGFloat] = []
     private(set) var address: CGRect?
     private(set) var height: CGFloat = 0
@@ -484,21 +483,18 @@ struct PageMenuEditorGeometry {
     let layout: PageMenuLayout
     private let extensions: [String]
     private let listsExtensions: Bool
-    private let isEditing: Bool
     private let width: CGFloat
     private let metrics: Metrics
 
     /// `extensions` are the installed ones, `listsExtensions` whether their
-    /// list is open. Without `isEditing` there is the menu alone, at the same
-    /// place, and nothing for what stands empty.
+    /// list is open.
     init(
         layout: PageMenuLayout, extensions: [String] = [], listsExtensions: Bool = false,
-        isEditing: Bool = true, width: CGFloat, metrics: Metrics
+        width: CGFloat, metrics: Metrics
     ) {
         self.layout = layout
         self.extensions = extensions
         self.listsExtensions = listsExtensions
-        self.isEditing = isEditing
         restingExtensions = extensions.map(PageMenuItem.webExtension).filter { layout.place(of: $0).zone == .hidden }
         self.width = width
         self.metrics = metrics
@@ -509,7 +505,7 @@ struct PageMenuEditorGeometry {
 
         func rowCards(_ zone: PageMenuLayout.Zone, into geometry: inout PageMenuEditorGeometry) {
             let groups = layout.groups(zone).filter { !$0.isEmpty }
-            if groups.isEmpty, isEditing {
+            if groups.isEmpty {
                 geometry.cards.append(Card(
                     zone: zone, group: 0,
                     frame: CGRect(x: left, y: y, width: inner, height: metrics.rowHeight), isEmpty: true
@@ -565,10 +561,7 @@ struct PageMenuEditorGeometry {
                 }
                 y += height + gap
             }
-            if rows.isEmpty {
-                guard isEditing else { return }
-                y += 2 * gap
-            }
+            if rows.isEmpty { y += 2 * gap }
             geometry.cards.append(Card(
                 zone: zone, group: 0,
                 frame: CGRect(x: left, y: top, width: inner, height: max(0, y - top - gap)), isEmpty: rows.isEmpty
@@ -592,10 +585,6 @@ struct PageMenuEditorGeometry {
                 geometry.address = CGRect(x: left, y: y, width: inner, height: metrics.addressHeight)
                 y += metrics.addressHeight + gap
             }
-        }
-        guard isEditing else {
-            height = max(0, y - metrics.sectionGap)
-            return
         }
         captions.append(y)
         y += metrics.captionHeight
@@ -625,7 +614,7 @@ struct PageMenuEditorGeometry {
         guard moved != layout else { return nil }
         let after = PageMenuEditorGeometry(
             layout: moved, extensions: extensions, listsExtensions: listsExtensions,
-            isEditing: isEditing, width: width, metrics: metrics
+            width: width, metrics: metrics
         )
         guard case .place(let next)? = after.nearest(to: point, for: item) else { return target }
         return next == place ? target : nil
