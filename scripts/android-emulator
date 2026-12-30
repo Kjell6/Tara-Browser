@@ -2,7 +2,9 @@
 """Build for the emulator. Only install when a target is explicitly requested."""
 import argparse
 import os
+from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import uuid
@@ -23,6 +25,22 @@ def version(path):
     return info.st_ino, info.st_size, info.st_mtime_ns
 
 
+def find_adb():
+    sdk = os.environ.get("ANDROID_HOME") or str(Path.home() / "Library/Android/sdk")
+    properties = ROOT / "android/local.properties"
+    if properties.exists():
+        for line in properties.read_text().splitlines():
+            if line.startswith("sdk.dir="):
+                sdk = line.removeprefix("sdk.dir=").strip()
+    candidate = Path(sdk) / "platform-tools/adb"
+    if candidate.exists():
+        return str(candidate)
+    found = shutil.which("adb")
+    if not found:
+        sys.exit("adb is missing: point android/local.properties at the Android SDK.")
+    return found
+
+
 android = ROOT / "android"
 output = worktree("android")
 command = ["./gradlew", "assembleEmulator"]
@@ -40,6 +58,8 @@ with reserve("Android emulator build", [output]) as fd:
     if result.returncode or not target:
         sys.exit(result.returncode)
     apk = android / "app/build/outputs/apk/emulator/app-emulator.apk"
+    if not apk.exists():
+        sys.exit("The emulator APK was not built.")
     built = version(apk)
 
 # Release the build slot before waiting for a device. Reject stale output if
@@ -48,5 +68,9 @@ with reserve("Android install", [output, target], light=True) as fd:
     with registry():
         if ticket.read_text() != request or not apk.exists() or version(apk) != built:
             sys.exit("Install skipped. A newer request or build replaced this one.")
+    adb = find_adb()
+    # Start the server before the descriptor is inheritable, or it keeps the job alive.
+    if subprocess.run([adb, "start-server"]).returncode:
+        sys.exit("adb start-server failed.")
     os.set_inheritable(fd, True)
-    os.execlp("adb", "adb", "-s", target, "install", "-r", str(apk))
+    os.execlp(adb, "adb", "-s", target, "install", "-r", str(apk))

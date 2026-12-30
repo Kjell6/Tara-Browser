@@ -50,16 +50,18 @@ def test_device():
     ).strip()
     name = f"Tara unit and UI tests ({version})"
     for device in available_devices():
-        if device["name"] != name:
-            continue
-        if device["state"] != "Shutdown":
-            sys.exit(f"{name} is already in use. Leave it shut down between runs.")
-        return device["udid"]
+        if device["name"] == name:
+            return device["udid"]
     return subprocess.check_output(SIMCTL + ["create", name, "iPhone 17"], text=True).strip()
 
 
-def ios(full, fd):
-    device = test_device()
+def require_shutdown(device):
+    for entry in available_devices():
+        if entry["udid"] == device and entry["state"] != "Shutdown":
+            sys.exit(f"{entry['name']} is already in use. Leave it shut down between runs.")
+
+
+def ios(full, device, fd):
     try:
         command = [
             "-scheme", "ZenCompanion",
@@ -152,12 +154,17 @@ def main():
         if platform == "ios" and args.full:
             label += " + UI"
         resources = [worktree(platform)]
+        device = None
         if platform == "ios":
-            resources.append("tara-test-simulator")
+            with reserve("iOS simulator discovery", ["tara-test-simulator"], test=True, light=True):
+                device = test_device()
+            resources.append(device)
         with reserve(label, resources, test=True, light=platform == "js") as fd:
+            if device:
+                require_shutdown(device)
             start = time.monotonic()
             result = {"js": js, "android": lambda f: android(None, f),
-                      "ios": lambda f: ios(args.full, f)}[platform](fd)
+                      "ios": lambda f: ios(args.full, device, f)}[platform](fd)
         print(f"{label} tests {'failed' if result else 'passed'} in {time.monotonic() - start:.1f}s", flush=True)
         if platform == "android" and args.full and not result:
             target = emulator()

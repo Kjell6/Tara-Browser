@@ -71,7 +71,8 @@ def registry():
         end = time.monotonic() + 5
         while not try_lock(guard):
             if time.monotonic() >= end:
-                sys.exit("Tara job registry busy for 5s. No job started.")
+                print("Tara job registry busy for 5s. No job started.", file=sys.stderr)
+                sys.exit(75)
             time.sleep(.05)
         yield
 
