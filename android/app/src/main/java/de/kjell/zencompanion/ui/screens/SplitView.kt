@@ -376,23 +376,6 @@ private fun SplitPaneSlot(
     val unarmedScale = if (closingPane) 1f - SplitStyle.closeScale * progress else 1f
     val armedScale = if (closingPane) SplitStyle.closeArmedScale else 1f
     val scale = unarmedScale + (armedScale - unarmedScale) * armedAmount
-    val pulled = controller.pullOffset(
-        side = side,
-        staying = morphPane,
-        progress = morphProgress,
-    )
-    val pullArmedAmount by animateFloatAsState(
-        targetValue = if (controller.sideArmed) 1f else 0f,
-        animationSpec = if (reduceMotion) {
-            snap()
-        } else {
-            spring(dampingRatio = 0.62f, stiffness = springStiffness(0.28))
-        },
-        label = "splitSideArmedScale",
-    )
-    val pulledTarget = 1f - (1f - SplitStyle.sideArmedScale) *
-        (if (morphing) (1f - morphProgress).coerceIn(0f, 1f) else 1f)
-    val pullScale = 1f + (pulledTarget - 1f) * pullArmedAmount
     val contentSize = if (hasSecondPage) {
         paneContentSize(side, geo, controller, morphPane)
     } else {
@@ -432,15 +415,11 @@ private fun SplitPaneSlot(
         modifier = Modifier
             .offset {
                 IntOffset(
-                    ((frame.left + pulled.x) * density).roundToInt(),
-                    ((frame.top + pulled.y) * density).roundToInt(),
+                    (frame.left * density).roundToInt(),
+                    (frame.top * density).roundToInt(),
                 )
             }
             .size(frame.width.coerceAtLeast(0f).dp, frame.height.coerceAtLeast(0f).dp)
-            .graphicsLayer {
-                scaleX = pullScale
-                scaleY = pullScale
-            }
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -652,10 +631,11 @@ private fun Modifier.blockPointerInput(): Modifier = pointerInput(Unit) {
 
 /**
  * The handle's look and gestures: the capsule in the gap, the 52 dp touch
- * strip, resize or pull-shut drag, double-tap swap (medium haptic), pull
- * apart along the gap, arming haptics, and TalkBack actions for Swap, Equal
- * Size and Separate Tabs. It also consumes [SplitController.pillDrag] from the
- * upper half's pill through the same drag logic.
+ * strip, resize or pull-shut drag across the gap, double-tap swap (medium
+ * haptic), arming haptics, and TalkBack actions for Swap, Equal Size and
+ * Separate Tabs. A drag along the gap does nothing. It also consumes
+ * [SplitController.pillDrag] from the upper half's pill through the same drag
+ * logic.
  *
  * [geo] and [controller.size] are in dp. [flight], [cardLayout] and
  * [screenRadius] describe the split's flight to/from its card.
@@ -690,7 +670,6 @@ fun SplitHandle(
         actions.hasSecond = hasSecondPane
         actions.morphing = morphPane != null
         actions.onSwap = onSwap
-        actions.onSeparate = onSeparate
         actions.onPullShut = onPullShut
         actions.onRatioCommit = onRatioCommit
     }
@@ -711,8 +690,8 @@ fun SplitHandle(
         geo.handleHitFrame
     }
     val gapFrame = if (flightFrames == null) geo.handleFrame else null
-    val dragging = controller.dragging || controller.sidePull != 0f
-    val armed = controller.armed || controller.sideArmed
+    val dragging = controller.dragging
+    val armed = controller.armed
     val dragAmount by animateFloatAsState(
         targetValue = if (dragging) 1f else 0f,
         animationSpec = if (reduceMotion) {
@@ -801,7 +780,7 @@ fun SplitHandle(
                             }
                         }
                         if (up != null) {
-                            hadAxis = controller.axis != null
+                            hadAxis = controller.dragging
                             released = true
                             actions.releaseHandle()
                         }
@@ -878,18 +857,9 @@ fun SplitHandle(
                         .background(Color.Black),
                 )
             }
-            val shownPull = controller.shownSidePull
-            val pullOffsetX = if (geo.sideBySide) 0f else shownPull
-            val pullOffsetY = if (geo.sideBySide) shownPull else 0f
             Box(
                 Modifier
                     .align(Alignment.Center)
-                    .offset {
-                        IntOffset(
-                            (pullOffsetX * density).roundToInt(),
-                            (pullOffsetY * density).roundToInt(),
-                        )
-                    }
                     .size(width.coerceAtLeast(0f).dp, height.coerceAtLeast(0f).dp)
                     .background(
                         color = Color.White.copy(alpha = fillOpacity.coerceIn(0f, 1f)),
@@ -915,13 +885,12 @@ private class SplitHandleActions(
     var hasSecond: Boolean = true
     var morphing: Boolean = false
     var onSwap: () -> Unit = {}
-    var onSeparate: () -> Unit = {}
     var onPullShut: (SplitPane) -> Unit = {}
     var onRatioCommit: (Float) -> Unit = {}
     private var activeSettle: ActiveSettle? = null
 
     private class ActiveSettle(
-        val ratioEpoch: Int?,
+        val ratioEpoch: Int,
         val closingPane: SplitPane?,
     ) {
         var job: Job? = null
@@ -930,20 +899,15 @@ private class SplitHandleActions(
     fun dragHandle(translation: Size) {
         if (controller.closing || morphing) return
         val geo = geo
-        if (controller.axis == null) {
-            val axis = SplitHandleAxis.of(translation, geo.sideBySide) ?: return
+        if (!controller.dragging) {
+            if (!SplitHandleDragStart.reached(translation)) return
             finishActiveSettle()
-            controller.axis = if (!hasSecond) SplitHandleAxis.RESIZE else axis
-            controller.dragOrigin = SplitHandleAxis.origin(translation)
-            if (controller.axis == SplitHandleAxis.RESIZE) controller.beginDrag()
+            controller.dragOrigin = SplitHandleDragStart.origin(translation)
+            controller.beginDrag()
         }
         val dx = translation.width - controller.dragOrigin.width
         val dy = translation.height - controller.dragOrigin.height
-        if (controller.axis == SplitHandleAxis.PULL_APART) {
-            controller.apply(SplitSidePull.compute(if (geo.sideBySide) dy else dx))
-        } else {
-            resize(if (geo.sideBySide) dx else dy, geo)
-        }
+        resize(if (geo.sideBySide) dx else dy, geo)
     }
 
     private fun resize(move: Float, geo: SplitGeometry) {
@@ -954,15 +918,9 @@ private class SplitHandleActions(
     }
 
     fun releaseHandle() {
-        if (controller.axis == null || controller.closing) return
-        if (controller.sideArmed) {
-            controller.axis = null
-            // The active page comes back into place and grows into the whole
-            // screen while the other leaves it.
-            onSeparate()
-        } else if (controller.armed && controller.closingPane != null) {
+        if (!controller.dragging || controller.closing) return
+        if (controller.armed && controller.closingPane != null) {
             val side = controller.closingPane!!
-            controller.axis = null
             controller.beginClosing()
             // The browser grows the other pane over this one.
             onPullShut(side)
@@ -972,52 +930,17 @@ private class SplitHandleActions(
     }
 
     fun cancelDrag() {
-        if (controller.axis != null) settleHandle()
+        if (controller.dragging) settleHandle()
     }
 
     fun doubleTap() {
-        if (!hasSecond || controller.axis != null) return
+        if (!hasSecond || controller.dragging) return
         controller.haptic(SplitHaptic.MEDIUM)
         onSwap()
     }
 
-    /** The finger let go without separating anything: back to rest. */
+    /** The finger let go without closing anything: back to rest. */
     fun settleHandle() {
-        val axis = controller.axis
-        controller.axis = null
-        if (axis == SplitHandleAxis.PULL_APART) {
-            finishActiveSettle()
-            val start = controller.shownSidePull
-            controller.beginSidePullSettle()
-            if (start == 0f) {
-                controller.endSidePullSettle()
-                return
-            }
-            val active = ActiveSettle(ratioEpoch = null, closingPane = null)
-            activeSettle = active
-            val spec = if (reduceMotion) {
-                tween<Float>(durationMillis = 150, easing = EaseOut)
-            } else {
-                spring(dampingRatio = 0.78f, stiffness = springStiffness(0.32))
-            }
-            active.job = scope.launch {
-                try {
-                    animate(
-                        initialValue = start,
-                        targetValue = 0f,
-                        animationSpec = spec,
-                    ) { value, _ ->
-                        if (activeSettle === active) controller.setShownSidePull(value)
-                    }
-                } finally {
-                    if (activeSettle === active) {
-                        activeSettle = null
-                        controller.endSidePullSettle()
-                    }
-                }
-            }
-            return
-        }
         if (!controller.dragging) return
         finishActiveSettle()
         val snapped = SplitHandleDrag.snap(controller.ratio)
@@ -1031,7 +954,7 @@ private class SplitHandleActions(
         controller.dragging = false
         controller.armed = false
         if (hasSecond) onRatioCommit(snapped)
-        val active = ActiveSettle(ratioEpoch = epoch, closingPane = startClosingPane)
+        val active = ActiveSettle(epoch, startClosingPane)
         activeSettle = active
         val spec = if (reduceMotion) {
             tween<Float>(durationMillis = 150, easing = EaseOut)
@@ -1080,17 +1003,13 @@ private class SplitHandleActions(
         val active = activeSettle ?: return
         activeSettle = null
         active.job?.cancel()
-        if (active.ratioEpoch != null) {
-            controller.endShownRatioSettle()
-            if (controller.closingPane == active.closingPane) {
-                controller.closingPane = null
-                controller.closeProgress = 0f
-            }
-            controller.armed = false
-            controller.endContentFreeze(active.ratioEpoch)
-        } else {
-            controller.endSidePullSettle()
+        controller.endShownRatioSettle()
+        if (controller.closingPane == active.closingPane) {
+            controller.closingPane = null
+            controller.closeProgress = 0f
         }
+        controller.armed = false
+        controller.endContentFreeze(active.ratioEpoch)
     }
 }
 

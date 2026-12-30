@@ -26,17 +26,8 @@ reference, `SplitView.kt`, `SplitGeometry.kt` and `SplitBrowser.kt` its port.
 - **Handle: double tap swaps.** The system's double tap swaps the panes,
   with a medium haptic. One tap and a long press do
   nothing.
-- **Handle: pulling along the gap separates.** A drag picks its axis after
-  6 pt: along the gap when that part is more than 1.3 times the part across
-  it, else it resizes. The handle follows the finger along the gap; the first
-  pane moves half of it with the finger, the second half of it the other way,
-  and the bar goes with its pane. At 70 pt it arms: rigid haptic, white
-  handle, both panes at 0.96 scale; beyond, 25% of the travel counts, capped
-  at 40 pt. Letting go then keeps the active page, which returns into place
-  and grows into the whole screen while the other leaves it sideways. Earlier
-  it springs back. Not while the picker is open. A drag the system cancels
-  settles as if let go before arming.
-- **Handle: resize / pull shut.** Between 20% and 80% the split follows the finger.
+- **Handle: resize / pull shut.** Dragging the handle across the gap resizes
+  the split; a drag along the gap does nothing. Between 20% and 80% the split follows the finger.
   Past either end the squeezed pane resists: only 25% of the extra travel
   moves, capped at 40 pt. After 60 pt of extra finger travel releasing ends
   the split: the other page fills the screen and the squeezed one stays open as
@@ -79,9 +70,10 @@ reference, `SplitView.kt`, `SplitGeometry.kt` and `SplitBrowser.kt` its port.
   page on this screen), the same 16 pt corner and icon-and-name row as the tab
   switcher's cards, and a top-anchored fill crop. A tab group is one card (its
   hand, name and color); a tap flies its tabs from the hand to their places
-  as in the switcher's deck, with its name above them and the way back left of
-  the search field (the system back too on Android). Started from a page in a
-  group, the picker opens among that group's tabs. The cards stand in the tab
+  as in the switcher's deck, with its back button and name in a header above
+  them like the tab switcher's group bar (and a swipe from the pane's left
+  edge leads back out too; the system back on Android does as well). Started
+  from a page in a group, the picker opens among that group's tabs. The cards stand in the tab
   switcher's order: the row starts at its right end with the newest. A split's
   halves stand apart, since one page is picked. Picking a page or submitting
   the field fills the second pane. The picker is pulled shut with the handle
@@ -90,13 +82,13 @@ reference, `SplitView.kt`, `SplitGeometry.kt` and `SplitBrowser.kt` its port.
   field has the address bar's drags: sideways the whole stage goes and the
   next tab comes in, upwards the page grows whole and is pulled to the tab
   switcher. Either ends the picker once it goes through; let go too early, the
-  picker is back. A split started from a link preview has no
+  picker is back. The back button lives at the top like the tab switcher's
+  group bar, not in the search row at the bottom. A split started from a link preview has no
   picker: the preview becomes the second pane with its live web view, so
   nothing loads again and its reading spot stays.
 - **Transitions.** Entering a split shrinks the page from its full page frame
   into the first pane while the picker is uncovered and the ordinary chrome
-  tucks away. Leaving a split (pulling a half shut or the tabs apart
-  with the handle, `Separate Tabs`, or closing a half leaving the other as a tab) grows the
+  tucks away. Leaving a split (pulling a half shut, `Separate Tabs`, or closing a half leaving the other as a tab) grows the
   remaining pane into the page from where it was and swaps to the ordinary
   page stage only once the animation has arrived, at the same frame and
   content clearances; the chrome changes in a short cross-move. The store
@@ -257,10 +249,11 @@ thread's 1 MB stack at launch on an iPhone (never in the simulator). Its
 chrome and the split are type-erased now. After adding views there, always
 launch on a real iPhone.
 
-Double tap swaps, pulling along the gap separates, pulling shut separates
-instead of closing, and Equal Size left the page menu (see the handle entries
-at the top). Separating now also tells the page that is no longer in front
-that it left the screen, so its media stops as in any background tab.
+Double tap swaps and pulling shut separates instead of closing, and Equal
+Size left the page menu (see the handle entries at the top). Pulling along the
+gap no longer separates the tabs; that gesture was removed. Separating now
+also tells the page that is no longer in front that it left the screen, so
+its media stops as in any background tab.
 
 The store change at the end of leaving a split (and at the start of one) is
 never animated: the browser's root stops or starts running under the status
@@ -344,13 +337,13 @@ The list the port was made from:
     no handle context/long-press menu;
   - display corner radius on screen-edge corners, 36 dp continuous on the gap
     side; 1.5 dp white 22% active outline;
-  - drag rule: 20%…80% follow, rubber-band 25% capped 40 dp, 60 dp extra arms
-    separating (one constant switches it to closing the squeezed tab); snap to 1/3, 1/2, 2/3 within 0.05; squeezed pane dim 0.4×progress /
-    0.62 armed, blur 4 dp / 10 dp, scale 1−0.04×progress / 0.9, hide its bar;
-    haptics rigid/light; respect reduce motion;
-  - handle gestures: double tap swaps; a drag along the gap (axis picked after
-    6 dp, 1.3 times dominance) parts the panes by half the travel each, arms
-    at 70 dp and separates on release, keeping the active page.
+  - drag rule: 20%…80% follow, rubber-band 25% capped 40 dp, 60 dp extra
+    separates (one constant switches it to closing the squeezed tab); snap to
+    1/3, 1/2, 2/3 within 0.05; squeezed pane dim 0.4×progress / 0.62 armed,
+    blur 4 dp / 10 dp, scale 1−0.04×progress / 0.9, hide its bar; haptics
+    rigid/light; respect reduce motion;
+  - handle gestures: double tap swaps; a drag across the gap resizes; a drag
+    along the gap does nothing.
 - **Browser integration**:
   - two real live web views, no duplicate web view per page; keep each page's
     live view attached to the same host across swap (key panes by page id);
@@ -374,7 +367,10 @@ The list the port was made from:
     the tools card); `Split View` starts with picker in second pane (cards
     most recent first with pictures, search field `Search…` (as the normal search)
     which opens the browser's own empty address editor with suggestions for
-    the second pane, close cancels), picking/submitting fills it;
+    the second pane, close cancels), picking/submitting fills it; inside a
+    group its back button and name sit in a top header like the tab switcher's
+    group bar, with a swipe from the pane's left edge leading out as well; the
+    old back button in the bottom search row is gone;
   - `Swap` keeps the active side, swaps live pages unseen and lets the old
     page snapshots leap (see "Fifth round"; reduce motion only fades them);
   - link preview extra `Open in Split View` button (no picker) using the live
@@ -424,5 +420,5 @@ The list the port was made from:
     handle hit target 15 pt either side of the gap, unchanged scroll positions
     after resize, no handle long-press menu, split menu card in and out of a
     split, swap then typing in both pages, separate, double tap on the
-    handle, pulling along the gap (short and long, both orientations), pulling
+    handle, pulling along the gap doing nothing (both orientations), pulling
     shut keeps both tabs, and tab-switcher transitions.

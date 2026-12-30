@@ -37,8 +37,9 @@ Both platforms behave the same; `TabGroups.swift` is the reference,
   button and the name on top, which opens the group's menu. In the deck the cards fly from the hand to their
   places and back; the grid and reduced motion fade. The system back leads out
   of the group first (Android).
-- **Split picker.** A group is one card there too and opens to its tabs; see
-  `split-view.md`.
+- **Split picker.** A group is one card there too and opens to its tabs, with
+  its back button and name at the top like the switcher's group bar and a
+  swipe from the pane's left edge leading back out; see `split-view.md`.
 - **Where tabs open.** The switcher's plus inside a group, links opened from a
   grouped page and an unrelated single tab opened from the archive belong
   to it. A tab with an original group follows the restore rule below.

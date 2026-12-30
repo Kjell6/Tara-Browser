@@ -11,14 +11,13 @@ import androidx.compose.ui.graphics.colorspace.ColorSpaces
 import de.kjell.zencompanion.ui.screens.SplitCardLayout
 import de.kjell.zencompanion.ui.screens.SplitController
 import de.kjell.zencompanion.ui.screens.SplitFlight
-import de.kjell.zencompanion.ui.screens.SplitHandleAxis
 import de.kjell.zencompanion.ui.screens.SplitHandleDrag
+import de.kjell.zencompanion.ui.screens.SplitHandleDragStart
 import de.kjell.zencompanion.ui.screens.SplitHaptic
 import de.kjell.zencompanion.data.OpenSplit
 import de.kjell.zencompanion.data.SplitPane
 import de.kjell.zencompanion.ui.screens.SplitPaneRadii
 import de.kjell.zencompanion.ui.screens.SplitPillDrag
-import de.kjell.zencompanion.ui.screens.SplitSidePull
 import de.kjell.zencompanion.ui.screens.SplitStyle
 import de.kjell.zencompanion.ui.screens.SplitSwapLeap
 import de.kjell.zencompanion.ui.screens.SplitSwapPicture
@@ -96,9 +95,6 @@ class SplitViewTests {
         assertEquals(60f, SplitStyle.closeTravel, 0f)
         assertFalse(SplitStyle.pullShutCloses)
         assertEquals(6f, SplitStyle.dragSlop, 0f)
-        assertEquals(1.3f, SplitStyle.sideDominance, 0f)
-        assertEquals(70f, SplitStyle.sideTravel, 0f)
-        assertEquals(0.96f, SplitStyle.sideArmedScale, 0f)
         assertEquals(0.25f, SplitStyle.overshootGive, 0f)
         assertEquals(40f, SplitStyle.overshootCap, 0f)
         assertEquals(listOf(1f / 3f, 0.5f, 2f / 3f), SplitStyle.snapStops)
@@ -430,68 +426,17 @@ class SplitViewTests {
         assertEquals(0.8f, SplitHandleDrag.snap(1f), 0.0001f)
     }
 
-    // MARK: - Axis and side pull
+    // MARK: - Drag start
 
     @Test
-    fun dragOnTheHandlePicksResizeOrPullingApart() {
-        assertNull(SplitHandleAxis.of(Size(3f, 3f), sideBySide = false))
-        assertEquals(SplitHandleAxis.RESIZE, SplitHandleAxis.of(Size(1f, 8f), sideBySide = false))
-        assertEquals(SplitHandleAxis.PULL_APART, SplitHandleAxis.of(Size(-9f, 2f), sideBySide = false))
+    fun dragOnTheHandleStartsAfterTheSlop() {
+        assertFalse(SplitHandleDragStart.reached(Size(3f, 3f)))
+        assertTrue(SplitHandleDragStart.reached(Size(1f, 8f)))
+        assertTrue(SplitHandleDragStart.reached(Size(-9f, 2f)))
+        assertTrue(SplitHandleDragStart.reached(Size(8f, 8f)))
         // One long first step moves the handle, less the slop alone.
-        assertEquals(SplitStyle.dragSlop, SplitHandleAxis.origin(Size(0f, 60f)).height, 0.001f)
-        assertEquals(-SplitStyle.dragSlop, SplitHandleAxis.origin(Size(-60f, 0f)).width, 0.001f)
-        assertEquals(
-            "A slanted drag resizes",
-            SplitHandleAxis.RESIZE,
-            SplitHandleAxis.of(Size(8f, 8f), sideBySide = false),
-        )
-        assertEquals(SplitHandleAxis.RESIZE, SplitHandleAxis.of(Size(9f, 2f), sideBySide = true))
-        assertEquals(SplitHandleAxis.PULL_APART, SplitHandleAxis.of(Size(2f, 9f), sideBySide = true))
-        // Exactly at the 6 dp slop it is already decided.
-        assertEquals(SplitHandleAxis.PULL_APART, SplitHandleAxis.of(Size(6f, 0f), sideBySide = false))
-        assertEquals(SplitHandleAxis.PULL_APART, SplitHandleAxis.of(Size(0f, -6f), sideBySide = true))
-        // Dominance boundary: 1.3 times across, not 1.25.
-        assertEquals(SplitHandleAxis.PULL_APART, SplitHandleAxis.of(Size(6f, 2f), sideBySide = false))
-        assertEquals(SplitHandleAxis.RESIZE, SplitHandleAxis.of(Size(5f, 4f), sideBySide = false))
-        assertNull(SplitHandleAxis.of(Size.Zero, sideBySide = true))
-    }
-
-    @Test
-    fun pullingApartFollowsTheFingerThenResistsOnceArmed() {
-        assertEquals(SplitSidePull(distance = -40f, armed = false), SplitSidePull.compute(travel = -40f))
-        val arm = SplitStyle.sideTravel
-        assertTrue(SplitSidePull.compute(travel = arm).armed)
-        assertEquals(arm, SplitSidePull.compute(travel = arm).distance, 0.0001f)
-        val far = SplitSidePull.compute(travel = arm + 40f)
-        assertEquals(arm + 40f * SplitStyle.overshootGive, far.distance, 0.0001f)
-        assertEquals(
-            -(arm + SplitStyle.overshootCap),
-            SplitSidePull.compute(travel = -2000f).distance,
-            0.0001f,
-        )
-        assertEquals(SplitSidePull(0f, false), SplitSidePull.compute(0f))
-        assertEquals(SplitSidePull(-arm, true), SplitSidePull.compute(-arm))
-        assertEquals(-(arm + 40f), SplitSidePull.compute(-500f).distance, 0.0001f)
-    }
-
-    @Test
-    fun pulledPanesPartAndOnlyTheStayingOneComesBack() {
-        val controller = SplitController()
-        controller.size = Size(400f, 800f)
-        assertEquals(Offset.Zero, controller.pullOffset(SplitPane.FIRST, staying = SplitPane.SECOND, progress = 0.5f))
-        controller.apply(SplitSidePull(distance = 60f, armed = false))
-        assertEquals(30f, controller.pullOffset(SplitPane.FIRST, staying = null, progress = 0f).x, 0.001f)
-        assertEquals(-30f, controller.pullOffset(SplitPane.SECOND, staying = null, progress = 0f).x, 0.001f)
-        assertEquals(0f, controller.pullOffset(SplitPane.SECOND, staying = SplitPane.SECOND, progress = 1f).x, 0.001f)
-        assertEquals(30f, controller.pullOffset(SplitPane.FIRST, staying = SplitPane.SECOND, progress = 0f).x, 0.001f)
-        assertEquals(400f, controller.pullOffset(SplitPane.FIRST, staying = SplitPane.SECOND, progress = 1f).x, 0.001f)
-        controller.sideBySide = true
-        assertEquals(Offset(0f, 30f), controller.pullOffset(SplitPane.FIRST, staying = null, progress = 0f))
-        assertEquals(Offset(0f, 800f), controller.pullOffset(SplitPane.FIRST, staying = SplitPane.SECOND, progress = 1f))
-
-        controller.size = Size.Zero
-        controller.sideBySide = false
-        assertEquals(Offset(0f, 0f), controller.pullOffset(SplitPane.FIRST, staying = SplitPane.SECOND, progress = 1f))
+        assertEquals(SplitStyle.dragSlop, SplitHandleDragStart.origin(Size(0f, 60f)).height, 0.001f)
+        assertEquals(-SplitStyle.dragSlop, SplitHandleDragStart.origin(Size(-60f, 0f)).width, 0.001f)
     }
 
     // MARK: - Controller state
@@ -506,8 +451,6 @@ class SplitViewTests {
         controller.armed = true
         controller.closing = true
         controller.closeShut = 0.2f
-        controller.axis = SplitHandleAxis.RESIZE
-        controller.apply(SplitSidePull(distance = 30f, armed = true))
         controller.freezeContent(0.4f)
 
         haptics.clear()
@@ -521,10 +464,6 @@ class SplitViewTests {
         assertFalse(controller.armed)
         assertFalse(controller.closing)
         assertEquals(0f, controller.closeShut, 0f)
-        assertNull(controller.axis)
-        assertEquals(0f, controller.sidePull, 0f)
-        assertEquals(0f, controller.shownSidePull, 0f)
-        assertFalse(controller.sideArmed)
         assertNull(controller.contentRatio)
         assertTrue(haptics.isEmpty())
     }
@@ -542,19 +481,6 @@ class SplitViewTests {
         assertEquals(listOf(SplitHaptic.RIGID), haptics)
         controller.apply(SplitHandleDrag(0.18f, SplitPane.FIRST, 0.8f, false))
         assertEquals(listOf(SplitHaptic.RIGID, SplitHaptic.LIGHT), haptics)
-
-        controller.apply(SplitSidePull(30f, armed = false))
-        assertEquals(2, haptics.size)
-        controller.apply(SplitSidePull(70f, armed = true))
-        assertEquals(listOf(SplitHaptic.RIGID, SplitHaptic.LIGHT, SplitHaptic.RIGID), haptics)
-        controller.apply(SplitSidePull(80f, armed = true))
-        assertEquals(3, haptics.size)
-        controller.apply(SplitSidePull(40f, armed = false))
-        assertEquals(SplitHaptic.LIGHT, haptics.last())
-        controller.endSidePull()
-        assertEquals(0f, controller.sidePull, 0f)
-        assertFalse(controller.sideArmed)
-        assertEquals(4, haptics.size)
     }
 
     @Test
@@ -605,7 +531,6 @@ class SplitViewTests {
         controller.dragging = true
         controller.armed = true
         controller.freezeContent(0.5f)
-        controller.apply(SplitSidePull(30f, armed = true))
         controller.beginClosing()
         assertTrue(controller.closing)
         assertFalse(controller.dragging)
@@ -619,8 +544,6 @@ class SplitViewTests {
         assertEquals(0f, controller.closeProgress, 0f)
         assertFalse(controller.armed)
         assertEquals(0f, controller.closeShut, 0f)
-        assertEquals(0f, controller.sidePull, 0f)
-        assertFalse(controller.sideArmed)
         assertNull(controller.contentRatio)
     }
 

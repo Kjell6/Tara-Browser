@@ -23,6 +23,63 @@ final class TabGroupUITests: BrowserUITestCase {
         XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 5), app.debugDescription)
     }
 
+    /// In the split picker a group opens to its tabs with the way back at the
+    /// top, as in the switcher, and a swipe from the pane's left edge leads out.
+    func testSplitPickerGroupHasBackAtTheTopAndSwipesBack() throws {
+        app.launchArguments += ["-tab_layout", "grid"]
+        app.launch()
+        openSwitcher()
+
+        // Page B and Page C form a group; Page A stays outside.
+        hold("Page C", expecting: "Add to group")
+        app.buttons["Add to group"].tap()
+        let new = app.buttons["New Group"].firstMatch
+        XCTAssertTrue(new.existsWithin(4), app.debugDescription)
+        new.tap()
+        XCTAssertTrue(appears("New Group · 1"), app.debugDescription)
+        hold("Page B", expecting: "Add to group")
+        app.buttons["Add to group"].tap()
+        let existing = app.buttons.matching(NSPredicate(format: "label == 'New Group'")).element(boundBy: 1)
+        XCTAssertTrue(existing.existsWithin(4), app.debugDescription)
+        existing.tap()
+        XCTAssertTrue(appears("New Group · 2"), app.debugDescription)
+
+        card("Page A").tap()
+        XCTAssertTrue(app.buttons["More"].existsWithin(6), app.debugDescription)
+        openPageMenu()
+        XCTAssertTrue(app.buttons["Split View"].existsWithin(5), app.debugDescription)
+        app.buttons["Split View"].tap()
+        let groupCard = app.buttons["New Group · 2"]
+        XCTAssertTrue(groupCard.existsWithin(5), app.debugDescription)
+        // The split's entry morph settles before the picker takes a tap.
+        Thread.sleep(forTimeInterval: 0.8)
+        groupCard.tap()
+
+        let back = app.buttons["Back"].firstMatch
+        XCTAssertTrue(back.existsWithin(5), app.debugDescription)
+        let search = app.buttons["Search…"].firstMatch
+        XCTAssertTrue(search.existsWithin(4), app.debugDescription)
+        XCTAssertLessThan(back.frame.midY, search.frame.midY - 120, "Back sits in the group header at the top")
+        attach("split-picker-group-header")
+        back.tap()
+        XCTAssertTrue(groupCard.existsWithin(5), app.debugDescription)
+        XCTAssertTrue(back.waitForNonExistence(timeout: 4))
+
+        // A swipe from the pane's left edge leads out of the group too.
+        groupCard.tap()
+        XCTAssertTrue(back.existsWithin(5), app.debugDescription)
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.7))
+        start.press(
+            forDuration: 0.05,
+            thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.7)),
+            withVelocity: 300,
+            thenHoldForDuration: 0.2
+        )
+        XCTAssertTrue(groupCard.existsWithin(5), app.debugDescription)
+        XCTAssertTrue(back.waitForNonExistence(timeout: 4), app.debugDescription)
+        attach("split-picker-group-back-after-swipe")
+    }
+
     private func groupAndUngroup(layout: String, throughout: Bool) throws {
         app.launchArguments += ["-tab_layout", layout]
         app.launch()

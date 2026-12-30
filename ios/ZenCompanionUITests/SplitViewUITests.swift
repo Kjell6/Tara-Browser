@@ -138,13 +138,15 @@ final class SplitViewUITests: BrowserUITestCase {
         Thread.sleep(forTimeInterval: 0.8)
         XCTAssertLessThan(pageB.frame.midY, center, "A single tap leaves the panes alone")
 
-        // A short pull springs back.
+        // Pulling along the gap does nothing: the split stays as it is.
         let start = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 45, dy: 0)))
+        start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 130, dy: 0)))
         Thread.sleep(forTimeInterval: 0.8)
-        XCTAssertTrue(handle.exists, "A short pull keeps the split")
+        XCTAssertTrue(handle.exists, "Pulling along the gap keeps the split")
         XCTAssertEqual(handle.frame.midY, center, accuracy: 2)
-        attach("sideways-short")
+        XCTAssertTrue(pageB.exists)
+        XCTAssertTrue(pageA.exists)
+        attach("sideways-pull")
 
         // Two taps swap the panes.
         handle.doubleTap()
@@ -155,17 +157,9 @@ final class SplitViewUITests: BrowserUITestCase {
         XCTAssertEqual(handle.frame.midY, center, accuracy: 2, "The handle stayed in place")
         XCTAssertTrue(waitForActive("Page B", timeout: 4), "The active side stays the bottom one, now Page B")
         attach("double-tap-swapped")
-
-        // A long pull ends the split.
-        start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 130, dy: 0)))
-        XCTAssertTrue(waitForDisappearance(handle, timeout: 5), "A long pull separates the tabs")
-        XCTAssertTrue(pageB.existsWithin(4), "The active page stays on screen")
-        XCTAssertFalse(pageA.exists)
-        XCTAssertTrue(app.buttons["2 open pages"].existsWithin(4), "Both pages stay open")
-        attach("sideways-separated")
     }
 
-    func testLandscapeInactiveScrollResizeAndSeparate() throws {
+    func testLandscapeInactiveScrollResizeAndNoSeparate() throws {
         XCUIDevice.shared.orientation = .landscapeLeft
         addTeardownBlock { XCUIDevice.shared.orientation = .portrait }
         app.launch()
@@ -203,12 +197,13 @@ final class SplitViewUITests: BrowserUITestCase {
         XCTAssertEqual(rightOffset1, rightOffset0, accuracy: 3, "The right page keeps its scroll position at its left edge")
         attach("landscape-resized")
 
-        // Pulled along the gap, the handle ends the split.
+        // Pulled along the gap, the handle does nothing: the split stays.
         let pull = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
         pull.press(forDuration: 0.1, thenDragTo: pull.withOffset(CGVector(dx: 0, dy: 130)))
-        XCTAssertTrue(waitForDisappearance(handle, timeout: 5), "Pulling along the gap separates the tabs")
-        XCTAssertTrue(leftHeading.existsWithin(4), "The active page stays on screen")
-        attach("landscape-separated")
+        Thread.sleep(forTimeInterval: 0.8)
+        XCTAssertTrue(handle.exists, "Pulling along the gap keeps the split")
+        XCTAssertTrue(leftHeading.exists)
+        attach("landscape-pull")
     }
 
     // MARK: - Helpers
