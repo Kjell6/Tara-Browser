@@ -385,9 +385,8 @@ internal fun splitPillGesture(
 
 /**
  * The resting half's small pill over the split stage: positioned against its
- * pane's foot, moving with the pane while the tabs are pulled apart, fading in
- * over 0.3 s after the split lands and hidden while its pane's chrome is out of
- * the way.
+ * pane's foot, fading in over 0.3 s after the split lands and hidden while its
+ * pane's chrome is out of the way.
  */
 @Composable
 internal fun SplitRestingPillOverlay(
@@ -438,11 +437,10 @@ internal fun SplitRestingPillOverlay(
             morphProgress = 0f,
         )
         val frame = splitChromeFrame(geo, side, sideBySide, splitInsets.left, splitInsets.right)
-        val pulled = controller.pullOffset(side, staying = null, progress = 0f)
         val touchesBottom = frame.bottom >= screen.height - 1f
         val bottomInset = screen.height - frame.bottom +
             splitPillBottomGap(touchesBottom, splitInsets.navigation)
-        val centerOffset = (frame.left + frame.width / 2f) - screen.width / 2f + pulled.x
+        val centerOffset = (frame.left + frame.width / 2f) - screen.width / 2f
         SplitPill(
             label = label,
             modifier = Modifier
@@ -451,7 +449,7 @@ internal fun SplitRestingPillOverlay(
                 .offset {
                     IntOffset(
                         (centerOffset * density).roundToInt(),
-                        (pulled.y * density).roundToInt(),
+                        0,
                     )
                 }
                 .graphicsLayer { this.alpha = alpha },
