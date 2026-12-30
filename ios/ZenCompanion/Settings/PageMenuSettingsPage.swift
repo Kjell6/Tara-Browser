@@ -30,6 +30,7 @@ struct ToolbarMenuSettingsPage: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let installed = BrowserExtensions.knowsInstalled ? BrowserExtensions.installed.map(\.id) : nil
         SettingsSubpage(title: isEditing ? "Edit Page Menu" : Self.title, scheme: scheme) {
             VStack(spacing: 40) {
                 SettingsSection(title: "Toolbar", scheme: scheme) {
@@ -47,6 +48,10 @@ struct ToolbarMenuSettingsPage: View {
                 }
             }
         }
+        .onChange(of: installed, initial: true) {
+            if let installed { model.pageMenuLayout.keepExtensions(installed) }
+        }
+        .task(id: installed) { await BrowserExtensions.loadIcons() }
         .accessibilityHidden(showsEditor)
         .overlay {
             if showsEditor { editor }
@@ -598,10 +603,7 @@ private struct PageMenuEditor: View {
             resetButton
                 .modifier(late)
         }
-        .onChange(of: installed, initial: true) {
-            if BrowserExtensions.knowsInstalled { model.pageMenuLayout.keepExtensions(installed) }
-        }
-        .task(id: installed) { await BrowserExtensions.loadIcons() }
+
     }
 
     private var resetButton: some View {

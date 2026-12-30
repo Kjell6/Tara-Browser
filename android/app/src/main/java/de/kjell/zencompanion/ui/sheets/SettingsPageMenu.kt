@@ -90,6 +90,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.traversalIndex
@@ -199,7 +200,9 @@ internal fun SettingsCustomizeControlsBody(
                 // Only the sheet belongs in this picture. The toolbar has its own preview above.
                 Box(
                     Modifier.fillMaxWidth().clip(ZenListCardShape).background(colors.cell)
-                        .clickable(enabled = !covered) { isEditing = true }.clearAndSetSemantics { },
+                        // The labeled Edit button below provides the same accessibility action.
+                        .clearAndSetSemantics { hideFromAccessibility() }
+                        .clickable(enabled = !covered) { isEditing = true },
                 ) {
                     MockPageLines()
                     Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.12f)))
