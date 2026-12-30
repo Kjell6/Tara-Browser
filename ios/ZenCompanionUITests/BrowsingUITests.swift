@@ -223,6 +223,36 @@ final class BrowsingUITests: BrowserUITestCase {
         attach("history-without-it")
     }
 
+    func testToolbarPreviewAndPageMenuEditor() {
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Page B"].existsWithin(60))
+        openSwitcher(count: 2)
+        app.buttons["Settings"].tap()
+        let title = "Customize Controls"
+        let controls = app.buttons[title].firstMatch
+        XCTAssertTrue(controls.existsWithin(5), app.debugDescription)
+        attach("toolbar-settings-entry")
+        controls.tap()
+        XCTAssertTrue(app.navigationBars[title].existsWithin(5))
+        let compact = app.buttons["Compact"]
+        XCTAssertTrue(compact.existsWithin(5))
+        compact.tap()
+        XCTAssertTrue(compact.isSelected)
+        attach("toolbar-compact")
+
+        let edit = app.buttons["Edit Page Menu"].firstMatch
+        XCTAssertTrue(edit.existsWithin(5))
+        if !edit.isHittable { compact.swipeUp() }
+        attach("page-menu-preview")
+        edit.tap()
+        let done = app.navigationBars["Edit Page Menu"].buttons["Done"].firstMatch
+        XCTAssertTrue(done.existsWithin(5), app.debugDescription)
+        attach("page-menu-editor")
+        done.tap()
+        XCTAssertTrue(edit.existsWithin(5))
+        XCTAssertTrue(compact.isSelected)
+    }
+
     /// The tabs and a changed setting are still there after the app was ended.
     func testTabsAndSettingsSurviveARestart() throws {
         // The switches below must come from the disk, not from the arguments.

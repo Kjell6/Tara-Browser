@@ -5962,16 +5962,6 @@
         }
       }
     },
-    "settings.controls": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Controls"
-          }
-        }
-      }
-    },
     "settings.controls.standard": {
       "localizations": {
         "en": {

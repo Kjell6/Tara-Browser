@@ -24,7 +24,7 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LaptopMac
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.DashboardCustomize
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
@@ -325,30 +325,27 @@ fun SettingsSheet(
                 }
                 return@ZenSheet
             }
-            SettingsPage.PAGE_MENU -> {
+            SettingsPage.CUSTOMIZE_CONTROLS -> {
                 val context = LocalContext.current
                 LaunchedEffect(Unit) { SearchEssentialsStore.load(context) }
                 val essentials by SearchEssentialsStore.state.collectAsState()
-                SettingsSubpage(
-                    scrollState = scrollStates.getValue(page),
-                    title = stringResource(R.string.page_menu_title),
+                SettingsCustomizeControlsBody(
                     onBack = { page = page.parent },
                     onDone = onDone,
-                ) {
-                    SettingsPageMenuBody(
-                        layout = preferences.pageMenuLayout,
-                        names = PageMenuNames(
-                            tabKind = preferences.saveKind
-                                .takeIf { normalTabsCapability == ZenSpaces.NormalTabsCapability.ENABLED }
-                                ?: SaveKind.PINNED,
-                            bookmarks = BookmarksSaving.effectiveSources(context).isNotEmpty(),
-                            essentials = essentials.acceptsAdditions(signedIn),
-                            extensions = Extensions.installed.collectAsState().value,
-                        ),
-                        scrollState = scrollStates.getValue(page),
-                        onSetLayout = onSetPageMenuLayout,
-                    )
-                }
+                    controlsMode = preferences.controlsMode,
+                    onSetControlsMode = onSetControlsMode,
+                    layout = preferences.pageMenuLayout,
+                    names = PageMenuNames(
+                        tabKind = preferences.saveKind
+                            .takeIf { normalTabsCapability == ZenSpaces.NormalTabsCapability.ENABLED }
+                            ?: SaveKind.PINNED,
+                        bookmarks = BookmarksSaving.effectiveSources(context).isNotEmpty(),
+                        essentials = essentials.acceptsAdditions(signedIn),
+                        extensions = Extensions.installed.collectAsState().value,
+                    ),
+                    scrollState = scrollStates.getValue(page),
+                    onSetLayout = onSetPageMenuLayout,
+                )
                 return@ZenSheet
             }
             SettingsPage.GLOBAL -> {
@@ -543,9 +540,10 @@ fun SettingsSheet(
             SettingsDesktopSyncEntry(isDemo = isDemo, onOpen = { page = SettingsPage.DESKTOP_SYNC })
 
             ZenListGroup(modifier = Modifier.fillMaxWidth()) {
-                SettingsControlsPicker(
-                    selected = preferences.controlsMode,
-                    onSelect = onSetControlsMode,
+                SettingsNavRow(
+                    title = stringResource(R.string.settings_customize_controls),
+                    icon = Icons.Outlined.DashboardCustomize,
+                    onClick = { page = SettingsPage.CUSTOMIZE_CONTROLS },
                 )
 
                 SettingsLaunchDestinationRow(
@@ -558,12 +556,6 @@ fun SettingsSheet(
                     title = stringResource(R.string.settings_tabs),
                     icon = Icons.Outlined.BookmarkBorder,
                     onClick = { page = SettingsPage.TABS },
-                )
-
-                SettingsNavRow(
-                    title = stringResource(R.string.page_menu_title),
-                    icon = Icons.Outlined.MoreVert,
-                    onClick = { page = SettingsPage.PAGE_MENU },
                 )
             }
 
@@ -996,7 +988,7 @@ private fun SettingsLaunchDestinationRow(
 
 /** Which screen the sheet shows; [parent] is where Back leads. */
 private enum class SettingsPage {
-    MAIN, SEARCH, ESSENTIALS, BOOKMARKS, TABS, PAGE_MENU, GLOBAL, PRIVACY, REGIONAL_FILTERS, ADD_ENGINE, DESKTOP_SYNC, LICENSES,
+    MAIN, SEARCH, ESSENTIALS, BOOKMARKS, TABS, CUSTOMIZE_CONTROLS, GLOBAL, PRIVACY, REGIONAL_FILTERS, ADD_ENGINE, DESKTOP_SYNC, LICENSES,
     EXTENSIONS, EXTENSION, USERSCRIPTS, USERSCRIPT, USERSCRIPT_REVIEW, SUPPORT,
 
     /** The Essentials page opened from Desktop Sync. */

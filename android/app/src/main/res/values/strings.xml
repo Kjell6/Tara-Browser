@@ -142,18 +142,22 @@
     <string name="send_tab_hint_many_other">%1$d pages opened from other devices</string>
 
     <string name="settings_title">Settings</string>
-    <string name="settings_controls">Controls</string>
+    <string name="settings_customize_controls">Customize Controls</string>
+    <string name="page_menu_save">Save</string>
+    <string name="settings_toolbar">Toolbar</string>
     <string name="settings_controls_standard">Full</string>
     <string name="settings_controls_compact">Compact</string>
     <string name="settings_controls_minimal">Minimal</string>
     <string name="settings_tabs">Tabs</string>
     <string name="page_menu_title">Page Menu</string>
+    <string name="page_menu_edit">Edit</string>
+    <string name="page_menu_edit_spoken">Edit Page Menu</string>
     <string name="page_menu_main">Main Menu</string>
     <string name="page_menu_top_tiles">Top tiles</string>
     <string name="page_menu_bottom_tiles">Bottom tiles</string>
     <string name="page_menu_hidden">Not Shown</string>
-    <string name="page_menu_site_hint">Tap + to move an item to the main menu.</string>
-    <string name="page_menu_site_empty">Everything is in the main menu.</string>
+    <string name="page_menu_in_site_settings">In Site Settings</string>
+    <string name="page_menu_site_empty">Everything is in the menu above.</string>
     <string name="page_menu_main_empty">Drag an item here.</string>
     <string name="page_menu_hidden_empty">Items you remove appear here.</string>
     <string name="page_menu_reset">Reset to Default</string>

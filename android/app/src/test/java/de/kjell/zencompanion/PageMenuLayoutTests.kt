@@ -34,16 +34,29 @@ class PageMenuLayoutTests {
         layout: PageMenuLayout,
         extensions: List<String> = ownExtensions.take(2).map { it.id },
         listsExtensions: Boolean = true,
+        isEditing: Boolean = true,
     ) = PageMenuEditorGeometry(
         layout,
         370f,
         PageMenuEditorGeometry.Metrics(
-            rowHeight = 50f, wideTileHeight = 52f, tileHeight = 64f, captionHeight = 28f, hintHeight = 20f,
+            rowHeight = 50f, wideTileHeight = 52f, tileHeight = 64f, captionHeight = 28f,
             gap = 10f, tileGap = 2f, sectionGap = 24f, edge = 6f,
         ),
         extensions,
         listsExtensions,
+        isEditing,
     )
+
+    @Test
+    fun theMenuStaysWhereItIsWhenEditingStarts() {
+        val editing = geometry(standard)
+        val looking = geometry(standard, isEditing = false)
+        val menu = listOf(Zone.TOP, Zone.MAIN, Zone.BOTTOM).flatMap(standard::items)
+        assertEquals(menu.toSet(), looking.items.keys.toSet())
+        menu.forEach { assertEquals(editing.items[it], looking.items[it]) }
+        assertEquals(looking.items.getValue(SHARE).bottom, looking.height)
+        assertNull(looking.extensionsRow)
+    }
 
     /** What stands under Not Shown from the start. */
     private val extras = listOf(SEND_TO_DEVICE, PIN_OTHER, TAB_GROUP, FORCE_DARK, HISTORY, PRINT)
