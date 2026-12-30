@@ -868,11 +868,7 @@ struct MiniBrowserView: View {
             // Right above the keyboard, whichever half is edited.
             return addressEditing ? chromeBottomInset : panel
         } ?? (chromeBottomInset + (overviewControls ? MiniBrowserChromeMetrics.overviewDockLift : 0))
-        // The bar goes with its pane while the two tabs are pulled apart.
-        let pulled = splitLayout.map {
-            splitController.pullOffset($0.pane, staying: splitMorphPane, progress: splitMorphProgress)
-        } ?? .zero
-        let xOffset = (splitLayout.map { $0.frame.midX - $0.size.width / 2 } ?? 0) + pulled.width
+        let xOffset = splitLayout.map { $0.frame.midX - $0.size.width / 2 } ?? 0
         let hidden = isFront ? chromeHidden || splitClosingActive : !restingBarShown
         // Hung from an empty layer: with the keyboard up and a full list of
         // suggestions the column is taller than the screen, and laid out as a
@@ -978,7 +974,7 @@ struct MiniBrowserView: View {
             // Air above a menu or list that fills the height: on an iPhone held
             // sideways there is no status bar to keep it off the top edge.
             .padding(.top, 8)
-            .offset(x: xOffset, y: pulled.height)
+            .offset(x: xOffset)
             .offset(y: isFront && chromeHidden ? 220 : 0)
             // The bar stays where it is while the page is pulled: the overview's
             // controls are separate buttons, so they only fade, never ride.

@@ -15,7 +15,6 @@ import de.kjell.zencompanion.data.SplitPane
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.exp
-import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -67,16 +66,8 @@ object SplitStyle {
      * place.
      */
     const val pullShutCloses = false
-    /**
-     * Finger travel (dp) before a touch on the handle counts as a drag, and
-     * how much more it must run along the gap than across it to pull the tabs
-     * apart instead of resizing them.
-     */
+    /** Finger travel (dp) before a touch on the handle counts as a drag. */
     const val dragSlop = 6f
-    const val sideDominance = 1.3f
-    /** Finger travel (dp) along the gap that arms separating the tabs. */
-    const val sideTravel = 70f
-    const val sideArmedScale = 0.96f
     /** Only this share of extra travel moves the handle, up to the cap. */
     const val overshootGive = 0.25f
     const val overshootCap = 40f
@@ -229,61 +220,26 @@ data class SplitHandleDrag(
     }
 }
 
-/** Which way a drag on the handle goes, settled once it leaves the slop. */
-enum class SplitHandleAxis {
-    /** Across the gap, from pane to pane: resizes. */
-    RESIZE,
-
-    /** Along the gap: pulls the two tabs apart. */
-    PULL_APART;
-
-    companion object {
-        /**
-         * Nil while the finger has not moved far enough to tell.
-         * [translation] is the finger's travel in dp.
-         */
-        fun of(translation: Size, sideBySide: Boolean): SplitHandleAxis? {
-            val reach = hypot(translation.width.toDouble(), translation.height.toDouble())
-            if (reach < SplitStyle.dragSlop) return null
-            val across = abs(if (sideBySide) translation.width else translation.height)
-            val along = abs(if (sideBySide) translation.height else translation.width)
-            return if (along > across * SplitStyle.sideDominance) PULL_APART else RESIZE
-        }
-
-        /**
-         * Where the drag takes hold: the point its slop was used up. The first
-         * step to get here can be long, a quick flick or a frame that came late,
-         * and the handle follows all of it.
-         */
-        fun origin(translation: Size): Size {
-            val reach = hypot(translation.width.toDouble(), translation.height.toDouble()).toFloat()
-            if (reach <= SplitStyle.dragSlop) return translation
-            val share = SplitStyle.dragSlop / reach
-            return Size(translation.width * share, translation.height * share)
-        }
+/**
+ * Where a drag on the handle takes hold: once it crosses the gap past the
+ * slop, at the point its slop was used up. A drag along the gap never starts a
+ * resize. The first cross-gap step can be long, a quick flick or a frame that
+ * came late, and the handle follows all of it.
+ */
+object SplitHandleDragStart {
+    /** False while the finger has not moved far enough across the gap. */
+    fun reached(translation: Size, sideBySide: Boolean): Boolean {
+        val across = abs(if (sideBySide) translation.width else translation.height)
+        return across >= SplitStyle.dragSlop
     }
-}
 
-/** One step of pulling the two tabs apart along the gap (distances in dp). */
-data class SplitSidePull(
-    /**
-     * How far the handle goes with the finger. Each pane moves half of it,
-     * the first with the finger and the second against it.
-     */
-    val distance: Float,
-    val armed: Boolean,
-) {
-    companion object {
-        /** [travel] is the finger's travel along the gap in dp. */
-        fun compute(travel: Float): SplitSidePull {
-            val reach = abs(travel)
-            val extra = max(0f, reach - SplitStyle.sideTravel)
-            val give = min(extra * SplitStyle.overshootGive, SplitStyle.overshootCap)
-            val distance = min(reach, SplitStyle.sideTravel) + give
-            return SplitSidePull(
-                distance = if (travel < 0f) -distance else distance,
-                armed = reach >= SplitStyle.sideTravel,
-            )
+    fun origin(translation: Size, sideBySide: Boolean): Size {
+        val across = if (sideBySide) translation.width else translation.height
+        val sign = if (across < 0f) -1f else 1f
+        return if (sideBySide) {
+            Size(sign * SplitStyle.dragSlop, translation.height)
+        } else {
+            Size(translation.width, sign * SplitStyle.dragSlop)
         }
     }
 }
@@ -431,27 +387,8 @@ class SplitController(
     var closing by mutableStateOf(false)
     var closeShut by mutableFloatStateOf(0f)
 
-    /** What the drag in progress does; null until the finger leaves the slop. */
-    var axis: SplitHandleAxis? = null
-
-    /** Where the finger was when the axis was settled, so nothing jumps (dp). */
+    /** Where the finger was when the drag settled, so nothing jumps (dp). */
     var dragOrigin: Size = Size.Zero
-
-    /** The handle's way along the gap while the tabs are pulled apart (dp). */
-    private val sidePullState = mutableFloatStateOf(0f)
-    var sidePull: Float
-        get() = sidePullState.floatValue
-        private set(value) {
-            sidePullState.floatValue = value
-        }
-
-    /** The pull distance being drawn while a cancelled pull settles back (dp). */
-    internal val shownSidePull: Float get() = shownSidePullState.floatValue
-    private val shownSidePullState = mutableFloatStateOf(0f)
-    private var sidePullAnimating = false
-
-    var sideArmed by mutableStateOf(false)
-        private set
 
     /** Full-screen size the split covers, in dp. */
     var size: Size by mutableStateOf(Size.Zero)
@@ -475,8 +412,6 @@ class SplitController(
         armed = false
         closing = false
         closeShut = 0f
-        axis = null
-        endSidePull()
         contentEpoch += 1
         contentRatio = null
     }
@@ -522,41 +457,6 @@ class SplitController(
         }
     }
 
-    fun apply(pull: SplitSidePull) {
-        sidePullAnimating = false
-        sidePull = pull.distance
-        shownSidePullState.floatValue = pull.distance
-        if (sideArmed != pull.armed) {
-            sideArmed = pull.armed
-            hapticSink?.invoke(if (sideArmed) SplitHaptic.RIGID else SplitHaptic.LIGHT)
-        }
-    }
-
-    fun endSidePull() {
-        sidePullAnimating = false
-        sidePull = 0f
-        shownSidePullState.floatValue = 0f
-        sideArmed = false
-    }
-
-    /** Starts a pull settling to rest without a buzz; the handle animates the rest. */
-    internal fun beginSidePullSettle() {
-        sidePullAnimating = true
-        sidePull = 0f
-        sideArmed = false
-    }
-
-    internal fun setShownSidePull(value: Float) {
-        if (sidePullAnimating) shownSidePullState.floatValue = value
-    }
-
-    internal fun endSidePullSettle() {
-        sidePullAnimating = false
-        sidePull = 0f
-        shownSidePullState.floatValue = 0f
-        sideArmed = false
-    }
-
     /** Starts a ratio settle whose model value is already the target. */
     internal fun beginShownRatioSettle(target: Float) {
         ratioAnimating = true
@@ -581,25 +481,6 @@ class SplitController(
         hapticSink?.invoke(kind)
     }
 
-    /**
-     * How far a pane has moved along the gap (dp). While the tabs separate,
-     * the pane that stays comes back into place and the other leaves the
-     * screen.
-     */
-    fun pullOffset(side: SplitPane, staying: SplitPane?, progress: Float): Offset {
-        val distance = shownSidePull
-        if (distance == 0f) return Offset.Zero
-        val pulled = (if (side == SplitPane.FIRST) distance else -distance) / 2f
-        val offset: Float
-        if (staying != null && side != staying) {
-            val span = if (sideBySide) size.height else size.width
-            offset = pulled + ((if (pulled < 0f) -span else span) - pulled) * progress
-        } else {
-            offset = pulled * (1f - (if (staying == null) 0f else progress))
-        }
-        return if (sideBySide) Offset(0f, offset) else Offset(offset, 0f)
-    }
-
     fun beginClosing() {
         if (closingPane == null) return
         closing = true
@@ -616,7 +497,6 @@ class SplitController(
         closeProgress = 0f
         armed = false
         closeShut = 0f
-        endSidePull()
         ratioAnimating = false
         shownRatioState.floatValue = ratioState.floatValue
         contentEpoch += 1

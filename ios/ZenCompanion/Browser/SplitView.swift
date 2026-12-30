@@ -33,14 +33,8 @@ enum SplitStyle {
     /// What pulling a pane shut does: separate the two tabs, or close the
     /// squeezed one.
     static let pullShutCloses = false
-    /// Finger travel before a touch on the handle counts as a drag, and how
-    /// much more it must run along the gap than across it to pull the tabs
-    /// apart instead of resizing them.
+    /// Finger travel before a touch on the handle counts as a drag.
     static let dragSlop: CGFloat = 6
-    static let sideDominance: CGFloat = 1.3
-    /// Finger travel along the gap that arms separating the tabs.
-    static let sideTravel: CGFloat = 70
-    static let sideArmedScale: CGFloat = 0.96
     /// Only this share of extra travel moves the handle, up to the cap.
     static let overshootGive: CGFloat = 0.25
     static let overshootCap: CGFloat = 40
@@ -196,48 +190,23 @@ struct SplitHandleDrag: Equatable {
     }
 }
 
-/// Which way a drag on the handle goes, settled once it leaves the slop.
-enum SplitHandleAxis: Equatable {
-    /// Across the gap, from pane to pane: resizes.
-    case resize
-    /// Along the gap: pulls the two tabs apart.
-    case pullApart
-
-    /// Nil while the finger has not moved far enough to tell.
-    static func of(_ translation: CGSize, sideBySide: Bool) -> SplitHandleAxis? {
-        guard hypot(translation.width, translation.height) >= SplitStyle.dragSlop else { return nil }
+/// Where a drag on the handle takes hold: once it crosses the gap past the
+/// slop, at the point its slop was used up. A drag along the gap never starts
+/// a resize. The first cross-gap step can be long, a quick flick or a frame
+/// that came late, and the handle follows all of it.
+enum SplitHandleDragStart {
+    /// False while the finger has not moved far enough across the gap.
+    static func reached(_ translation: CGSize, sideBySide: Bool) -> Bool {
         let across = abs(sideBySide ? translation.width : translation.height)
-        let along = abs(sideBySide ? translation.height : translation.width)
-        return along > across * SplitStyle.sideDominance ? .pullApart : .resize
+        return across >= SplitStyle.dragSlop
     }
 
-    /// Where the drag takes hold: the point its slop was used up. The first
-    /// step to get here can be long, a quick flick or a frame that came late,
-    /// and the handle follows all of it.
-    static func origin(of translation: CGSize) -> CGSize {
-        let reach = hypot(translation.width, translation.height)
-        guard reach > SplitStyle.dragSlop else { return translation }
-        let share = SplitStyle.dragSlop / reach
-        return CGSize(width: translation.width * share, height: translation.height * share)
-    }
-}
-
-/// One step of pulling the two tabs apart along the gap.
-struct SplitSidePull: Equatable {
-    /// How far the handle goes with the finger. Each pane moves half of it,
-    /// the first with the finger and the second against it.
-    var distance: CGFloat
-    var armed: Bool
-
-    static func compute(travel: CGFloat) -> SplitSidePull {
-        let reach = abs(travel)
-        let extra = max(0, reach - SplitStyle.sideTravel)
-        let give = min(extra * SplitStyle.overshootGive, SplitStyle.overshootCap)
-        let distance = min(reach, SplitStyle.sideTravel) + give
-        return SplitSidePull(
-            distance: travel < 0 ? -distance : distance,
-            armed: reach >= SplitStyle.sideTravel
-        )
+    static func origin(of translation: CGSize, sideBySide: Bool) -> CGSize {
+        let across = sideBySide ? translation.width : translation.height
+        let sign: CGFloat = across < 0 ? -1 : 1
+        return sideBySide
+            ? CGSize(width: sign * SplitStyle.dragSlop, height: translation.height)
+            : CGSize(width: translation.width, height: sign * SplitStyle.dragSlop)
     }
 }
 
@@ -339,13 +308,8 @@ final class SplitController {
     /// The release has gone past arming: the squeezed pane slides shut.
     var closing = false
     var closeShut: CGFloat = 0
-    /// What the drag in progress does; nil until the finger leaves the slop.
-    @ObservationIgnored var axis: SplitHandleAxis?
-    /// Where the finger was when the axis was settled, so nothing jumps.
+    /// Where the finger was when the drag settled, so nothing jumps.
     @ObservationIgnored var dragOrigin: CGSize = .zero
-    /// The handle's way along the gap while the tabs are pulled apart.
-    private(set) var sidePull: CGFloat = 0
-    private(set) var sideArmed = false
     /// Full-screen size the split covers, in screen points.
     var size: CGSize = .zero
     var sideBySide = false
@@ -363,8 +327,6 @@ final class SplitController {
         armed = false
         closing = false
         closeShut = 0
-        axis = nil
-        endSidePull()
         contentEpoch += 1
         contentRatio = nil
     }
@@ -405,33 +367,6 @@ final class SplitController {
         }
     }
 
-    func apply(_ pull: SplitSidePull) {
-        sidePull = pull.distance
-        guard sideArmed != pull.armed else { return }
-        sideArmed = pull.armed
-        UIImpactFeedbackGenerator(style: sideArmed ? .rigid : .light).impactOccurred()
-    }
-
-    func endSidePull() {
-        sidePull = 0
-        sideArmed = false
-    }
-
-    /// How far a pane has moved along the gap. While the tabs separate, the
-    /// pane that stays comes back into place and the other leaves the screen.
-    func pullOffset(_ side: SplitPane, staying: SplitPane?, progress: CGFloat) -> CGSize {
-        guard sidePull != 0 else { return .zero }
-        let pulled = (side == .first ? sidePull : -sidePull) / 2
-        let offset: CGFloat
-        if let staying, side != staying {
-            let span = sideBySide ? size.height : size.width
-            offset = pulled + ((pulled < 0 ? -span : span) - pulled) * progress
-        } else {
-            offset = pulled * (1 - (staying == nil ? 0 : progress))
-        }
-        return sideBySide ? CGSize(width: 0, height: offset) : CGSize(width: offset, height: 0)
-    }
-
     /// How far a pane being pulled shut has darkened, blurred and shrunk.
     func squeeze(_ side: SplitPane) -> (dim: Double, blur: CGFloat, scale: CGFloat)? {
         guard closingPane == side else { return nil }
@@ -460,7 +395,6 @@ final class SplitController {
         closeProgress = 0
         armed = false
         closeShut = 0
-        endSidePull()
         contentEpoch += 1
         contentRatio = nil
     }
@@ -938,6 +872,9 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
     var onSeparate: () -> Void
     /// True while a finger is on the handle, also when the drag is cancelled.
     @GestureState private var handleHeld = false
+    /// True once the finger moved past the slop, so a drag that does nothing
+    /// cannot be taken for a tap of the swap double tap.
+    @GestureState private var handleMoved = false
 
     var animatableData: AnimatablePair<CGFloat, AnimatablePair<CGFloat, AnimatablePair<CGFloat, Double>>> {
         get {
@@ -1123,10 +1060,6 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
         let active = activeID == page.id && second != nil
         let squeeze = controller.squeeze(side)
         let armed = controller.armed
-        let pulled = controller.pullOffset(side, staying: morphPane, progress: morphProgress)
-        let pullScale = controller.sideArmed
-            ? 1 - (1 - SplitStyle.sideArmedScale) * (morphing ? 1 - morphProgress : 1)
-            : 1
         let anchor: UnitPoint = sideBySide
             ? (side == .first ? .trailing : .leading)
             : (side == .first ? .bottom : .top)
@@ -1164,10 +1097,8 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
         }
         .scaleEffect(squeeze?.scale ?? 1, anchor: anchor)
         .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.62), value: armed)
-        .scaleEffect(reduceMotion ? 1 : pullScale)
-        .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.62), value: controller.sideArmed)
         .contentShape(shape)
-        .position(x: frame.midX + pulled.width, y: frame.midY + pulled.height)
+        .position(x: frame.midX, y: frame.midY)
         .allowsHitTesting(morphPane == nil || morphing)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text(verbatim: PrivateTabLock.shared.isLocked(page: page.model.privateLockID)
@@ -1214,9 +1145,8 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
         } ?? geo.handleHitFrame
         let gapFrame = flying == nil ? geo.handleFrame : .zero
         let sideBySide = geo.sideBySide
-        let pull = controller.sidePull
-        let dragging = controller.dragging || pull != 0
-        let armed = controller.armed || controller.sideArmed
+        let dragging = controller.dragging
+        let armed = controller.armed
         let length: CGFloat = dragging ? SplitStyle.handleDragLength : SplitStyle.handleRestLength
         let width = sideBySide ? SplitStyle.handleThickness : length
         let height = sideBySide ? length : SplitStyle.handleThickness
@@ -1226,7 +1156,6 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
             Capsule()
                 .fill(Color.white.opacity(armed ? 1 : dragging ? 0.85 : 0.5))
                 .frame(width: width, height: height)
-                .offset(x: sideBySide ? 0 : pull, y: sideBySide ? pull : 0)
         }
         .frame(width: max(0, frame.width), height: max(0, frame.height))
         .contentShape(Rectangle())
@@ -1237,7 +1166,7 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
         .allowsHitTesting(morphPane == nil && !controller.closing && flight == nil)
         .gesture(handleGesture(geo))
         .simultaneousGesture(TapGesture(count: 2).onEnded {
-            guard second != nil, controller.axis == nil else { return }
+            guard second != nil, !controller.dragging, !handleMoved else { return }
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             onSwap()
         })
@@ -1247,7 +1176,7 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
             case .ended(let translation):
                 dragHandle(translation, geo: geo)
                 releaseHandle()
-            case .cancelled: if controller.axis != nil { settleHandle() }
+            case .cancelled: if controller.dragging { settleHandle() }
             case nil: break
             }
         }
@@ -1256,7 +1185,7 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
             // The system can take a drag away without ending it. After a
             // normal end there is nothing left to settle.
             DispatchQueue.main.async {
-                if !handleHeld, controller.axis != nil { settleHandle() }
+                if !handleHeld, controller.dragging { settleHandle() }
             }
         }
         .accessibilityElement(children: .ignore)
@@ -1267,13 +1196,16 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
         .accessibilityAction(named: Text(verbatim: SplitViewText.separateTabs)) { if second != nil { onSeparate() } }
     }
 
-    /// Dragging the handle: a drag from pane to pane resizes and, past
-    /// the end, pulls a pane shut; a drag along the gap pulls the tabs apart.
+    /// Dragging the handle: a drag from pane to pane resizes and, past the
+    /// end, pulls a pane shut. A drag along the gap does nothing.
     private func handleGesture(_ geo: SplitGeometry) -> some Gesture {
         // The whole 52 pt strip belongs to the handle, so a drag that begins
         // there never reaches the page underneath.
         DragGesture(minimumDistance: 0, coordinateSpace: .global)
             .updating($handleHeld) { _, held, _ in held = true }
+            .updating($handleMoved) { value, moved, _ in
+                if hypot(value.translation.width, value.translation.height) >= SplitStyle.dragSlop { moved = true }
+            }
             .onChanged { dragHandle($0.translation, geo: geo) }
             .onEnded {
                 // The last stretch can come together with the lift.
@@ -1284,31 +1216,19 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
 
     private func dragHandle(_ translation: CGSize, geo: SplitGeometry) {
         guard !controller.closing, morphPane == nil else { return }
-        if controller.axis == nil {
-            guard let axis = SplitHandleAxis.of(translation, sideBySide: geo.sideBySide) else { return }
-            // While picking there is only one tab: nothing to pull apart.
-            controller.axis = second == nil ? .resize : axis
-            controller.dragOrigin = SplitHandleAxis.origin(of: translation)
-            if controller.axis == .resize { controller.beginDrag() }
+        if !controller.dragging {
+            guard SplitHandleDragStart.reached(translation, sideBySide: geo.sideBySide) else { return }
+            controller.dragOrigin = SplitHandleDragStart.origin(of: translation, sideBySide: geo.sideBySide)
+            controller.beginDrag()
         }
         let dx = translation.width - controller.dragOrigin.width
         let dy = translation.height - controller.dragOrigin.height
-        if controller.axis == .pullApart {
-            controller.apply(SplitSidePull.compute(travel: geo.sideBySide ? dy : dx))
-        } else {
-            resize(by: geo.sideBySide ? dx : dy, geo: geo)
-        }
+        resize(by: geo.sideBySide ? dx : dy, geo: geo)
     }
 
     private func releaseHandle() {
-        guard controller.axis != nil, !controller.closing else { return }
-        if controller.sideArmed {
-            controller.axis = nil
-            // The active page comes back into place and grows into the
-            // whole screen while the other leaves it.
-            onSeparate()
-        } else if controller.armed, let side = controller.closingPane {
-            controller.axis = nil
+        guard controller.dragging, !controller.closing else { return }
+        if controller.armed, let side = controller.closingPane {
             controller.beginClosing()
             // The browser grows the other pane over this one.
             if let second {
@@ -1330,18 +1250,8 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
         ))
     }
 
-    /// The finger let go without separating anything: back to rest.
+    /// The finger let go without closing anything: back to rest.
     private func settleHandle() {
-        let axis = controller.axis
-        controller.axis = nil
-        if axis == .pullApart {
-            withAnimation(
-                reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.32, dampingFraction: 0.78)
-            ) {
-                controller.endSidePull()
-            }
-            return
-        }
         guard controller.dragging else { return }
         let snapped = SplitHandleDrag.snap(controller.ratio)
         // Give the pages their final layout size once, as the finger
@@ -1440,6 +1350,8 @@ struct SplitPagePicker: View {
     }
 
     private static let controlSide: CGFloat = 46
+    /// The top band: the group's back button and name above the cards.
+    private static let headerHeight: CGFloat = 62
     private static let spacing: CGFloat = 14
     private static let space = "split-picker"
 
@@ -1482,7 +1394,7 @@ struct SplitPagePicker: View {
                 GeometryReader { room in
                     cards(group, metrics: metrics(room.size))
                 }
-                controls(group)
+                controls()
                     .padding(.leading, 18 + safeLeading)
                     .padding(.trailing, 18 + safeTrailing)
                     .padding(.bottom, bottom)
@@ -1499,7 +1411,7 @@ struct SplitPagePicker: View {
     }
 
     private func metrics(_ room: CGSize) -> Metrics {
-        let top = max(28, safeTop + 16)
+        let top = safeTop + Self.headerHeight
         let aspect = max(0.25, min(3, pageAspect))
         // Below the picture its icon and name, and air to the controls.
         let tallest = max(72, room.height - top - 16 - 8 - 18)
@@ -1527,9 +1439,20 @@ struct SplitPagePicker: View {
                     .transition(.opacity)
             }
             if let flight { flyingCards(flight, metrics: metrics) }
+            if group != nil {
+                // The swipe back owns the pane's left edge, so the row behind
+                // it does not start scrolling the other way.
+                Color.clear
+                    .frame(
+                        width: TabGroupBackSwipe.edge + safeLeading,
+                        height: metrics.room.height,
+                        alignment: .leading
+                    )
+                    .contentShape(Rectangle())
+                    .gesture(groupBackGesture(width: metrics.room.width))
+            }
             if let group {
-                groupName(group)
-                    .frame(width: metrics.room.width, height: metrics.top)
+                groupHeader(group, metrics: metrics)
                     .transition(.opacity)
             }
         }
@@ -1537,34 +1460,59 @@ struct SplitPagePicker: View {
         .coordinateSpace(.named(Self.space))
     }
 
-    /// The open group, in the air above its cards.
-    private func groupName(_ group: OpenTabGroup) -> some View {
-        HStack(spacing: 6) {
-            TabGroupIcon(side: 13, color: group.color)
-            Text(verbatim: group.name)
-                .font(.system(size: 13, weight: .semibold))
-                .lineLimit(1)
-        }
-        .foregroundStyle(group.color?.ink(scheme) ?? ink)
-        .padding(.horizontal, 18)
-        .padding(.top, safeTop > 0 ? safeTop - 6 : 0)
-        .allowsHitTesting(false)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
-    }
-
-    private func controls(_ group: OpenTabGroup?) -> some View {
-        HStack(spacing: 10) {
-            if group != nil {
+    /// The open group above its cards: the way back on the left, as in the tab
+    /// switcher, and its name in the middle.
+    private func groupHeader(_ group: OpenTabGroup, metrics: Metrics) -> some View {
+        ZStack {
+            HStack(spacing: 6) {
+                TabGroupIcon(side: 13, color: group.color)
+                Text(verbatim: group.name)
+                    .font(.system(size: 13, weight: .semibold))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(group.color?.ink(scheme) ?? ink)
+            .padding(.leading, metrics.leading + Self.controlSide + 12)
+            .padding(.trailing, metrics.trailing + Self.controlSide + 12)
+            .allowsHitTesting(false)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            HStack {
                 roundButton("chevron.left", action: closeGroup)
                     .accessibilityLabel(Text("common.back"))
-                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+                Spacer(minLength: 0)
             }
+            .padding(.leading, metrics.leading)
+            .padding(.trailing, metrics.trailing)
+        }
+        .frame(width: metrics.room.width, height: Self.headerHeight)
+        .padding(.top, safeTop)
+        .frame(width: metrics.room.width, height: metrics.top, alignment: .top)
+    }
+
+    /// A swipe to the right from the pane's left edge leads out of the group,
+    /// as one from the screen's edge does in the tab switcher.
+    private func groupBackGesture(width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 12)
+            .onEnded { value in
+                guard shownGroup != nil,
+                      value.startLocation.x <= TabGroupBackSwipe.edge + safeLeading,
+                      value.translation.width > abs(value.translation.height),
+                      TabGroupBackSwipe.closes(
+                          travel: value.translation.width,
+                          velocity: value.velocity.width,
+                          width: width
+                      )
+                else { return }
+                closeGroup()
+            }
+    }
+
+    private func controls() -> some View {
+        HStack(spacing: 10) {
             searchField
             roundButton("xmark", action: onCancel)
                 .accessibilityLabel(Text("common.cancel"))
         }
-        .animation(reduceMotion ? .easeOut(duration: 0.14) : TabGroupFlight.closing, value: group == nil)
     }
 
     private var searchField: some View {
@@ -1689,9 +1637,11 @@ struct SplitPagePicker: View {
         let hand = TabGroupHand(size: size, corner: corner, count: flight.card.members.count, gridShare: 1)
         let last = max(0, min(TabGroupHand.shown, flight.card.members.count) - 1)
         let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
+        let held = 1 - Double(min(1, max(0, progress)))
         return ZStack(alignment: .topLeading) {
             ForEach(Array(flight.tabs.enumerated()), id: \.element.id) { index, tab in
                 let rest = flight.rests[index]
+                let behind = min(last, flight.tabs.count - 1 - index)
                 page(tab)
                     .modifier(HandCrop(
                         fits: tab.fitsHand, size: size, width: hand.width + (size.width - hand.width) * progress
@@ -1701,12 +1651,23 @@ struct SplitPagePicker: View {
                         TabGroupRing(color: flight.card.group?.color, shape: shape)
                             .opacity(1 - Double(min(1, max(0, progress))))
                     }
+                    // As in the tab switcher's fan, the cards behind darken as
+                    // they gather; the dim comes up with the hand.
+                    .overlay {
+                        Color.black
+                            .modifier(DeckCardDim(
+                                offset: -CGFloat(behind) * TabGroupHand.depth * held,
+                                isDark: scheme == .dark
+                            ))
+                            .clipShape(shape)
+                            .allowsHitTesting(false)
+                    }
                     .overlay { shape.strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5) }
                     .compositingGroup()
                     .shadow(color: .black.opacity(0.2), radius: 10, y: 4)
                     .frame(width: size.width, height: size.height, alignment: .trailing)
                     .modifier(TabGroupFlightPlacement(
-                        place: flight.place, hand: hand, behind: min(last, flight.tabs.count - 1 - index),
+                        place: flight.place, hand: hand, behind: behind,
                         rest: rest, progress: progress
                     ))
                     .zIndex(Double(index))

@@ -129,7 +129,7 @@ class SplitOverviewLogicTests {
         )
 
         assertEquals(20f, metrics.bottom, 0.01f)
-        assertEquals(28f, metrics.topPadding, 0.01f)
+        assertEquals(62f, metrics.topPadding, 0.01f)
         assertEquals(390f, metrics.contentWidth, 0.01f)
         assertEquals(246.24f, metrics.cardWidth, 0.01f)
         assertEquals(492.48f, metrics.cardHeight, 0.01f)
@@ -146,7 +146,7 @@ class SplitOverviewLogicTests {
         )
 
         assertEquals(16f, metrics.bottom, 0.01f)
-        assertEquals(28f, metrics.topPadding, 0.01f)
+        assertEquals(62f, metrics.topPadding, 0.01f)
         assertEquals(280f, metrics.cardWidth, 0.01f)
         assertEquals(280f / 2.16f, metrics.cardHeight, 0.01f)
     }
@@ -164,7 +164,7 @@ class SplitOverviewLogicTests {
         )
 
         assertEquals(16f, metrics.bottom, 0.01f)
-        assertEquals(40f, metrics.topPadding, 0.01f)
+        assertEquals(86f, metrics.topPadding, 0.01f)
         assertEquals(976f, metrics.contentWidth, 0.01f)
         assertEquals(280f, metrics.cardWidth, 0.01f)
         assertEquals(210f, metrics.cardHeight, 0.01f)
@@ -184,14 +184,15 @@ class SplitOverviewLogicTests {
     @Test
     fun pickerTopAndBottomPaddingFollowTheSafeAreaRules() {
         val free = splitPickerMetrics(390f, 844f, 0.5f)
-        assertEquals(28f, free.topPadding, 0.01f)
+        assertEquals(62f, free.topPadding, 0.01f)
         assertEquals(20f, free.bottom, 0.01f)
 
         val tight = splitPickerMetrics(390f, 844f, 0.5f, safeTop = 40f, safeBottom = 10f)
-        assertEquals(56f, tight.topPadding, 0.01f)
+        assertEquals(102f, tight.topPadding, 0.01f)
         assertEquals(16f, tight.bottom, 0.01f)
 
         val roomy = splitPickerMetrics(390f, 844f, 0.5f, safeBottom = 40f)
+        assertEquals(62f, roomy.topPadding, 0.01f)
         assertEquals(32f, roomy.bottom, 0.01f)
     }
 }
