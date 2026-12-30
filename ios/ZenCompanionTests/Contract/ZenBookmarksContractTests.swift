@@ -359,14 +359,7 @@ final class ZenBookmarksSyncTests: XCTestCase {
             ],
             keys: keys
         )
-        let meta: [String: Any] = [
-            "storageVersion": 5,
-            "engines": ["spaces": ["version": 3], "bookmarks": ["version": 2]],
-        ]
-        let metaPayload = try XCTUnwrap(
-            String(data: JSONSerialization.data(withJSONObject: meta), encoding: .utf8)
-        )
-        server.setRecord(collection: "meta", id: "global", payload: metaPayload)
+        try seedBookmarkMeta(on: server)
 
         var injected = false
         server.beforeWrite = { [keys] request in
@@ -377,18 +370,7 @@ final class ZenBookmarksSyncTests: XCTestCase {
             }
         }
 
-        let client = SyncClient(
-            creds: TokenServerCreds(
-                uid: "uid-1",
-                apiEndpoint: "https://sync.example.com/1.0/sync/1.5",
-                hawkID: "hawk-id",
-                hawkKey: Data("hawk-key".utf8),
-                expiresAt: Date(timeIntervalSince1970: 4_000_000_000)
-            ),
-            defaultKeys: keys,
-            collectionKeys: [:],
-            transport: server
-        )
+        let client = makeClient(transport: server)
 
         let result = try await BookmarksSyncService.add(
             client: client,
@@ -459,15 +441,7 @@ final class ZenBookmarksSyncTests: XCTestCase {
             ],
             keys: keys
         )
-        let meta: [String: Any] = [
-            "storageVersion": 5,
-            "engines": ["spaces": ["version": 3], "bookmarks": ["version": 2]],
-        ]
-        server.setRecord(
-            collection: "meta",
-            id: "global",
-            payload: try XCTUnwrap(String(data: JSONSerialization.data(withJSONObject: meta), encoding: .utf8))
-        )
+        try seedBookmarkMeta(on: server)
         // The tombstone is stored; this POST's folder rewrite is rejected.
         server.forcedFailed = ["mobile": "invalid"]
         var posts = 0
@@ -477,18 +451,7 @@ final class ZenBookmarksSyncTests: XCTestCase {
             if posts == 2 { server.forcedFailed = [:] }
         }
 
-        let client = SyncClient(
-            creds: TokenServerCreds(
-                uid: "uid-1",
-                apiEndpoint: "https://sync.example.com/1.0/sync/1.5",
-                hawkID: "hawk-id",
-                hawkKey: Data("hawk-key".utf8),
-                expiresAt: Date(timeIntervalSince1970: 4_000_000_000)
-            ),
-            defaultKeys: keys,
-            collectionKeys: [:],
-            transport: server
-        )
+        let client = makeClient(transport: server)
 
         try await BookmarksSyncService.delete(client: client, id: "b1")
 
@@ -689,30 +652,11 @@ final class ZenBookmarksSyncTests: XCTestCase {
                 keys: keys
             )
         }
-        let meta: [String: Any] = [
-            "storageVersion": 5,
-            "engines": ["spaces": ["version": 3], "bookmarks": ["version": 2]],
-        ]
-        server.setRecord(
-            collection: "meta",
-            id: "global",
-            payload: try XCTUnwrap(String(data: JSONSerialization.data(withJSONObject: meta), encoding: .utf8))
-        )
+        try seedBookmarkMeta(on: server)
     }
 
     private func makeClient(transport: SyncHTTPTransport) -> SyncClient {
-        SyncClient(
-            creds: TokenServerCreds(
-                uid: "uid-1",
-                apiEndpoint: "https://sync.example.com/1.0/sync/1.5",
-                hawkID: "hawk-id",
-                hawkKey: Data("hawk-key".utf8),
-                expiresAt: Date(timeIntervalSince1970: 4_000_000_000)
-            ),
-            defaultKeys: keys,
-            collectionKeys: [:],
-            transport: transport
-        )
+        bookmarkTestClient(keys: keys, transport: transport)
     }
 }
 
@@ -781,27 +725,8 @@ final class ZenBookmarksStrictPlanningTests: XCTestCase {
         )
         // A record whose cleartext is `{}`: a valid object with no id.
         try server.seedRawCleartext(collection: "bookmarks", id: "ghost", cleartext: [:], keys: keys)
-        let meta: [String: Any] = [
-            "storageVersion": 5,
-            "engines": ["spaces": ["version": 3], "bookmarks": ["version": 2]],
-        ]
-        server.setRecord(
-            collection: "meta",
-            id: "global",
-            payload: try XCTUnwrap(String(data: JSONSerialization.data(withJSONObject: meta), encoding: .utf8))
-        )
-        let client = SyncClient(
-            creds: TokenServerCreds(
-                uid: "uid-1",
-                apiEndpoint: "https://sync.example.com/1.0/sync/1.5",
-                hawkID: "hawk-id",
-                hawkKey: Data("hawk-key".utf8),
-                expiresAt: Date(timeIntervalSince1970: 4_000_000_000)
-            ),
-            defaultKeys: keys,
-            collectionKeys: [:],
-            transport: server
-        )
+        try seedBookmarkMeta(on: server)
+        let client = bookmarkTestClient(keys: keys, transport: server)
 
         let result = try await BookmarksSyncService.add(
             client: client,
@@ -824,18 +749,7 @@ final class ZenBookmarksStrictPlanningTests: XCTestCase {
         transport: SyncHTTPTransport,
         _ check: (SyncError) -> Void
     ) async throws {
-        let client = SyncClient(
-            creds: TokenServerCreds(
-                uid: "uid-1",
-                apiEndpoint: "https://sync.example.com/1.0/sync/1.5",
-                hawkID: "hawk-id",
-                hawkKey: Data("hawk-key".utf8),
-                expiresAt: Date(timeIntervalSince1970: 4_000_000_000)
-            ),
-            defaultKeys: keys,
-            collectionKeys: [:],
-            transport: transport
-        )
+        let client = bookmarkTestClient(keys: keys, transport: transport)
         do {
             _ = try await BookmarksSyncService.add(
                 client: client,
@@ -971,21 +885,34 @@ final class BookmarkCachePublicationTests: XCTestCase {
             private let lock = NSLock()
             private let release = DispatchSemaphore(value: 0)
             private var parked = false
+            private var parkedContinuation: CheckedContinuation<Void, Never>?
 
             /// Parks the first caller, and only the first, until `open()`.
             func parkIfFirst() {
                 lock.lock()
                 let first = !parked
-                parked = first
+                parked = true
+                let continuation = first ? parkedContinuation : nil
+                if first { parkedContinuation = nil }
                 lock.unlock()
-                if first { release.wait() }
+                if first {
+                    continuation?.resume()
+                    release.wait()
+                }
             }
 
-            /// Lock-protected: the hook writes it, the test task reads it.
-            var hasParked: Bool {
-                lock.lock()
-                defer { lock.unlock() }
-                return parked
+            /// Waits until the first caller is parked, without polling.
+            func waitUntilParked() async {
+                await withCheckedContinuation { continuation in
+                    lock.lock()
+                    if parked {
+                        lock.unlock()
+                        continuation.resume()
+                    } else {
+                        parkedContinuation = continuation
+                        lock.unlock()
+                    }
+                }
             }
 
             func open() { release.signal() }
@@ -998,9 +925,7 @@ final class BookmarkCachePublicationTests: XCTestCase {
         let older = Task {
             try await BookmarksSyncService.fetchTree(client: olderClient, generation: generation)
         }
-        while !gate.hasParked {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        await gate.waitUntilParked()
 
         // Another device renamed the bookmark; a newer read caches that.
         try server.seedRawCleartext(
@@ -1333,19 +1258,38 @@ final class BookmarkCachePublicationTests: XCTestCase {
     }
 
     private func makeClient(transport: SyncHTTPTransport) -> SyncClient {
-        SyncClient(
-            creds: TokenServerCreds(
-                uid: "uid-1",
-                apiEndpoint: "https://sync.example.com/1.0/sync/1.5",
-                hawkID: "hawk-id",
-                hawkKey: Data("hawk-key".utf8),
-                expiresAt: Date(timeIntervalSince1970: 4_000_000_000)
-            ),
-            defaultKeys: keys,
-            collectionKeys: [:],
-            transport: transport
-        )
+        bookmarkTestClient(keys: keys, transport: transport)
     }
+}
+
+/// The shared client for the bookmark suites: same credentials and key map,
+/// only the transport (and suite keys) vary.
+private func bookmarkTestClient(keys: SyncCrypto.KeyBundle, transport: SyncHTTPTransport) -> SyncClient {
+    SyncClient(
+        creds: TokenServerCreds(
+            uid: "uid-1",
+            apiEndpoint: "https://sync.example.com/1.0/sync/1.5",
+            hawkID: "hawk-id",
+            hawkKey: Data("hawk-key".utf8),
+            expiresAt: Date(timeIntervalSince1970: 4_000_000_000)
+        ),
+        defaultKeys: keys,
+        collectionKeys: [:],
+        transport: transport
+    )
+}
+
+/// `meta/global` declaring a writable bookmarks engine (version 2).
+private func seedBookmarkMeta(on server: MutableSyncServer) throws {
+    let meta: [String: Any] = [
+        "storageVersion": 5,
+        "engines": ["spaces": ["version": 3], "bookmarks": ["version": 2]],
+    ]
+    server.setRecord(
+        collection: "meta",
+        id: "global",
+        payload: try XCTUnwrap(String(data: JSONSerialization.data(withJSONObject: meta), encoding: .utf8))
+    )
 }
 
 /// In-memory Keychain stand-in for the bookmark sync suite.

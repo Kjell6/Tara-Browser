@@ -757,7 +757,7 @@ internal fun MiniBrowserBar(
                             action()
                         }
                         NavBar(
-                            canGoBack = state.canGoBack || canReturnToOpener,
+                            canGoBack = state.canStepBack || canReturnToOpener,
                             canGoForward = state.canGoForward,
                             effectiveUrl = effectiveUrl,
                             pageFailed = state.pageError != null,
@@ -765,7 +765,7 @@ internal fun MiniBrowserBar(
                             title = state.currentTitle,
                             isLoading = state.isLoading,
                             progress = { currentProgress },
-                            onBack = { closing(if (state.canGoBack) onBack else onReturnToOpener) },
+                            onBack = { closing(if (state.canStepBack) onBack else onReturnToOpener) },
                             onForward = { closing(onForward) },
                             backHistory = backHistory?.after(viewModel::collapseMenu),
                             forwardHistory = forwardHistory?.after(viewModel::collapseMenu),
@@ -931,7 +931,7 @@ internal fun MiniBrowserBar(
                             SwipeableNavBar(swipe = swipe, peeks = barFull, swipes = !minimized) {
                                 NavBar(
                                     pillSwipes = Modifier.pillSwipes(swipe, active = minimized),
-                                    canGoBack = state.canGoBack || canReturnToOpener,
+                                    canGoBack = state.canStepBack || canReturnToOpener,
                                     canGoForward = state.canGoForward,
                                     effectiveUrl = effectiveUrl,
                                     pageFailed = state.pageError != null,
@@ -939,7 +939,7 @@ internal fun MiniBrowserBar(
                                     title = state.currentTitle,
                                     isLoading = state.isLoading,
                                     progress = { currentProgress },
-                                    onBack = if (state.canGoBack) onBack else onReturnToOpener,
+                                    onBack = if (state.canStepBack) onBack else onReturnToOpener,
                                     onForward = onForward,
                                     backHistory = backHistory,
                                     forwardHistory = forwardHistory,
@@ -1256,7 +1256,6 @@ private fun AddressDockRow(
                         width = PageDockSide,
                         height = PageDockSide,
                         onClick = { if (!minimized) onOpenPages() },
-                        modifier = Modifier.semantics { contentDescription = pagesDescription },
                         container = fill,
                         face = { color -> PageCountBadge(count = pageCount, color = color, small = true) },
                     )
@@ -2965,7 +2964,6 @@ private fun Dock(
                 width = PageDockSide,
                 height = PageDockSide,
                 onClick = onOpenPages,
-                modifier = Modifier.semantics { contentDescription = pagesDescription },
                 face = { color -> PageCountBadge(count = pageCount, color = color, small = true) },
             )
         }
@@ -3152,8 +3150,7 @@ internal fun OverviewDock(
                         if (p < 1f) {
                             Icon(
                                 Icons.Outlined.Inventory2,
-                                // The face takes the icon's place, so it carries the label.
-                                contentDescription = stringResource(R.string.archive_title),
+                                contentDescription = null,
                                 tint = color,
                                 modifier = Modifier.size(glyph).graphicsLayer { alpha = 1f - p },
                             )
@@ -3278,7 +3275,7 @@ internal fun DockButton(
     emphasized: Boolean = false,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    /** Drawn instead of [icon] (the page count), in the content colour. */
+    /** Drawn instead of [icon] (the page count), in the content colour. [description] still names the button. */
     face: (@Composable (Color) -> Unit)? = null,
     iconSize: Dp = 24.dp,
     /** A fill of its own instead of the chrome's (the overview's dock morphing). */
@@ -3290,10 +3287,12 @@ internal fun DockButton(
     longPressStyle: Boolean = onLongClick != null,
 ) {
     val glow = LocalBarGlow.current
+    // An icon brings its name along, a face does not.
+    val name = if (face != null) Modifier.semantics { contentDescription = description } else Modifier
     if (!longPressStyle && glow == null) {
         FilledTonalIconButton(
             onClick = onClick,
-            modifier = modifier.size(width, height),
+            modifier = modifier.size(width, height).then(name),
             shapes = IconButtonDefaults.shapes(),
             colors = if (container != null) {
                 IconButtonDefaults.filledTonalIconButtonColors(
@@ -3322,6 +3321,7 @@ internal fun DockButton(
         Box(
             modifier = modifier
                 .size(width, height)
+                .then(name)
                 .then(
                     if (glow != null) {
                         Modifier.barPane({ RoundedCornerShape(corner) }, LocalZenColors.current.isDark)

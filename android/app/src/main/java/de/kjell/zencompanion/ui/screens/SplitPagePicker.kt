@@ -1,17 +1,14 @@
 package de.kjell.zencompanion.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -47,11 +44,13 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -59,6 +58,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
@@ -83,12 +85,17 @@ import de.kjell.zencompanion.ui.browser.BrowserPages
 import de.kjell.zencompanion.ui.motion.rememberReducedMotion
 import de.kjell.zencompanion.ui.theme.LocalZenColors
 import de.kjell.zencompanion.ui.theme.chrome
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 private const val SplitPickerSpacing = 14f
+/** The top band: the group's back button and name above the cards. */
+private const val SplitPickerHeaderHeight = 62f
+/** How far in from the pane's left edge a group back swipe may come down, in dp. */
+private const val SplitPickerBackEdge = 28f
 
 /**
  * The picker's card and control sizes, in dp, from the pane's own bounds.
@@ -114,7 +121,7 @@ internal fun splitPickerMetrics(
 ): SplitPickerMetrics {
     val bottom = max(16f, if (safeBottom > 0f) safeBottom - 8f else 20f)
     val searchHeight = 46f
-    val topPadding = max(28f, safeTop + 16f)
+    val topPadding = safeTop + SplitPickerHeaderHeight
     val titleHeight = 18f
     val titleGap = 8f
     val aspect = (if (pageAspect.isFinite()) pageAspect else 0.5f).coerceIn(0.25f, 3f)
@@ -207,6 +214,7 @@ internal fun SplitPagePicker(
     val scope = rememberCoroutineScope()
     val reduceMotion = rememberReducedMotion()
     val density = LocalDensity.current.density
+    val flickVelocityPx = with(LocalDensity.current) { DrawerMotion.FlickVelocity.toPx() }
     val allPages by pages.store.pages.collectAsState()
     val groups by pages.store.groups.collectAsState()
     // The cards stand in the tab switcher's order, which these two decide.
@@ -281,6 +289,7 @@ internal fun SplitPagePicker(
         }
     }
     BackHandler(enabled = handlesBack && shownGroup != null) { closeGroup() }
+    val currentCloseGroup = rememberUpdatedState(newValue = { closeGroup() })
 
     val background = remember(zen.background, zen.space) {
         Brush.verticalGradient(listOf(zen.background, zen.space))
@@ -325,7 +334,67 @@ internal fun SplitPagePicker(
         Column(Modifier.fillMaxSize()) {
             // Both levels in one place: the row outside stays where it was
             // scrolled to while a group is open.
-            Box(Modifier.fillMaxWidth().weight(1f)) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .then(
+                        if (shownGroup != null) {
+                            Modifier.pointerInput(shownGroup.id, room, safeLeading) {
+                                // A swipe to the right from the pane's left edge
+                                // leads out of the group, as in the tab switcher.
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(
+                                        requireUnconsumed = false,
+                                        pass = PointerEventPass.Initial,
+                                    )
+                                    if (down.position.x > (SplitPickerBackEdge + safeLeading) * density) {
+                                        return@awaitEachGesture
+                                    }
+                                    val tracker = VelocityTracker()
+                                    tracker.addPosition(down.uptimeMillis, down.position)
+                                    var travel = 0f
+                                    var accepted = false
+                                    while (true) {
+                                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                                        if (event.isSystemCancel()) return@awaitEachGesture
+                                        val change = event.changes.firstOrNull { it.id == down.id }
+                                            ?: return@awaitEachGesture
+                                        val delta = change.position - down.position
+                                        travel = delta.x
+                                        if (!accepted && abs(travel) > viewConfiguration.touchSlop) {
+                                            if (travel > abs(delta.y)) {
+                                                accepted = true
+                                            } else {
+                                                return@awaitEachGesture
+                                            }
+                                        }
+                                        if (accepted) {
+                                            tracker.addPosition(change.uptimeMillis, change.position)
+                                            change.consume()
+                                        }
+                                        if (!change.pressed) break
+                                    }
+                                    if (!accepted) return@awaitEachGesture
+                                    val width = max(1f, room * density)
+                                    if (
+                                        travel > 0f &&
+                                        DrawerMotion.settlesOpen(
+                                            false,
+                                            travel / width,
+                                            tracker.calculateVelocity().x,
+                                            flickVelocityPx,
+                                        )
+                                    ) {
+                                        currentCloseGroup.value()
+                                    }
+                                }
+                            }
+                        } else {
+                            Modifier
+                        },
+                    ),
+            ) {
                 SplitPickerRow(
                     outer, outerState, metrics, safeLeading, safeTrailing,
                     modifier = Modifier
@@ -356,13 +425,18 @@ internal fun SplitPagePicker(
                     SplitPickerFlightCards(it, pages, metrics) { progress.value }
                 }
                 groups.firstOrNull { it.id == innerId }?.let { group ->
-                    SplitPickerGroupName(
+                    SplitPickerGroupHeader(
                         group = group,
+                        onBack = ::closeGroup,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(metrics.topPadding.dp)
                             .graphicsLayer { alpha = progress.value.coerceIn(0f, 1f) }
-                            .padding(top = max(0f, safeTop - 6f).dp),
+                            .padding(
+                                top = safeTop.dp,
+                                start = (18f + safeLeading).dp,
+                                end = (18f + safeTrailing).dp,
+                            ),
                     )
                 }
             }
@@ -372,9 +446,7 @@ internal fun SplitPagePicker(
                     end = (18f + safeTrailing).dp,
                     bottom = metrics.bottom.dp,
                 ),
-                inGroup = shownGroup != null,
                 swipe = searchSwipe,
-                onBack = ::closeGroup,
                 onSearch = onSearch,
                 onCancel = onCancel,
             )
@@ -465,7 +537,19 @@ private fun SplitPickerFlightCards(
                             spotColor = Color.Black.copy(alpha = 0.2f),
                         )
                         .clip(shape)
-                        .background(surface),
+                        .background(surface)
+                        .drawWithContent {
+                            drawContent()
+                            // As in the tab switcher's fan, the cards behind
+                            // darken as they gather; the dim comes up with the hand.
+                            val held = (1f - progress()).coerceIn(0f, 1f)
+                            if (behind > 0 && held > 0f) {
+                                drawRect(
+                                    Color.Black,
+                                    alpha = deckCardDim(-behind * TabGroupHand.Depth, zen.isDark) * held,
+                                )
+                            }
+                        },
                 ) {
                     SplitPickerPage(tab, pages)
                     Box(Modifier.fillMaxSize().border(0.5.dp, zen.ink.copy(alpha = 0.08f), shape))
@@ -495,32 +579,47 @@ private fun SplitPickerFlightCards(
     }
 }
 
-/** The open group, in the air above its cards. */
+/**
+ * The open group above its cards: the way back on the left, as in the tab
+ * switcher, and its name in the middle.
+ */
 @Composable
-private fun SplitPickerGroupName(group: OpenTabGroup, modifier: Modifier) {
+private fun SplitPickerGroupHeader(
+    group: OpenTabGroup,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val zen = LocalZenColors.current
     val ink = group.palette?.ink(zen.isDark) ?: zen.ink
-    Row(
-        modifier = modifier
-            .padding(horizontal = 18.dp)
-            .semantics(mergeDescendants = true) { heading() },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-    ) {
-        Icon(
-            painter = painterResource(R.drawable.ic_tab_group),
-            contentDescription = null,
-            tint = ink,
-            modifier = Modifier.size(14.dp),
-        )
-        Text(
-            text = group.name,
-            fontSize = 13.sp,
-            lineHeight = 16.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = ink,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Row(
+            modifier = Modifier
+                .padding(horizontal = 58.dp)
+                .semantics(mergeDescendants = true) { heading() },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_tab_group),
+                contentDescription = null,
+                tint = ink,
+                modifier = Modifier.size(14.dp),
+            )
+            Text(
+                text = group.name,
+                fontSize = 13.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        SplitPickerButton(
+            Icons.AutoMirrored.Outlined.ArrowBack,
+            stringResource(R.string.common_back),
+            Modifier.align(Alignment.CenterStart),
+            onBack,
         )
     }
 }
@@ -528,24 +627,12 @@ private fun SplitPickerGroupName(group: OpenTabGroup, modifier: Modifier) {
 @Composable
 private fun SplitPickerControls(
     modifier: Modifier,
-    inGroup: Boolean,
     swipe: PageSwipe,
-    onBack: () -> Unit,
     onSearch: () -> Unit,
     onCancel: () -> Unit,
 ) {
     val zen = LocalZenColors.current
     Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        AnimatedVisibility(
-            visible = inGroup,
-            enter = fadeIn() + expandHorizontally(),
-            exit = fadeOut() + shrinkHorizontally(),
-        ) {
-            SplitPickerButton(
-                Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.common_back),
-                Modifier.padding(end = 10.dp), onBack,
-            )
-        }
         SwipeTouchArea(swipe, allowsUp = true, modifier = Modifier.weight(1f), movesWithPage = true) {
             Row(
                 modifier = Modifier

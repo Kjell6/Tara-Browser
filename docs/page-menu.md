@@ -1,6 +1,6 @@
 # The page menu
 
-The browser's three-dots menu can be rearranged under Settings → Page Menu.
+The browser's three-dots menu can be rearranged under Settings → Customize Controls.
 The menu and its settings page are drawn from one layout, so there is no second
 list to keep in step.
 
@@ -62,6 +62,18 @@ entry with the whole list. `PageMenuItem.webExtension(id)` on iOS and
 - The menu shows it only while the extension runs and never on a private page.
   Turned off, it keeps its place. Removed, it loses it the next time the settings
   page opens (`keepExtensions`, `keepingExtensions`).
+
+## The settings page
+
+- Settings → Customize Controls previews the toolbar and the current page menu.
+  Choose Full, Compact or Minimal under the toolbar preview.
+- Tap the menu preview or Edit to expand it into the editor. In Site Settings,
+  Not Shown and Reset to Default appear below the menu. Changes are saved
+  immediately. Done on iOS and Save on Android return to the preview.
+- The entry under the finger has the shape of the place it has at that moment: a
+  row, a wide tile or a small one.
+- Dragging needs a short hold everywhere, the handle a shorter one than the rest
+  of an entry. A finger that moves before that scrolls the page.
 
 ## Rules
 

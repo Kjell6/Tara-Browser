@@ -38,6 +38,8 @@ final class BrowserPageRequestsTests: XCTestCase {
         let store = makeStore()
         store.set(.allow, for: [.camera], host: "example.com")
         XCTAssertEqual(store.decision(for: [.camera, .microphone], host: "example.com"), .ask)
+        store.set(.allow, for: [.microphone], host: "example.com")
+        XCTAssertEqual(store.decision(for: [.camera, .microphone], host: "example.com"), .grant)
     }
 
     func testAskClearsARememberedAnswer() {
@@ -51,6 +53,7 @@ final class BrowserPageRequestsTests: XCTestCase {
         let file = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString)
             .appendingPathComponent("permissions.json")
+        addTeardownBlock { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
         let store = SitePermissionStore(fileURL: file)
         store.set(.allow, for: [.location], host: "example.com")
         XCTAssertEqual(SitePermissionStore(fileURL: file).choice(for: .location, host: "example.com"), .allow)

@@ -458,30 +458,10 @@ final class SyncTransportTests: XCTestCase {
     /// `AccountStore.transport` is the injection point production code uses
     /// when it constructs `FxAClient`/`SyncClient` in `connect()`.
     func testAccountStoreTransportSeamFeedsConnect() async throws {
-        let previousSecure = AccountStore.secureStore
-        let previousFiles = AccountStore.fileStore
-        let previousTransport = AccountStore.transport
-        let secure = StubSecureStore()
         let transport = FakeSyncTransport()
         transport.stubs = [.init(status: 401, body: jsonBody(["message": "denied"]))]
-        AccountStore.secureStore = secure
-        AccountStore.fileStore = StubFileStore()
-        AccountStore.transport = transport
-        defer {
-            AccountStore.clear()
-            AccountStore.secureStore = previousSecure
-            AccountStore.fileStore = previousFiles
-            AccountStore.transport = previousTransport
-        }
-
-        try AccountStore.save(
-            AccountSnapshot(
-                email: "a@b.c",
-                uid: "u1",
-                sessionTokenHex: String(repeating: "01", count: 32),
-                kBHex: String(repeating: "ab", count: 32)
-            )
-        )
+        try installAccount(transport: transport)
+        defer { restoreAccountStore() }
 
         do {
             _ = try await AccountStore.connect()

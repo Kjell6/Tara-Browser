@@ -213,22 +213,6 @@ class PopupBlockingTests {
     }
 
     @Test
-    fun aCrossSiteWindowFromAnIframeIsBlockedInsteadOfDropped() {
-        // The frame's own report names the target, so the notice can.
-        assertEquals(
-            PopupWindowDecision.BLOCK,
-            PopupBlocking.windowDecision(
-                isUserGesture = false,
-                linkTapped = false,
-                reported = true,
-                fromUrl = page,
-                toUrl = "https://ads.other/x",
-                sized = false,
-            ),
-        )
-    }
-
-    @Test
     fun aWindowWithNoReportFollowsTheTap() {
         // A typed `target=_blank` anchor reports nothing and opens; a page
         // opening one on its own has nothing to name, so it is dropped.

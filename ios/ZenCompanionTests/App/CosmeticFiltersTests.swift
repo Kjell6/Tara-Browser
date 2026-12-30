@@ -131,10 +131,11 @@ final class CosmeticFiltersTests: XCTestCase {
     }
 
     func testADomainlessExceptionAlsoRemovesTheDomainRules() {
-        let filters = CosmeticFilters.parse(["news.example##.x\nother.example##.x\n#@#.x\n"])
-        XCTAssertEqual(filters.selectors(forHost: "news.example"), [])
+        let filters = CosmeticFilters.parse(["news.example##.x\nother.example##.x\nnews.example##.keep\n#@#.x\n"])
+        XCTAssertEqual(filters.selectors(forHost: "news.example"), [".keep"])
         XCTAssertEqual(filters.selectors(forHost: "other.example"), [])
-        XCTAssertFalse(filters.byDomain.keys.contains("news.example"))
+        XCTAssertEqual(filters.byDomain["news.example"], [".keep"])
+        XCTAssertFalse(filters.byDomain.keys.contains("other.example"))
     }
 
     func testADomainExceptionCancelsAnInheritedRuleOnlyForItsOwnSite() {

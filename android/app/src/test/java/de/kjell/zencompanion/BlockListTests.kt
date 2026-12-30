@@ -247,6 +247,7 @@ class BlockListTests {
             val parsed = BlockList.parse(file.readText())
             assertTrue("$name has rules", parsed.ruleCount > 10_000)
             assertTrue("$name has a version", parsed.version != null)
+            assertEquals(name, parsed.version, file.bufferedReader().use { BlockList.headerVersion(it) })
         }
     }
 
@@ -256,10 +257,6 @@ class BlockListTests {
         assertEquals("1", BlockList.headerVersion("!Version: 1\n||a.example^".reader()))
         // A version line after the first rule isn't a header.
         assertEquals(null, BlockList.headerVersion("[Adblock Plus]\n||a.example^\n! Version: 2".reader()))
-        for (name in listOf("easylist", "easyprivacy")) {
-            val file = File("src/main/assets/content-blocking/$name.txt")
-            assertEquals(name, BlockList.parse(file.readText()).version, file.bufferedReader().use { BlockList.headerVersion(it) })
-        }
     }
 
     /** A leading `*` matches at any position, like trying each start. */

@@ -868,11 +868,7 @@ struct MiniBrowserView: View {
             // Right above the keyboard, whichever half is edited.
             return addressEditing ? chromeBottomInset : panel
         } ?? (chromeBottomInset + (overviewControls ? MiniBrowserChromeMetrics.overviewDockLift : 0))
-        // The bar goes with its pane while the two tabs are pulled apart.
-        let pulled = splitLayout.map {
-            splitController.pullOffset($0.pane, staying: splitMorphPane, progress: splitMorphProgress)
-        } ?? .zero
-        let xOffset = (splitLayout.map { $0.frame.midX - $0.size.width / 2 } ?? 0) + pulled.width
+        let xOffset = splitLayout.map { $0.frame.midX - $0.size.width / 2 } ?? 0
         let hidden = isFront ? chromeHidden || splitClosingActive : !restingBarShown
         // Hung from an empty layer: with the keyboard up and a full list of
         // suggestions the column is taller than the screen, and laid out as a
@@ -978,7 +974,7 @@ struct MiniBrowserView: View {
             // Air above a menu or list that fills the height: on an iPhone held
             // sideways there is no status bar to keep it off the top edge.
             .padding(.top, 8)
-            .offset(x: xOffset, y: pulled.height)
+            .offset(x: xOffset)
             .offset(y: isFront && chromeHidden ? 220 : 0)
             // The bar stays where it is while the page is pulled: the overview's
             // controls are separate buttons, so they only fade, never ride.
@@ -2959,6 +2955,9 @@ private extension MiniBrowserView {
             expandingCardID = nil
             cardExpansion = 0
             pageFloats = false
+            // Cut off while the page was landing: left set, the tab button would
+            // never open the overview again.
+            committingPull = false
             pagePose = .identity
             hiddenCardID = nil
             aheadReveal = 1
@@ -3261,6 +3260,8 @@ private extension MiniBrowserView {
     /// and on the same fog: what the overview has on it fades away, the ground
     /// stays as it is, and the new page's search comes up.
     private func openNewPage() {
+        // Tapped while the page was still landing.
+        if pageFloats { settleFloatingPage() }
         transitionEpoch += 1
         let epoch = transitionEpoch
         // A cover held for the page the deck faded in over is not the new page's.
@@ -3440,7 +3441,7 @@ private extension MiniBrowserView {
     /// The page a swipe from the left edge returns to: the same way back as
     /// the button's, once the page has no history left.
     private var returnSwipeOpener: OpenPage? {
-        guard activeSplit == nil, !isSettingUpSplit, !model.canGoBack, !showOverview, !pageFloats,
+        guard activeSplit == nil, !isSettingUpSplit, !model.canStepBack, !showOverview, !pageFloats,
               !addressEditing, !model.menuExpanded, model.readerArticle == nil, pages.peek == nil,
               !peeking, pageSwipe == 0,
               let openerID = pages.active?.openerID else { return nil }
@@ -3464,7 +3465,7 @@ private extension MiniBrowserView {
         returningPageID = nil
         // Under the finger the page may have closed itself, or moved on and
         // have a history of its own now.
-        let opener = pages.activeID == id && !model.canGoBack ? pages.active?.openerID.flatMap(pages.page) : nil
+        let opener = pages.activeID == id && !model.canStepBack ? pages.active?.openerID.flatMap(pages.page) : nil
         let target: PageSwipeEnd.Target = completes ? opener.map { .page($0.id) } ?? .stay : .stay
         finishSwipe(PageSwipeEnd(target: target, direction: 1, velocity: velocity), closing: id)
     }

@@ -479,7 +479,7 @@ actor SendTabService: SendTabProviding {
     private var generation = 0
 
     init(
-        transport: SyncHTTPTransport = URLSessionTransport.shared,
+        transport: SyncHTTPTransport = AccountStore.transport,
         store: SendTabStateStore = KeychainSendTabStateStore(),
         lock: SendTabStateLocking = SendTabStateLock.shared,
         account: @escaping @Sendable () -> AccountSnapshot? = { AccountStore.load() },

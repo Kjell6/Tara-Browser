@@ -439,17 +439,20 @@ struct SettingsSheet: View {
 
     // MARK: Controls
 
-    /// The one group under Desktop Sync: how the browser is laid out, what it
-    /// opens to, and the Tabs page with its layout and archive choices.
+    /// The one group under Desktop Sync: the page for the browser's controls,
+    /// what the app opens to, and the Tabs page with its layout and archive choices.
     private var controlsCard: some View {
         VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 2) {
-                SettingsTitleRow(title: "settings.controls", scheme: scheme)
-
-                ControlsModePicker(mode: $model.browserControlsMode, scheme: scheme)
-                    .padding(.horizontal, 16)
+            NavigationLink {
+                ToolbarMenuSettingsPage(model: model, names: pageMenuNames, scheme: scheme)
+            } label: {
+                SettingsRow(
+                    title: ToolbarMenuSettingsPage.title, systemImage: "switch.2", scheme: scheme
+                ) {
+                    SettingsChevron(scheme: scheme)
+                }
             }
-            .padding(.bottom, 12)
+            .buttonStyle(PressedButtonStyle())
 
             SettingsHairline(scheme: scheme)
 
@@ -465,17 +468,6 @@ struct SettingsSheet: View {
                     systemImage: "rectangle.on.rectangle",
                     scheme: scheme
                 ) {
-                    SettingsChevron(scheme: scheme)
-                }
-            }
-            .buttonStyle(PressedButtonStyle())
-
-            SettingsHairline(scheme: scheme)
-
-            NavigationLink {
-                PageMenuSettingsPage(model: model, names: pageMenuNames, scheme: scheme)
-            } label: {
-                SettingsRow(title: "Page Menu", systemImage: "ellipsis", scheme: scheme) {
                     SettingsChevron(scheme: scheme)
                 }
             }
@@ -1592,14 +1584,24 @@ struct SettingsSection<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-                .zenFont(13.5, weight: .semibold, design: .rounded)
-                .tracking(0)
-                .foregroundStyle(Palette.ink(scheme).opacity(0.62))
-                .padding(.horizontal, 4)
+            SettingsSectionTitle(title: title, scheme: scheme)
 
             content
         }
+    }
+}
+
+/// The label itself, for a title that shares its line or stands on its own.
+struct SettingsSectionTitle: View {
+    let title: LocalizedStringKey
+    let scheme: ColorScheme
+
+    var body: some View {
+        Text(title)
+            .zenFont(13.5, weight: .semibold, design: .rounded)
+            .tracking(0)
+            .foregroundStyle(Palette.ink(scheme).opacity(0.62))
+            .padding(.horizontal, 4)
     }
 }
 
@@ -1779,7 +1781,7 @@ private struct SettingsMenuValue: View {
 }
 
 /// A row-style title inside a card: the same font and indent as a row label,
-/// with no icon, value or chevron. Used for Controls and Tab layout.
+/// with no icon, value or chevron. Used for Tab layout.
 private struct SettingsTitleRow: View {
     let title: LocalizedStringKey
     let scheme: ColorScheme
@@ -1825,118 +1827,7 @@ private struct SettingsSelectionDot: View {
     }
 }
 
-/// A phone silhouette for each controls mode, the picked one checked below.
-private struct ControlsModePicker: View {
-    @Binding var mode: BrowserControlsMode
-    let scheme: ColorScheme
-
-    var body: some View {
-        HStack(spacing: 10) {
-            ForEach(BrowserControlsMode.allCases) { option in
-                Button {
-                    mode = option
-                } label: {
-                    VStack(spacing: 7) {
-                        PhoneControlsPreview(
-                            mode: option,
-                            isSelected: mode == option,
-                            scheme: scheme
-                        )
-                        Text(option.title)
-                            .zenFont(12, weight: .semibold, design: .rounded)
-                            .foregroundStyle(Palette.ink(scheme))
-                        SettingsSelectionDot(isSelected: mode == option, scheme: scheme)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(PressedButtonStyle())
-                .accessibilityAddTraits(mode == option ? .isSelected : [])
-            }
-        }
-        .padding(.top, 10)
-    }
-}
-
-/// The foot of a phone with the real bar's shapes, close enough to read them:
-/// the tabs and the page menu on the sides, and the address,
-/// the new-page button (a plus) or both.
-private struct PhoneControlsPreview: View {
-    let mode: BrowserControlsMode
-    let isSelected: Bool
-    let scheme: ColorScheme
-
-    private static let barHeight: CGFloat = 13
-    /// From the outline to the bar, the same on the sides and below.
-    private static let inset: CGFloat = 6
-    /// The outline's corners share their centre with the round buttons in them.
-    private static let corner = barHeight / 2 + inset
-
-    private var tint: Color { isSelected ? Palette.accent(scheme) : Palette.ink(scheme).opacity(0.6) }
-
-    var body: some View {
-        VStack(spacing: 3) {
-            if mode == .standard {
-                address
-            }
-            HStack(spacing: 3) {
-                button { RoundedRectangle(cornerRadius: 1.75).strokeBorder(glyph, lineWidth: 1).frame(width: 6, height: 6) }
-                if mode == .compact {
-                    address
-                } else {
-                    Spacer(minLength: 0)
-                    Capsule().fill(tint).frame(width: 19, height: Self.barHeight).overlay {
-                        Image(systemName: "plus").font(.system(size: 6.5, weight: .semibold)).foregroundStyle(glyph)
-                    }
-                    Spacer(minLength: 0)
-                }
-                button { Image(systemName: "ellipsis").font(.system(size: 6.5, weight: .semibold)).foregroundStyle(glyph) }
-            }
-        }
-        .padding(.horizontal, Self.inset)
-        .padding(.bottom, Self.inset)
-        .frame(width: 76, height: 62, alignment: .bottom)
-        .background {
-            // The screen goes on upwards: its outline fades out there.
-            UnevenRoundedRectangle(bottomLeadingRadius: Self.corner, bottomTrailingRadius: Self.corner, style: .circular)
-                .strokeBorder(tint, lineWidth: 4 / 3)
-                .padding(.top, -4)
-                .mask(LinearGradient(
-                    stops: [
-                        .init(color: .clear, location: 0),
-                        .init(color: .black.opacity(0.35), location: 0.35),
-                        .init(color: .black, location: 0.75),
-                    ],
-                    startPoint: .top, endPoint: .bottom
-                ))
-        }
-        .accessibilityHidden(true)
-    }
-
-    /// Printed on the shapes, in the card's own colour.
-    private var glyph: Color { Palette.cell(scheme) }
-
-    private func button(@ViewBuilder _ icon: () -> some View) -> some View {
-        Circle().fill(tint).frame(width: Self.barHeight, height: Self.barHeight).overlay(content: icon)
-    }
-
-    private var address: some View {
-        Capsule()
-            .fill(tint)
-            .frame(height: Self.barHeight)
-            .overlay {
-                // Part of the picture, so it does not grow with the text size.
-                // Short enough for 6pt of air on each side in the narrow capsule.
-                Text(verbatim: "kjell.cc")
-                    .font(.system(size: 5.5, weight: .semibold, design: .rounded))
-                    .foregroundStyle(glyph)
-                    .fixedSize()
-                    .offset(y: 1 / 3)
-            }
-    }
-}
-
-/// App switcher and grid, drawn in the same selection style as Controls.
+/// App switcher and grid, the picked one checked below.
 private struct TabLayoutPicker: View {
     @Binding var layout: TabLayout
     let scheme: ColorScheme

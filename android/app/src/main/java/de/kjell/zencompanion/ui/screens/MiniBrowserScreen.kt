@@ -2666,7 +2666,7 @@ private fun BrowserPageScreen(
             state.menuPage != MiniBrowserViewModel.State.MenuPage.MAIN -> viewModel.backToMenu()
             state.menuExpanded -> viewModel.collapseMenu()
             state.readerArticle != null -> viewModel.closeReader()
-            else -> when (viewModel.onBackPressed(pageView?.canGoBack() == true)) {
+            else -> when (viewModel.onBackPressed(pageView?.canGoBack() == true || state.errorCoversPage)) {
                 MiniBrowserViewModel.BackAction.Handled -> Unit
                 // The edit ended: a new page nothing was typed into ends with
                 // it (see the effect below).
@@ -2721,7 +2721,7 @@ private fun BrowserPageScreen(
         pages.setSplitRatio(0.5f, split.id)
     }
 
-    /** Separates the split from the menu and the handle's pull apart. */
+    /** Separates the split from the menu. */
     fun separateSplit() {
         val split = activeSplit ?: return
         val activeId = pages.active?.id ?: return
@@ -3614,15 +3614,6 @@ private fun BrowserPageScreen(
             } else {
                 null
             }
-            val activeBarPulled = if (activeBarFrame != null && activeSplitSide != null) {
-                splitController.pullOffset(
-                    activeSplitSide,
-                    staying = splitUi.morphPane,
-                    progress = splitUi.morphProgress,
-                )
-            } else {
-                Offset.Zero
-            }
             val splitTouchesBottom = activeBarFrame?.let { it.bottom >= splitScreenDp.height - 1f } ?: false
             val splitBarBottomGap = lerpFloat(
                 splitActiveBottomGap(splitTouchesBottom, splitNavigationInsetDp),
@@ -3647,7 +3638,7 @@ private fun BrowserPageScreen(
             }
             val splitBarXOffsetDp = if (activeBarFrame != null) {
                 (activeBarFrame.left + activeBarFrame.width / 2f) -
-                    splitScreenDp.width / 2f + activeBarPulled.x
+                    splitScreenDp.width / 2f
             } else {
                 0f
             }
@@ -3691,8 +3682,8 @@ private fun BrowserPageScreen(
                     if (activeSplitSide == SplitPane.FIRST) 1f else 0f
                 }
                 Offset(
-                    paneFrame.left + paneFrame.width * ax + activeBarPulled.x,
-                    paneFrame.top + paneFrame.height * ay + activeBarPulled.y,
+                    paneFrame.left + paneFrame.width * ax,
+                    paneFrame.top + paneFrame.height * ay,
                 )
             } else {
                 null
@@ -4250,7 +4241,7 @@ private fun BrowserPageScreen(
                             IntOffset(
                                 (splitBarXOffsetDp * density.density).roundToInt() +
                                     (pageSwipe.value * barTravel / span).roundToInt(),
-                                (activeBarPulled.y * density.density).roundToInt(),
+                                0,
                             )
                         }
                         .width(splitBarWidth.coerceAtLeast(1f).dp)
@@ -4792,7 +4783,7 @@ private fun peekBar(
     return PeekBar(
         url = page.url,
         title = page.title,
-        canGoBack = state?.canGoBack == true || page.openerId != null,
+        canGoBack = state?.canStepBack == true || page.openerId != null,
         canGoForward = state?.canGoForward == true,
     )
 }
@@ -5088,23 +5079,6 @@ private fun PageStack(
                 val unarmedScale = if (closingPane) 1f - SplitStyle.closeScale * closeProgress else 1f
                 val armedScaleTarget = if (closingPane) SplitStyle.closeArmedScale else 1f
                 val armedScale = if (pane) unarmedScale + (armedScaleTarget - unarmedScale) * armedAmount else 1f
-                val pullArmedAmount by animateFloatAsState(
-                    targetValue = if (pane && controller.sideArmed) 1f else 0f,
-                    animationSpec = if (reduceMotion) {
-                        snap()
-                    } else {
-                        spring(dampingRatio = 0.62f, stiffness = springStiffness(0.28))
-                    },
-                    label = "splitPaneSideArmed",
-                )
-                val pulledTarget = 1f - (1f - SplitStyle.sideArmedScale) *
-                    (if (morphing) (1f - morphProgress).coerceIn(0f, 1f) else 1f)
-                val pullScale = if (pane) 1f + (pulledTarget - 1f) * pullArmedAmount else 1f
-                val pulled = if (pane && side != null) {
-                    controller.pullOffset(side, staying = morphPane, progress = morphProgress)
-                } else {
-                    Offset.Zero
-                }
                 val radii = if (pane && side != null) {
                     if (flightFrames != null && splitLayout != null) {
                         splitLayout.radii(
@@ -5209,15 +5183,11 @@ private fun PageStack(
                     Modifier
                         .offset {
                             IntOffset(
-                                ((frame.left + pulled.x) * densityValue).roundToInt(),
-                                ((frame.top + pulled.y) * densityValue).roundToInt(),
+                                (frame.left * densityValue).roundToInt(),
+                                (frame.top * densityValue).roundToInt(),
                             )
                         }
                         .size(frame.width.coerceAtLeast(0f).dp, frame.height.coerceAtLeast(0f).dp)
-                        .graphicsLayer {
-                            scaleX = pullScale
-                            scaleY = pullScale
-                        }
                         .graphicsLayer {
                             scaleX = armedScale
                             scaleY = armedScale
@@ -6443,7 +6413,7 @@ private fun goBackPastError(pageView: PageView?, state: MiniBrowserViewModel.Sta
  * document would not: no new document arrives.
  */
 private fun uncoverPage(pageView: PageView?, state: MiniBrowserViewModel.State, viewModel: MiniBrowserViewModel) {
-    if (state.pageError != null) viewModel.revealPage(pageView?.url.orEmpty())
+    if (state.pageError != null) viewModel.revealPage(pageView?.url.orEmpty(), pageView?.title)
 }
 
 /**

@@ -1384,7 +1384,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
     /// menu; the address closes it and opens the editor in its usual place,
     /// where the suggestions are anchored, never inside the panel.
     private var menuNavigationRow: some View {
-        let back = model.canGoBack || pages.active?.openerID != nil
+        let back = model.canStepBack || pages.active?.openerID != nil
         return BrowserNavigationBar(
             canGoBack: back,
             canGoForward: model.canGoForward,
@@ -1401,7 +1401,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
             pageID: pages.active?.id,
             width: $menuNavigationWidth,
             onBack: {
-                if model.canGoBack { model.goBack() } else { onReturnToOpener() }
+                if model.canStepBack { model.goBack() } else { onReturnToOpener() }
                 withAnimation(motion) { model.collapseMenu() }
             },
             onForward: {
@@ -3109,7 +3109,7 @@ struct MiniBrowserTopBar: View {
                 pageID: page?.id,
                 width: $barWidth,
                 onBack: {
-                    if model.canGoBack { model.goBack() } else { onReturnToOpener() }
+                    if model.canStepBack { model.goBack() } else { onReturnToOpener() }
                 },
                 onForward: { model.goForward() },
                 history: .menu(for: page, model: model, in: pages, locked: privateLocked) { entry in
@@ -3269,7 +3269,7 @@ struct MiniBrowserTopBar: View {
         // A locked private page keeps its address to itself as it slides in.
         let locked = PrivateTabLock.shared.isLocked(page: peek.privateLockID)
         let url = locked ? nil : page.url
-        let back = peek.canGoBack || page.openerID != nil
+        let back = peek.canStepBack || page.openerID != nil
         return HStack(spacing: Self.glyphSpacing) {
             if back {
                 peekGlyph("chevron.backward")
@@ -3333,7 +3333,7 @@ struct MiniBrowserTopBar: View {
         }
     }
 
-    private var canGoBack: Bool { model.canGoBack || page?.openerID != nil }
+    private var canGoBack: Bool { model.canStepBack || page?.openerID != nil }
 
     /// The bar's layout, so the label can know where the buttons end without
     /// measuring them: a measured frame arrives a frame late and the label
@@ -3366,7 +3366,8 @@ struct MiniBrowserTopBar: View {
 
     static func accessibilityTitle(for model: MiniBrowserModel) -> String {
         let title = model.pageTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !title.isEmpty { return title }
+        // Under an error panel the title is that of the page underneath.
+        if !title.isEmpty, model.pageError == nil { return title }
         let host = model.pageHost
         return host.isEmpty ? String(localized: "browser.search_placeholder") : host
     }

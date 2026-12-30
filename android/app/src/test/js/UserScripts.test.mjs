@@ -45,20 +45,44 @@ test("internal and private documents never qualify even at a matching address", 
 });
 
 test("recheck the current URL at load and drop work after destruction", () => {
-  const window = page();
-  const scripts = new UserScripts(window);
-  let onLoad;
-  window.addEventListener = (name, callback) => {
-    assert.equal(name, "load");
-    onLoad = callback;
+  const executed = [];
+  globalThis.Cu = {
+    Sandbox() {
+      return {};
+    },
+    nukeSandbox() {},
   };
-  scripts.schedule({ ...rules, at: "idle" }, { script: {} });
-  window.document.documentURIObject.specIgnoringRef = "https://example.com/docs/private?a=1";
-  onLoad();
-  assert.equal(scripts.ran.size, 0);
-  scripts.end();
-  onLoad();
-  assert.equal(scripts.ran.size, 0);
+  try {
+    const window = page();
+    const scripts = new UserScripts(window);
+    let onLoad;
+    window.addEventListener = (name, callback) => {
+      assert.equal(name, "load");
+      onLoad = callback;
+    };
+    scripts.schedule({ ...rules, at: "idle" }, { script: { executeInGlobal() { executed.push("ran"); } } });
+    onLoad();
+    assert.equal(executed.length, 1);
+    assert.equal(scripts.ran.size, 1);
+
+    const changedWindow = page();
+    const changed = new UserScripts(changedWindow);
+    let changedOnLoad;
+    changedWindow.addEventListener = (name, callback) => {
+      assert.equal(name, "load");
+      changedOnLoad = callback;
+    };
+    changed.schedule({ ...rules, at: "idle" }, { script: { executeInGlobal() { executed.push("should not run"); } } });
+    changedWindow.document.documentURIObject.specIgnoringRef = "https://example.com/docs/private?a=1";
+    changedOnLoad();
+    assert.equal(changed.ran.size, 0);
+    changed.end();
+    changedOnLoad();
+    assert.equal(changed.ran.size, 0);
+    assert.deepEqual(executed, ["ran"]);
+  } finally {
+    delete globalThis.Cu;
+  }
 });
 
 test("the wrapper accepts trailing comments and catches syntax errors without running code", () => {

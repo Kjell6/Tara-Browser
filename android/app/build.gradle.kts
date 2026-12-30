@@ -103,6 +103,13 @@ android {
             }
             buildConfigField("String", "TEST_LABEL", testLabelLiteral)
         }
+        // What the UI tests drive (`:uitests`): the release's code with the
+        // hooks of `src/uitest`, as an app of its own beside the installed one.
+        create("uitest") {
+            initWith(getByName("emulator"))
+            applicationIdSuffix = ".uitest"
+            buildConfigField("String", "TEST_LABEL", "\"UI Tests\"")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -128,6 +135,9 @@ android {
         // initWith copies the settings, not the source folder: the emulator
         // build uses the release variant of SupporterDebug.
         getByName("emulator") {
+            kotlin.directories += "src/release/java"
+        }
+        getByName("uitest") {
             kotlin.directories += "src/release/java"
         }
         getByName("test") {

@@ -169,7 +169,7 @@ class SettingsStorageTests {
     private fun repository() = AndroidPreferencesRepository(context)
 }
 
-private class SettingsStoragePrefsContext : ContextWrapper(null) {
+class SettingsStoragePrefsContext : ContextWrapper(null) {
     private val values = mutableMapOf<String, Any>()
     val prefs: SharedPreferences = SettingsStoragePrefs(values)
 
@@ -178,7 +178,7 @@ private class SettingsStoragePrefsContext : ContextWrapper(null) {
     override fun getSharedPreferences(name: String?, mode: Int): SharedPreferences = prefs
 }
 
-private class SettingsStoragePrefs(
+class SettingsStoragePrefs(
     private val values: MutableMap<String, Any>,
 ) : SharedPreferences {
     override fun getAll(): MutableMap<String, *> = values
@@ -208,7 +208,7 @@ private class SettingsStoragePrefs(
     ) = Unit
 }
 
-private class SettingsStoragePrefsEditor(
+class SettingsStoragePrefsEditor(
     private val values: MutableMap<String, Any>,
 ) : SharedPreferences.Editor {
     override fun putString(key: String?, value: String?): SharedPreferences.Editor = apply {

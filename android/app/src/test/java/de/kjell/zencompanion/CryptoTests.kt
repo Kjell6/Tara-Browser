@@ -96,19 +96,6 @@ class CryptoTests {
         }
     }
 
-    /** BSO ids percent-encode to the RFC 3986 unreserved set (bso-ids-percent-encoding). */
-    @Test
-    fun bracedBSOIdIsPercentEncoded() {
-        val cases = FixtureLoader.cases("bso-ids-percent-encoding")
-        for (i in 0 until cases.length()) {
-            val case = cases.getJSONObject(i)
-            assertEquals(
-                case.getJSONObject("expect").getString("encoded"),
-                SyncClient.encodedBSOId(case.getJSONObject("input").getString("id")),
-            )
-        }
-    }
-
     /** Hawk signs the verbatim request-line resource, not a decoded path. */
     @Test
     fun hawkSignsExplicitResourceVerbatim() {

@@ -415,21 +415,7 @@ class ConflictSafeSyncTests {
         val server = ConflictServer(keys, syncKeys)
         server.seedSpace("space-1", children = listOf("existing-1"))
         server.seedTab("existing-1", "space-1")
-        val cached = ZenSpaces.ZenSnapshot(
-            spaces = listOf(
-                ZenSpaces.ZenSpace(
-                    id = "space-1",
-                    name = "Space",
-                    icon = null,
-                    containerGuid = null,
-                    theme = null,
-                    pinned = emptyList(),
-                    tabs = emptyList(),
-                ),
-            ),
-            essentials = emptyMap(),
-            fetchedAtMillis = 1L,
-        )
+        val cached = emptySpaceSnapshot()
         SnapshotCache.cache(cached)
         var desktopWrites = 0
         server.onBeforeRequest = { request ->
@@ -456,21 +442,7 @@ class ConflictSafeSyncTests {
         val server = ConflictServer(keys, syncKeys)
         server.seedSpace("space-1", children = listOf("existing-1"))
         server.seedTab("existing-1", "space-1")
-        val cached = ZenSpaces.ZenSnapshot(
-            spaces = listOf(
-                ZenSpaces.ZenSpace(
-                    id = "space-1",
-                    name = "Space",
-                    icon = null,
-                    containerGuid = null,
-                    theme = null,
-                    pinned = emptyList(),
-                    tabs = emptyList(),
-                ),
-            ),
-            essentials = emptyMap(),
-            fetchedAtMillis = 1L,
-        )
+        val cached = emptySpaceSnapshot()
         SnapshotCache.cache(cached)
         // The server answers 200 but omits the space rewrite from `success`
         // and reports it in `failed` instead.
@@ -807,6 +779,30 @@ class ConflictSafeSyncTests {
         assertEquals(listOf("keep", "sibling"), server.children(retry, "space-1"))
     }
 
+    private fun emptySpaceSnapshot() = ZenSpaces.ZenSnapshot(
+        spaces = listOf(
+            ZenSpaces.ZenSpace(
+                id = "space-1", name = "Space", icon = null, containerGuid = null, theme = null,
+                pinned = emptyList(), tabs = emptyList(),
+            ),
+        ),
+        essentials = emptyMap(),
+        fetchedAtMillis = 1L,
+    )
+
+    /** Rejects the first POST for [failedId] once, then lets the retry succeed; returns the POST count. */
+    private fun retryAfterFirstPostFailure(server: ConflictServer, failedId: String): () -> Int {
+        server.forcedFailed = mapOf(failedId to "server rejected")
+        var posts = 0
+        server.onBeforeRequest = { request ->
+            if (request.method == "POST") {
+                posts++
+                if (posts == 2) server.forcedFailed = emptyMap()
+            }
+        }
+        return { posts }
+    }
+
     private fun namedFolder(server: ConflictServer, id: String, name: String): JSONObject {
         val record = server.cleartext(id)!!
         record.getJSONObject("data").put("name", name)
@@ -960,20 +956,13 @@ class ConflictSafeSyncTests {
     fun partialPostFailureRetriesOnceAndCompletes() {
         val server = ConflictServer(keys, syncKeys)
         server.seedSpace("space-1", children = listOf("existing-1"))
-        server.forcedFailed = mapOf("space-1" to "server rejected")
-        var posts = 0
-        server.onBeforeRequest = { request ->
-            if (request.method == "POST") {
-                posts++
-                if (posts == 2) server.forcedFailed = emptyMap()
-            }
-        }
+        val posts = retryAfterFirstPostFailure(server, "space-1")
 
         val newId = runBlocking {
             SpacesSyncService.addTab(client(server), "https://new.example", "New", "space-1")
         }.recordId
 
-        assertEquals(2, posts)
+        assertEquals(2, posts())
         assertEquals(listOf("existing-1", newId), server.children("space-1"))
         assertTrue(server.cleartext(newId) != null)
     }
@@ -1144,18 +1133,11 @@ class ConflictSafeSyncTests {
         server.seedSpace("space-1", children = listOf("t1"))
         server.seedTab("t1", "space-1")
         server.seedFolder("folder-1", workspaceUuid = "space-1", children = emptyList())
-        server.forcedFailed = mapOf("folder-1" to "server rejected")
-        var posts = 0
-        server.onBeforeRequest = { request ->
-            if (request.method == "POST") {
-                posts++
-                if (posts == 2) server.forcedFailed = emptyMap()
-            }
-        }
+        val posts = retryAfterFirstPostFailure(server, "folder-1")
 
         runBlocking { SpacesSyncService.moveTab(client(server), id = "t1", spaceId = "space-1", folderId = "folder-1") }
 
-        assertEquals(2, posts)
+        assertEquals(2, posts())
         assertEquals(listOf("t1"), server.children("folder-1"))
         assertEquals(emptyList<String>(), server.children("space-1"))
     }
@@ -1166,18 +1148,11 @@ class ConflictSafeSyncTests {
         server.seedSpace("space-1", children = listOf("t1"))
         server.seedTab("t1", "space-1")
         server.seedFolder("folder-1", workspaceUuid = "space-1", children = emptyList())
-        server.forcedFailed = mapOf("space-1" to "server rejected")
-        var posts = 0
-        server.onBeforeRequest = { request ->
-            if (request.method == "POST") {
-                posts++
-                if (posts == 2) server.forcedFailed = emptyMap()
-            }
-        }
+        val posts = retryAfterFirstPostFailure(server, "space-1")
 
         runBlocking { SpacesSyncService.moveTab(client(server), id = "t1", spaceId = "space-1", folderId = "folder-1") }
 
-        assertEquals(2, posts)
+        assertEquals(2, posts())
         assertEquals(listOf("t1"), server.children("folder-1"))
         assertEquals(emptyList<String>(), server.children("space-1"))
     }
@@ -1189,18 +1164,11 @@ class ConflictSafeSyncTests {
         server.seedTab("t1", "space-1")
         server.seedTab("t2", "space-1")
         server.seedSplit("split-1", members = listOf("t1", "t2"))
-        server.forcedFailed = mapOf("space-1" to "server rejected")
-        var posts = 0
-        server.onBeforeRequest = { request ->
-            if (request.method == "POST") {
-                posts++
-                if (posts == 2) server.forcedFailed = emptyMap()
-            }
-        }
+        val posts = retryAfterFirstPostFailure(server, "space-1")
 
         runBlocking { SpacesSyncService.deleteTab(client(server), id = "t1") }
 
-        assertEquals(2, posts)
+        assertEquals(2, posts())
         assertEquals(listOf("t0", "t2", "t3"), server.children("space-1"))
     }
 
@@ -1222,18 +1190,11 @@ class ConflictSafeSyncTests {
                         .put("pinned", false),
                 ),
         )
-        server.forcedFailed = mapOf("space-1" to "server rejected")
-        var posts = 0
-        server.onBeforeRequest = { request ->
-            if (request.method == "POST") {
-                posts++
-                if (posts == 2) server.forcedFailed = emptyMap()
-            }
-        }
+        val posts = retryAfterFirstPostFailure(server, "space-1")
 
         runBlocking { SpacesSyncService.pinTab(client(server), id = "t1", spaceId = "space-1") }
 
-        assertEquals(2, posts)
+        assertEquals(2, posts())
         assertEquals(listOf("t1"), server.children("space-1"))
         assertEquals(true, server.cleartext("t1")!!.getJSONObject("data").getBoolean("pinned"))
     }
@@ -1243,18 +1204,11 @@ class ConflictSafeSyncTests {
         val server = ConflictServer(keys, syncKeys)
         server.seedSpace("space-1", children = listOf("t1"))
         server.seedTab("t1", "space-1")
-        server.forcedFailed = mapOf("t1" to "server rejected")
-        var posts = 0
-        server.onBeforeRequest = { request ->
-            if (request.method == "POST") {
-                posts++
-                if (posts == 2) server.forcedFailed = emptyMap()
-            }
-        }
+        val posts = retryAfterFirstPostFailure(server, "t1")
 
         runBlocking { SpacesSyncService.renameTab(client(server), id = "t1", label = "Work") }
 
-        assertEquals(2, posts)
+        assertEquals(2, posts())
         assertEquals("Work", server.cleartext("t1")!!.getJSONObject("data").getString("staticLabel"))
     }
 

@@ -29,6 +29,12 @@ number cannot collide. A stale marketing version, though, silently proposes the
 wrong release: if a dry run offers a version other than the one in the table
 above, fix the repo instead of passing an override.
 
+## Release checks
+
+Before a release, run `scripts/test --full` from the repository root for both
+unit suites and all iOS interaction tests. The default `scripts/test` skips
+the iOS interaction tests.
+
 ## Shipping a store release
 
 The rules, set by the maintainer: a release uploads **only the build, the

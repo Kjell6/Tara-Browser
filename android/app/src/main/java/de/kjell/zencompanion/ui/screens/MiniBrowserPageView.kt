@@ -159,7 +159,7 @@ internal class MovablePageView {
     lateinit var onTextInputChange: (TextFieldValue) -> Unit
     lateinit var onPageStarted: () -> Unit
     lateinit var onDocumentCommitted: (loadedUnderCertificateException: Boolean) -> Unit
-    lateinit var onLoadFailed: (BrowserPageError, String) -> Unit
+    lateinit var onLoadFailed: (BrowserPageError, String, String?) -> Unit
     lateinit var onRendererGone: (String?) -> Unit
     lateinit var onLinkUnavailable: () -> Unit
     lateinit var onOpenPopup: (window: PendingWindow, appOffer: AppOffer?, allowAppRedirect: Boolean) -> Unit
@@ -283,7 +283,7 @@ internal fun MiniBrowserPageView(
      * nothing in the view: the page before it is still what is on screen.
      */
     onDocumentCommitted: (loadedUnderCertificateException: Boolean) -> Unit = {},
-    onLoadFailed: (BrowserPageError, String) -> Unit,
+    onLoadFailed: (BrowserPageError, String, String?) -> Unit,
     onRendererGone: (String?) -> Unit,
     /** A link nobody can take: no app handles it, or the page never loaded. */
     onLinkUnavailable: () -> Unit,
@@ -816,7 +816,7 @@ internal fun MiniBrowserPageView(
                             errorCode = error.code,
                             isOnline = hasValidatedNetwork(ctx.getSystemService(ConnectivityManager::class.java)),
                         ) ?: return
-                        loadFailed(kind, url)
+                        loadFailed(kind, url, pageView.url)
                     }
 
                     // Without a new page the reader would sit before a dead one.

@@ -188,16 +188,9 @@ class BrowserLinkPolicyTests {
         assertEquals(BrowserLinkAction.ASK, action("Instagram"))
     }
 
+    /** A typed address, a redirect, a tap and a frame are all the page view's. */
     @Test
-    fun webUrlWithoutGestureStaysInThePage() {
-        assertEquals(BrowserLinkAction.LOAD_IN_PAGE, action("https", hasGesture = false))
-    }
-
-    /** A typed address, a redirect and a tapped one are all the page view's. */
-    @Test
-    fun aWebLinkNeverNeedsATap() {
-        assertEquals(BrowserLinkAction.LOAD_IN_PAGE, action("https", hasGesture = false))
-        assertEquals(BrowserLinkAction.LOAD_IN_PAGE, action("http", hasGesture = true))
+    fun aWebLinkNeverNeedsATapInAFrameEither() {
         assertEquals(BrowserLinkAction.LOAD_IN_PAGE, action("https", hasGesture = false, isMainFrame = false))
     }
 

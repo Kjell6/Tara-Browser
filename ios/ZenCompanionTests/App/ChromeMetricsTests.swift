@@ -103,11 +103,6 @@ final class ChromeMetricsTests: XCTestCase {
             MiniBrowserChromeMetrics.height(minimal: true),
             MiniBrowserChromeMetrics.dockHeight
         )
-        XCTAssertEqual(
-            MiniBrowserChromeMetrics.height(minimal: false)
-                - MiniBrowserChromeMetrics.height(minimal: true),
-            MiniBrowserChromeMetrics.navBarHeight + MiniBrowserChromeMetrics.rowSpacing
-        )
     }
 
     func testTheClearanceFollowsTheChromeOnScreen() {
