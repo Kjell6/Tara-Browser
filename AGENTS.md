@@ -85,11 +85,11 @@ The maintainer gets a release-like build on the emulator, never a debug build:
 debug starts more than twice as slowly. It has the same app id and the debug
 key, so it installs over what is there and keeps the data.
 
-    cd android && ./gradlew assembleEmulator -Pabi=arm64-v8a
-    adb -s emulator-5554 install -r app/build/outputs/apk/emulator/app-emulator.apk
-
-Leave out `-Pabi` for an APK that also runs on an x86_64 emulator. Debug builds
-remain for debugging and store screenshots.
+Emulator builds and installs go through `scripts/android-emulator`. Installing
+only happens on a requested emulator and only when it is free; a newer request
+replaces an older pending one, and building alone does not install. APKs that
+should also run on x86_64 emulators must still do so. Debug builds remain for
+debugging and store screenshots.
 
 ## Testing
 
@@ -110,14 +110,32 @@ app id of its own there, so the installed app keeps its data; screenshots of
 failed tests are in `android/uitests/build/outputs`. No other tool may drive
 that emulator meanwhile.
 
-The runner queues worktrees, limits build workers and reuses a dedicated iPhone
-17 simulator, shutting it down after each run. Keep manual testing on other
-devices. Xcode reports stalled tests as failures after a default allowance of 5
-minutes per test (10 minutes in full runs for the longer UI flows). Avoid
-parallel manual runs.
+The runner reserves worktree outputs, limits build workers and reuses a
+dedicated iPhone 17 simulator, shutting it down after each run. Keep manual
+testing on other devices. Xcode reports stalled tests as failures after a
+default allowance of 5 minutes per test (10 minutes in full runs for the longer
+UI flows). Avoid parallel manual runs.
 After the main suite passes, the runner runs the WebKit process recovery
 test in a fresh test host using the same build. Its failure fails the run.
 The unfiltered ZenCompanion scheme still includes all UI tests.
+
+## Shared jobs
+
+Before starting a build, test or device job, check the shared overview of Tara
+jobs and host load (`scripts/tara_jobs.py`). Decide from the overview and the
+current load whether parallel work makes sense; there is no fixed limit on
+parallel builds.
+
+Builds, tests, emulator installs and Tara Test builds reserve their worktree
+outputs and devices through the same shared queue. One job owns a device or
+shared output at a time; unrelated outputs may run in parallel. A newer
+install request wins over an older pending one.
+
+Waiting in the queue happens locally and must always end: either the job starts
+or it stops with a clear reason and the blocking job. Never wait indefinitely,
+never target a device or shared output another job has reserved, and never
+bypass or remove a reservation by hand. A waiting job must not block work that
+does not need its contested resource.
 
 ## Elsewhere
 
