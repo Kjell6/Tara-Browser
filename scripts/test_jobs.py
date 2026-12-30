@@ -170,6 +170,41 @@ class Jobs(unittest.TestCase):
         self.assertEqual(passed.returncode, 0, passed.stderr)
         self.assertIn("iOS unit tests passed", passed.stdout)
 
+    def simulator_poster_fixture(self):
+        bin_dir = self.fake_ios_tools()
+        self.env.update(PATH=str(bin_dir) + os.pathsep + os.environ["PATH"], TARA_WAIT_SECONDS="0")
+        data = self.home / "Library/Developer/CoreSimulator/Devices/SIM-UUID/data"
+        extension = (data / "Library/Application Support/PRBPosterExtensionDataStore/61/Extensions"
+                     "/com.apple.ClockPoster.ClockPosterExtension")
+        (extension / "configurations/POSTER").mkdir(parents=True)
+        (extension / "descriptors").mkdir(parents=True)
+        for relative in ("Library/Application Support/com.apple.PosterKit",
+                         "Library/Caches/com.apple.PosterBoard"):
+            (data / relative).mkdir(parents=True)
+        return data, extension
+
+    def test_ios_runner_resets_broken_poster_data(self):
+        data, extension = self.simulator_poster_fixture()
+        result = subprocess.run([SCRIPTS / "test", "ios"], env=self.env, timeout=8,
+                                text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("broken poster data", result.stdout)
+        self.assertFalse((data / "Library/Application Support/PRBPosterExtensionDataStore").exists())
+        self.assertFalse((data / "Library/Application Support/com.apple.PosterKit").exists())
+        self.assertFalse((data / "Library/Caches/com.apple.PosterBoard").exists())
+
+    def test_ios_runner_keeps_healthy_poster_data(self):
+        data, extension = self.simulator_poster_fixture()
+        (extension / "configurations/POSTER/com.apple.posterkit.provider.descriptor.identifier").write_text("clock")
+        (extension / "descriptors/DESCRIPTOR").mkdir()
+        result = subprocess.run([SCRIPTS / "test", "ios"], env=self.env, timeout=8,
+                                text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("broken poster data", result.stdout)
+        self.assertTrue((data / "Library/Application Support/PRBPosterExtensionDataStore").exists())
+        self.assertTrue((data / "Library/Application Support/com.apple.PosterKit").exists())
+        self.assertTrue((data / "Library/Caches/com.apple.PosterBoard").exists())
+
     def test_registry_wait_expires_with_75(self):
         guard = self.home / ".tara-jobs" / "guard"
         guard.parent.mkdir(mode=0o700)
