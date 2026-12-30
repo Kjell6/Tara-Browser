@@ -79,7 +79,7 @@ struct WhatsNewRelease: Equatable {
         ],
         items: [
             WhatsNewItem(symbol: "pin", title: "Keep a Tab Open", detail: "Choose “Keep Tab Open” to stop a tab from being archived automatically."),
-            WhatsNewItem(symbol: "speedometer", title: "A Little Faster", detail: "Tara Browser should feel a little faster."),
+            WhatsNewItem(symbol: "speedometer", title: "Faster Browsing", detail: "Tara Browser feels faster and more responsive."),
             WhatsNewItem(symbol: "wrench.and.screwdriver", title: "Bug Fixes", detail: "We fixed several issues, including one where the toolbar covered content at the bottom of a page."),
             WhatsNewItem(symbol: "desktopcomputer", title: "Desktop Sync", detail: "Sync is coming to more desktop browsers. Have one in mind? Share your suggestion on GitHub.", url: URL(string: "https://github.com/Kjell6/Tara-Browser/issues/new?template=feature_request.yml")),
         ]

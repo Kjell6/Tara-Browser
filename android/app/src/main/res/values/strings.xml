@@ -930,8 +930,8 @@
     <string name="whats_new_extensions_detail">Install extensions directly from the Firefox store. Support is experimental, so some extensions may not work as expected.</string>
     <string name="whats_new_keep_open">Keep a Tab Open</string>
     <string name="whats_new_keep_open_detail">Choose “Keep Tab Open” to stop a tab from being archived automatically.</string>
-    <string name="whats_new_speed">A Little Faster</string>
-    <string name="whats_new_speed_detail">Tara Browser should feel a little faster.</string>
+    <string name="whats_new_speed">Faster Browsing</string>
+    <string name="whats_new_speed_detail">Tara Browser feels faster and more responsive.</string>
     <string name="whats_new_improvements">Bug Fixes</string>
     <string name="whats_new_improvements_detail">We fixed several issues to make everyday browsing more reliable.</string>
     <string name="whats_new_sync">Desktop Sync</string>
