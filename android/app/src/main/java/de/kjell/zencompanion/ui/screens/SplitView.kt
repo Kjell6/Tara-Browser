@@ -900,9 +900,9 @@ private class SplitHandleActions(
         if (controller.closing || morphing) return
         val geo = geo
         if (!controller.dragging) {
-            if (!SplitHandleDragStart.reached(translation)) return
+            if (!SplitHandleDragStart.reached(translation, geo.sideBySide)) return
             finishActiveSettle()
-            controller.dragOrigin = SplitHandleDragStart.origin(translation)
+            controller.dragOrigin = SplitHandleDragStart.origin(translation, geo.sideBySide)
             controller.beginDrag()
         }
         val dx = translation.width - controller.dragOrigin.width

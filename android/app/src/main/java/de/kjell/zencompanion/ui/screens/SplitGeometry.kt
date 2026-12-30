@@ -15,7 +15,6 @@ import de.kjell.zencompanion.data.SplitPane
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.exp
-import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -222,22 +221,26 @@ data class SplitHandleDrag(
 }
 
 /**
- * Where a drag on the handle takes hold: once it leaves the slop, at the point
- * its slop was used up. The first step to get here can be long, a quick flick
- * or a frame that came late, and the handle follows all of it.
+ * Where a drag on the handle takes hold: once it crosses the gap past the
+ * slop, at the point its slop was used up. A drag along the gap never starts a
+ * resize. The first cross-gap step can be long, a quick flick or a frame that
+ * came late, and the handle follows all of it.
  */
 object SplitHandleDragStart {
-    /** False while the finger has not moved far enough to tell. */
-    fun reached(translation: Size): Boolean {
-        val reach = hypot(translation.width.toDouble(), translation.height.toDouble())
-        return reach >= SplitStyle.dragSlop
+    /** False while the finger has not moved far enough across the gap. */
+    fun reached(translation: Size, sideBySide: Boolean): Boolean {
+        val across = abs(if (sideBySide) translation.width else translation.height)
+        return across >= SplitStyle.dragSlop
     }
 
-    fun origin(translation: Size): Size {
-        val reach = hypot(translation.width.toDouble(), translation.height.toDouble()).toFloat()
-        if (reach <= SplitStyle.dragSlop) return translation
-        val share = SplitStyle.dragSlop / reach
-        return Size(translation.width * share, translation.height * share)
+    fun origin(translation: Size, sideBySide: Boolean): Size {
+        val across = if (sideBySide) translation.width else translation.height
+        val sign = if (across < 0f) -1f else 1f
+        return if (sideBySide) {
+            Size(sign * SplitStyle.dragSlop, translation.height)
+        } else {
+            Size(translation.width, sign * SplitStyle.dragSlop)
+        }
     }
 }
 

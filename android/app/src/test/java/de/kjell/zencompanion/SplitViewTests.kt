@@ -429,14 +429,25 @@ class SplitViewTests {
     // MARK: - Drag start
 
     @Test
-    fun dragOnTheHandleStartsAfterTheSlop() {
-        assertFalse(SplitHandleDragStart.reached(Size(3f, 3f)))
-        assertTrue(SplitHandleDragStart.reached(Size(1f, 8f)))
-        assertTrue(SplitHandleDragStart.reached(Size(-9f, 2f)))
-        assertTrue(SplitHandleDragStart.reached(Size(8f, 8f)))
-        // One long first step moves the handle, less the slop alone.
-        assertEquals(SplitStyle.dragSlop, SplitHandleDragStart.origin(Size(0f, 60f)).height, 0.001f)
-        assertEquals(-SplitStyle.dragSlop, SplitHandleDragStart.origin(Size(-60f, 0f)).width, 0.001f)
+    fun dragOnTheHandleStartsOnlyAcrossTheGapAfterTheSlop() {
+        assertFalse(SplitHandleDragStart.reached(Size(3f, 3f), sideBySide = false))
+        assertTrue(SplitHandleDragStart.reached(Size(1f, 8f), sideBySide = false))
+        assertFalse("Along-gap movement does not resize", SplitHandleDragStart.reached(Size(-9f, 2f), sideBySide = false))
+        assertTrue(SplitHandleDragStart.reached(Size(8f, 8f), sideBySide = false))
+        assertTrue(SplitHandleDragStart.reached(Size(9f, 2f), sideBySide = true))
+        assertFalse("Along-gap movement does not resize", SplitHandleDragStart.reached(Size(2f, 9f), sideBySide = true))
+        assertFalse(SplitHandleDragStart.reached(Size.Zero, sideBySide = true))
+        // One long first cross-gap step moves the handle, less the slop alone.
+        assertEquals(
+            SplitStyle.dragSlop,
+            SplitHandleDragStart.origin(Size(0f, 60f), sideBySide = false).height,
+            0.001f,
+        )
+        assertEquals(
+            -SplitStyle.dragSlop,
+            SplitHandleDragStart.origin(Size(-60f, 0f), sideBySide = true).width,
+            0.001f,
+        )
     }
 
     // MARK: - Controller state

@@ -190,20 +190,23 @@ struct SplitHandleDrag: Equatable {
     }
 }
 
-/// Where a drag on the handle takes hold: once it leaves the slop, at the
-/// point its slop was used up. The first step to get here can be long, a quick
-/// flick or a frame that came late, and the handle follows all of it.
+/// Where a drag on the handle takes hold: once it crosses the gap past the
+/// slop, at the point its slop was used up. A drag along the gap never starts
+/// a resize. The first cross-gap step can be long, a quick flick or a frame
+/// that came late, and the handle follows all of it.
 enum SplitHandleDragStart {
-    /// False while the finger has not moved far enough to tell.
-    static func reached(_ translation: CGSize) -> Bool {
-        hypot(translation.width, translation.height) >= SplitStyle.dragSlop
+    /// False while the finger has not moved far enough across the gap.
+    static func reached(_ translation: CGSize, sideBySide: Bool) -> Bool {
+        let across = abs(sideBySide ? translation.width : translation.height)
+        return across >= SplitStyle.dragSlop
     }
 
-    static func origin(of translation: CGSize) -> CGSize {
-        let reach = hypot(translation.width, translation.height)
-        guard reach > SplitStyle.dragSlop else { return translation }
-        let share = SplitStyle.dragSlop / reach
-        return CGSize(width: translation.width * share, height: translation.height * share)
+    static func origin(of translation: CGSize, sideBySide: Bool) -> CGSize {
+        let across = sideBySide ? translation.width : translation.height
+        let sign: CGFloat = across < 0 ? -1 : 1
+        return sideBySide
+            ? CGSize(width: sign * SplitStyle.dragSlop, height: translation.height)
+            : CGSize(width: translation.width, height: sign * SplitStyle.dragSlop)
     }
 }
 
@@ -869,6 +872,9 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
     var onSeparate: () -> Void
     /// True while a finger is on the handle, also when the drag is cancelled.
     @GestureState private var handleHeld = false
+    /// True once the finger moved past the slop, so a drag that does nothing
+    /// cannot be taken for a tap of the swap double tap.
+    @GestureState private var handleMoved = false
 
     var animatableData: AnimatablePair<CGFloat, AnimatablePair<CGFloat, AnimatablePair<CGFloat, Double>>> {
         get {
@@ -1160,7 +1166,7 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
         .allowsHitTesting(morphPane == nil && !controller.closing && flight == nil)
         .gesture(handleGesture(geo))
         .simultaneousGesture(TapGesture(count: 2).onEnded {
-            guard second != nil, !controller.dragging else { return }
+            guard second != nil, !controller.dragging, !handleMoved else { return }
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             onSwap()
         })
@@ -1197,6 +1203,9 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
         // there never reaches the page underneath.
         DragGesture(minimumDistance: 0, coordinateSpace: .global)
             .updating($handleHeld) { _, held, _ in held = true }
+            .updating($handleMoved) { value, moved, _ in
+                if hypot(value.translation.width, value.translation.height) >= SplitStyle.dragSlop { moved = true }
+            }
             .onChanged { dragHandle($0.translation, geo: geo) }
             .onEnded {
                 // The last stretch can come together with the lift.
@@ -1208,8 +1217,8 @@ struct SplitView<Pane: View, Picker: View>: View, Animatable {
     private func dragHandle(_ translation: CGSize, geo: SplitGeometry) {
         guard !controller.closing, morphPane == nil else { return }
         if !controller.dragging {
-            guard SplitHandleDragStart.reached(translation) else { return }
-            controller.dragOrigin = SplitHandleDragStart.origin(of: translation)
+            guard SplitHandleDragStart.reached(translation, sideBySide: geo.sideBySide) else { return }
+            controller.dragOrigin = SplitHandleDragStart.origin(of: translation, sideBySide: geo.sideBySide)
             controller.beginDrag()
         }
         let dx = translation.width - controller.dragOrigin.width

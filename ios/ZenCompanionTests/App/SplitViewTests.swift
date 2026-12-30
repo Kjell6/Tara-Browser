@@ -522,14 +522,23 @@ final class SplitViewTests: XCTestCase {
         XCTAssertFalse(before.armed)
     }
 
-    func testDragOnTheHandleStartsAfterTheSlop() {
-        XCTAssertFalse(SplitHandleDragStart.reached(CGSize(width: 3, height: 3)))
-        XCTAssertTrue(SplitHandleDragStart.reached(CGSize(width: 1, height: 8)))
-        XCTAssertTrue(SplitHandleDragStart.reached(CGSize(width: -9, height: 2)))
-        XCTAssertTrue(SplitHandleDragStart.reached(CGSize(width: 8, height: 8)))
-        // One long first step moves the handle, less the slop alone.
-        XCTAssertEqual(SplitHandleDragStart.origin(of: CGSize(width: 0, height: 60)).height, SplitStyle.dragSlop, accuracy: 0.001)
-        XCTAssertEqual(SplitHandleDragStart.origin(of: CGSize(width: -60, height: 0)).width, -SplitStyle.dragSlop, accuracy: 0.001)
+    func testDragOnTheHandleStartsOnlyAcrossTheGapAfterTheSlop() {
+        XCTAssertFalse(SplitHandleDragStart.reached(CGSize(width: 3, height: 3), sideBySide: false))
+        XCTAssertTrue(SplitHandleDragStart.reached(CGSize(width: 1, height: 8), sideBySide: false))
+        XCTAssertFalse(SplitHandleDragStart.reached(CGSize(width: -9, height: 2), sideBySide: false), "Along-gap movement does not resize")
+        XCTAssertTrue(SplitHandleDragStart.reached(CGSize(width: 8, height: 8), sideBySide: false))
+        XCTAssertTrue(SplitHandleDragStart.reached(CGSize(width: 9, height: 2), sideBySide: true))
+        XCTAssertFalse(SplitHandleDragStart.reached(CGSize(width: 2, height: 9), sideBySide: true), "Along-gap movement does not resize")
+        XCTAssertFalse(SplitHandleDragStart.reached(CGSize(width: 0, height: 0), sideBySide: true))
+        // One long first cross-gap step moves the handle, less the slop alone.
+        XCTAssertEqual(
+            SplitHandleDragStart.origin(of: CGSize(width: 0, height: 60), sideBySide: false).height,
+            SplitStyle.dragSlop, accuracy: 0.001
+        )
+        XCTAssertEqual(
+            SplitHandleDragStart.origin(of: CGSize(width: -60, height: 0), sideBySide: true).width,
+            -SplitStyle.dragSlop, accuracy: 0.001
+        )
     }
 
     func testHandleSnapsToThirdsAndHalvesWhenClose() {
