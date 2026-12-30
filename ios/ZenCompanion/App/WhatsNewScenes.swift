@@ -210,7 +210,8 @@ private struct NewsFrame: View {
 
     // MARK: Tab switcher
 
-    private static let tabs = ["rumlune", "table", "avenhus", "article"]
+    private static let viewTabs = ["rumlune", "table", "avenhus", "article"]
+    private static let linkTabs = ["rumlune", "table", "avenhus", "shelf"]
     private static let titles = ["article": "Room Notes", "avenhus": "Avenhus", "table": "Sora table",
                                  "rumlune": "Rumlune", "collection": "New in", "shelf": "Ledge shelf", "guide": "Oak care"]
 
@@ -257,18 +258,18 @@ private struct NewsFrame: View {
         }
     }
 
-    func deck(_ grid: Double, scale: Double = 1) -> some View {
+    func deck(_ tabs: [String], grid: Double, scale: Double = 1) -> some View {
         ZStack {
             if scene == .links { overview }
             ZStack {
-                ForEach(0..<4) { i in
+                ForEach(tabs.indices, id: \.self) { i in
                     let focus = scene == .links ? 3.0 : 1.0
                     let d = slot(i, focus, last: 3)
                     let x = d.minX + (28 + 181 * Double(i % 2) - d.minX) * grid
                     let y = d.minY + (76 + 243.75 * Double(i / 2) - d.minY) * grid
                     let w = d.width + (163 - d.width) * grid
                     let h = d.height + (203.75 - d.height) * grid
-                    tab(Self.tabs[i], CGRect(x: x, y: y, width: w, height: h),
+                    tab(tabs[i], CGRect(x: x, y: y, width: w, height: h),
                         label: Double(i) == focus ? max(0, 1 - 2.5 * grid) : 0, grid: grid)
                 }
             }.scaleEffect(scale, anchor: UnitPoint(x: 0.5, y: 300.0 / 620))
@@ -285,7 +286,7 @@ private struct NewsFrame: View {
         let zoom = 0.08 * (1 - exp(-spread * 164 / 68))
         let scale = 1 - min(0.32, pinch * 56 / 150) * (1 - inward) + min(0.044, zoom) * (1 - outward)
         return ZStack {
-            deck(inward - outward, scale: scale)
+            deck(Self.viewTabs, grid: inward - outward, scale: scale)
             ForEach([-1.0, 1.0], id: \.self) { sign in
                 finger(200 + (75 - 28 * pinch) * sign, 300, 0.29, 0.76)
                 finger(200 + (34 + 41 * spread) * sign, 300, 1.61, 2.18)
@@ -351,7 +352,7 @@ private struct NewsFrame: View {
         let reach = progress(4.62, 4.92)
         return ZStack {
             ZStack {
-                deck(0)
+                deck(Self.linkTabs, grid: 0)
                 Color.black.opacity(0.26 * sheet)
                 ZStack(alignment: .top) {
                     Color(white: 0.96)

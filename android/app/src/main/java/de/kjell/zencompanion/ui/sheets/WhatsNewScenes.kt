@@ -268,10 +268,11 @@ private fun Overview() {
     ChromeMock(emptyList(), 0f, 1f, Modifier.offset(y = (-2).dp))
 }
 
-private val tabs = listOf(Page.Rumlune, Page.Table, Page.Avenhus, Page.Article)
+private val viewTabs = listOf(Page.Rumlune, Page.Table, Page.Avenhus, Page.Article)
+private val linkTabs = listOf(Page.Rumlune, Page.Table, Page.Avenhus, Page.Shelf)
 
 @Composable
-private fun Deck(grid: Float, focus: Float = 3f, scale: Float = 1f) {
+private fun Deck(tabs: List<Page>, grid: Float, focus: Float = 3f, scale: Float = 1f) {
     Box(Modifier.fillMaxSize().graphicsLayer {
         transformOrigin = TransformOrigin(.5f, 300f / 620)
         scaleX = scale
@@ -295,7 +296,7 @@ private fun Views(frame: Frame) = with(frame) {
     val spread = linear(1.58f, 2.08f)
     val zoom = .08f * (1 - exp(-spread * 164 / 68))
     val scale = 1 - min(.32f, pinch * 56 / 150) * (1 - inward) + min(.044f, zoom) * (1 - outward)
-    Deck(inward - outward, 1f, scale)
+    Deck(viewTabs, inward - outward, 1f, scale)
     for (sign in listOf(-1, 1)) {
         finger(200 + (75 - 28 * pinch) * sign, 300f, .29f, .76f)
         finger(200 + (34 + 41 * spread) * sign, 300f, 1.61f, 2.18f)
@@ -374,7 +375,7 @@ private fun Links(frame: Frame) = with(frame) {
     val reach = progress(4.62f, 4.92f)
     Box(Modifier.fillMaxSize().offset(x = (400 * (1 - app)).dp).clipToBounds()) {
         Overview()
-        Deck(0f)
+        Deck(linkTabs, 0f)
         Dim(.26f * sheet)
         Box(Modifier.offset(y = (10 + 610 * (1 - sheet)).dp).requiredSize(400.dp, 610.dp).shadow(12.dp, panel).background(surface)) {
             Image(painterResource(Page.Article.image), null, Modifier.offset(y = (16 - 118 * scroll).dp).requiredSize(400.dp, 620.dp))
