@@ -5156,6 +5156,9 @@ private fun PageStack(
                 }
                 val paneBackground = state.siteThemeColor?.takeIf { state.pageError == null }
                     ?: if (session.isPrivate) PrivatePageDark else pageSurface
+                // A new page with nothing loaded in it yet: its view stays clear
+                // so the Nebelwald backdrop shows through, as on iOS.
+                val emptyPage = !session.isPrivate && session.isBlank(state)
 
                 // The page draws as a native child view and ignores
                 // Compose's shaped clip: clip the view itself to the flight
@@ -5374,6 +5377,7 @@ private fun PageStack(
                                     },
                                     barTravel = splitInsets.barTravel.dp,
                                     pageThemeColor = state.siteThemeColor,
+                                    emptyPage = emptyPage,
                                     savedHistory = { pages.takeHistory(session) },
                                     canOfferApps = sessionOnScreen && !lock.isLocked(session.privateLockId) && pages.peek == null,
                                     allowPopupAppRedirect = session.allowPopupAppRedirect,
