@@ -1,0 +1,9 @@
+Open two tabs side by side in Split View. Compare prices, follow a map while you read, or keep a reference page open while you work.
+
+• Organize related tabs into groups. Choose “Keep Tab Open” to prevent a tab from being archived automatically.
+• Pinch to switch between the tab switcher and grid view.
+• Customize the ••• menu to keep your favorite actions within reach.
+• Turn on Stage Incoming Links in Settings → Tabs to preview links from other apps and choose which ones to keep.
+• Try extensions from the Chrome Web Store and Firefox Add-ons on iOS 18.4 or later. Support is experimental, so some extensions may not work as expected.
+
+We’ve also improved performance and fixed a bug that could leave content hidden behind the bottom toolbar.

@@ -9,7 +9,7 @@ without guessing.
 
 | Platform | Channel     | Version | Last build |
 | -------- | ----------- | ------- | ---------- |
-| iOS      | App Store   | 2.1     | 2 (in review) |
+| iOS      | App Store   | 2.1     | 2 (live) |
 | iOS      | TestFlight  | 2.1     | 2          |
 | Android  | Google Play | 2.1.1   | 18 (in review) |
 

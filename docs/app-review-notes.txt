@@ -1,6 +1,6 @@
 HOW TO REVIEW (sample-data mode — no Mozilla account, no email code)
 
-Tara Browser (formerly Z-Sync) is a web browser. The browser works without any account. Desktop Sync shows the spaces of a desktop browser: Zen Browser through a Mozilla account, or Ardia through the user's own sync folder; to review them without an account, the app has a sample-data mode:
+Tara Browser (formerly Z-Sync) works without an account. Use sample data to review Desktop Sync for Zen Browser and Ardia.
 
 1. Launch the app and go through the welcome screens. Any answers work; on "Bring your tabs from your computer" tap "Skip" below the connection button.
 2. Open the tab overview.
