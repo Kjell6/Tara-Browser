@@ -10,6 +10,7 @@ without guessing.
 | Platform | Channel     | Version | Last build |
 | -------- | ----------- | ------- | ---------- |
 | iOS      | App Store   | 2.1     | 2 (live) |
+| iOS      | App Store   | 2.2     | 1 (waiting for review) |
 | iOS      | TestFlight  | 2.2     | 1          |
 | Android  | Google Play | 2.1.1   | 18 (live) |
 
@@ -269,7 +270,7 @@ remaining steps: [pending-approvals.md](pending-approvals.md).
   passed on the Mac with German and English installed.
 - Android 14, signed 2.2 (20) bundle, SHA-256
   `5b44c4e90d423813b1ed686332bd90dfd04192440133569a7a00ab20e4272663`.
-  The universal APK started fresh, over 2.1, over 2.1.1 and after the full
+  The universal APK started fresh, over 2.0, over 2.1, over 2.1.1 and after the
   2.1 → 2.1.1 → 2.2 chain. Only the old 2.1 build crashed (WorkDatabase).
   A used 2.1.1 install kept both tabs and Bing. All five widgets placed before
   the update rendered and opened Tara Browser. Space and Spaces were exercised
