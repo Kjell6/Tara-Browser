@@ -2980,7 +2980,7 @@ private fun BrowserPageScreen(
     // A new page has nothing loaded in it yet: it wears the tab switcher's fog
     // instead of a blank white sheet, until something loads in it. A private
     // page keeps its own dark look.
-    val showsEmptyPage = !session.isPrivate && session.isBlank(state)
+    val showsEmptyPage = !session.isPrivate && !session.openedAsPopup && session.isBlank(state)
 
     // Minimal controls drop the page's upper row: only the dock stays. The
     // standalone browser ends on its Close and has no menu to hold the row, so
@@ -5157,8 +5157,10 @@ private fun PageStack(
                 val paneBackground = state.siteThemeColor?.takeIf { state.pageError == null }
                     ?: if (session.isPrivate) PrivatePageDark else pageSurface
                 // A new page with nothing loaded in it yet: its view stays clear
-                // so the Nebelwald backdrop shows through, as on iOS.
-                val emptyPage = !session.isPrivate && session.isBlank(state)
+                // so the Nebelwald backdrop shows through, as on iOS. A popup
+                // stays opaque even while its address is empty: a script can
+                // write content into it without ever giving it a URL.
+                val emptyPage = !session.isPrivate && !session.openedAsPopup && session.isBlank(state)
 
                 // The page draws as a native child view and ignores
                 // Compose's shaped clip: clip the view itself to the flight
