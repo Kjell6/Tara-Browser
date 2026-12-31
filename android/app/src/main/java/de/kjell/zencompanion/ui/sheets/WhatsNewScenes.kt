@@ -35,6 +35,7 @@ import de.kjell.zencompanion.data.WhatsNewScene
 import de.kjell.zencompanion.ui.onboarding.ChromeMock
 import de.kjell.zencompanion.ui.onboarding.Fingertip
 import de.kjell.zencompanion.ui.onboarding.RoomNotesMail
+import de.kjell.zencompanion.ui.screens.PageCountBadge
 import de.kjell.zencompanion.ui.screens.TabGroupHand
 import de.kjell.zencompanion.ui.screens.PageMenuNames
 import de.kjell.zencompanion.ui.theme.LocalZenColors
@@ -194,15 +195,29 @@ private fun Split(frame: Frame) = with(frame) {
         val held = t in 4.16f..5.72f || t >= 7.1f
         val width = if (held) 56f else 40f
         Box(Modifier.offset((200 - width / 2).dp, (top + gap / 2 - 2.5f).dp).size(width.dp, 5.dp).alpha(open * if (held) .85f else .5f).background(Color.White, CircleShape))
-        Box(Modifier.offset(y = (top - 34).dp).fillMaxWidth().alpha(open * (1 - dragPhase(7.18f, 7.98f)) * (1 - 4 * swap * (1 - swap))), contentAlignment = Alignment.Center) {
-            Text(if (swap < .5f) "roomnotes.com" else "underwood.shop", Modifier.background(surface, CircleShape).padding(horizontal = 11.dp), fontSize = 12.sp)
-        }
-        Row(Modifier.offset(10.dp, 556.dp).width(380.dp).alpha(pick), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.size(42.dp).background(surface, CircleShape), contentAlignment = Alignment.Center) { Text("3") }
-            Box(Modifier.weight(1f).height(42.dp).background(surface, CircleShape), contentAlignment = Alignment.Center) {
-                Text(if (t < 6.78f) "underwood.shop" else "roomnotes.com")
+        Box(Modifier.offset(y = 10.dp).fillMaxWidth().alpha(open * (1 - dragPhase(7.18f, 7.98f)) * (1 - 4 * swap * (1 - swap))), contentAlignment = Alignment.Center) {
+            Row(
+                Modifier.height(24.dp).background(surface, CircleShape).padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(if (swap < .5f) "roomnotes.com" else "underwood.shop", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
             }
-            Icon(Icons.Outlined.MoreVert, null, Modifier.size(42.dp).background(surface, CircleShape).padding(10.dp))
+        }
+        Box(Modifier.offset(0.dp, 558.dp).requiredSize(400.dp, 44.dp).alpha(pick)) {
+            Box(Modifier.align(Alignment.CenterStart).size(40.dp).background(surface, CircleShape), contentAlignment = Alignment.Center) {
+                PageCountBadge(count = 3, color = Color.Black, small = true)
+            }
+            Row(
+                Modifier.align(Alignment.Center).height(40.dp).widthIn(min = 96.dp, max = 220.dp)
+                    .background(surface, CircleShape).padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                Text(if (t < 6.78f) "underwood.shop" else "roomnotes.com", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            }
+            Box(Modifier.align(Alignment.CenterEnd).size(40.dp).background(surface, CircleShape), contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.MoreVert, null, Modifier.size(24.dp))
+            }
         }
     }
     if (t < 1.36f || close >= .86f) ChromeMock(listOf("roomnotes.com"), 0f, 0f, Modifier)

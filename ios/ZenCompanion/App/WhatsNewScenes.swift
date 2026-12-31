@@ -158,8 +158,9 @@ private struct NewsFrame: View {
                 Capsule().fill(.white.opacity(held ? 0.85 : 0.5)).frame(width: held ? 56 : 40, height: 5)
                     .position(x: 200, y: top + gap / 2).opacity(open)
                 Text(swap < 0.5 ? "roomnotes.com" : "underwood.shop")
-                    .font(.system(size: 12, weight: .semibold)).padding(.horizontal, 11)
-                    .frame(height: 24).floatingGlassCapsule().position(x: 200, y: top - 22)
+                    .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                    .padding(.horizontal, 10)
+                    .frame(height: 24).floatingGlassCapsule().position(x: 200, y: top - 18)
                     .opacity(open * (1 - squeeze) * (1 - 4 * swap * (1 - swap)))
                 splitDock.opacity(pick)
             }
@@ -180,12 +181,21 @@ private struct NewsFrame: View {
     }
 
     var splitDock: some View {
-        HStack(spacing: 8) {
-            PageCountBadge(count: 3).frame(width: 42, height: 42).floatingGlassCapsule()
+        ZStack {
             Text(t < 6.78 ? "underwood.shop" : "roomnotes.com")
-                .frame(maxWidth: .infinity, minHeight: 42).floatingGlassCapsule()
-            Image(systemName: "ellipsis").frame(width: 42, height: 42).floatingGlassCapsule()
-        }.frame(width: 380).position(x: 200, y: 577)
+                .font(.system(size: 15, weight: .semibold, design: .rounded))
+                .lineLimit(1).fixedSize()
+                .padding(.horizontal, 16)
+                .frame(minWidth: 96, minHeight: 44)
+                .floatingGlassCapsule()
+            HStack(spacing: 0) {
+                PageCountBadge(count: 3).frame(width: 44, height: 44).floatingGlassCapsule()
+                Spacer(minLength: 0)
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 17, weight: .semibold))
+                    .frame(width: 44, height: 44).floatingGlassCapsule()
+            }.padding(.horizontal, 23)
+        }.frame(width: 400, height: 44).position(x: 200, y: 572)
     }
 
     var picker: some View {
