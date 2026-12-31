@@ -35,6 +35,28 @@ Before a release, run `scripts/test --full` from the repository root for both
 unit suites and all iOS interaction tests. The default `scripts/test` skips
 the iOS interaction tests.
 
+### Update checks before submission
+
+The agent preparing the release runs the update checks for each platform and
+reports the results before submission. Identify the last live version and build
+for that platform independently. Record the source revisions, device, build
+configuration, and what survived the update. A clean install or a restart on
+the same version cannot exercise an upgrade.
+
+For iOS, use a dedicated simulator. Build the previous iOS release tag and the
+candidate in Release configuration with their shipped build numbers. Install
+the older build, finish onboarding, open two identifiable tabs and change a
+persistent setting. Install the candidate over it with the same bundle ID,
+without uninstalling or clearing data. Check launch, dismiss any update sheet,
+verify the tabs and setting, then cold-launch again. Check for crash reports.
+Keep the App Store to TestFlight device check in step 2 separate. Report any
+unavailable check explicitly. Never overwrite the maintainer’s everyday data.
+
+For Android, run the signed bundle checks in step 3. Investigate launch failures
+or lost state before proceeding. Record skipped tests and their reasons. Run
+PageTranslationOnMacTests on a Mac with German and English installed because
+the simulator cannot run Apple's translation service.
+
 ## Shipping a store release
 
 The rules, set by the maintainer: a release uploads **only the build, the
