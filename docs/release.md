@@ -10,7 +10,7 @@ without guessing.
 | Platform | Channel     | Version | Last build |
 | -------- | ----------- | ------- | ---------- |
 | iOS      | App Store   | 2.1     | 2 (live) |
-| iOS      | TestFlight  | 2.1     | 2          |
+| iOS      | TestFlight  | 2.2     | 1          |
 | Android  | Google Play | 2.1.1   | 18 (in review) |
 
 Keep this table current when a build ships. iOS is the only platform using
