@@ -5,7 +5,7 @@ import XCTest
 
 @MainActor
 final class WhatsNewTests: XCTestCase {
-    private let release = WhatsNewRelease(version: "2.1", title: "", subtitle: "", items: [])
+    private let release = WhatsNewRelease(version: "2.1")
 
     private func preferences(
         firstLaunch: String? = "2.0", onboarded: Bool = true, shown: String? = nil
@@ -60,20 +60,10 @@ final class WhatsNewTests: XCTestCase {
     }
 
     func testEveryNoteHasASymbolThatExists() {
-        for item in WhatsNewRelease.latest.items {
-            XCTAssertNotNil(UIImage(systemName: item.symbol), item.symbol)
+        let symbols = WhatsNewRelease.latest.items.map(\.symbol)
+
+        for symbol in symbols {
+            XCTAssertNotNil(UIImage(systemName: symbol), symbol)
         }
-    }
-
-    func testALeftDefaultPageWaitsUntilShown() {
-        let preferences = FakePreferences()
-        let store = WhatsNewStore(preferences: preferences, currentVersion: "2.1", release: release)
-        XCTAssertFalse(store.defaultPagePending)
-
-        store.setDefaultPagePending(true)
-        XCTAssertTrue(WhatsNewStore(preferences: preferences, currentVersion: "2.1", release: release).defaultPagePending)
-
-        store.setDefaultPagePending(false)
-        XCTAssertFalse(store.defaultPagePending)
     }
 }

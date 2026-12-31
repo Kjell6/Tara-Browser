@@ -1,190 +1,114 @@
 import SwiftUI
 
-/// The What's New sheet: the release's notes, and for readers whose default
-/// browser is another one, the onboarding's "Make Tara your default" after
-/// them.
+/// The What's New sheet: a card to swipe for every big change of the release,
+/// then a page with the small ones. What it shows is `WhatsNewRelease.latest`;
+/// the pages are in `WhatsNewPages.swift`, the pictures in `WhatsNewScenes.swift`.
 struct WhatsNewSheet: View {
-    var release: WhatsNewRelease = .latest
+    private let features: [WhatsNewFeature]
+    private let items: [WhatsNewItem]
+    private let changelogURL: URL
 
-    private enum Page { case notes, defaultBrowser }
-
-    /// Left before the default-browser page last time: it comes alone.
-    @State private var page: Page = WhatsNewStore().defaultPagePending ? .defaultBrowser : .notes
-    @State private var offersDefaultBrowser = Self.forcesDefaultBrowserPage || !DefaultBrowser().isKnownDefault()
-    /// The reader went to the system's Default Apps page from here.
-    @State private var choosingDefaultBrowser = false
-    /// They came back and the app could not see a yes.
-    @State private var returnedFromSettings = false
+    @State private var pager = WhatsNewPager()
+    /// The page in front, from halfway through a swipe on.
+    @State private var current = 0
+    /// Where Next sends the pages.
+    @State private var position: Int? = 0
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    init(release: WhatsNewRelease = .latest) {
+        features = release.features.filter(\.isAvailable)
+        items = release.items.filter(\.isAvailable)
+        changelogURL = release.changelogURL
+    }
+
+    private var pageCount: Int { features.count + (items.isEmpty ? 0 : 1) }
+    private var isLast: Bool { current >= pageCount - 1 }
 
     var body: some View {
         VStack(spacing: 0) {
-            ZStack {
-                switch page {
-                case .notes:
-                    notes.transition(.move(edge: .leading).combined(with: .opacity))
-                case .defaultBrowser:
-                    // These readers have waited for it. The longer title does without a line below.
-                    OnboardingPage(title: "whats_new.default.title", subtitle: nil) {
-                        DefaultBrowserDemo()
-                    }
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
-                }
+            // Alone, the last page has this as its own large title.
+            if !features.isEmpty {
+                Text(verbatim: "What’s new in Tara")
+                    .zenFont(19, weight: .semibold, design: .rounded)
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.bottom, 12)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            buttons
+            pages
+            if pageCount > 1 {
+                WhatsNewDots(count: pageCount, pager: pager)
+                    .padding(.top, 10)
+                    .accessibilityElement()
+                    .accessibilityLabel(Text("whats_new.page \(current + 1) \(pageCount)"))
+            }
+            PrimaryCapsuleButton(
+                titleKey: isLast ? "common.done" : "whats_new.next",
+                scheme: .dark, fill: .white, foreground: .black, action: advance
+            )
+            .padding(.horizontal, 24)
+            .padding(.top, 16)
+            .padding(.bottom, 12)
         }
-        .padding(.top, 36)
+        .padding(.top, 26)
         .frame(maxWidth: verticalSizeClass == .compact ? .infinity : SpacesLayout.maxWidth)
         .frame(maxWidth: .infinity)
-        .background { OnboardingBackdrop().ignoresSafeArea() }
+        .foregroundStyle(.white)
+        .background {
+            WhatsNewBackground(tints: features.map(\.tint) + (items.isEmpty ? [] : [.forest]), pager: pager)
+                .ignoresSafeArea()
+        }
+        // White on deep colors, whatever the system shows; the glass follows.
+        .environment(\.colorScheme, .dark)
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-        .onAppear {
-            offersDefaultBrowser = Self.forcesDefaultBrowserPage || !DefaultBrowser().current()
-            notePendingDefaultPage()
-        }
-        .onChange(of: page) { _, _ in notePendingDefaultPage() }
-        .onReturnFromDefaultBrowserSettings(away: $choosingDefaultBrowser) { isDefault in
-            returnedFromSettings = true
-            if isDefault { dismiss() }
-        }
-        .sensoryFeedback(.impact(weight: .light), trigger: page)
+        .sensoryFeedback(.impact(weight: .light), trigger: current)
         .presentationDetents([.large])
-        // While the default-browser page still follows, a swipe would throw
-        // it away unseen: Continue is the only way on.
-        .presentationDragIndicator(holdsSecondPage ? .hidden : .visible)
-        .interactiveDismissDisabled(holdsSecondPage)
+        .presentationDragIndicator(.visible)
     }
 
-    /// Until its page is up, the question waits for the next start: the
-    /// changelog link, or a link opening in Tara, can close the sheet first.
-    private func notePendingDefaultPage() {
-        WhatsNewStore().setDefaultPagePending(page == .notes && offersDefaultBrowser)
-    }
-
-    private var holdsSecondPage: Bool { page == .notes && offersDefaultBrowser }
-
-    /// Debug builds started with `-whatsNewNotDefault` show the default-browser
-    /// page even where Tara is the default already.
-    private static var forcesDefaultBrowserPage: Bool {
-        #if DEBUG
-        ProcessInfo.processInfo.arguments.contains("-whatsNewNotDefault")
-        #else
-        false
-        #endif
-    }
-
-    // MARK: Notes
-
-    private var notes: some View {
-        let ink = Palette.ink(scheme)
-        return ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(verbatim: release.title)
-                        .zenFont(30, weight: .bold, design: .rounded)
-                        .foregroundStyle(ink)
-                        .accessibilityAddTraits(.isHeader)
-                    Text(verbatim: release.subtitle)
-                        .zenFont(16, design: .rounded)
-                        .foregroundStyle(ink.opacity(0.58))
+    private var pages: some View {
+        ScrollView(.horizontal) {
+            // Not lazy: the neighbors peek in from their places off screen.
+            HStack(spacing: 0) {
+                ForEach(Array(features.enumerated()), id: \.offset) { index, feature in
+                    WhatsNewFeaturePage(
+                        feature: feature,
+                        index: index,
+                        features: features,
+                        changelogURL: items.isEmpty ? changelogURL : nil,
+                        isCurrent: index == current
+                    )
+                    .containerRelativeFrame(.horizontal)
+                    .accessibilityHidden(index != current)
+                    .id(index)
                 }
-                VStack(alignment: .leading, spacing: 12) {
-                    ForEach(release.shownItems) { item in
-                        row(item, ink: ink)
-                    }
-                }
-                changelogLink(ink: ink)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 24)
-            .padding(.vertical, 12)
-        }
-        .scrollBounceBehavior(.basedOnSize)
-    }
-
-    private func row(_ item: WhatsNewItem, ink: Color) -> some View {
-        HStack(spacing: 16) {
-            Image(systemName: item.symbol)
-                .font(.system(size: 22, weight: .semibold))
-                .foregroundStyle(ink)
-                .frame(width: 34)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(verbatim: item.title)
-                    .zenFont(17, weight: .semibold, design: .rounded)
-                    .foregroundStyle(ink)
-                Text(verbatim: item.detail)
-                    .zenFont(15, design: .rounded)
-                    .foregroundStyle(ink.opacity(0.62))
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 15)
-        // Answers a touch like the glass buttons do, though it leads nowhere.
-        .onboardingGlass(onboardingCardShape, interactive: true)
-        .accessibilityElement(children: .combine)
-    }
-
-    private func changelogLink(ink: Color) -> some View {
-        Link(destination: release.changelogURL) {
-            HStack(spacing: 5) {
-                Text("whats_new.changelog")
-                Image(systemName: "arrow.up.right")
-                    .font(.system(size: 11, weight: .bold))
-                    .accessibilityHidden(true)
-            }
-            .zenFont(15, weight: .semibold, design: .rounded)
-            .foregroundStyle(ink)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PressedButtonStyle())
-        .frame(maxWidth: .infinity)
-        .padding(.top, -12)
-    }
-
-    // MARK: Buttons
-
-    private var buttons: some View {
-        // Sideways the sheet is short: both share one row.
-        let layout = verticalSizeClass == .compact
-            ? AnyLayout(HStackLayout(spacing: 12))
-            : AnyLayout(VStackLayout(spacing: 6))
-        return layout {
-            PrimaryCapsuleButton(titleKey: primaryTitle, scheme: scheme, action: primaryAction)
-            if page == .defaultBrowser {
-                // Where the system does not tell whether the choice was made,
-                // "Not now" would be wrong after the trip.
-                OnboardingSecondaryButton(title: returnedFromSettings ? "common.done" : "onboarding.default.not_now") {
-                    dismiss()
+                if !items.isEmpty {
+                    WhatsNewListPage(items: items, isAlone: features.isEmpty, changelogURL: changelogURL)
+                        .containerRelativeFrame(.horizontal)
+                        .accessibilityHidden(!isLast)
+                        .id(features.count)
                 }
             }
+            .scrollTargetLayout()
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.whatsNewDistance(pageWidth: proxy.whatsNewViewport)
+            } action: { distance in
+                pager.progress = -distance
+                let front = min(max(0, Int((-distance).rounded())), pageCount - 1)
+                if front != current { current = front }
+            }
         }
-        .padding(.horizontal, 24)
-        .padding(.top, 24)
-        .padding(.bottom, page == .notes ? 12 : 0)
+        .scrollTargetBehavior(.paging)
+        .scrollPosition(id: $position)
+        .scrollIndicators(.hidden)
+        .scrollDisabled(pageCount < 2)
+        .scrollClipDisabled()
     }
 
-    private var primaryTitle: LocalizedStringKey {
-        if page == .defaultBrowser { return "onboarding.default.set" }
-        return offersDefaultBrowser ? "onboarding.continue" : "common.done"
-    }
-
-    private func primaryAction() {
-        if page == .defaultBrowser {
-            guard let url = ExternalBrowser.defaultBrowserSettingsURL else { return dismiss() }
-            DefaultBrowser().willChoose()
-            choosingDefaultBrowser = true
-            UIApplication.shared.open(url)
-        } else if offersDefaultBrowser {
-            withAnimation(.spring(response: 0.45, dampingFraction: 0.9)) { page = .defaultBrowser }
-        } else {
-            dismiss()
+    private func advance() {
+        guard !isLast else { return dismiss() }
+        withAnimation(reduceMotion ? nil : .spring(response: 0.5, dampingFraction: 0.95)) {
+            position = current + 1
         }
     }
 }

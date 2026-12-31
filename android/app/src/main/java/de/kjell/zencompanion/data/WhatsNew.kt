@@ -3,34 +3,112 @@ package de.kjell.zencompanion.data
 import android.content.Context
 import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AddToHomeScreen
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.VerifiedUser
-import androidx.compose.material.icons.outlined.Widgets
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.ui.graphics.vector.ImageVector
 import de.kjell.zencompanion.R
 
-/** One change in the What's New sheet: a symbol, its name and one line. */
-class WhatsNewItem(val icon: ImageVector, @StringRes val title: Int, @StringRes val detail: Int)
+/**
+ * A big change: a page of its own in the What's New sheet, a card with a
+ * moving picture of the app and up to two sentences below it. [isAvailable]
+ * false leaves it out.
+ */
+class WhatsNewFeature(
+    @StringRes val title: Int,
+    @StringRes val detail: Int,
+    val scene: WhatsNewScene,
+    val tint: WhatsNewTint,
+    val isAvailable: Boolean = true,
+)
+
+/** A small change: a row on the sheet's last page, a symbol, its name and one line. */
+class WhatsNewItem(
+    val icon: ImageVector,
+    @StringRes val title: Int,
+    @StringRes val detail: Int,
+    val isAvailable: Boolean = true,
+)
+
+/** The background of one page: [light] glows at the top of [deep]. */
+enum class WhatsNewTint(val light: Long, val deep: Long) {
+    /** Also the background of the last page. */
+    Forest(0xFF2F6B57, 0xFF12352B),
+    Sea(0xFF3F6FA3, 0xFF172F4E),
+    Plum(0xFF6B5A9A, 0xFF2A2145),
+    Rose(0xFF9A4F6B, 0xFF43202E),
+    Clay(0xFFB0683F, 0xFF4A2514),
+    Lagoon(0xFF3B7F86, 0xFF12363B),
+}
+
+/**
+ * The moving pictures on the cards. A new release adds its scenes here and
+ * draws them in `WhatsNewSceneView`; the sheet needs no change.
+ */
+enum class WhatsNewScene { Split, Groups, Links, Views, Menu, Extensions }
 
 /**
  * The notes on the What's New sheet, replaced as a whole for a release that
- * has something to show. [VERSION] is the store release they belong to, not
- * the running build.
+ * has something to show: [features] become cards, [items] the last page.
+ * Either may be empty; with items alone the sheet is that one page. [VERSION]
+ * is the store release they belong to, not the running build.
+ *
+ * 2.2 is the update about tabs.
  */
 object WhatsNewRelease {
-    const val VERSION = "2.1"
+    const val VERSION = "2.2"
 
     /** This release's notes on GitHub, every change and fix. */
     const val changelogURL = "https://github.com/Kjell6/Tara-Browser/releases/tag/v$VERSION"
 
+    val features: List<WhatsNewFeature>
+        get() = listOf(
+            WhatsNewFeature(
+                R.string.whats_new_split_view,
+                R.string.whats_new_split_view_detail,
+                WhatsNewScene.Split,
+                WhatsNewTint.Forest,
+            ),
+            WhatsNewFeature(
+                R.string.whats_new_tab_groups,
+                R.string.whats_new_tab_groups_detail,
+                WhatsNewScene.Groups,
+                WhatsNewTint.Sea,
+            ),
+            WhatsNewFeature(
+                R.string.whats_new_extensions,
+                R.string.whats_new_extensions_detail,
+                WhatsNewScene.Extensions,
+                WhatsNewTint.Plum,
+            ),
+            WhatsNewFeature(
+                R.string.whats_new_page_menu,
+                R.string.whats_new_page_menu_detail,
+                WhatsNewScene.Menu,
+                WhatsNewTint.Clay,
+            ),
+            WhatsNewFeature(
+                R.string.whats_new_link_sheet,
+                R.string.whats_new_link_sheet_detail,
+                WhatsNewScene.Links,
+                WhatsNewTint.Lagoon,
+            ),
+            WhatsNewFeature(
+                R.string.whats_new_pinch,
+                R.string.whats_new_pinch_detail,
+                WhatsNewScene.Views,
+                WhatsNewTint.Rose,
+            ),
+        ).filter { it.isAvailable }
+
     val items: List<WhatsNewItem>
         get() = listOf(
-            WhatsNewItem(Icons.Outlined.Widgets, R.string.whats_new_widgets, R.string.whats_new_widgets_detail),
-            WhatsNewItem(Icons.Outlined.Lock, R.string.whats_new_private_lock, R.string.whats_new_private_lock_detail),
-            WhatsNewItem(Icons.Outlined.AddToHomeScreen, R.string.whats_new_home_screen, R.string.whats_new_home_screen_detail),
-            WhatsNewItem(Icons.Outlined.VerifiedUser, R.string.whats_new_https, R.string.whats_new_https_detail),
-        )
+            WhatsNewItem(Icons.Outlined.PushPin, R.string.whats_new_keep_open, R.string.whats_new_keep_open_detail),
+            WhatsNewItem(Icons.Outlined.Speed, R.string.whats_new_speed, R.string.whats_new_speed_detail),
+            WhatsNewItem(Icons.Outlined.Language, R.string.whats_new_engine, R.string.whats_new_engine_detail),
+            WhatsNewItem(Icons.Outlined.FavoriteBorder, R.string.whats_new_app_icons, R.string.whats_new_app_icons_detail),
+        ).filter { it.isAvailable }
 }
 
 /**

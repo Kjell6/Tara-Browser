@@ -178,10 +178,15 @@ private fun Bubble(text: String, ink: Color, fill: Color, shape: Shape, modifier
 }
 
 @Composable
-private fun BoxScope.Mail(colors: AppColors, press: () -> Float) {
+internal fun BoxScope.RoomNotesMail(pressed: Boolean) {
+    Mail(LightApp, { if (pressed) 1f else 0f }, roomNotes = true)
+}
+
+@Composable
+private fun BoxScope.Mail(colors: AppColors, press: () -> Float, roomNotes: Boolean = false) {
     TopBar(colors.ink, Icons.Outlined.Archive, Icons.Outlined.Delete, Icons.Outlined.MailOutline)
     Row(Modifier.offset(24.dp, 88.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Your table is booked", color = colors.ink, fontSize = 25.sp, lineHeight = 32.sp)
+        Text(if (roomNotes) "A calmer living room" else "Your table is booked", color = colors.ink, fontSize = 25.sp, lineHeight = 32.sp)
         Text(
             "Inbox",
             color = colors.ink,
@@ -191,23 +196,23 @@ private fun BoxScope.Mail(colors: AppColors, press: () -> Float) {
         )
     }
     Row(Modifier.offset(24.dp, 146.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
-        Avatar("C", 46.dp, Color(0xFFA5623A))
+        Avatar(if (roomNotes) "R" else "C", 46.dp, Color(0xFFA5623A))
         Column {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Café Tati", color = colors.ink, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium, modifier = Modifier.alignByBaseline())
+                Text(if (roomNotes) "Room Notes" else "Café Tati", color = colors.ink, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium, modifier = Modifier.alignByBaseline())
                 Text("9:41", color = colors.soft, fontSize = 14.sp, lineHeight = 22.sp, modifier = Modifier.alignByBaseline())
             }
             Text("to me", color = colors.soft, fontSize = 15.sp, lineHeight = 20.sp)
         }
     }
     Text(
-        "Hi Anna,\nsee you on Friday at 8 pm.\nHave a look at the menu before you come:",
+        if (roomNotes) "Hi Anna,\nsee you on Friday at 6 pm.\nI found a guide for your new flat:" else "Hi Anna,\nsee you on Friday at 8 pm.\nHave a look at the menu before you come:",
         color = colors.ink,
         fontSize = 17.sp,
         lineHeight = 27.sp,
         modifier = Modifier.offset(24.dp, 222.dp),
     )
-    AppLink("cafe-tati.com/menu", colors.blue, press, Modifier.offset(18.dp, 330.dp))
+    AppLink(if (roomNotes) "roomnotes.com/calmer-living" else "cafe-tati.com/menu", colors.blue, press, Modifier.offset(18.dp, 330.dp))
     Box(Modifier.offset(24.dp, 392.dp)) { TextLines(listOf(330.dp, 300.dp, 180.dp), 11.dp, colors.line) }
     Row(
         Modifier.align(Alignment.BottomCenter).padding(horizontal = 24.dp).padding(bottom = 28.dp),

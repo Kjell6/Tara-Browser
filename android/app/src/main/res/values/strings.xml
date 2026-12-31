@@ -913,16 +913,30 @@
 
     <!-- What's New sheet: replaced as a whole for a release that has news. -->
     <string name="whats_new_title">What’s new in Tara</string>
-    <string name="whats_new_subtitle">Your tabs now reach your home screen, and private ones stay private.</string>
-    <string name="whats_new_widgets">Widgets</string>
-    <string name="whats_new_widgets_detail">Search, essentials and spaces on your home screen.</string>
-    <string name="whats_new_private_lock">Locked private tabs</string>
-    <string name="whats_new_private_lock_detail">Only you can open them again.</string>
-    <string name="whats_new_home_screen">Add to home screen</string>
-    <string name="whats_new_home_screen_detail">Keep a website next to your apps.</string>
-    <string name="whats_new_https">HTTPS-only mode</string>
-    <string name="whats_new_https_detail">Asks before opening a site that isn’t secure.</string>
-    <string name="whats_new_changelog">See full changelog</string>
+    <string name="whats_new_also">Also New</string>
+    <string name="whats_new_next">Next</string>
+    <string name="whats_new_page">Page %1$d of %2$d</string>
+    <string name="whats_new_split_view">Split View</string>
+    <string name="whats_new_split_view_detail">Compare prices or check a map while you read. Keep both tabs in view without switching back and forth.</string>
+    <string name="whats_new_tab_groups">Tab Groups</string>
+    <string name="whats_new_tab_groups_detail">Keep your tabs organized by grouping pages that belong together.</string>
+    <string name="whats_new_pinch">Switch Between Views</string>
+    <string name="whats_new_pinch_detail">Pinch to switch quickly between Tab Switcher and Grid View.</string>
+    <string name="whats_new_link_sheet">Stage Incoming Links</string>
+    <string name="whats_new_link_sheet_detail">Inspired by Little Zen, this feature keeps incoming links separate: choose which to keep as tabs. Turn it on in Settings › Tabs.</string>
+    <string name="whats_new_page_menu">Customize Your Menu</string>
+    <string name="whats_new_page_menu_detail">Choose what appears in the ⋮ menu and keep your favorite actions within easy reach.</string>
+    <string name="whats_new_extensions">Extension Support</string>
+    <string name="whats_new_extensions_detail">Install extensions directly from the Firefox store. Support is experimental, so some extensions may not work as expected.</string>
+    <string name="whats_new_keep_open">Keep Tab Open</string>
+    <string name="whats_new_keep_open_detail">Choose “Keep Tab Open” to stop a tab from being archived automatically.</string>
+    <string name="whats_new_speed">Faster Browsing</string>
+    <string name="whats_new_speed_detail">Tara Browser feels faster and more responsive.</string>
+    <string name="whats_new_engine">New Browser Engine</string>
+    <string name="whats_new_engine_detail">Tara Browser now uses Gecko (the Firefox engine) to support extensions. Some sites may ask you to sign in again.</string>
+    <string name="whats_new_app_icons">App icons for supporters</string>
+    <string name="whats_new_app_icons_detail">Leave a tip for Tara, and get eight new icons as a thank-you.</string>
+    <string name="whats_new_changelog">Full release notes on GitHub</string>
 
     <!-- Desktop Sync: which browser, then how to connect Ardia -->
     <string name="desktop_sync_title">Desktop Sync</string>

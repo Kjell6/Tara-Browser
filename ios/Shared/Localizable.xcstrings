@@ -3157,17 +3157,27 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "See full changelog"
+            "value": "Full release notes on GitHub"
           }
         }
       }
     },
-    "whats_new.default.title": {
+    "whats_new.next": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Finally, you can make Tara your default!"
+            "value": "Next"
+          }
+        }
+      }
+    },
+    "whats_new.page %lld %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Page %1$lld of %2$lld"
           }
         }
       }

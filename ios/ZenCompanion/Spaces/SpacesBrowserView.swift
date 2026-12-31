@@ -772,8 +772,6 @@ struct SpacesBrowserView: View {
                 return
             }
         }
-        // New notes start on their first page, whatever an earlier sheet left.
-        if WhatsNewStore().shouldPresent { WhatsNewStore().setDefaultPagePending(false) }
         WhatsNewStore().markPresented()
         WhatsNewStore.noteShownAtLaunch()
         openPages.holdsAddressKeyboard = true
@@ -785,7 +783,7 @@ struct SpacesBrowserView: View {
         UIApplication.shared.applicationState == .active
             && !isDemo && !isCovered && activeSheet == nil
             && !WhatsNewStore.launchHasLink && !WhatsNewStore.shownThisLaunch && !OnboardingStore.shownThisLaunch
-            && (WhatsNewStore().shouldPresent || WhatsNewStore().defaultPagePending && !DefaultBrowser().current())
+            && WhatsNewStore().shouldPresent
     }
 
     /// Polls the account for tabs other devices sent here and opens them.

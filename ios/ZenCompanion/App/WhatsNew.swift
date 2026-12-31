@@ -1,59 +1,89 @@
 import Foundation
 
-/// One change in the What's New sheet: a symbol, its name and one line.
+/// A big change: a page of its own in the What's New sheet, a card with a
+/// moving picture of the app and up to two sentences below it.
+struct WhatsNewFeature: Identifiable, Equatable {
+    let title: String
+    let detail: String
+    let scene: WhatsNewScene
+    /// The page's background.
+    let tint: WhatsNewTint
+    /// False leaves it out, e.g. where this iOS version lacks the feature.
+    var isAvailable = true
+
+    var id: String { title }
+}
+
+/// A small change: a row on the sheet's last page, a symbol, its name and one line.
 struct WhatsNewItem: Identifiable, Equatable {
     let symbol: String
     let title: String
     let detail: String
-    /// About the tips, which only iOS 18 and later offers (see `SupporterStore`).
-    var needsTips = false
+    var url: URL? = nil
+    var isAvailable = true
 
     var id: String { title }
 }
 
 /// The notes on the What's New sheet, replaced as a whole for a release that
-/// has something to show. The copy lives here and not in the String Catalog:
-/// it is content, not chrome.
+/// has something to show: features become cards, items the last page. Either
+/// may be empty; with items alone the sheet is that one page. The copy lives
+/// here and not in the String Catalog: it is content, not chrome.
 struct WhatsNewRelease: Equatable {
     /// The store release these notes belong to, not the running build.
     let version: String
-    let title: String
-    let subtitle: String
-    let items: [WhatsNewItem]
+    var features: [WhatsNewFeature] = []
+    var items: [WhatsNewItem] = []
 
-    static let latest = WhatsNewRelease(
-        version: "2.1",
-        title: "What’s new in Tara",
-        subtitle: "Tara can now be your default browser, with your passwords and passkeys.",
+    /// 2.2, the update about tabs.
+    @MainActor static let latest = WhatsNewRelease(
+        version: "2.2",
+        features: [
+            WhatsNewFeature(
+                title: "Split View",
+                detail: "Compare prices or check a map while you read. Keep both tabs in view without switching back and forth.",
+                scene: .split,
+                tint: .forest
+            ),
+            WhatsNewFeature(
+                title: "Tab Groups",
+                detail: "Keep your tabs organized by grouping pages that belong together.",
+                scene: .groups,
+                tint: .sea
+            ),
+            WhatsNewFeature(
+                title: "Extension Support",
+                detail: "Install extensions directly from the Chrome or Firefox store. Support is experimental, so some extensions may not work as expected.",
+                scene: .extensions,
+                tint: .plum,
+                isAvailable: BrowserExtensions.isAvailable
+            ),
+            WhatsNewFeature(
+                title: "Customize Your Menu",
+                detail: "Choose what appears in the ••• menu and keep your favorite actions within easy reach.",
+                scene: .menu,
+                tint: .clay
+            ),
+            WhatsNewFeature(
+                title: "Stage Incoming Links",
+                detail: "Inspired by Little Zen, this feature keeps incoming links separate: choose which to keep as tabs. Turn it on in Settings › Tabs.",
+                scene: .links,
+                tint: .lagoon
+            ),
+            WhatsNewFeature(
+                title: "Switch Between Views",
+                detail: "Pinch to switch quickly between Tab Switcher and Grid View.",
+                scene: .views,
+                tint: .rose
+            ),
+        ],
         items: [
-            WhatsNewItem(
-                symbol: "square.grid.2x2",
-                title: "Widgets",
-                detail: "Search, essentials and spaces on your Home Screen."
-            ),
-            WhatsNewItem(
-                symbol: "safari",
-                title: "Default browser",
-                detail: "Links from other apps now open in Tara."
-            ),
-            WhatsNewItem(
-                symbol: "key",
-                title: "Passwords and passkeys",
-                detail: "Your saved logins fill in, and passkeys sign you in."
-            ),
-            WhatsNewItem(
-                symbol: "heart",
-                title: "App icons for supporters",
-                detail: "Leave a tip for Tara, and get eight new icons as a thank-you.",
-                needsTips: true
-            ),
+            WhatsNewItem(symbol: "pin", title: "Keep a Tab Open", detail: "Choose “Keep Tab Open” to stop a tab from being archived automatically."),
+            WhatsNewItem(symbol: "speedometer", title: "Faster Browsing", detail: "Tara Browser feels faster and more responsive."),
+            WhatsNewItem(symbol: "wrench.and.screwdriver", title: "Bug Fixes", detail: "We fixed several issues, including one where the toolbar covered content at the bottom of a page."),
+            WhatsNewItem(symbol: "desktopcomputer", title: "Desktop Sync", detail: "Sync is coming to more desktop browsers. Have one in mind? Share your suggestion on GitHub.", url: URL(string: "https://github.com/Kjell6/Tara-Browser/issues/new?template=feature_request.yml")),
         ]
     )
-
-    /// The items this device can use.
-    @MainActor var shownItems: [WhatsNewItem] {
-        items.filter { !$0.needsTips || SupporterStore.isAvailable }
-    }
 
     /// This release's notes on GitHub, every change and fix.
     var changelogURL: URL {
@@ -105,15 +135,6 @@ struct WhatsNewStore {
     func markPresented() {
         guard !Self.isVersion(currentVersion, before: release.version) else { return }
         preferences.setString(release.version, PreferenceKeys.whatsNewShownVersion, scope: .standard)
-    }
-
-    /// The notes were seen, their default-browser page not yet.
-    var defaultPagePending: Bool {
-        preferences.bool(PreferenceKeys.whatsNewDefaultPagePending, scope: .standard)
-    }
-
-    func setDefaultPagePending(_ pending: Bool) {
-        preferences.setBool(pending, PreferenceKeys.whatsNewDefaultPagePending, scope: .standard)
     }
 
     private static func isVersion(_ version: String, before other: String) -> Bool {

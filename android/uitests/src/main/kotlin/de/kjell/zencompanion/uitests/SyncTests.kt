@@ -78,6 +78,8 @@ class SyncTests : BrowserTest() {
         if (!shows("Article")) tap("the folder") { it.startsWith("Reading") }
         see("Article")
         tap("Home")
+        // The spaces pager must land: a tap into a still moving page only stops it.
+        SystemClock.sleep(1_000)
         tap("Recipes")
         seePage(pages.c)
     }
