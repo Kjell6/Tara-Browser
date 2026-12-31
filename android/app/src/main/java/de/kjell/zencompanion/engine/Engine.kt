@@ -83,6 +83,9 @@ object Engine {
     /** Scripts the engine's own part is not there to take yet; it would lose them. */
     private val unsentCode = ArrayList<GeckoBundle>()
     private val sentCode = HashSet<String>()
+    // Page scripts are shared across tabs. Keep their keys only as long as
+    // the script text is held elsewhere, including when a setting changes.
+    private val scriptKeys = java.util.WeakHashMap<String, String>()
 
     /** The running engine; the first call starts it. */
     fun runtime(context: Context): GeckoRuntime = runtime ?: start(context.applicationContext)
@@ -492,8 +495,17 @@ object Engine {
 
     /** Makes a script known to every page and answers the key pages name it by. */
     internal fun keyOf(code: String): String {
-        val key = MessageDigest.getInstance("SHA-256").digest(code.toByteArray())
-            .take(12).joinToString("") { "%02x".format(it) }
+        val key = scriptKeys.getOrPut(code) {
+            val digest = MessageDigest.getInstance("SHA-256").digest(code.toByteArray())
+            val hex = "0123456789abcdef"
+            buildString(24) {
+                for (i in 0 until 12) {
+                    val byte = digest[i].toInt() and 0xff
+                    append(hex[byte ushr 4])
+                    append(hex[byte and 15])
+                }
+            }
+        }
         publishCode(key, code)
         return key
     }

@@ -541,8 +541,8 @@ object ContentBlocking {
      * the site's own selectors; [pageHost] is the top page that the ads switch
      * and its own off switch are decided on.
      */
-    fun cosmeticCSS(frameHost: String?, pageHost: String?, settings: ContentBlockingSettings): String =
-        cosmeticCSS(cosmeticRules, frameHost, pageHost, settings)
+    internal fun sheet(frameHost: String?, pageHost: String?, settings: ContentBlockingSettings, cached: Int) =
+        cosmeticSheet(cosmeticRules, frameHost, pageHost, settings, cached)
 
     /** JSON payload of procedural rules and scriptlets for [frameHost], or empty string. */
     fun cosmeticRuntime(frameHost: String?, pageHost: String?, settings: ContentBlockingSettings): String {
@@ -827,6 +827,8 @@ internal class ListSnapshot(val lists: Map<String, BlockList>) {
     }
 }
 
+internal data class CosmeticSheet(val css: String, val version: Int = 0, val generic: String? = null)
+
 /** Most host pairs kept in one snapshot's match cache. */
 private const val MATCH_CACHE_LIMIT = 4096
 
@@ -835,6 +837,23 @@ private const val MATCH_CACHE_LIMIT = 4096
  * follows the ads switch and the cosmetic switch, never the trackers one.
  */
 internal class CosmeticPayload(val filters: CosmeticFilters) {
+    private val version = versions.incrementAndGet()
+    private companion object { val versions = AtomicInteger() }
+
+    // Only the list-wide selectors are shared. A document with exceptions
+    // receives a complete filtered sheet and never uses the shared prefix.
+    fun sheet(host: String?, cached: Int): CosmeticSheet {
+        if (!host.isNullOrEmpty() && filters.excludedGeneric(host).isNotEmpty()) {
+            return CosmeticSheet(JSONArray(chunksFor(host)).toString())
+        }
+        val own = if (host.isNullOrEmpty()) emptyList() else CosmeticFilters.cssChunks(filters.selectors(host))
+        return CosmeticSheet(
+            if (own.isEmpty()) "[]" else JSONArray(own).toString(),
+            version,
+            if (cached == version) null else genericJSON,
+        )
+    }
+
     private val genericChunks: List<String> = CosmeticFilters.cssChunks(filters.generic)
 
     /**
@@ -857,39 +876,19 @@ internal class CosmeticPayload(val filters: CosmeticFilters) {
     /** [genericChunks] as the page reads them, written once instead of per document. */
     private val genericJSON: String by lazy { JSONArray(genericChunks).toString() }
 
-    /**
-     * [chunksFor] as a JSON array. The page's script stands still until it has
-     * this, in every frame, and the generic rules are hundreds of kilobytes:
-     * only the site's own rules are written anew.
-     */
-    fun chunksJSON(host: String?): String {
-        if (!host.isNullOrEmpty() && filters.excludedGeneric(host).isNotEmpty()) {
-            return JSONArray(chunksFor(host)).toString()
-        }
-        val own = if (host.isNullOrEmpty()) emptyList() else CosmeticFilters.cssChunks(filters.selectors(host))
-        if (own.isEmpty()) return genericJSON
-        val ownJSON = JSONArray(own).toString()
-        if (genericChunks.isEmpty()) return ownJSON
-        return genericJSON.dropLast(1) + "," + ownJSON.drop(1)
-    }
 }
 
-/**
- * The CSS for one document, as the JSON array of chunks the script parses.
- * Before the lists are read at startup the answer is [COSMETIC_LOADING]; the
- * script then asks again instead of treating the page as finished.
- */
-internal fun cosmeticCSS(
+/** Check the top site's policy before allowing a frame to reuse any CSS. */
+internal fun cosmeticSheet(
     rules: CosmeticPayload?,
     frameHost: String?,
     pageHost: String?,
     settings: ContentBlockingSettings,
-): String {
-    if (!settings.cosmetic) return "[]"
-    if (!settings.isOn(BlockCategory.ADS, pageHost)) return "[]"
-    val payload = rules ?: return COSMETIC_LOADING
-    val host = frameHost?.takeIf { it.isNotEmpty() } ?: pageHost
-    return payload.chunksJSON(host)
+    cached: Int,
+): CosmeticSheet {
+    if (!settings.cosmetic || !settings.isOn(BlockCategory.ADS, pageHost)) return CosmeticSheet("[]")
+    val payload = rules ?: return CosmeticSheet(COSMETIC_LOADING)
+    return payload.sheet(frameHost?.takeIf { it.isNotEmpty() } ?: pageHost, cached)
 }
 
 /** The answer while the lists are still loading: not JSON, so the script retries. */

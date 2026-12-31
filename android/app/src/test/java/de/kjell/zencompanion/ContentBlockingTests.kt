@@ -12,7 +12,8 @@ import de.kjell.zencompanion.data.FilterListUpdates
 import de.kjell.zencompanion.data.ListSnapshot
 import de.kjell.zencompanion.data.blockingCategory
 import de.kjell.zencompanion.data.blockingSiteKey
-import de.kjell.zencompanion.data.cosmeticCSS
+import de.kjell.zencompanion.data.cosmeticSheet
+import de.kjell.zencompanion.data.CosmeticSheet
 import de.kjell.zencompanion.ui.browser.COSMETIC_SCRIPT
 import de.kjell.zencompanion.ui.browser.COOKIE_BANNER_CLICK_LISTENER
 import de.kjell.zencompanion.ui.browser.CookieBannerClicks
@@ -29,6 +30,33 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ContentBlockingTests {
+    private fun CosmeticSheet.joined(base: String? = generic): String = when {
+        base == null || base == "[]" -> css
+        css == "[]" -> base
+        else -> base.dropLast(1) + "," + css.drop(1)
+    }
+
+    private fun cosmeticCSS(
+        payload: CosmeticPayload?, frame: String?, page: String?, settings: ContentBlockingSettings,
+    ) = cosmeticSheet(payload, frame, page, settings, 0).joined()
+
+    @Test
+    fun onlyGenericRulesAreReusedAndAnUpdateReplacesThem() {
+        val rules = CosmeticPayload(CosmeticFilters.parse(listOf("##.ad-banner\nnews.example##.promo\nexcept.example#@#.ad-banner")))
+        val first = rules.sheet("other.example", 0)
+        assertNotNull(first.generic)
+        val news = rules.sheet("news.example", first.version)
+        assertNull(news.generic)
+        assertEquals(JSONArray(rules.chunksFor("news.example")).toString(), news.joined(first.generic))
+        val exception = rules.sheet("except.example", first.version)
+        assertEquals(0, exception.version)
+        assertEquals("[]", exception.css)
+        val updated = CosmeticPayload(CosmeticFilters.parse(listOf("##.new-ad"))).sheet(null, first.version)
+        assertNotEquals(first.version, updated.version)
+        assertNotNull(updated.generic)
+    }
+
+
     @Test
     fun everythingStartsOn() {
         val settings = ContentBlockingSettings()
@@ -328,7 +356,7 @@ class ContentBlockingTests {
         for (list in lists) {
             val payload = CosmeticPayload(CosmeticFilters.parse(listOf(list)))
             for (host in listOf(null, "", "news.example", "except.example", "other.example")) {
-                assertEquals("$list / $host", JSONArray(payload.chunksFor(host)).toString(), payload.chunksJSON(host))
+                assertEquals("$list / $host", JSONArray(payload.chunksFor(host)).toString(), payload.sheet(host, 0).joined())
             }
         }
     }

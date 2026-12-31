@@ -1,4 +1,5 @@
 """Exercise the job CLI across actual processes without using the developer's registry."""
+import json
 import os
 from pathlib import Path
 import shutil
@@ -110,6 +111,28 @@ class Jobs(unittest.TestCase):
         self.wait_for("· archive (")
         self.assertEqual(self.cli("--output", "ios", "--", "true").returncode, 75)
         self.assertEqual(self.cli("--output", "android", "--", "true").returncode, 0)
+
+    def test_install_selects_dex_metadata_for_emulator_api(self):
+        script, apk = self.checkout(self.home.resolve())
+        sdk = self.home / "sdk"
+        adb = self.fake_adb(sdk / "platform-tools")
+        adb.write_text("""#!/bin/sh
+if [ "$1" = start-server ]; then exit 0; fi
+if [ "$3" = shell ]; then echo "$API"; exit 0; fi
+echo "$3 $5 $6" > "$HOME/installed"
+""")
+        groups = []
+        for low, high in [(31, 2147483647), (28, 30)]:
+            dm = apk.parent / str(low) / "app-emulator.dm"
+            dm.parent.mkdir()
+            dm.touch()
+            groups.append(dict(minApi=low, maxApi=high, baselineProfiles=[str(dm.relative_to(apk.parent))]))
+        apk.with_name("output-metadata.json").write_text(json.dumps(dict(baselineProfiles=groups)))
+        for api, group in [(26, None), (30, 28), (31, 31), (34, 31)]:
+            child = self.start(script, "--install", "emulator-5554", ANDROID_HOME=str(sdk), API=str(api))
+            self.assertEqual(child.wait(timeout=8), 0, child.stderr.read())
+            expected = f"install-multiple {apk} {apk.parent}/{group}/app-emulator.dm" if group else f"install {apk}"
+            self.assertEqual((self.home / "installed").read_text().strip(), expected)
 
     def test_newer_install_wins_while_device_is_busy(self):
         child = self.holder()

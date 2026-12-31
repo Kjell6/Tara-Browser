@@ -116,8 +116,11 @@ class InterplayTests : BrowserTest() {
         launch()
         openPageMenu()
         tap("Keep Tab Open")
+        // Keep Tab Open dismisses the menu. Back during its exit animation
+        // can reach the page underneath and open the switcher prematurely.
         seeNoMore("Downloads")
         openSwitcher(count = 2)
+        device.waitForIdle(3_000)
         hold("Archive") { it.isNamed("Archive") }
         tap("Close All")
         see("Close all pages?")

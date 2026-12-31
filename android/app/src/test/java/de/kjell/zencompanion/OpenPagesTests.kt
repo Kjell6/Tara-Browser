@@ -367,6 +367,22 @@ class OpenPagesTests {
     }
 
     @Test
+    fun frozenDeckDropsClosedTabsAndAppendsNewOnesWithTheirLatestTitle() {
+        val pages = store()
+        val first = pages.open(a)
+        val middle = pages.open(b)
+        val last = pages.open(c)
+        pages.beginSwitching()
+        pages.discard(middle.id)
+        val added = pages.open(b, openerId = first.id)
+        pages.update(added.id, b, "New title")
+
+        val deck = pages.deckTabs()
+        assertEquals(listOf(first.id, last.id, added.id), deck.map { it.id })
+        assertEquals("New title", deck.last().primary.title)
+    }
+
+    @Test
     fun switchingKeepsTheOrderUntilThePageIsChosen() {
         val pages = store()
         pages.open(a)
