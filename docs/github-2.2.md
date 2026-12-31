@@ -1,24 +1,38 @@
-## Split View and Tab Groups
+Source for Tara Browser 2.2 (iOS + Android).
 
-Keep a map open while you read a travel guide, or compare prices on two sites side by side. With **Split View**, both tabs stay visible. Use **Tab Groups** to keep all the pages for a trip, project or topic together.
+**Highlights**
 
-## Extensions
+- **Split View:** open two tabs side by side. Drag the divider to give one page more room, or swap the two pages.
+- **Tab Groups:** give a group of tabs a name and a colour. You can also save a group or a Split View to your desktop browser.
+- **Extensions (experimental):** install extensions from Firefox Add-ons on Android and iOS, and from the Chrome Web Store on iOS. Requires iOS 18.4 or later on iPhone and iPad. Some extensions may not work yet.
+- **Customize the page menu:** choose what's in the three-dot menu, move the controls around and give individual extensions a place of their own.
+- **Stage incoming links:** links from other apps open separately. Keep the ones you want as tabs. Turn it on in Settings › Tabs. Inspired by Little Zen.
+- **Pinch to switch** between the tab switcher and the grid.
 
-Install extensions directly from **Firefox Add-ons** on Android. On iOS 18.4 or later, choose from **Firefox Add-ons** and the **Chrome Web Store**. Support is experimental, so some extensions may not work as expected.
+**Browsing**
 
-**Updating on Android?** Tara Browser now uses Gecko, the engine behind Firefox. Some sites may ask you to sign in again.
+- Choose "Keep Tab Open" to stop a tab from being archived automatically.
+- Search the Archive for a closed tab, or swipe right to put it back without opening it.
+- Go back or forward several pages at once from the page history above the address bar.
+- Copy the link straight from the address bar while the page menu is open.
+- Add your own userscripts in Settings.
+- Android: Tara Browser now uses Gecko, the browser engine in Firefox. Some sites may ask you to sign in again.
 
-## Make the browser yours
+**Also new**
 
-- **Customize your menu.** Choose which actions appear in the three-dot menu and put the ones you use most within easy reach.
-- **Stage incoming links.** Open links from other apps separately and decide which ones to keep as tabs. Turn on *Stage incoming links* in **Settings → Tabs**. Inspired by Little Zen.
-- **Switch between views.** Pinch in the tab switcher to move between the list and the grid.
+- Desktop Sync now works with Ardia as well as Zen. Choose Ardia under Other and connect your sync folder.
+- Android: leave a tip to support Tara's development and get eight new app icons as a thank-you. Every feature stays free.
 
-## Also new
+**Design and fixes**
 
-- Choose **Keep Tab Open** to stop a tab from being archived automatically.
-- Browsing feels faster and more responsive.
-- On iOS, the bottom toolbar no longer covers the end of a page.
-- On Android, supporters can choose from eight additional app icons.
+- Faster startup and smoother scrolling through tabs.
+- iOS: the address bar no longer covers the end of a page.
+- iOS 26: a text field at the bottom of a page stays above the keyboard.
+- iOS: buttons and redirects on websites can open other apps again.
+- Android: full-screen video fills the display when you turn the phone.
 
-Have a desktop browser you’d like Tara Browser to sync with? [Suggest it on GitHub](https://github.com/Kjell6/Tara-Browser/issues/new?template=feature_request.yml).
+Thanks to @Tezay for the iOS fixes.
+
+**Android APK**
+
+`Tara-Browser-2.2.apk` updates an earlier GitHub APK in place. Google signs the Play build with a different key, so switching between the two requires an uninstall.
