@@ -18,7 +18,7 @@ class BrowserUITestCase: XCTestCase {
             "-AppleLocale", "en_US",
             "-didCompleteBrowserOnboarding", "YES",
             "-firstLaunchVersion", "2.1",
-            "-whatsNewShownVersion", "2.1",
+            "-whatsNewShownVersion", "2.2",
             "-didDismissSyncSetupHint", "YES",
             "-didRequestReview", "YES",
             "-didShowShareExtensionTip", "YES",

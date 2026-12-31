@@ -308,6 +308,7 @@ final class BrowsingUITests: BrowserUITestCase {
         XCTAssertTrue(editor.existsWithin(5), app.debugDescription)
         let gone = try LocalPages()
         gone.stop()
+        XCTAssertTrue(app.keyboards.firstMatch.existsWithin(5), app.debugDescription)
         editor.typeText(gone.pageA + "\n")
         let failed = app.staticTexts.matching(NSPredicate(format: "label CONTAINS '127.0.0.1' AND label CONTAINS 'responding'"))
         XCTAssertTrue(failed.firstMatch.existsWithin(15), app.debugDescription)
@@ -318,6 +319,7 @@ final class BrowsingUITests: BrowserUITestCase {
         XCTAssertTrue(app.staticTexts["answer true"].exists, "The page as it was left")
         tapHittable("Page D")
         XCTAssertTrue(editor.existsWithin(5), app.debugDescription)
+        XCTAssertTrue(app.keyboards.firstMatch.existsWithin(5), app.debugDescription)
         editor.typeText(server.pageC + "\n")
         XCTAssertTrue(app.staticTexts["Page C"].existsWithin(8), app.debugDescription)
     }
