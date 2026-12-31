@@ -52,6 +52,19 @@ struct WhatsNewRelease: Equatable {
                 tint: .sea
             ),
             WhatsNewFeature(
+                title: "Extension Support",
+                detail: "Install extensions directly from the Chrome or Firefox store. Support is experimental, so some extensions may not work as expected.",
+                scene: .extensions,
+                tint: .plum,
+                isAvailable: BrowserExtensions.isAvailable
+            ),
+            WhatsNewFeature(
+                title: "Customize Your Menu",
+                detail: "Choose what appears in the ••• menu and keep your favorite actions within easy reach.",
+                scene: .menu,
+                tint: .clay
+            ),
+            WhatsNewFeature(
                 title: "Stage Incoming Links",
                 detail: "Inspired by Little Zen, this feature keeps incoming links separate. Choose which to keep as tabs. Turn it on in Settings › Tabs.",
                 scene: .links,
@@ -62,19 +75,6 @@ struct WhatsNewRelease: Equatable {
                 detail: "Pinch to switch quickly between Tab Switcher and Grid View.",
                 scene: .views,
                 tint: .rose
-            ),
-            WhatsNewFeature(
-                title: "Customize Your Menu",
-                detail: "Choose what appears in the ••• menu and keep your favorite actions within easy reach.",
-                scene: .menu,
-                tint: .clay
-            ),
-            WhatsNewFeature(
-                title: "Extension Support",
-                detail: "Install extensions directly from the Chrome or Firefox store. Support is experimental, so some extensions may not work as expected.",
-                scene: .extensions,
-                tint: .plum,
-                isAvailable: BrowserExtensions.isAvailable
             ),
         ],
         items: [

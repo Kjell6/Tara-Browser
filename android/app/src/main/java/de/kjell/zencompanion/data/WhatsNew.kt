@@ -77,6 +77,18 @@ object WhatsNewRelease {
                 WhatsNewTint.Sea,
             ),
             WhatsNewFeature(
+                R.string.whats_new_extensions,
+                R.string.whats_new_extensions_detail,
+                WhatsNewScene.Extensions,
+                WhatsNewTint.Plum,
+            ),
+            WhatsNewFeature(
+                R.string.whats_new_page_menu,
+                R.string.whats_new_page_menu_detail,
+                WhatsNewScene.Menu,
+                WhatsNewTint.Clay,
+            ),
+            WhatsNewFeature(
                 R.string.whats_new_link_sheet,
                 R.string.whats_new_link_sheet_detail,
                 WhatsNewScene.Links,
@@ -87,18 +99,6 @@ object WhatsNewRelease {
                 R.string.whats_new_pinch_detail,
                 WhatsNewScene.Views,
                 WhatsNewTint.Rose,
-            ),
-            WhatsNewFeature(
-                R.string.whats_new_page_menu,
-                R.string.whats_new_page_menu_detail,
-                WhatsNewScene.Menu,
-                WhatsNewTint.Clay,
-            ),
-            WhatsNewFeature(
-                R.string.whats_new_extensions,
-                R.string.whats_new_extensions_detail,
-                WhatsNewScene.Extensions,
-                WhatsNewTint.Plum,
             ),
         ).filter { it.isAvailable }
 
