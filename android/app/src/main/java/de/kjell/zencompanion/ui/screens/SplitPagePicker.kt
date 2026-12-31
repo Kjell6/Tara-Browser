@@ -53,7 +53,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -84,6 +83,7 @@ import de.kjell.zencompanion.data.OpenTabGroup
 import de.kjell.zencompanion.ui.browser.BrowserPages
 import de.kjell.zencompanion.ui.motion.rememberReducedMotion
 import de.kjell.zencompanion.ui.theme.LocalZenColors
+import de.kjell.zencompanion.ui.theme.NebelwaldBackground
 import de.kjell.zencompanion.ui.theme.chrome
 import kotlin.math.abs
 import kotlin.math.max
@@ -119,7 +119,7 @@ internal fun splitPickerMetrics(
     safeLeading: Float = 0f,
     safeTrailing: Float = 0f,
 ): SplitPickerMetrics {
-    val bottom = max(16f, if (safeBottom > 0f) safeBottom - 8f else 20f)
+    val bottom = max(20f, safeBottom)
     val searchHeight = 46f
     val topPadding = safeTop + SplitPickerHeaderHeight
     val titleHeight = 18f
@@ -291,15 +291,13 @@ internal fun SplitPagePicker(
     BackHandler(enabled = handlesBack && shownGroup != null) { closeGroup() }
     val currentCloseGroup = rememberUpdatedState(newValue = { closeGroup() })
 
-    val background = remember(zen.background, zen.space) {
-        Brush.verticalGradient(listOf(zen.background, zen.space))
-    }
     BoxWithConstraints(
         modifier
             .fillMaxSize()
-            .background(background)
             .semantics { isTraversalGroup = true },
     ) {
+        // The same backdrop gives the chrome controls the same contrast as in the overview.
+        NebelwaldBackground(dark = zen.isDark)
         val metrics = splitPickerMetrics(
             width = maxWidth.value,
             height = maxHeight.value,

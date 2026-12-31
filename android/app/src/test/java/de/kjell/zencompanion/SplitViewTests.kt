@@ -116,14 +116,14 @@ class SplitViewTests {
     // MARK: - Pane corner radii
 
     @Test
-    fun paneRadiiUseTheDisplayCornersAtTheScreenEdgeAndInnerCornersAtTheGap() {
+    fun stackedPanesRoundOnlyTheGapAndSideBySideKeepsDisplayCorners() {
         val screen = 40f
         assertEquals(
-            SplitPaneRadii(topLeading = screen, bottomLeading = 36f, bottomTrailing = 36f, topTrailing = screen),
+            SplitPaneRadii(topLeading = 0f, bottomLeading = 36f, bottomTrailing = 36f, topTrailing = 0f),
             SplitStyle.paneRadii(SplitPane.FIRST, sideBySide = false, screenRadius = screen),
         )
         assertEquals(
-            SplitPaneRadii(topLeading = 36f, bottomLeading = screen, bottomTrailing = screen, topTrailing = 36f),
+            SplitPaneRadii(topLeading = 36f, bottomLeading = 0f, bottomTrailing = 0f, topTrailing = 36f),
             SplitStyle.paneRadii(SplitPane.SECOND, sideBySide = false, screenRadius = screen),
         )
         assertEquals(
@@ -149,7 +149,7 @@ class SplitViewTests {
             SplitStyle.paneRadii(SplitPane.FIRST, false, screen, expansion = -2f),
         )
         val half = SplitStyle.paneRadii(SplitPane.FIRST, false, screen, expansion = 0.5f)
-        assertEquals(SplitPaneRadii(20f, 18f, 18f, 20f), half)
+        assertEquals(SplitPaneRadii(0f, 18f, 18f, 0f), half)
         assertEquals(
             SplitPaneRadii(0f, 0f, 0f, 0f),
             SplitStyle.paneRadii(SplitPane.FIRST, false, screen, expansion = 1f),

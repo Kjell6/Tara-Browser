@@ -36,6 +36,8 @@ import androidx.compose.ui.res.painterResource
 import de.kjell.zencompanion.ui.theme.ZenLayout
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
@@ -429,6 +431,7 @@ internal fun MiniBrowserBar(
      * the 24 dp split pill when [minimized]. Hidden while a picker has no bar.
      */
     splitBar: Boolean = false,
+    splitBarAtTop: Boolean = false,
     /** The page in front is a locked private one: no address in the dock's middle. */
     locked: Boolean = false,
     /** A drag that starts on a split's pill moves the handle (upper half only). */
@@ -654,11 +657,15 @@ internal fun MiniBrowserBar(
         animationSpec = tween(if (rememberReducedMotion()) 0 else BarMorphMs),
         label = "addressSheetAlpha",
     )
+    val menuShown = remember { MutableTransitionState(false) }
+    menuShown.targetState = state.menuExpanded
+    val bottomSheet = splitBarAtTop && (menuShown.currentState || menuShown.targetState || !menuShown.isIdle)
     // On a tablet or an unfolded foldable the controls keep to a centred
     // column; the bar's background strip still runs from edge to edge.
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .then(if (bottomSheet) Modifier.fillMaxHeight() else Modifier)
             .onSizeChanged { columnHeight = it.height }
             .drawBehind {
                 // Rising, the sheet is whole from the start: the motion is
@@ -678,13 +685,13 @@ internal fun MiniBrowserBar(
                     cornerRadius = CornerRadius(sheetCorner.toPx()),
                 )
             },
+        verticalArrangement = when {
+            bottomSheet -> TopSplitMenuArrangement
+            splitBarAtTop -> TopSplitArrangement
+            else -> Arrangement.Top
+        },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        // The open menu is a sheet that slides up out of the bar and rests on
-        // it: the bar's own buttons stay below it, unchanged and usable. It
-        // shows only above the bar's top edge, never over the buttons.
-        val menuShown = remember { MutableTransitionState(false) }
-        menuShown.targetState = state.menuExpanded
         // Swapping and separating move the bar to another place, and a menu still
         // sliding away would jump along with it: they wait until it is gone.
         val menuScope = rememberCoroutineScope()
@@ -710,81 +717,86 @@ internal fun MiniBrowserBar(
             ) { it },
             exit = slideOutVertically(motion.fastSpatialSpec()) { it },
         ) {
-            BrowserPageMenu(
-                state = state,
-                viewModel = viewModel,
-                host = blockingHost,
-                blockingSettings = blockingSettings,
-                onAdsTrackersChange = onAdsTrackersChange,
-                onCookieBannersChange = { on ->
-                    blockingHost?.let { onSiteBlockingChange(BlockCategory.COOKIE_BANNERS, on) }
-                },
-                permissions = permissions,
-                translationRules = translationRules,
-                canTranslatePage = canTranslatePage,
-                onTranslationRuleChange = onTranslationRuleChange,
-                signedIn = signedIn,
-                canPin = canPin,
-                pinAvailable = pinAvailable,
-                onFind = onFind,
-                onShare = onShare,
-                onSendToDevice = onSendToDevice,
-                onOpenDownloads = onOpenDownloads,
-                extras = menuExtras,
-                onManageExtensions = onManageExtensions,
-                onPin = onPin,
-                canAddEssential = canAddEssential,
-                isEssential = isEssential,
-                essentialsFull = essentialsFull,
-                onToggleEssential = onToggleEssential,
-                translation = translation,
-                onTranslateRow = onTranslateRow,
-                onDismiss = viewModel::collapseMenu,
-                onOpenPage = viewModel::openMenuPage,
-                onBackToMenu = viewModel::backToMenu,
-                splitActive = splitActive,
-                keepOpen = keepOpen,
-                onToggleKeepOpen = onToggleKeepOpen,
-                onSplitView = onSplitView,
-                onSwapSplit = { onceMenuIsGone { swapNow() } },
-                onSeparateSplit = { onceMenuIsGone { separateNow() } },
-                // A split's bar has room for the address only: the rest of the
-                // row (back, forward, reload, stop) stands in its menu.
-                addressRow = if (!splitBar) null else {
-                    {
-                        val closing = { action: () -> Unit ->
-                            viewModel.collapseMenu()
-                            action()
+            Column {
+                BrowserPageMenu(
+                    state = state,
+                    viewModel = viewModel,
+                    host = blockingHost,
+                    blockingSettings = blockingSettings,
+                    onAdsTrackersChange = onAdsTrackersChange,
+                    onCookieBannersChange = { on ->
+                        blockingHost?.let { onSiteBlockingChange(BlockCategory.COOKIE_BANNERS, on) }
+                    },
+                    permissions = permissions,
+                    translationRules = translationRules,
+                    canTranslatePage = canTranslatePage,
+                    onTranslationRuleChange = onTranslationRuleChange,
+                    signedIn = signedIn,
+                    canPin = canPin,
+                    pinAvailable = pinAvailable,
+                    onFind = onFind,
+                    onShare = onShare,
+                    onSendToDevice = onSendToDevice,
+                    onOpenDownloads = onOpenDownloads,
+                    extras = menuExtras,
+                    onManageExtensions = onManageExtensions,
+                    onPin = onPin,
+                    canAddEssential = canAddEssential,
+                    isEssential = isEssential,
+                    essentialsFull = essentialsFull,
+                    onToggleEssential = onToggleEssential,
+                    translation = translation,
+                    onTranslateRow = onTranslateRow,
+                    onDismiss = viewModel::collapseMenu,
+                    onOpenPage = viewModel::openMenuPage,
+                    onBackToMenu = viewModel::backToMenu,
+                    splitActive = splitActive,
+                    keepOpen = keepOpen,
+                    onToggleKeepOpen = onToggleKeepOpen,
+                    onSplitView = onSplitView,
+                    onSwapSplit = { onceMenuIsGone { swapNow() } },
+                    onSeparateSplit = { onceMenuIsGone { separateNow() } },
+                    // A split's bar has room for the address only: the rest of the
+                    // row (back, forward, reload, stop) stands in its menu.
+                    addressRow = if (!splitBar) null else {
+                        {
+                            val closing = { action: () -> Unit ->
+                                viewModel.collapseMenu()
+                                action()
+                            }
+                            NavBar(
+                                canGoBack = state.canStepBack || canReturnToOpener,
+                                canGoForward = state.canGoForward,
+                                effectiveUrl = effectiveUrl,
+                                pageFailed = state.pageError != null,
+                                certificateException = state.loadedUnderCertificateException,
+                                title = state.currentTitle,
+                                isLoading = state.isLoading,
+                                progress = { currentProgress },
+                                onBack = { closing(if (state.canStepBack) onBack else onReturnToOpener) },
+                                onForward = { closing(onForward) },
+                                backHistory = backHistory?.after(viewModel::collapseMenu),
+                                forwardHistory = forwardHistory?.after(viewModel::collapseMenu),
+                                onReload = { closing(onReload) },
+                                onStop = { closing(onStop) },
+                                onHardReload = { closing(onHardReload) },
+                                onReloadWithoutBlocking = if (canReloadWithoutBlocking) {
+                                    { closing(onReloadWithoutBlocking) }
+                                } else {
+                                    null
+                                },
+                                onCopyLink = onCopyLink.takeIf { effectiveUrl.isNotEmpty() },
+                                onBeginAddressEdit = onBeginAddressEdit,
+                                barColor = barColor,
+                                inMenu = true,
+                            )
                         }
-                        NavBar(
-                            canGoBack = state.canStepBack || canReturnToOpener,
-                            canGoForward = state.canGoForward,
-                            effectiveUrl = effectiveUrl,
-                            pageFailed = state.pageError != null,
-                            certificateException = state.loadedUnderCertificateException,
-                            title = state.currentTitle,
-                            isLoading = state.isLoading,
-                            progress = { currentProgress },
-                            onBack = { closing(if (state.canStepBack) onBack else onReturnToOpener) },
-                            onForward = { closing(onForward) },
-                            backHistory = backHistory?.after(viewModel::collapseMenu),
-                            forwardHistory = forwardHistory?.after(viewModel::collapseMenu),
-                            onReload = { closing(onReload) },
-                            onStop = { closing(onStop) },
-                            onHardReload = { closing(onHardReload) },
-                            onReloadWithoutBlocking = if (canReloadWithoutBlocking) {
-                                { closing(onReloadWithoutBlocking) }
-                            } else {
-                                null
-                            },
-                            onCopyLink = onCopyLink.takeIf { effectiveUrl.isNotEmpty() },
-                            onBeginAddressEdit = onBeginAddressEdit,
-                            barColor = barColor,
-                            inMenu = true,
-                        )
-                    }
-                },
-            )
+                    },
+                )
+                if (splitBarAtTop) {
+                    Spacer(Modifier.fillMaxWidth().background(zen.grouped).navigationBarsPadding())
+                }
+            }
         }
 
         // Part of the address editing state, on the same sheet as the bar: the
@@ -1153,6 +1165,7 @@ private fun AddressDockRow(
     /** The overview's dock still stands in for this row: only its place is kept. */
     standIn: Boolean = false,
 ) {
+    val addressPadding = if (look == AddressDockLook.Split) 12.dp else SplitBarPadding
     val zen = LocalZenColors.current
     // See-through over the pane's tinted ground, as on the ordinary bar; under
     // the open menu the solid fill of the sheet's rows, as there too.
@@ -1316,7 +1329,7 @@ private fun AddressDockRow(
                     .layout { measurable, constraints ->
                         val p = mini()
                         val room = (constraints.maxWidth - 2 * (PageDockSide + look.gap).roundToPx()).coerceAtLeast(0)
-                        val fullW = (labelWidth + 2 * SplitBarPadding.roundToPx() + 1)
+                        val fullW = (labelWidth + 2 * addressPadding.roundToPx() + 1)
                             .coerceIn(96.dp.roundToPx(), maxOf(96.dp.roundToPx(), minOf(AddressDockMaxWidth.roundToPx(), room)))
                         val pillW = (labelWidth * look.pillTextScale + 2 * look.pillPadding.toPx() + 1)
                             .roundToInt()
@@ -1344,7 +1357,7 @@ private fun AddressDockRow(
                     modifier = Modifier.layout { measurable, constraints ->
                         val p = mini()
                         val scale = 1f + (look.pillTextScale - 1f) * p
-                        val padding = SplitBarPadding.toPx() + (look.pillPadding.toPx() - SplitBarPadding.toPx()) * p
+                        val padding = addressPadding.toPx() + (look.pillPadding.toPx() - addressPadding.toPx()) * p
                         val maxW = ((constraints.maxWidth - 2 * padding) / scale).toInt().coerceAtLeast(0)
                         val placeable = measurable.measure(Constraints(maxWidth = maxW))
                         layout(constraints.maxWidth, constraints.maxHeight) {
@@ -2675,7 +2688,7 @@ private fun CopyLinkGlyph(action: CopyLinkAction?) {
             Icon(
                 imageVector = if (done) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
                 contentDescription = stringResource(R.string.browser_copy_link),
-                modifier = Modifier.size(NavIcon),
+                modifier = Modifier.size(15.dp),
             )
         }
     }
@@ -3876,5 +3889,24 @@ private fun PrivateToggle(isPrivate: Boolean, onToggle: () -> Unit) {
             tint = zen.ink.copy(alpha = if (isPrivate) 0.8f else 0.45f),
             modifier = Modifier.size(20.dp),
         )
+    }
+}
+
+// Keep the dock above the menu and suggestions when attached to the top edge.
+private object TopSplitArrangement : Arrangement.Vertical {
+    override fun androidx.compose.ui.unit.Density.arrange(totalSize: Int, sizes: IntArray, outPositions: IntArray) {
+        var y = 0
+        for (index in sizes.indices.reversed()) {
+            outPositions[index] = y
+            y += sizes[index]
+        }
+    }
+}
+
+// The menu is the first child. Keep it at the screen bottom while the dock stays at the top.
+private object TopSplitMenuArrangement : Arrangement.Vertical {
+    override fun androidx.compose.ui.unit.Density.arrange(totalSize: Int, sizes: IntArray, outPositions: IntArray) {
+        with(TopSplitArrangement) { arrange(totalSize, sizes, outPositions) }
+        if (sizes.size > 1) outPositions[0] = totalSize - sizes[0]
     }
 }

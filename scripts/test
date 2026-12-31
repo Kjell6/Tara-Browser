@@ -61,6 +61,45 @@ def require_shutdown(device):
             sys.exit(f"{entry['name']} is already in use. Leave it shut down between runs.")
 
 
+def poster_state_is_broken(device):
+    data = Path.home() / "Library/Developer/CoreSimulator/Devices" / device / "data"
+    stores = data / "Library/Application Support/PRBPosterExtensionDataStore"
+    for extensions in stores.glob("*/Extensions"):
+        for extension in extensions.iterdir():
+            configurations = extension / "configurations"
+            descriptors = extension / "descriptors"
+            if not configurations.is_dir():
+                continue
+            configs = [config for config in configurations.iterdir() if config.is_dir()]
+            if not configs:
+                continue
+            # PosterBoard crashes on every boot ("descriptors must have
+            # descriptorIdentifiers") when installed posters have lost their
+            # descriptors or a configuration is missing its descriptor id.
+            descriptor_dirs = (descriptors, extension / "staticdescriptors")
+            if not any(path.is_dir() and any(path.iterdir()) for path in descriptor_dirs):
+                return True
+            identifier = "com.apple.posterkit.provider.descriptor.identifier"
+            if any(not (config / identifier).is_file() for config in configs):
+                return True
+    return False
+
+
+def repair_poster_state(device):
+    if not poster_state_is_broken(device):
+        return False
+    data = Path.home() / "Library/Developer/CoreSimulator/Devices" / device / "data"
+    for relative in (
+        "Library/Application Support/PRBPosterExtensionDataStore",
+        "Library/Application Support/com.apple.PosterKit",
+        "Library/Caches/com.apple.PosterBoard",
+    ):
+        path = data / relative
+        if path.exists():
+            shutil.rmtree(path)
+    return True
+
+
 def ios(full, device, fd):
     try:
         command = [
@@ -162,6 +201,8 @@ def main():
         with reserve(label, resources, test=True, light=platform == "js") as fd:
             if device:
                 require_shutdown(device)
+                if repair_poster_state(device):
+                    print("Resetting the simulator's broken poster data…", flush=True)
             start = time.monotonic()
             result = {"js": js, "android": lambda f: android(None, f),
                       "ios": lambda f: ios(args.full, device, f)}[platform](fd)
