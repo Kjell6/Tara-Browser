@@ -19,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.input.TextFieldValue
@@ -216,6 +217,8 @@ internal fun MiniBrowserPageView(
     barTravel: Dp = 0.dp,
     /** The page's own colour: the pull indicator has to sit on it and contrast. */
     pageThemeColor: Color?,
+    /** A new page with nothing in it yet: the fog behind it shows through. */
+    emptyPage: Boolean = false,
     /** The back and forward list to come back to, if the page has one. */
     savedHistory: () -> String?,
     /** The `window.open` this page answers, if it is a popup's page. */
@@ -1152,7 +1155,12 @@ internal fun MiniBrowserPageView(
                 view.reload()
             }
         },
-        modifier = Modifier.fillMaxSize(),
+        // An empty new page's view paints nothing: hiding it lets the Nebelwald
+        // backdrop behind the browser show edge to edge, not only in the
+        // status bar's strip. The moment it loads, the page covers it again.
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer { alpha = if (emptyPage) 0f else 1f },
         // Stop audio, video and timers when the browser closes.
         onRelease = { page ->
             // A view on its way elsewhere, or there already, is not this
