@@ -116,7 +116,7 @@ class InterplayTests : BrowserTest() {
         launch()
         openPageMenu()
         tap("Keep Tab Open")
-        if (showsWithin(2, "Downloads")) closePageMenu()
+        seeNoMore("Downloads")
         openSwitcher(count = 2)
         hold("Archive") { it.isNamed("Archive") }
         tap("Close All")
