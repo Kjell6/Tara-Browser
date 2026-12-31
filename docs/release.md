@@ -64,6 +64,9 @@ its attachment is left untouched. Edit the notes in that file, not only in App
 Store Connect; `appstore_release.py status` checks whether the live notes
 match it.
 
+For iOS 2.2, pass `--keep-review-notes` on both submit commands below. This skips
+reading the local notes and leaves App Review information as Apple carried it forward.
+
 The app has notes of its own: the What's New sheet, once after an update
 (`WhatsNewRelease` in `ios/ZenCompanion/App/WhatsNew.swift`; in
 `android/.../data/WhatsNew.kt` with its `whats_new_*` strings). For a release
