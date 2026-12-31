@@ -207,6 +207,8 @@ class PageSession(
     var opensWithSearch = false
     /** A new tab opened from the tab switcher: given up, it leads back there. */
     var openedFromTabSwitcher = false
+    /** A window a page opened through `window.open`, not a new-tab search. */
+    var openedAsPopup = false
     /** Given up and on its way back to the tab switcher: nothing loads in it anymore. */
     var leavingForTabSwitcher = false
     /**
@@ -554,6 +556,7 @@ class BrowserPages(
         }
         val session = makeSession(page)
         session.pendingPopup = popup
+        session.openedAsPopup = popup != null
         session.opensWithSearch = url.isNullOrEmpty() && popup == null
         sessions[page.id] = session
         // The app was offered on the page that opened this one, where the
