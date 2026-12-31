@@ -110,7 +110,7 @@ import androidx.compose.material.icons.outlined.ArrowOutward
 import androidx.compose.material.icons.outlined.Cancel
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.ImageSearch
 import androidx.compose.material.icons.outlined.PhotoCamera
@@ -2686,9 +2686,9 @@ private fun CopyLinkGlyph(action: CopyLinkAction?) {
             label = "copyLink",
         ) { done ->
             Icon(
-                imageVector = if (done) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                imageVector = if (done) Icons.Outlined.Check else Icons.Outlined.Link,
                 contentDescription = stringResource(R.string.browser_copy_link),
-                modifier = Modifier.size(15.dp),
+                modifier = Modifier.size(NavIcon),
             )
         }
     }
