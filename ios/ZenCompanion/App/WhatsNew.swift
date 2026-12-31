@@ -52,8 +52,8 @@ struct WhatsNewRelease: Equatable {
                 tint: .sea
             ),
             WhatsNewFeature(
-                title: "Keep Incoming Links Separate",
-                detail: "Open links from other apps in a sheet, like in Little Zen. Keep a page as a regular tab if you need it later.",
+                title: "Stage Incoming Links",
+                detail: "Inspired by Little Zen, this feature keeps incoming links separate. You choose which ones to keep as tabs. Turn it on in Settings › Tabs.",
                 scene: .links,
                 tint: .lagoon
             ),
