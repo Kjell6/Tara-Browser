@@ -146,10 +146,20 @@ private fun Dim(alpha: Float) {
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = alpha)))
 }
 
+private val Page.topGround: Color
+    get() = when (this) {
+        Page.Article -> Color(0xFFF0EFEA)
+        Page.Table -> Color(0xFFEFF0EA)
+        else -> surface
+    }
+
 @Composable
-private fun Pane(page: Page, h: Float, y: Float, radius: Float, opacity: Float = 1f) {
-    Box(Modifier.offset(y = y.dp).requiredSize(400.dp, max(1f, h).dp).alpha(opacity).clip(RoundedCornerShape(radius.dp))) {
-        Site(page, Modifier.wrapContentSize(Alignment.TopStart, unbounded = true))
+private fun Pane(page: Page, h: Float, y: Float, radius: Float, opacity: Float = 1f, topInset: Float = 0f) {
+    Box(
+        Modifier.offset(y = y.dp).requiredSize(400.dp, max(1f, h).dp).alpha(opacity)
+            .clip(RoundedCornerShape(radius.dp)).background(page.topGround),
+    ) {
+        Site(page, Modifier.offset(y = topInset.dp).wrapContentSize(Alignment.TopStart, unbounded = true))
     }
 }
 
@@ -165,8 +175,9 @@ private fun Split(frame: Frame) = with(frame) {
     val bottom = 620 - top - gap
     val radius = 36 * open * (1 - close)
     val menu = spring(.46f, .34f, .92f) - spring(1.32f, .28f, .92f)
+    val topClearance = 39f * open * (1 - close)
     Dim(1f)
-    Pane(Page.Article, top + (bottom - top) * swap, (top + gap) * swap, radius)
+    Pane(Page.Article, top + (bottom - top) * swap, (top + gap) * swap, radius, topInset = topClearance * (1 - swap))
     if (pick < 1) {
         Column(
             Modifier.offset(y = (620 - bottom).dp).requiredSize(400.dp, 328.dp).alpha(1 - pick)
@@ -190,7 +201,7 @@ private fun Split(frame: Frame) = with(frame) {
             }
         }
     }
-    if (pick > 0) Pane(Page.Table, bottom + (top - bottom) * swap, (top + gap) * (1 - swap), radius, pick * (1 - close))
+    if (pick > 0) Pane(Page.Table, bottom + (top - bottom) * swap, (top + gap) * (1 - swap), radius, pick * (1 - close), topInset = topClearance * swap)
     if (t < 8) {
         val held = t in 4.16f..5.72f || t >= 7.1f
         val width = if (held) 56f else 40f
