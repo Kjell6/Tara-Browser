@@ -535,7 +535,7 @@ internal fun MiniBrowserPageView(
             )
             // The element rules are asked per document, so a site's own
             // rules and the switches are current without swapping a script.
-            pageView.cosmetics = { host -> blocker.cosmeticCSS(host) to blocker.cosmeticRuntime(host) }
+            pageView.cosmetics = { host, cached -> blocker.cosmeticCSS(host, cached) to blocker.cosmeticRuntime(host) }
 
             val appOffers = AppOfferWindow()
             fun visiblePage() = holder.canOfferApps && pageView.isShown && pageView.hasWindowFocus()

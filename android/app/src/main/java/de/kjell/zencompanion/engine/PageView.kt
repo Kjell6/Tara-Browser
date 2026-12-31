@@ -1,5 +1,7 @@
 package de.kjell.zencompanion.engine
 
+import de.kjell.zencompanion.data.CosmeticSheet
+
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
@@ -105,7 +107,7 @@ open class PageView(
 
     /** The element rules for a frame of this host, on a background thread: (css, runtime). */
     @Volatile
-    var cosmetics: ((host: String) -> Pair<String, String>)? = null
+    internal var cosmetics: ((host: String, cached: Int) -> Pair<CosmeticSheet, String>)? = null
 
     /** The page goes on although its window is away, as while it plays. */
     var keepsRunning: () -> Boolean = { false }
@@ -590,11 +592,13 @@ open class PageView(
     private fun answerCosmetics(message: GeckoBundle, callback: EventCallback?) {
         val rules = cosmetics
         PageWork.run {
-            val (css, runtime) = runCatching { rules?.invoke(message.getString("host").orEmpty()) }
-                .getOrNull() ?: ("[]" to "")
+            val (sheet, runtime) = runCatching { rules?.invoke(message.getString("host").orEmpty(), message.getInt("cached")) }
+                .getOrNull() ?: (CosmeticSheet("[]") to "")
             callback?.sendSuccess(
                 GeckoBundle().apply {
-                    putString("css", css)
+                    putString("css", sheet.css)
+                    putInt("version", sheet.version)
+                    sheet.generic?.let { putString("generic", it) }
                     putString("runtime", runtime)
                 },
             )

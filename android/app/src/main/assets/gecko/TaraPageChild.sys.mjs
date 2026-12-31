@@ -20,6 +20,10 @@ const FILLABLE = ["text", "email", "tel", "number"];
 
 /** Script text -> its compiled form, or the promise of it. */
 const compiled = new Map();
+// Keyed by script digest and bridge arguments. Evaluations use a separate
+// cache so one-off page queries cannot evict the large startup scripts.
+const startup = new Map();
+let genericSheet = { version: 0, css: "[]" };
 const CACHE = 24;
 
 function compile(code, cache = true) {
@@ -125,11 +129,9 @@ export class TaraPageChild extends JSWindowActorChild {
       if (top && !isTop) {
         continue;
       }
-      const code = Services.cpmm.sharedData.get(`tara:code:${key}`);
-      if (!code) {
-        continue;
-      }
       if (user) {
+        const code = Services.cpmm.sharedData.get(`tara:code:${key}`);
+        if (!code) continue;
         this.userScripts ??= new lazy.UserScripts(contentWindow);
         if (this.userScripts.isWanted(user)) {
           const entry = compile(lazy.userScriptCode(code), false);
@@ -140,7 +142,15 @@ export class TaraPageChild extends JSWindowActorChild {
         }
         continue;
       }
-      const entry = compile(this.wrapped(code, bridges || []));
+      const cacheKey = key + ":" + (bridges || []).join(",");
+      let entry = startup.get(cacheKey);
+      if (!entry) {
+        const code = Services.cpmm.sharedData.get(`tara:code:${key}`);
+        if (!code) continue;
+        entry = compile(this.wrapped(code, bridges || []), false);
+        startup.set(cacheKey, entry);
+        if (startup.size > CACHE) startup.delete(startup.keys().next().value);
+      }
       if (!entry.script) {
         waits.push(entry.promise);
       }
@@ -228,9 +238,19 @@ export class TaraPageChild extends JSWindowActorChild {
   /** The element rules for this document, fetched before its script runs. */
   async fetchCosmetics() {
     try {
-      this.cosmetics = await this.sendQuery("Cosmetics", {
+      // Hold the exact version we offered while other frames await updates.
+      const cached = genericSheet;
+      const reply = await this.sendQuery("Cosmetics", {
         host: this.document?.location?.hostname || "",
+        cached: cached.version,
       });
+      if (reply?.version) {
+        const base = reply.version === cached.version ? cached : { version: reply.version, css: reply.generic };
+        if (base.version > genericSheet.version) genericSheet = base;
+        if (reply.css === "[]") reply.css = base.css;
+        else if (base.css !== "[]") reply.css = base.css.slice(0, -1) + "," + reply.css.slice(1);
+      }
+      this.cosmetics = reply;
     } catch (e) {}
   }
 
