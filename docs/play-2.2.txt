@@ -1,0 +1,9 @@
+• View two tabs side by side in Split View.
+• Organize related tabs into groups.
+• Try extensions from Firefox Add-ons. Support is experimental.
+• Customize the ⋮ menu.
+• Preview incoming links before keeping them as tabs. Enable this in Settings › Tabs.
+• Pinch to switch between the tab switcher and grid view.
+• Choose Keep Tab Open to prevent automatic archiving.
+
+Tara Browser now uses Gecko, the Firefox engine. Some sites may ask you to sign in again.

@@ -9,9 +9,10 @@ without guessing.
 
 | Platform | Channel     | Version | Last build |
 | -------- | ----------- | ------- | ---------- |
-| iOS      | App Store   | 2.1     | 2 (in review) |
-| iOS      | TestFlight  | 2.1     | 2          |
-| Android  | Google Play | 2.1.1   | 18 (in review) |
+| iOS      | App Store   | 2.1     | 2 (live) |
+| iOS      | App Store   | 2.2     | 1 (waiting for review) |
+| iOS      | TestFlight  | 2.2     | 1          |
+| Android  | Google Play | 2.1.1   | 18 (live) |
 
 Keep this table current when a build ships. iOS is the only platform using
 TestFlight; Android goes straight to Google Play production.
@@ -34,6 +35,28 @@ above, fix the repo instead of passing an override.
 Before a release, run `scripts/test --full` from the repository root for both
 unit suites and all iOS interaction tests. The default `scripts/test` skips
 the iOS interaction tests.
+
+### Update checks before submission
+
+The agent preparing the release runs the update checks for each platform and
+reports the results before submission. Identify the last live version and build
+for that platform independently. Record the source revisions, device, build
+configuration, and what survived the update. A clean install or a restart on
+the same version cannot exercise an upgrade.
+
+For iOS, use a dedicated simulator. Build the previous iOS release tag and the
+candidate in Release configuration with their shipped build numbers. Install
+the older build, finish onboarding, open two identifiable tabs and change a
+persistent setting. Install the candidate over it with the same bundle ID,
+without uninstalling or clearing data. Check launch, dismiss any update sheet,
+verify the tabs and setting, then cold-launch again. Check for crash reports.
+Keep the App Store to TestFlight device check in step 2 separate. Report any
+unavailable check explicitly. Never overwrite the maintainer’s everyday data.
+
+For Android, run the signed bundle checks in step 3. Investigate launch failures
+or lost state before proceeding. Record skipped tests and their reasons. Run
+PageTranslationOnMacTests on a Mac with German and English installed because
+the simulator cannot run Apple's translation service.
 
 ## Shipping a store release
 
@@ -63,6 +86,9 @@ Review notes and the release settings changed. Every write is appended to
 its attachment is left untouched. Edit the notes in that file, not only in App
 Store Connect; `appstore_release.py status` checks whether the live notes
 match it.
+
+For iOS 2.2, pass `--keep-review-notes` on both submit commands below. This skips
+reading the local notes and leaves App Review information as Apple carried it forward.
 
 The app has notes of its own: the What's New sheet, once after an update
 (`WhatsNewRelease` in `ios/ZenCompanion/App/WhatsNew.swift`; in
@@ -233,3 +259,20 @@ remaining steps: [pending-approvals.md](pending-approvals.md).
   it (see the `.example` next to it).
 - Waiting is not a step: the upload script blocks until the build is assigned,
   so there is no need to poll App Store Connect afterwards.
+
+## 2.2 upgrade results (2026-12-31)
+
+- iOS 27 simulator, iPhone 17, Release builds from v2.1 (2) and b5cab036d
+  (2.2 build 1). Both test tabs and Bing survived installation and cold launch.
+  The automation replayed the last link on launch, adding another copy of the
+  second tab. The update sheet completed. No new crash report. The physical
+  App Store to TestFlight transition was not tested. All three simulator skips
+  passed on the Mac with German and English installed.
+- Android 14, signed 2.2 (20) bundle, SHA-256
+  `5b44c4e90d423813b1ed686332bd90dfd04192440133569a7a00ab20e4272663`.
+  The universal APK started fresh, over 2.0, over 2.1, over 2.1.1 and after the
+  2.1 → 2.1.1 → 2.2 chain. Only the old 2.1 build crashed (WorkDatabase).
+  A used 2.1.1 install kept both tabs and Bing. All five widgets placed before
+  the update rendered and opened Tara Browser. Space and Spaces were exercised
+  with sample data added after the update. The empty single-space widget
+  displays a message without a tap action.
