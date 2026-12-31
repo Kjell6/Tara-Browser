@@ -6,6 +6,7 @@ set -euo pipefail
 #
 #   android/scripts/update-test.sh                      # bundle from bundleRelease, last 2 releases
 #   android/scripts/update-test.sh --releases 3
+#   android/scripts/update-test.sh --emulator emulator-5586  # disposable device only
 #   android/scripts/update-test.sh --aab path/to/app-release.aab
 #
 # For each of the last releases on GitHub (oldest first): a clean install of
@@ -29,9 +30,11 @@ die() { print -u2 -- "$1"; exit 1 }
 
 RELEASES=2
 AAB=""
+EMULATOR=""
 while (( $# )); do
   case "$1" in
     --releases) RELEASES="${2:?--releases needs a number}"; shift 2 ;;
+    --emulator) EMULATOR="${2:?--emulator needs a serial}"; shift 2 ;;
     --aab) AAB="${2:?--aab needs a path}"; shift 2 ;;
     *) die "Unknown option: $1" ;;
   esac
@@ -65,7 +68,13 @@ command -v gh >/dev/null || die "gh (GitHub CLI) is not on PATH."
 command -v adb >/dev/null || die "adb is not on PATH."
 DEVICES=("${(@f)$(adb devices | awk 'NR > 1 && $2 == "device" { print $1 }')}")
 [[ -n "${DEVICES[1]:-}" ]] || die "No booted emulator or device on adb. Start one, e.g.: emulator -avd PB_Test_Pixel8"
-(( ${#DEVICES} == 1 )) || die "More than one device on adb (${DEVICES[*]}). Leave exactly one."
+if [[ -n "$EMULATOR" ]]; then
+  [[ "$EMULATOR" == emulator-<-> && "${DEVICES[(Ie)$EMULATOR]}" != 0 ]] ||
+    die "The requested emulator is not connected."
+  DEVICES=("$EMULATOR")
+else
+  (( ${#DEVICES} == 1 )) || die "More than one device on adb (${DEVICES[*]}). Select a disposable emulator with --emulator."
+fi
 # Every adb call below goes to this one device, never to whatever is attached later.
 export ANDROID_SERIAL="${DEVICES[1]}"
 

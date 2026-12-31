@@ -11,7 +11,7 @@ without guessing.
 | -------- | ----------- | ------- | ---------- |
 | iOS      | App Store   | 2.1     | 2 (live) |
 | iOS      | TestFlight  | 2.2     | 1          |
-| Android  | Google Play | 2.1.1   | 18 (in review) |
+| Android  | Google Play | 2.1.1   | 18 (live) |
 
 Keep this table current when a build ships. iOS is the only platform using
 TestFlight; Android goes straight to Google Play production.
@@ -258,3 +258,20 @@ remaining steps: [pending-approvals.md](pending-approvals.md).
   it (see the `.example` next to it).
 - Waiting is not a step: the upload script blocks until the build is assigned,
   so there is no need to poll App Store Connect afterwards.
+
+## 2.2 upgrade results (2026-12-31)
+
+- iOS 27 simulator, iPhone 17, Release builds from v2.1 (2) and b5cab036d
+  (2.2 build 1). Both test tabs and Bing survived installation and cold launch.
+  The automation replayed the last link on launch, adding another copy of the
+  second tab. The update sheet completed. No new crash report. The physical
+  App Store to TestFlight transition was not tested. All three simulator skips
+  passed on the Mac with German and English installed.
+- Android 14, signed 2.2 (20) bundle, SHA-256
+  `5b44c4e90d423813b1ed686332bd90dfd04192440133569a7a00ab20e4272663`.
+  The universal APK started fresh, over 2.1, over 2.1.1 and after the full
+  2.1 → 2.1.1 → 2.2 chain. Only the old 2.1 build crashed (WorkDatabase).
+  A used 2.1.1 install kept both tabs and Bing. All five widgets placed before
+  the update rendered and opened Tara Browser. Space and Spaces were exercised
+  with sample data added after the update. The empty single-space widget
+  displays a message without a tap action.
