@@ -66,7 +66,7 @@ struct WhatsNewRelease: Equatable {
             ),
             WhatsNewFeature(
                 title: "Stage Incoming Links",
-                detail: "Inspired by Little Zen, this feature keeps incoming links separate. Choose which to keep as tabs. Turn it on in Settings › Tabs.",
+                detail: "Inspired by Little Zen, this feature keeps incoming links separate: choose which to keep as tabs. Turn it on in Settings › Tabs.",
                 scene: .links,
                 tint: .lagoon
             ),

@@ -70,10 +70,20 @@ internal fun WhatsNewSceneView(scene: WhatsNewScene, isPlaying: Boolean, modifie
     var time by remember(scene, isPlaying) { mutableFloatStateOf(still) }
     LaunchedEffect(scene, isPlaying) {
         if (!isPlaying) return@LaunchedEffect
-        val scale = coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
-        if (scale == 0f) return@LaunchedEffect
-        val start = withFrameNanos { it }
-        while (true) withFrameNanos { time = ((it - start) / 1e9 / scale % duration).toFloat() }
+        val motionScale = coroutineContext[MotionDurationScale]
+        var start = withFrameNanos { it }
+        while (true) {
+            withFrameNanos { frame ->
+                // The system's animation scale can change while the card plays.
+                val scale = motionScale?.scaleFactor ?: 1f
+                if (scale <= 0f) {
+                    time = still
+                    start = frame
+                } else {
+                    time = (((frame - start) / 1e9 / scale) % duration).toFloat()
+                }
+            }
+        }
     }
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val scale = minOf(maxWidth / WhatsNewCanvasWidth, maxHeight / WhatsNewCanvasHeight)

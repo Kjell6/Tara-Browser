@@ -197,7 +197,10 @@ private fun FeaturePage(page: Int, features: List<WhatsNewFeature>, pager: Pager
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 WhatsNewSceneView(feature.scene, isPlaying, card.fillMaxHeight())
-                FeatureText(feature, features, hasLink, text.width(pageWidth * 0.45f))
+                FeatureText(
+                    feature, features, hasLink,
+                    text.width(pageWidth * 0.45f).verticalScroll(rememberScrollState()),
+                )
             }
         } else {
             Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {

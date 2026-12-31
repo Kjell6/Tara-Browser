@@ -39,17 +39,30 @@ struct WhatsNewFeaturePage: View {
 
     var body: some View {
         let sideways = verticalSizeClass == .compact
-        let layout = sideways
-            ? AnyLayout(HStackLayout(spacing: 28))
-            : AnyLayout(VStackLayout(spacing: 16))
-        layout {
-            card(sideways: sideways)
-            text
-                .containerRelativeFrame(.horizontal, alignment: .leading) { width, _ in
-                    sideways ? width * 0.45 : width * Self.cardShare
+        Group {
+            if sideways {
+                HStack(spacing: 28) {
+                    card(sideways: true)
+                    // The text scrolls when a large text size needs more room than the page has.
+                    GeometryReader { proxy in
+                        ScrollView(.vertical) {
+                            text
+                                .frame(width: proxy.size.width, alignment: .leading)
+                                .frame(minHeight: proxy.size.height, alignment: .center)
+                        }
+                        .scrollBounceBehavior(.basedOnSize)
+                    }
+                    .containerRelativeFrame(.horizontal, alignment: .leading) { width, _ in width * 0.45 }
                 }
-                .fixedSize(horizontal: false, vertical: true)
-                .layoutPriority(1)
+            } else {
+                VStack(spacing: 16) {
+                    card(sideways: false)
+                    text
+                        .containerRelativeFrame(.horizontal, alignment: .leading) { width, _ in width * Self.cardShare }
+                        .fixedSize(horizontal: false, vertical: true)
+                        .layoutPriority(1)
+                }
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: sideways ? .center : .top)
     }

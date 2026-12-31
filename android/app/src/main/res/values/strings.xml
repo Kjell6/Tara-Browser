@@ -923,7 +923,7 @@
     <string name="whats_new_pinch">Switch Between Views</string>
     <string name="whats_new_pinch_detail">Pinch to switch quickly between Tab Switcher and Grid View.</string>
     <string name="whats_new_link_sheet">Stage Incoming Links</string>
-    <string name="whats_new_link_sheet_detail">Inspired by Little Zen, this feature keeps incoming links separate. Choose which to keep as tabs. Turn it on in Settings › Tabs.</string>
+    <string name="whats_new_link_sheet_detail">Inspired by Little Zen, this feature keeps incoming links separate: choose which to keep as tabs. Turn it on in Settings › Tabs.</string>
     <string name="whats_new_page_menu">Customize Your Menu</string>
     <string name="whats_new_page_menu_detail">Choose what appears in the ⋮ menu and keep your favorite actions within easy reach.</string>
     <string name="whats_new_extensions">Extension Support</string>
