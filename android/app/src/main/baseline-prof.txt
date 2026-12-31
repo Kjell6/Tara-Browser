@@ -1,0 +1,19 @@
+# App entry and first composition. Library profiles only cover AndroidX.
+HSPLde/kjell/zencompanion/ZenCompanionApp;->onCreate()V
+HSPLde/kjell/zencompanion/MainActivity;->onCreate(Landroid/os/Bundle;)V
+HSPLde/kjell/zencompanion/ui/screens/MiniBrowserScreenKt;->MiniBrowserScreen**(**)**
+# The live tab, toolbar fold, gestures and view handoff.
+HPLde/kjell/zencompanion/ui/screens/MiniBrowserScreenKt;->BrowserPageScreen**(**)**
+HPLde/kjell/zencompanion/ui/screens/MiniBrowserScreenKt;->PageStack**(**)**
+HPLde/kjell/zencompanion/ui/screens/MiniBrowserPageViewKt;->MiniBrowserPageView**(**)**
+HPLde/kjell/zencompanion/ui/screens/MiniBrowserPageViewKt;->barScrollStep**(**)**
+HPLde/kjell/zencompanion/ui/screens/BrowserPullRefresh;->**(**)**
+HPLde/kjell/zencompanion/ui/browser/BarGlow;->**(**)**
+HPLde/kjell/zencompanion/ui/browser/BarGlowSampler;->**(**)**
+HPLde/kjell/zencompanion/ui/browser/BrowserPages;->session(**)**
+HPLde/kjell/zencompanion/ui/browser/BrowserPages;->drawShot(**)**
+HPLde/kjell/zencompanion/engine/PageView;->onLayout(**)**
+HPLde/kjell/zencompanion/engine/PageView;->tellBarRoom(**)**
+HPLde/kjell/zencompanion/engine/PageView$SurfaceNews;->**(**)**
+HPLorg/mozilla/geckoview/GeckoView;->onTouchEvent(**)**
+HPLorg/mozilla/geckoview/PanZoomController;->onTouchEvent(**)**

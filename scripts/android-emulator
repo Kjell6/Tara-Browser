@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build for the emulator. Only install when a target is explicitly requested."""
 import argparse
+import json
 import os
 from pathlib import Path
 import re
@@ -72,5 +73,22 @@ with reserve("Android install", [output, target], light=True) as fd:
     # Start the server before the descriptor is inheritable, or it keeps the job alive.
     if subprocess.run([adb, "start-server"]).returncode:
         sys.exit("adb start-server failed.")
+    # Install the matching dex metadata alongside the APK, as Play does.
+    # Older Android versions cannot consume it. AGP supplies the API ranges.
+    files = [str(apk)]
+    metadata = apk.with_name("output-metadata.json")
+    if metadata.is_file():
+        api = int(subprocess.check_output(
+            [adb, "-s", target, "shell", "getprop", "ro.build.version.sdk"], text=True
+        ).strip())
+        for group in json.loads(metadata.read_text()).get("baselineProfiles", []):
+            if group["minApi"] <= api <= group["maxApi"]:
+                for relative in group["baselineProfiles"]:
+                    profile = apk.parent / relative
+                    if profile.name == apk.with_suffix(".dm").name and profile.is_file():
+                        files.append(str(profile))
+                        break
+                break
+    action = "install-multiple" if len(files) > 1 else "install"
     os.set_inheritable(fd, True)
-    os.execlp(adb, "adb", "-s", target, "install", "-r", str(apk))
+    os.execlp(adb, "adb", "-s", target, action, "-r", *files)

@@ -350,11 +350,15 @@ class OpenPagesStore(
     fun tabs(): List<OpenTab> {
         val pages = _pages.value
         val byId = pages.associateBy { it.id }
-        val splits = _splits.value
+        val splitByPage = HashMap<String, OpenSplit>()
+        for (split in _splits.value) {
+            splitByPage[split.firstId] = split
+            splitByPage[split.secondId] = split
+        }
         val seen = HashSet<String>()
-        val result = ArrayList<OpenTab>()
+        val result = ArrayList<OpenTab>(pages.size)
         for (page in pages) {
-            val split = splits.firstOrNull { it.firstId == page.id || it.secondId == page.id }
+            val split = splitByPage[page.id]
             if (split != null) {
                 if (!seen.add(split.id)) continue
                 val members = listOfNotNull(byId[split.firstId], byId[split.secondId])
@@ -449,9 +453,10 @@ class OpenPagesStore(
      */
     fun deckTabs(): List<OpenTab> {
         val frozen = _switchingOrder.value ?: return sortedTabs()
-        val known = frozen.mapNotNull(::tab)
-        val seen = known.map { it.id }.toSet()
-        return known + tabs().filter { it.id !in seen }
+        // Preserve the frozen order, then append newly opened tabs in list order.
+        // Looking up each id via tab() rebuilt every tab for every swipe target.
+        val remaining = tabs().associateByTo(LinkedHashMap()) { it.id }
+        return frozen.mapNotNull { remaining.remove(it) } + remaining.values
     }
 
     /**
@@ -467,11 +472,15 @@ class OpenPagesStore(
     fun cards(groupId: String? = null): List<OpenTab> {
         val ordered = deckTabs()
         if (groupId != null) return ordered.filter { it.groupId == groupId }
-        val seen = HashSet<String>()
+        val groups = _groups.value
+        if (groups.isEmpty()) return ordered
+        val groupsById = groups.associateBy { it.id }
+        val membersByGroup = ordered.filter { it.groupId != null }.groupBy { it.groupId }
         return ordered.asReversed().mapNotNull { tab ->
-            val group = tab.groupId?.let(::group) ?: return@mapNotNull tab
-            if (!seen.add(group.id)) return@mapNotNull null
-            val members = ordered.filter { it.groupId == group.id }
+            val id = tab.groupId ?: return@mapNotNull tab
+            val group = groupsById[id] ?: return@mapNotNull tab
+            val members = membersByGroup.getValue(id)
+            if (members.last() !== tab) return@mapNotNull null
             OpenTab(id = group.id, split = null, pages = members.flatMap { it.pages }, group = group, members = members)
         }.asReversed()
     }

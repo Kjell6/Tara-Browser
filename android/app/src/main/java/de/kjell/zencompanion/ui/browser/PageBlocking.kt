@@ -4,6 +4,7 @@ import android.net.Uri
 import de.kjell.zencompanion.data.BlockCategory
 import de.kjell.zencompanion.data.BlockResourceType
 import de.kjell.zencompanion.data.ContentBlocking
+import de.kjell.zencompanion.data.CosmeticSheet
 import de.kjell.zencompanion.data.ContentBlockingSettings
 import de.kjell.zencompanion.data.LinkCleaner
 import de.kjell.zencompanion.data.CookieBannerMode
@@ -105,9 +106,9 @@ class PageBlocker(
      * The switch and the site's own off switch follow the top page; nothing
      * applies while the page is shown as the original.
      */
-    fun cosmeticCSS(frameHost: String?): String {
-        if (originalPage != null) return "[]"
-        return ContentBlocking.cosmeticCSS(frameHost, pageHost, settings)
+    internal fun cosmeticCSS(frameHost: String?, cached: Int): CosmeticSheet {
+        if (originalPage != null) return CosmeticSheet("[]")
+        return ContentBlocking.sheet(frameHost, pageHost, settings, cached)
     }
 
     /** Procedural cosmetic rules and scriptlets for a frame, as JSON or empty string. */
