@@ -146,18 +146,15 @@ private fun Dim(alpha: Float) {
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = alpha)))
 }
 
-private val Page.topGround: Color
-    get() = when (this) {
-        Page.Article -> Color(0xFFF0EFEA)
-        Page.Table -> Color(0xFFEFF0EA)
-        else -> surface
-    }
+private val splitGround = Color(0xFFFBFBFA)
+private val splitPane = Color(0xFFEFEFEE)
+private val splitRim = Color(0xFFDDE0DE)
 
 @Composable
 private fun Pane(page: Page, h: Float, y: Float, radius: Float, opacity: Float = 1f, topInset: Float = 0f) {
     Box(
         Modifier.offset(y = y.dp).requiredSize(400.dp, max(1f, h).dp).alpha(opacity)
-            .clip(RoundedCornerShape(radius.dp)).background(page.topGround),
+            .clip(RoundedCornerShape(radius.dp)).background(if (topInset > 0f) splitGround else Color.Transparent),
     ) {
         Site(page, Modifier.offset(y = topInset.dp).wrapContentSize(Alignment.TopStart, unbounded = true))
     }
@@ -208,25 +205,30 @@ private fun Split(frame: Frame) = with(frame) {
         Box(Modifier.offset((200 - width / 2).dp, (top + gap / 2 - 2.5f).dp).size(width.dp, 5.dp).alpha(open * if (held) .85f else .5f).background(Color.White, CircleShape))
         Box(Modifier.offset(y = 10.dp).fillMaxWidth().alpha(open * (1 - dragPhase(7.18f, 7.98f)) * (1 - 4 * swap * (1 - swap))), contentAlignment = Alignment.Center) {
             Row(
-                Modifier.height(24.dp).background(surface, CircleShape).padding(horizontal = 10.dp),
+                Modifier.height(24.dp).background(splitPane, CircleShape).padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(if (swap < .5f) "roomnotes.com" else "underwood.shop", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
             }
         }
-        Box(Modifier.offset(0.dp, 558.dp).requiredSize(400.dp, 44.dp).alpha(pick)) {
-            Box(Modifier.align(Alignment.CenterStart).size(40.dp).background(surface, CircleShape), contentAlignment = Alignment.Center) {
+        // The active split bar stands on its own tinted ground, like the pane's bar in the app.
+        Box(Modifier.offset(0.dp, 553.dp).requiredSize(400.dp, 67.dp).alpha(pick)) {
+            Box(Modifier.fillMaxSize().background(splitGround))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(splitRim))
+        }
+        Box(Modifier.offset(0.dp, 558.dp).requiredSize(400.dp, 44.dp).padding(horizontal = 16.dp).alpha(pick)) {
+            Box(Modifier.align(Alignment.CenterStart).size(40.dp).background(splitPane, CircleShape), contentAlignment = Alignment.Center) {
                 PageCountBadge(count = 3, color = Color.Black, small = true)
             }
             Row(
                 Modifier.align(Alignment.Center).height(40.dp).widthIn(min = 96.dp, max = 220.dp)
-                    .background(surface, CircleShape).padding(horizontal = 12.dp),
+                    .background(splitPane, CircleShape).padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center,
             ) {
                 Text(if (t < 6.78f) "underwood.shop" else "roomnotes.com", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
             }
-            Box(Modifier.align(Alignment.CenterEnd).size(40.dp).background(surface, CircleShape), contentAlignment = Alignment.Center) {
+            Box(Modifier.align(Alignment.CenterEnd).size(40.dp).background(splitPane, CircleShape), contentAlignment = Alignment.Center) {
                 Icon(Icons.Outlined.MoreVert, null, Modifier.size(24.dp))
             }
         }
