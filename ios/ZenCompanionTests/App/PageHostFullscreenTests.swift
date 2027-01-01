@@ -7,6 +7,39 @@ import XCTest
 /// window of its own. The browser updates meanwhile, and must leave it there.
 @MainActor
 final class PageHostFullscreenTests: XCTestCase {
+    func testNativeVideoFullscreenRouting() async throws {
+        let webView = WKWebView(frame: .zero)
+        let result = try await webView.evaluateJavaScript("""
+        (() => {
+          const calls = [];
+          Element.prototype.requestFullscreen = function(option) { calls.push(this.tagName + option); };
+          HTMLVideoElement.prototype.webkitEnterFullscreen = function() {
+            if (this.id === 'blocked') throw new Error();
+            calls.push(this.id);
+          };
+          \(NativeVideoFullscreen.script)
+          const box = document.createElement('div');
+          const video = document.createElement('video');
+          video.id = 'movie';
+          Object.defineProperties(video, {
+            webkitSupportsFullscreen: {value: true}, videoWidth: {value: 640},
+            getClientRects: {value: () => [{}]}
+          });
+          box.requestFullscreen(1);
+          box.append(video);
+          calls.push(box.requestFullscreen() instanceof Promise);
+          video.requestFullscreen();
+          video.id = 'blocked';
+          box.requestFullscreen(2);
+          video.id = 'movie';
+          box.append(document.createElement('video'));
+          box.requestFullscreen(3);
+          return calls.join(',');
+        })()
+        """)
+        XCTAssertEqual(result as? String, "DIV1,movie,true,movie,DIV2,DIV3")
+    }
+
     private var window: UIWindow?
 
     override func tearDown() async throws {

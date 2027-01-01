@@ -174,6 +174,7 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
         // Inline and PiP playback, plus the page always seeing itself in front,
         // so sound and video continue when the app is not.
         BackgroundPlayback.apply(to: configuration)
+        NativeVideoFullscreen.install(on: configuration.userContentController)
         configuration.applicationNameForUserAgent = BrowserNavigationPolicy.safariApplicationName(
             systemVersion: UIDevice.current.systemVersion
         )
@@ -1543,4 +1544,40 @@ private func leafCertificateFingerprint(_ trust: SecTrust) -> String? {
     return SHA256.hash(data: SecCertificateCopyData(leaf) as Data)
         .map { String(format: "%02x", $0) }
         .joined()
+}
+
+enum NativeVideoFullscreen {
+    @MainActor static func install(on controller: WKUserContentController) {
+        controller.addUserScript(WKUserScript(
+            source: script, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page
+        ))
+    }
+
+    // Keep the original user gesture and media element, including streams and playback position.
+    static let script = """
+    (() => {
+      const enter = HTMLVideoElement.prototype.webkitEnterFullscreen;
+      if (typeof enter !== 'function') return;
+      for (const key of ['requestFullscreen', 'webkitRequestFullscreen', 'webkitRequestFullScreen']) {
+        const original = Element.prototype[key];
+        if (typeof original !== 'function') continue;
+        Element.prototype[key] = function(...args) {
+          let video = this instanceof HTMLVideoElement ? this : null;
+          if (!video && this instanceof Element && this !== document.body && this !== document.documentElement) {
+            const videos = this.querySelectorAll('video');
+            if (videos.length === 1) video = videos[0];
+          }
+          if (video && video.webkitSupportsFullscreen && video.videoWidth && video.getClientRects().length) {
+            try {
+              enter.call(video);
+              return key === 'requestFullscreen' ? Promise.resolve() : undefined;
+            } catch {
+              // WebKit can decline a particular presentation even after metadata loaded.
+            }
+          }
+          return original.apply(this, args);
+        };
+      }
+    })();
+    """
 }
