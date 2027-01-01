@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Environment
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.util.Base64
 import android.webkit.MimeTypeMap
@@ -871,7 +872,11 @@ internal fun copyToDocument(
 
 /** Deletes the document the reader chose, for a file that never completed. */
 private fun discardDocument(context: Context, uri: Uri) {
-    runCatching { context.contentResolver.delete(uri, null, null) }
+    val resolver = context.contentResolver
+    // ACTION_CREATE_DOCUMENT returns a document URI. DocumentsProvider can
+    // reject a regular ContentResolver.delete even with a write grant.
+    if (runCatching { DocumentsContract.deleteDocument(resolver, uri) }.getOrDefault(false)) return
+    runCatching { resolver.delete(uri, null, null) }
 }
 
 /** Runs in the page: reads a `blob:` or `data:` address and passes it over in pieces. */
