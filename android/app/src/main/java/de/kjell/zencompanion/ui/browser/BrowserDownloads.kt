@@ -515,7 +515,7 @@ internal object BrowserDownloadCentre {
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 val progress = DownloadProgress(download.contentLength)
-                copyToDocument(app, { body }, destination, stopped::get) { count ->
+                copyToDocument(app, { body }, destination, stopped::get, progress::complete) { count ->
                     if (progress.written(count, android.os.SystemClock.elapsedRealtime())) {
                         update(id) { it.copy(bytes = progress.bytes, total = download.contentLength) }
                     }
@@ -714,7 +714,7 @@ internal class DownloadStall(private var lastChange: Long) {
     private var previous = 0L
 
     fun expired(bytes: Long, now: Long): Boolean {
-        if (bytes > previous) lastChange = now
+        if (bytes != previous) lastChange = now
         previous = bytes
         return now - lastChange >= 60_000L
     }
@@ -725,6 +725,8 @@ internal class DownloadProgress(private val total: Long) {
     var bytes = 0L
         private set
     private var lastUpdate = -DOWNLOAD_POLL_MS
+
+    fun complete(): Boolean = total < 0 || bytes == total
 
     fun written(count: Int, now: Long): Boolean {
         bytes += count
@@ -815,6 +817,7 @@ internal fun copyToDocument(
     source: () -> InputStream,
     destination: Uri,
     cancelled: () -> Boolean = { false },
+    complete: () -> Boolean = { true },
     written: (Int) -> Unit = {},
 ): CopyResult {
     val output = runCatching { context.contentResolver.openOutputStream(destination) }.getOrNull()
@@ -840,7 +843,11 @@ internal fun copyToDocument(
                     reading = false
                     if (read < 0) {
                         // A cancel closes the source, which can read as its end.
-                        if (cancelled()) result = CopyResult.CANCELLED
+                        result = when {
+                            cancelled() -> CopyResult.CANCELLED
+                            !complete() -> CopyResult.SOURCE_FAILED
+                            else -> CopyResult.SAVED
+                        }
                         break
                     }
                     out.write(buffer, 0, read)
