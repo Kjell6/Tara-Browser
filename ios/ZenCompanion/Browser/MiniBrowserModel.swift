@@ -2842,6 +2842,7 @@ final class MiniBrowserModel {
         FormFieldHints.addScript(to: controller)
         BrowserLinkClicks.addScript(to: controller)
         BackgroundPlayback.addScript(to: controller)
+        NativeVideoFullscreen.install(on: controller)
         UserScriptStore.shared.apply(to: controller, for: self)
         controller.addUserScript(WKUserScript(
             source: BlockedResourceReport.script,
