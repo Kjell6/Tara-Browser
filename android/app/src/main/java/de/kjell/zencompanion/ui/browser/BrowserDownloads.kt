@@ -51,11 +51,10 @@ data class BrowserDownload(
      */
     val dataContext: String? = null,
     /**
-     * The file itself, already on its way. Kept only where asking for its
-     * address again would not bring it: the answer to a form, or a file the
-     * page made. Whoever drops the download closes it ([discard]).
+     * The original response, when available. Whoever drops it calls [discard].
      */
     val body: InputStream? = null,
+    val contentLength: Long = -1,
     /**
      * The page's whole address, for the download list, which opens it again.
      * [referer] is only its origin.
@@ -515,7 +514,15 @@ internal object BrowserDownloadCentre {
         }
         scope.launch {
             val result = withContext(Dispatchers.IO) {
-                copyToDocument(app, { body }, destination, stopped::get).also { download.discard() }
+                val progress = DownloadProgress(download.contentLength)
+                copyToDocument(app, { body }, destination, stopped::get) { count ->
+                    if (progress.written(count, android.os.SystemClock.elapsedRealtime())) {
+                        update(id) { it.copy(bytes = progress.bytes, total = download.contentLength) }
+                    }
+                }.also { result ->
+                    download.discard()
+                    if (result == CopyResult.SAVED) update(id) { it.copy(bytes = progress.bytes) }
+                }
             }
             when (result) {
                 CopyResult.SAVED -> saved(id)
@@ -538,8 +545,10 @@ internal object BrowserDownloadCentre {
         stopped: () -> Boolean,
     ) {
         val manager = context.getSystemService(DownloadManager::class.java)
-        while (true) {
+        val stall = DownloadStall(android.os.SystemClock.elapsedRealtime())
+        while (!stopped()) {
             delay(DOWNLOAD_POLL_MS)
+            if (stopped()) return
             val row = withContext(Dispatchers.IO) { readDownload(manager, queued.id) }
             if (row == null) {
                 finishFailed(context, queued, destination, id, DownloadFailure.SAVE)
@@ -549,7 +558,14 @@ internal object BrowserDownloadCentre {
                 DownloadManager.STATUS_PENDING,
                 DownloadManager.STATUS_RUNNING,
                 DownloadManager.STATUS_PAUSED,
-                -> update(id) { it.copy(bytes = row.bytes, total = row.total) }
+                -> {
+                    if (stall.expired(row.bytes, android.os.SystemClock.elapsedRealtime())) {
+                        withContext(Dispatchers.IO) { runCatching { manager.remove(queued.id) } }
+                        finishFailed(context, queued, destination, id, DownloadFailure.NETWORK)
+                        return
+                    }
+                    update(id) { it.copy(bytes = row.bytes, total = row.total) }
+                }
 
                 DownloadManager.STATUS_SUCCESSFUL -> {
                     val copied = withContext(Dispatchers.IO) {
@@ -693,6 +709,31 @@ internal object BrowserDownloadCentre {
     }
 }
 
+/** Bound the wait for Android even when it never reports a terminal status. */
+internal class DownloadStall(private var lastChange: Long) {
+    private var previous = 0L
+
+    fun expired(bytes: Long, now: Long): Boolean {
+        if (bytes > previous) lastChange = now
+        previous = bytes
+        return now - lastChange >= 60_000L
+    }
+}
+
+/** Publish the first and final chunks immediately, throttling intermediate UI updates. */
+internal class DownloadProgress(private val total: Long) {
+    var bytes = 0L
+        private set
+    private var lastUpdate = -DOWNLOAD_POLL_MS
+
+    fun written(count: Int, now: Long): Boolean {
+        bytes += count
+        if (bytes != total && now - lastUpdate < DOWNLOAD_POLL_MS) return false
+        lastUpdate = now
+        return true
+    }
+}
+
 private class DownloadRow(val status: Int, val bytes: Long, val total: Long, val reason: Int)
 
 /** How the system downloader stands on one file, or null when it forgot it. */
@@ -774,6 +815,7 @@ internal fun copyToDocument(
     source: () -> InputStream,
     destination: Uri,
     cancelled: () -> Boolean = { false },
+    written: (Int) -> Unit = {},
 ): CopyResult {
     val output = runCatching { context.contentResolver.openOutputStream(destination) }.getOrNull()
     if (output == null) {
@@ -802,6 +844,7 @@ internal fun copyToDocument(
                         break
                     }
                     out.write(buffer, 0, read)
+                    written(read)
                 }
                 out.flush()
                 result

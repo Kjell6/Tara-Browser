@@ -10,7 +10,7 @@ without guessing.
 | Platform | Channel     | Version | Last build |
 | -------- | ----------- | ------- | ---------- |
 | iOS      | App Store   | 2.2     | 1 (live)   |
-| Android  | Google Play | 2.2     | 20 (live)  |
+| Android  | Google Play | 2.2.1   | 21 (candidate)  |
 
 Keep this table current when a build ships. iOS is the only platform using
 TestFlight; Android goes straight to Google Play production.
