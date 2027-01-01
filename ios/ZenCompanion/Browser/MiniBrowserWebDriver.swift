@@ -1559,6 +1559,13 @@ enum NativeVideoFullscreen {
       const enter = HTMLVideoElement.prototype.webkitEnterFullscreen;
       if (typeof enter !== 'function') return;
       let session;
+      function exitDocument() {
+        if (!session) return Promise.reject(new TypeError('Document is not in fullscreen'));
+        return session.exit();
+      }
+      function exitLegacy() {
+        if (session) void session.exit().catch(() => {});
+      }
       function visible(video) {
         const rect = video.getBoundingClientRect();
         if (!rect.width || !rect.height || getComputedStyle(video).visibility !== 'visible') return false;
@@ -1577,6 +1584,21 @@ enum NativeVideoFullscreen {
           rejectEnter = reject;
         });
         const restore = [];
+        const current = {
+          video,
+          exit() {
+            if (!active) return Promise.reject(new TypeError('Document is not in fullscreen'));
+            if (exiting) return exiting;
+            exiting = new Promise(resolve => { resolveExit = resolve; });
+            try { video.webkitExitFullscreen(); }
+            catch (error) {
+              exiting = null;
+              resolveExit = null;
+              return Promise.reject(error);
+            }
+            return exiting;
+          }
+        };
         function override(key, value) {
           const original = document[key];
           const previous = Object.getOwnPropertyDescriptor(document, key);
@@ -1592,15 +1614,8 @@ enum NativeVideoFullscreen {
             source.dispatchEvent(new Event(type, { bubbles: true, composed: true }));
           }
         }
-        function exit() {
-          if (exiting) return exiting;
-          exiting = new Promise(resolve => { resolveExit = resolve; });
-          try { video.webkitExitFullscreen(); }
-          catch (error) { exiting = null; return Promise.reject(error); }
-          return exiting;
-        }
         function begin() {
-          if (active || session !== video) return;
+          if (active || session !== current) return;
           clearTimeout(timer);
           active = true;
           resolveEnter?.();
@@ -1611,30 +1626,36 @@ enum NativeVideoFullscreen {
           video.removeEventListener('webkitbeginfullscreen', begin);
           video.removeEventListener('webkitendfullscreen', end);
           for (const undo of restore) undo();
-          session = null;
+          if (session === current) session = null;
         }
         function end() {
+          const wasActive = active;
           cleanup();
-          if (!active) {
+          active = false;
+          if (!wasActive) {
             rejectEnter?.(new TypeError('Video did not enter fullscreen'));
             return;
           }
           resolveExit?.();
           change();
         }
-        session = video;
+        session = current;
         try {
           for (const key of ['fullscreenElement', 'webkitFullscreenElement', 'webkitCurrentFullScreenElement']) {
             if (key in document || key === 'fullscreenElement') override(key, target);
           }
           if ('webkitIsFullScreen' in document) override('webkitIsFullScreen', true);
-          override('exitFullscreen', exit);
+          override('exitFullscreen', exitDocument);
           for (const key of ['webkitExitFullscreen', 'webkitCancelFullScreen']) {
-            if (key in document) override(key, () => { void exit(); });
+            if (key in document) override(key, exitLegacy);
           }
           video.addEventListener('webkitbeginfullscreen', begin);
           video.addEventListener('webkitendfullscreen', end);
-          timer = setTimeout(() => video.webkitDisplayingFullscreen ? begin() : end(), 3000);
+          // A slow stream can begin after this timeout. Keep the lifecycle
+          // listeners and document overrides until WebKit actually begins or ends.
+          timer = setTimeout(() => {
+            if (video.webkitDisplayingFullscreen) begin();
+          }, 3000);
           enter.call(video);
           return standard ? entered : undefined;
         } catch (error) {
