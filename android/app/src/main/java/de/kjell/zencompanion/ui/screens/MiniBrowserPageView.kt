@@ -80,7 +80,6 @@ import de.kjell.zencompanion.ui.browser.PopupWindowBridge
 import de.kjell.zencompanion.ui.browser.PopupWindowDecision
 import de.kjell.zencompanion.ui.browser.PrivateBrowsing
 import de.kjell.zencompanion.ui.browser.downloadReferrer
-import de.kjell.zencompanion.ui.browser.isWebDownload
 import de.kjell.zencompanion.ui.browser.sitePermissionsFor
 import de.kjell.zencompanion.ui.components.externalAppLabel
 import de.kjell.zencompanion.ui.components.nonBrowserApp
@@ -467,9 +466,6 @@ internal fun MiniBrowserPageView(
             // Whether the main-frame load under way reported a failure. One that
             // did put no document in: what the reader sees is the page before it.
             var mainFrameFailed = false
-            // The main-frame request that was no plain GET: its answer cannot
-            // be asked for again.
-            var lastPost: String? = null
             val page = BrowserPullRefresh(ctx)
             val isPrivate = privateProfile != null
             page.onPageTouch = { lastTouchAt = SystemClock.uptimeMillis() }
@@ -601,7 +597,6 @@ internal fun MiniBrowserPageView(
                     blocker.shouldBlock(uri, isMainFrame = true, request.type)
                     if (request.isSettled) {
                         rewrites.clear()
-                        lastPost = null
                         return@onRequest RequestAnswer.Load
                     }
                     val target = CompletableFuture<String?>()
@@ -610,7 +605,6 @@ internal fun MiniBrowserPageView(
                         val rewrite = rewrites.remove(request.url)
                         rewrites.clear()
                         // A POST can't be replayed, and stays as it is.
-                        lastPost = request.url.takeIf { request.method != "GET" }
                         target.complete(
                             when {
                                 request.method != "GET" || pageView.isDestroyed -> null
@@ -1060,11 +1054,9 @@ internal fun MiniBrowserPageView(
                     // page's other questions.
                     override fun onDownload(response: WebResponse) {
                         val url = response.uri
-                        // An answer to a form, or a file the page made, is only
-                        // here once. Everything else is asked for again by the
-                        // system's downloader, which outlives the app.
-                        val keeps = !isWebDownload(url) || url == lastPost
-                        if (!keeps) runCatching { response.body?.close() }
+                        // Even a GET may be single-use. Keep the authenticated response
+                        // instead of starting another request in DownloadManager.
+                        if (response.body != null) response.setReadTimeoutMillis(60_000L)
                         navigationInFlight = false
                         page.finishRefresh()
                         requests.askDownload(
@@ -1078,7 +1070,9 @@ internal fun MiniBrowserPageView(
                                 dataContext = dataContext,
                                 pageUrl = pageView.url,
                                 isPrivate = isPrivate,
-                                body = response.body.takeIf { keeps },
+                                body = response.body,
+                                contentLength = response.header("Content-Length")?.trim()?.toLongOrNull()
+                                    ?.takeIf { it >= 0 && response.header("Content-Encoding") == null } ?: -1L,
                             ),
                         )
                     }

@@ -37,8 +37,8 @@ android {
         applicationId = "de.kjell.zencompanion"
         minSdk = 26
         targetSdk = 36
-        versionCode = 20
-        versionName = "2.2"
+        versionCode = 21
+        versionName = "2.2.1"
         vectorDrawables { useSupportLibrary = true }
         // Only the debug and emulator build types fill it: a release never
         // carries a label.
