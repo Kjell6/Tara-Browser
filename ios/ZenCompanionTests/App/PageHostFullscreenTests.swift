@@ -16,6 +16,10 @@ final class PageHostFullscreenTests: XCTestCase {
           HTMLVideoElement.prototype.webkitEnterFullscreen = function() {
             if (this.id === 'blocked') throw new Error();
             calls.push(this.id);
+            this.dispatchEvent(new Event('webkitbeginfullscreen'));
+          };
+          HTMLVideoElement.prototype.webkitExitFullscreen = function() {
+            this.dispatchEvent(new Event('webkitendfullscreen'));
           };
           \(NativeVideoFullscreen.script)
           const box = document.createElement('div');
@@ -23,12 +27,26 @@ final class PageHostFullscreenTests: XCTestCase {
           video.id = 'movie';
           Object.defineProperties(video, {
             webkitSupportsFullscreen: {value: true}, videoWidth: {value: 640},
-            getClientRects: {value: () => [{}]}
+            getBoundingClientRect: {value: () => ({width: 640, height: 360})}
+          });
+          document.documentElement.append(box);
+          const originalExit = document.exitFullscreen;
+          document.addEventListener('fullscreenchange', () => {
+            calls.push(document.fullscreenElement?.tagName ?? 'off');
           });
           box.requestFullscreen(1);
           box.append(video);
           calls.push(box.requestFullscreen() instanceof Promise);
+          calls.push(document.exitFullscreen() instanceof Promise);
+          calls.push(document.exitFullscreen === originalExit);
           video.requestFullscreen();
+          video.dispatchEvent(new Event('webkitendfullscreen'));
+          video.style.visibility = 'hidden';
+          box.requestFullscreen(4);
+          video.style.visibility = 'visible';
+          box.style.opacity = '0';
+          box.requestFullscreen(5);
+          box.style.opacity = '1';
           video.id = 'blocked';
           box.requestFullscreen(2);
           video.id = 'movie';
@@ -37,7 +55,7 @@ final class PageHostFullscreenTests: XCTestCase {
           return calls.join(',');
         })()
         """)
-        XCTAssertEqual(result as? String, "DIV1,movie,true,movie,DIV2,DIV3")
+        XCTAssertEqual(result as? String, "DIV1,movie,DIV,true,off,true,true,movie,VIDEO,off,DIV4,DIV5,DIV2,DIV3")
     }
 
     private var window: UIWindow?
