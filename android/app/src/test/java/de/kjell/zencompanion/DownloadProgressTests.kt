@@ -18,6 +18,27 @@ class DownloadProgressTests {
     }
 
     @Test
+    fun aRestartHasItsOwnTimeout() {
+        val stall = DownloadStall(0)
+        assertFalse(stall.expired(100, 1_000))
+        assertFalse(stall.expired(0, 60_000))
+        assertFalse(stall.expired(0, 61_000))
+        assertTrue(stall.expired(0, 120_000))
+    }
+
+    @Test
+    fun rejectPrematureEofUnlessLengthIsUnknown() {
+        val progress = DownloadProgress(100)
+        assertFalse(progress.complete())
+        progress.written(99, 0)
+        assertFalse(progress.complete())
+        progress.written(1, 10)
+        assertTrue(progress.complete())
+        assertTrue(DownloadProgress(-1).complete())
+        assertTrue(DownloadProgress(0).complete())
+    }
+
+    @Test
     fun countsEveryChunkEvenBetweenUpdates() {
         val progress = DownloadProgress(100)
         assertTrue(progress.written(10, 0))
