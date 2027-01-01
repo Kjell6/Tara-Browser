@@ -7,10 +7,10 @@ without guessing.
 
 ## Current state
 
-| Platform | Channel     | Last build |
-| -------- | ----------- | ---------- |
-| iOS      | App Store   | 1 (live)   |
-| Android  | Google Play | 20 (live)  |
+| Platform | Channel     | Version | Last build |
+| -------- | ----------- | ------- | ---------- |
+| iOS      | App Store   | 2.2     | 1 (live)   |
+| Android  | Google Play | 2.2     | 20 (live)  |
 
 Keep this table current when a build ships. iOS is the only platform using
 TestFlight; Android goes straight to Google Play production.
