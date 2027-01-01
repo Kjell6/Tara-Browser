@@ -16,6 +16,10 @@ final class PageHostFullscreenTests: XCTestCase {
           HTMLVideoElement.prototype.webkitEnterFullscreen = function() {
             if (this.id === 'blocked') throw new Error();
             calls.push(this.id);
+            this.dispatchEvent(new Event('webkitbeginfullscreen'));
+          };
+          HTMLVideoElement.prototype.webkitExitFullscreen = function() {
+            this.dispatchEvent(new Event('webkitendfullscreen'));
           };
           \(NativeVideoFullscreen.script)
           const box = document.createElement('div');
@@ -23,12 +27,26 @@ final class PageHostFullscreenTests: XCTestCase {
           video.id = 'movie';
           Object.defineProperties(video, {
             webkitSupportsFullscreen: {value: true}, videoWidth: {value: 640},
-            getClientRects: {value: () => [{}]}
+            getBoundingClientRect: {value: () => ({width: 640, height: 360})}
+          });
+          document.documentElement.append(box);
+          const originalExit = document.exitFullscreen;
+          document.addEventListener('fullscreenchange', () => {
+            calls.push(document.fullscreenElement?.tagName ?? 'off');
           });
           box.requestFullscreen(1);
           box.append(video);
           calls.push(box.requestFullscreen() instanceof Promise);
+          calls.push(document.exitFullscreen() instanceof Promise);
+          calls.push(document.exitFullscreen === originalExit);
           video.requestFullscreen();
+          video.dispatchEvent(new Event('webkitendfullscreen'));
+          video.style.visibility = 'hidden';
+          box.requestFullscreen(4);
+          video.style.visibility = 'visible';
+          box.style.opacity = '0';
+          box.requestFullscreen(5);
+          box.style.opacity = '1';
           video.id = 'blocked';
           box.requestFullscreen(2);
           video.id = 'movie';
@@ -37,7 +55,76 @@ final class PageHostFullscreenTests: XCTestCase {
           return calls.join(',');
         })()
         """)
-        XCTAssertEqual(result as? String, "DIV1,movie,true,movie,DIV2,DIV3")
+        XCTAssertEqual(result as? String, "DIV1,movie,DIV,true,off,true,true,movie,VIDEO,off,DIV4,DIV5,DIV2,DIV3")
+    }
+
+    func testNativeFullscreenHandlesLateBeginAndRetainedExit() async throws {
+        let webView = WKWebView(frame: .zero)
+        let result = try await webView.callAsyncJavaScript("""
+        Element.prototype.requestFullscreen = function(option) {};
+        HTMLVideoElement.prototype.webkitEnterFullscreen = function() {
+          if (this.id === 'late') {
+            setTimeout(() => {
+              Object.defineProperty(this, 'webkitDisplayingFullscreen', {value: true, configurable: true});
+              this.dispatchEvent(new Event('webkitbeginfullscreen'));
+            }, 3200);
+            return;
+          }
+          if (this.id === 'cancel') {
+            setTimeout(() => this.dispatchEvent(new Event('webkitendfullscreen')), 10);
+            return;
+          }
+          this.dispatchEvent(new Event('webkitbeginfullscreen'));
+        };
+        HTMLVideoElement.prototype.webkitExitFullscreen = function() {
+          this.dispatchEvent(new Event('webkitendfullscreen'));
+        };
+        \(NativeVideoFullscreen.script)
+        const originalExit = document.exitFullscreen;
+        const events = [];
+        document.addEventListener('fullscreenchange', () => {
+          events.push(document.fullscreenElement?.id ?? 'off');
+        });
+        function makeVideo(id) {
+          const video = document.createElement('video');
+          video.id = id;
+          Object.defineProperties(video, {
+            webkitSupportsFullscreen: {value: true}, videoWidth: {value: 640},
+            getBoundingClientRect: {value: () => ({width: 640, height: 360})}
+          });
+          document.documentElement.append(video);
+          return video;
+        }
+
+        const late = makeVideo('late');
+        const entry = late.requestFullscreen();
+        let rejected = false;
+        entry.catch(() => { rejected = true; });
+        await new Promise(resolve => setTimeout(resolve, 3100));
+        if (rejected) throw new Error('The entry was rejected while later presenting');
+        await entry;
+        if (document.fullscreenElement !== late) throw new Error('Late entry lost fullscreen state');
+        const retainedExit = document.exitFullscreen;
+        await retainedExit();
+        if (document.fullscreenElement !== null) throw new Error('Exit did not clear fullscreen state');
+
+        const second = makeVideo('second');
+        await second.requestFullscreen();
+        if (document.fullscreenElement !== second) throw new Error('Second entry lost fullscreen state');
+        const retained = retainedExit();
+        if (!(retained instanceof Promise)) throw new Error('Retained exit did not return a promise');
+        await retained;
+        if (document.fullscreenElement !== null) throw new Error('Retained exit did not close the new session');
+
+        const cancel = makeVideo('cancel');
+        let cancelled = false;
+        try { await cancel.requestFullscreen(); }
+        catch (error) { cancelled = true; }
+        if (!cancelled) throw new Error('A cancelled entry resolved');
+        if (document.exitFullscreen !== originalExit) throw new Error('Document exit was not restored');
+        return events.join(',');
+        """, arguments: [:], in: nil, contentWorld: .page)
+        XCTAssertEqual(result as? String, "late,off,second,off")
     }
 
     private var window: UIWindow?

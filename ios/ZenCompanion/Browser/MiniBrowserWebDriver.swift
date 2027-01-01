@@ -1558,6 +1558,111 @@ enum NativeVideoFullscreen {
     (() => {
       const enter = HTMLVideoElement.prototype.webkitEnterFullscreen;
       if (typeof enter !== 'function') return;
+      let session;
+      function exitDocument() {
+        if (!session) return Promise.reject(new TypeError('Document is not in fullscreen'));
+        return session.exit();
+      }
+      function exitLegacy() {
+        if (session) void session.exit().catch(() => {});
+      }
+      function visible(video) {
+        const rect = video.getBoundingClientRect();
+        if (!rect.width || !rect.height || getComputedStyle(video).visibility !== 'visible') return false;
+        for (let node = video; node; node = node.parentElement) {
+          if (getComputedStyle(node).opacity === '0') return false;
+        }
+        return true;
+      }
+
+      // Native video presentation has its own lifecycle. Expose the requesting
+      // element only while WebKit is actually presenting the video.
+      function present(target, video, standard) {
+        let active = false, timer, resolveEnter, rejectEnter, resolveExit, exiting;
+        const entered = standard && new Promise((resolve, reject) => {
+          resolveEnter = resolve;
+          rejectEnter = reject;
+        });
+        const restore = [];
+        const current = {
+          video,
+          exit() {
+            if (!active) return Promise.reject(new TypeError('Document is not in fullscreen'));
+            if (exiting) return exiting;
+            exiting = new Promise(resolve => { resolveExit = resolve; });
+            try { video.webkitExitFullscreen(); }
+            catch (error) {
+              exiting = null;
+              resolveExit = null;
+              return Promise.reject(error);
+            }
+            return exiting;
+          }
+        };
+        function override(key, value) {
+          const original = document[key];
+          const previous = Object.getOwnPropertyDescriptor(document, key);
+          Object.defineProperty(document, key, { configurable: true, get: () => active ? value : original });
+          restore.push(() => {
+            if (previous) Object.defineProperty(document, key, previous);
+            else delete document[key];
+          });
+        }
+        function change() {
+          const source = target.isConnected ? target : document;
+          for (const type of ['fullscreenchange', 'webkitfullscreenchange']) {
+            source.dispatchEvent(new Event(type, { bubbles: true, composed: true }));
+          }
+        }
+        function begin() {
+          if (active || session !== current) return;
+          clearTimeout(timer);
+          active = true;
+          resolveEnter?.();
+          change();
+        }
+        function cleanup() {
+          clearTimeout(timer);
+          video.removeEventListener('webkitbeginfullscreen', begin);
+          video.removeEventListener('webkitendfullscreen', end);
+          for (const undo of restore) undo();
+          if (session === current) session = null;
+        }
+        function end() {
+          const wasActive = active;
+          cleanup();
+          active = false;
+          if (!wasActive) {
+            rejectEnter?.(new TypeError('Video did not enter fullscreen'));
+            return;
+          }
+          resolveExit?.();
+          change();
+        }
+        session = current;
+        try {
+          for (const key of ['fullscreenElement', 'webkitFullscreenElement', 'webkitCurrentFullScreenElement']) {
+            if (key in document || key === 'fullscreenElement') override(key, target);
+          }
+          if ('webkitIsFullScreen' in document) override('webkitIsFullScreen', true);
+          override('exitFullscreen', exitDocument);
+          for (const key of ['webkitExitFullscreen', 'webkitCancelFullScreen']) {
+            if (key in document) override(key, exitLegacy);
+          }
+          video.addEventListener('webkitbeginfullscreen', begin);
+          video.addEventListener('webkitendfullscreen', end);
+          // A slow stream can begin after this timeout. Keep the lifecycle
+          // listeners and document overrides until WebKit actually begins or ends.
+          timer = setTimeout(() => {
+            if (video.webkitDisplayingFullscreen) begin();
+          }, 3000);
+          enter.call(video);
+          return standard ? entered : undefined;
+        } catch (error) {
+          cleanup();
+          throw error;
+        }
+      }
       for (const key of ['requestFullscreen', 'webkitRequestFullscreen', 'webkitRequestFullScreen']) {
         const original = Element.prototype[key];
         if (typeof original !== 'function') continue;
@@ -1567,10 +1672,10 @@ enum NativeVideoFullscreen {
             const videos = this.querySelectorAll('video');
             if (videos.length === 1) video = videos[0];
           }
-          if (video && video.webkitSupportsFullscreen && video.videoWidth && video.getClientRects().length) {
+          if (!session && !document.fullscreenElement && !document.webkitFullscreenElement &&
+              video && video.webkitSupportsFullscreen && video.videoWidth && visible(video)) {
             try {
-              enter.call(video);
-              return key === 'requestFullscreen' ? Promise.resolve() : undefined;
+              return present(this, video, key === 'requestFullscreen');
             } catch {
               // WebKit can decline a particular presentation even after metadata loaded.
             }
