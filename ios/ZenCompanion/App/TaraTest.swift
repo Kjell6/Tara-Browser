@@ -136,7 +136,9 @@ enum TaraTest {
             let count = 1 + index * 7 % 12
             visits[page.url] = BrowserVisit(
                 url: page.url, title: page.title, lastVisited: time, visits: count,
-                firstVisited: time.addingTimeInterval(-Double(count - 1) * 86_400)
+                firstVisited: time.addingTimeInterval(-Double(count - 1) * 86_400),
+                // One page that was swiped out of the suggestions.
+                neverSuggest: index == 3 ? true : nil
             )
         }
         try? BrowserHistoryStore.shared.add(visits)

@@ -121,6 +121,7 @@ import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.DropdownMenu
@@ -239,6 +240,7 @@ import de.kjell.zencompanion.ui.theme.chrome
 import de.kjell.zencompanion.ui.browser.LocalBarGlow
 import de.kjell.zencompanion.ui.browser.barPane
 import de.kjell.zencompanion.ui.theme.ZenListItem
+import de.kjell.zencompanion.ui.theme.ZenSwipeToDelete
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.LocalContentColor
@@ -842,9 +844,13 @@ internal fun MiniBrowserBar(
         ) {
             SuggestionPanel(
                 rows = state.suggestionRows,
+                barBelow = !splitBarAtTop,
+                sheetColor = sheetColor.copy(alpha = 1f),
                 motionMs = suggestionMs,
                 onSelectVisit = onPickVisit,
                 onSelect = onPickSuggestion,
+                onSelectTyped = onSubmitAddress,
+                onStopSuggesting = viewModel::stopSuggesting,
                 onComplete = { text ->
                     onAddressTextChange(TextFieldValue(text, TextRange(text.length)))
                 },
@@ -3386,43 +3392,73 @@ private fun dockButtonColors() = IconButtonDefaults.filledTonalIconButtonColors(
  * The address list on the sheet the bar sits on: only the rows, in the app's
  * own row metrics.
  *
- * One list, keyed by each row's place: the model puts the pages from the
+ * One list, keyed by each row's rank: the model puts the pages from the
  * history first and appends the engine's phrases, and each keystroke only
  * rewrites the text in rows already on screen.
+ *
+ * The best match is the row next to the bar, nearest to the thumb: the list
+ * runs upwards from a bar below it, and downwards from a split's bar at the
+ * top of the screen.
  */
 @Composable
 private fun SuggestionPanel(
     rows: List<AddressSuggestion>,
+    barBelow: Boolean,
+    sheetColor: Color,
     motionMs: Int,
     onSelectVisit: (BrowserVisit) -> Unit,
     onSelect: (String) -> Unit,
+    onSelectTyped: (String) -> Unit,
+    onStopSuggesting: (BrowserVisit) -> Unit,
     onComplete: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // The list can outgrow the space over the keyboard, so it scrolls inside
     // the sheet instead of pushing the bar off the screen. The sheet's own
     // height follows the row count instead of jumping when an answer brings a
-    // longer list.
+    // longer list. It starts, and stays, at the end with the best match.
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .animateContentSize(animationSpec = tween(motionMs))
-            .verticalScroll(rememberScrollState())
+            .animateContentSize(
+                animationSpec = tween(motionMs),
+                alignment = if (barBelow) Alignment.BottomStart else Alignment.TopStart,
+            )
+            .verticalScroll(rememberScrollState(), reverseScrolling = barBelow)
             .padding(top = 4.dp, bottom = 4.dp),
     ) {
-        rows.forEachIndexed { index, row ->
-            // Keyed by place, not by text: a new letter rewrites the rows
+        for (rank in if (barBelow) rows.indices.reversed() else rows.indices) {
+            val row = rows[rank]
+            // Keyed by rank, not by text: a new letter rewrites the rows
             // where they stand instead of one list fading out and another in.
             // Only a row the list did not have before fades in.
-            key(index) {
+            key(rank) {
                 SuggestionRowFade(tween(motionMs)) {
-                    SuggestionRow(
-                        row = row,
-                        last = index == rows.lastIndex,
-                        onSelectVisit = onSelectVisit,
-                        onSelect = onSelect,
-                        onComplete = onComplete,
-                    )
+                    val content = @Composable {
+                        SuggestionRow(
+                            row = row,
+                            onSelectVisit = onSelectVisit,
+                            onSelect = onSelect,
+                            onSelectTyped = onSelectTyped,
+                            onComplete = onComplete,
+                        )
+                    }
+                    val visit = row.visit
+                    if (visit == null) {
+                        content()
+                    } else {
+                        // The swipe belongs to the page, not to the place: the
+                        // next page to stand here starts unswiped.
+                        key(visit.url) {
+                            ZenSwipeToDelete(
+                                deleteLabel = stringResource(R.string.browser_dont_suggest),
+                                onDelete = { onStopSuggesting(visit) },
+                                icon = Icons.Outlined.VisibilityOff,
+                                destructive = false,
+                                rowColor = sheetColor,
+                            ) { content() }
+                        }
+                    }
                 }
             }
         }
@@ -3447,19 +3483,35 @@ private fun SuggestionRowFade(motion: FiniteAnimationSpec<Float>, content: @Comp
 @Composable
 private fun SuggestionRow(
     row: AddressSuggestion,
-    @Suppress("UNUSED_PARAMETER") last: Boolean,
     onSelectVisit: (BrowserVisit) -> Unit,
     onSelect: (String) -> Unit,
+    onSelectTyped: (String) -> Unit,
     onComplete: (String) -> Unit,
 ) {
     val visit = row.visit
     ZenListItem(
-        headline = row.text,
+        headline = when (row.typed) {
+            // An address is named by its host.
+            AddressSuggestion.TypedAction.GO_TO -> stringResource(
+                R.string.browser_go_to,
+                runCatching { java.net.URI(row.text).host }.getOrNull() ?: row.text,
+            )
+            AddressSuggestion.TypedAction.SEARCH -> stringResource(R.string.browser_search_for, row.text)
+            null -> row.text
+        },
         singleLine = true,
-        onClick = { if (visit != null) onSelectVisit(visit) else onSelect(row.text) },
+        onClick = {
+            when {
+                visit != null -> onSelectVisit(visit)
+                row.typed != null -> onSelectTyped(row.text)
+                else -> onSelect(row.text)
+            }
+        },
         leadingContent = {
             if (visit != null) {
                 Favicon(urlString = visit.url, size = 22.dp)
+            } else if (row.typed == AddressSuggestion.TypedAction.GO_TO) {
+                Icon(imageVector = Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = null)
             } else {
                 Icon(imageVector = Icons.Outlined.Search, contentDescription = null)
             }

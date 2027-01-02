@@ -726,21 +726,14 @@ final class MiniBrowserModel {
     var addressText: String = ""
     /// Suggestions for the text being typed. Empty hides the list.
     var suggestions: [String] = []
-    /// Pages from the history for the same text, above the suggestions.
-    var historySuggestions: [BrowserVisit] = []
-    /// What the panel draws, as one ordered array: the history matches first,
-    /// then the engine's phrases the history does not already name. Worked out
-    /// from both parts every time it is read, so an answer that arrives late
-    /// can only add rows: it can never take the pages on screen away.
+    /// Pages from the history for the same text, the best first.
+    var historySuggestions: [RankedVisit] = []
+    /// What the panel draws, as one array, best match first: pages from the
+    /// history and the engine's phrases, mixed by `SuggestionRanking`.
     var suggestionRows: [AddressSuggestion] {
-        let rows = historySuggestions.map(AddressSuggestion.page)
-        // The history row already prints the page's name and address, so a
-        // phrase that repeats either one is the same row twice.
-        var named = Set(historySuggestions.flatMap {
-            [$0.title.lowercased(), $0.displayAddress.lowercased()]
-        })
-        let unseen = suggestions.filter { named.insert($0.lowercased()).inserted }
-        let listed = rows + SearchSuggestions.fitting(unseen, beside: rows.count).map(AddressSuggestion.phrase)
+        let listed = SuggestionRanking.mixed(
+            pages: historySuggestions, phrases: suggestions, limit: SearchSuggestions.limit
+        )
         guard listed.isEmpty, let typedRow else { return listed }
         return [typedRow]
     }
@@ -2434,6 +2427,13 @@ final class MiniBrowserModel {
     func recordVisitOnceAsPage() {
         isPreview = false
         recordVisit()
+    }
+
+    /// Swiped out of the list: the page is not suggested again. It stays in the
+    /// history, where a swipe brings it back.
+    func stopSuggesting(_ visit: BrowserVisit) {
+        history.setSuggested(false, visit)
+        animateSuggestions { historySuggestions = history.suggestions(for: addressText, excluding: currentURL) }
     }
 
     /// Asks for suggestions when [isEditing] and the text is a search query.

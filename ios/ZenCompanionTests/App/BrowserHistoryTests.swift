@@ -140,10 +140,10 @@ final class BrowserHistoryTests: XCTestCase {
         store.record(url("https://github.com/b"), title: "B")
         store.record(url("https://github.com/b"), title: "B")
         XCTAssertEqual(
-            store.suggestions(for: "git", limit: 3).map(\.url),
+            store.suggestions(for: "git", limit: 3).map(\.visit.url),
             ["https://github.com/b", "https://github.com/a", "https://other.example/github"]
         )
-        XCTAssertEqual(store.suggestions(for: "git").count, 2)
+        XCTAssertEqual(store.suggestions(for: "git", limit: 2).count, 2)
     }
 
     func testOnlyARealMatchIsSuggested() {
@@ -164,21 +164,97 @@ final class BrowserHistoryTests: XCTestCase {
         XCTAssertEqual(store.suggestions(for: "old").count, 1)
         store.updateTitle("Café Berlin", of: "https://a.example/one")
         XCTAssertTrue(store.suggestions(for: "old").isEmpty)
-        XCTAssertEqual(store.suggestions(for: "cafe\u{301}").map(\.title), ["Café Berlin"])
+        XCTAssertEqual(store.suggestions(for: "cafe\u{301}").map(\.visit.title), ["Café Berlin"])
         XCTAssertTrue(store.suggestions(for: "cafe").isEmpty)
         store.record(url("https://b.example/berlin"), title: "")
         XCTAssertEqual(store.suggestions(for: "berlin").count, 2)
         store.remove(store.visits[0])
-        XCTAssertEqual(store.suggestions(for: "berlin").map(\.url), ["https://a.example/one"])
+        XCTAssertEqual(store.suggestions(for: "berlin").map(\.visit.url), ["https://a.example/one"])
         store.removeAll()
         XCTAssertTrue(store.suggestions(for: "berlin").isEmpty)
     }
 
-    func testTheListNeverPassesEightRows() {
-        let eight = (1...8).map(String.init)
-        XCTAssertEqual(SearchSuggestions.fitting(eight, beside: 0).count, 8)
-        XCTAssertEqual(SearchSuggestions.fitting(eight, beside: 2), Array(eight.prefix(6)))
-        XCTAssertEqual(SearchSuggestions.fitting(["a"], beside: 2), ["a"])
+    private func visit(
+        _ url: String, last: Double, visits: Int = 1, first: Double? = nil, points: Double? = nil
+    ) -> BrowserVisit {
+        BrowserVisit(
+            url: url, title: "", lastVisited: date(last * 86_400), visits: visits,
+            firstVisited: first.map { date($0 * 86_400) }, points: points
+        )
+    }
+
+    func testDailyUseBeatsYesterdayAndAYearAwayCountsForLittle() {
+        let now = date(1_000 * 86_400)
+        func worth(_ visit: BrowserVisit) -> Double { SuggestionRanking.points(of: visit, at: now) }
+        let daily = worth(visit("https://a.example", last: 1_000, visits: 300, first: 700))
+        let weekly = worth(visit("https://b.example", last: 1_000, visits: 40, first: 720))
+        let yesterday = worth(visit("https://c.example", last: 999, points: 1))
+        let longGone = worth(visit("https://d.example", last: 635, visits: 300, first: 335))
+        XCTAssertGreaterThan(daily, weekly)
+        XCTAssertGreaterThan(weekly, yesterday)
+        XCTAssertGreaterThan(yesterday, longGone)
+        XCTAssertLessThan(longGone, 0.02)
+        XCTAssertGreaterThan(longGone, 0)
+        // Without a first visit: one a day, so a wild count stays bounded.
+        XCTAssertEqual(worth(visit("https://e.example", last: 1_000, visits: 1_000_000)), 43.8, accuracy: 0.1)
+    }
+
+    func testEveryVisitAddsAPointToWhatIsLeft() {
+        let store = makeStore()
+        store.record(url("https://a.example"), title: "", at: date(0))
+        store.record(url("https://a.example"), title: "", at: date(30 * 86_400))
+        XCTAssertEqual(store.visits[0].points ?? 0, 1.5, accuracy: 0.001)
+    }
+
+    func testPagesAndPhrasesMixByWhatTheyAreWorth() {
+        let pages = [("daily", 40.0), ("fresh", 2.0), ("old", 0.03)].map {
+            RankedVisit(visit: visit("https://\($0.0).example", last: 0), value: $0.1)
+        }
+        func texts(_ phrases: [String]) -> [String] {
+            SuggestionRanking.mixed(pages: pages, phrases: phrases, limit: 8).map(\.text)
+        }
+        XCTAssertEqual(
+            texts(["1", "2", "3", "4", "5", "6"]),
+            ["daily.example", "1", "fresh.example", "2", "3", "4", "5", "old.example"]
+        )
+        XCTAssertEqual(texts([]), ["daily.example", "fresh.example", "old.example"])
+        XCTAssertEqual(texts((1...9).map(String.init)).count, 8)
+    }
+
+    func testAtMostTwoPagesStandBeforeTheFirstPhrase() {
+        let pages = (1...3).map { RankedVisit(visit: visit("https://\($0).example", last: 0), value: 40) }
+        XCTAssertEqual(
+            SuggestionRanking.mixed(pages: pages, phrases: ["a", "b", "c"], limit: 8).map(\.text),
+            ["1.example", "2.example", "a", "b", "3.example", "c"]
+        )
+    }
+
+    func testAPageWithoutRoomLeavesItsPhraseInTheList() {
+        let pages = [("a", 0.015), ("b", 0.014), ("c", 0.013)].map {
+            RankedVisit(visit: visit("https://\($0.0).example", last: 0), value: $0.1)
+        }
+        XCTAssertEqual(
+            SuggestionRanking.mixed(
+                pages: pages, phrases: ["c.example", "1", "2", "3", "4", "5", "6", "7"], limit: 8
+            ).map(\.text),
+            ["c.example", "1", "2", "3", "4", "5", "a.example", "b.example"]
+        )
+    }
+
+    func testAPageSwipedAwayStaysAwayUntilItIsAskedBack() {
+        let file = makeFile()
+        let store = makeStore(file: file)
+        store.record(url("https://example.com/"), title: "Example")
+        store.setSuggested(false, store.visits[0])
+        XCTAssertTrue(store.suggestions(for: "example").isEmpty)
+        // Another visit does not bring it back, nor does a relaunch.
+        store.record(url("https://example.com/"), title: "Example")
+        store.saveNow()
+        let relaunched = makeStore(file: file)
+        XCTAssertEqual(relaunched.visits.count, 1)
+        XCTAssertTrue(relaunched.suggestions(for: "example").isEmpty)
+        relaunched.setSuggested(true, relaunched.visits[0])
+        XCTAssertEqual(relaunched.suggestions(for: "example").count, 1)
     }
 
     func testSuggestionsLeaveOutTheOpenPageAndBlankText() {

@@ -2,7 +2,10 @@ package de.kjell.zencompanion
 
 import de.kjell.zencompanion.data.BrowserHistory
 import de.kjell.zencompanion.data.BrowserVisit
+import de.kjell.zencompanion.data.RankedRow
+import de.kjell.zencompanion.data.RankedVisit
 import de.kjell.zencompanion.data.SearchSuggestions
+import de.kjell.zencompanion.data.SuggestionRanking
 import de.kjell.zencompanion.data.cleanedHistory
 import de.kjell.zencompanion.data.hasWordStartingWith
 import de.kjell.zencompanion.data.historyAddress
@@ -117,9 +120,9 @@ class BrowserHistoryTests {
             .with("https://github.com/b", "B")
         assertEquals(
             listOf("https://github.com/b", "https://github.com/a", "https://other.example/github"),
-            visitSuggestions(visits, "git", limit = 3).map { it.url },
+            visitSuggestions(visits, "git", limit = 3).map { it.visit.url },
         )
-        assertEquals(2, visitSuggestions(visits, "git").size)
+        assertEquals(2, visitSuggestions(visits, "git", limit = 2).size)
     }
 
     @Test
@@ -134,12 +137,83 @@ class BrowserHistoryTests {
         assertTrue(visitSuggestions(visits, "sign python").isEmpty())
     }
 
+    private val day = 86_400_000L
+
     @Test
-    fun theListNeverPassesEightRows() {
-        val eight = (1..8).map(Int::toString)
-        assertEquals(8, SearchSuggestions.fitting(eight, 0).size)
-        assertEquals(eight.take(6), SearchSuggestions.fitting(eight, 2))
-        assertEquals(listOf("a"), SearchSuggestions.fitting(listOf("a"), 2))
+    fun dailyUseBeatsYesterdayAndAYearAwayCountsForLittle() {
+        val now = 1_000 * day
+        fun worth(last: Int, visits: Int, first: Int? = null, points: Double? = null) = SuggestionRanking.points(
+            BrowserVisit("https://a.example", "", last * day, visits, (first ?: 0) * day, points), now,
+        )
+        val daily = worth(1_000, 300, first = 700)
+        val weekly = worth(1_000, 40, first = 720)
+        val yesterday = worth(999, 1, points = 1.0)
+        val longGone = worth(635, 300, first = 335)
+        assertTrue(daily > weekly && weekly > yesterday && yesterday > longGone)
+        assertTrue(longGone > 0 && longGone < 0.02)
+        // Without a first visit: one a day, so a wild count stays bounded.
+        assertEquals(43.8, worth(1_000, 1_000_000), 0.1)
+    }
+
+    @Test
+    fun everyVisitAddsAPointToWhatIsLeft() {
+        val first = withVisit(emptyList(), "https://a.example", "", now = 1L)
+        val second = withVisit(first, "https://a.example", "", now = 1L + 30 * day)
+        assertEquals(1.5, second.single().points!!, 0.001)
+    }
+
+    private fun mixed(
+        pages: List<Pair<String, Double>>,
+        phrases: List<String>,
+    ) = SuggestionRanking.mixed(
+        pages.map { (url, value) -> RankedVisit(BrowserVisit(url, "", 1L, 1), value) }, phrases, SearchSuggestions.LIMIT,
+    ).map {
+        when (it) {
+            is RankedRow.Page -> it.visit.url
+            is RankedRow.Phrase -> it.text
+        }
+    }
+
+    @Test
+    fun pagesAndPhrasesMixByWhatTheyAreWorth() {
+        val pages = listOf("daily" to 40.0, "fresh" to 2.0, "old" to 0.03)
+        assertEquals(
+            listOf("daily", "1", "fresh", "2", "3", "4", "5", "old"),
+            mixed(pages, listOf("1", "2", "3", "4", "5", "6")),
+        )
+        assertEquals(listOf("daily", "fresh", "old"), mixed(pages, emptyList()))
+        assertEquals(8, mixed(pages, (1..9).map(Int::toString)).size)
+    }
+
+    @Test
+    fun atMostTwoPagesStandBeforeTheFirstPhrase() {
+        assertEquals(
+            listOf("x", "y", "a", "b", "z", "c"),
+            mixed(listOf("x" to 40.0, "y" to 40.0, "z" to 40.0), listOf("a", "b", "c")),
+        )
+    }
+
+    @Test
+    fun aPageWithoutRoomLeavesItsPhraseInTheList() {
+        val pages = listOf("https://a.example" to 0.015, "https://b.example" to 0.014, "https://c.example" to 0.013)
+        assertEquals(
+            listOf("c.example", "1", "2", "3", "4", "5", "https://a.example", "https://b.example"),
+            mixed(pages, listOf("c.example", "1", "2", "3", "4", "5", "6", "7")),
+        )
+    }
+
+    @Test
+    fun aPageSwipedAwayStaysAwayUntilItIsAskedBack() {
+        BrowserHistory.clear()
+        BrowserHistory.record("https://example.com/", "Example")
+        BrowserHistory.setSuggested(false, BrowserHistory.visits.value.single())
+        assertTrue(BrowserHistory.suggestions("example", null).isEmpty())
+        // Another visit does not bring it back.
+        BrowserHistory.record("https://example.com/", "Example")
+        assertTrue(BrowserHistory.suggestions("example", null).isEmpty())
+        BrowserHistory.setSuggested(true, BrowserHistory.visits.value.single())
+        assertEquals(1, BrowserHistory.suggestions("example", null).size)
+        BrowserHistory.clear()
     }
 
     @Test

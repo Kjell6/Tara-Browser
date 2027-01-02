@@ -1717,7 +1717,7 @@ final class MiniBrowserModelTests: XCTestCase {
 
     func testTheAnswerAddsToTheHistoryInsteadOfReplacingIt() async {
         let history = makeHistoryStore()
-        history.record(URL(string: "https://news.ycombinator.com"), title: "Hacker News")
+        for _ in 1...5 { history.record(URL(string: "https://news.ycombinator.com"), title: "Hacker News") }
         let client = RecordingSuggestionClient()
         // The engine names the page the history already has: one row, not two.
         client.body = Data(#"["news",["news today","hacker news","news live"]]"#.utf8)
@@ -1740,6 +1740,36 @@ final class MiniBrowserModelTests: XCTestCase {
         model.refreshSuggestions(isEditing: true)
         await model.waitForSuggestions()
         XCTAssertEqual(model.suggestionRows.first?.visit?.url, "https://news.ycombinator.com")
+    }
+
+    func testAPageVisitedOnceShowsAtOnceAndCanBeSwipedAway() async throws {
+        let history = makeHistoryStore()
+        history.record(URL(string: "https://news.example"), title: "Some News")
+        let client = RecordingSuggestionClient()
+        client.body = Data(#"["news",["news today","news live"]]"#.utf8)
+        let (model, _) = makeModel(initialURL: nil, suggestions: client, history: history)
+
+        model.addressText = "news"
+        model.refreshSuggestions(isEditing: true)
+        XCTAssertEqual(model.suggestionRows.map(\.text), ["Some News"])
+        await model.waitForSuggestions()
+        XCTAssertEqual(model.suggestionRows.map(\.text), ["news today", "Some News", "news live"])
+
+        model.stopSuggesting(try XCTUnwrap(model.suggestionRows[1].visit))
+        XCTAssertEqual(model.suggestionRows.map(\.text), ["news today", "news live"])
+        XCTAssertEqual(history.visits.count, 1)
+    }
+
+    func testAPageShowsWhenTheEngineDoesNotAnswer() async {
+        let history = makeHistoryStore()
+        history.record(URL(string: "https://news.example"), title: "Some News")
+        let client = RecordingSuggestionClient()
+        client.error = URLError(.notConnectedToInternet)
+        let (model, _) = makeModel(initialURL: nil, suggestions: client, history: history)
+        model.addressText = "news"
+        model.refreshSuggestions(isEditing: true)
+        await model.waitForSuggestions()
+        XCTAssertEqual(model.suggestionRows.map(\.text), ["Some News"])
     }
 
     func testChangingToAURLCancelsThePendingQuery() async {

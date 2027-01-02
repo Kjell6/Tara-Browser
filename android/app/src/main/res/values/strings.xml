@@ -364,6 +364,9 @@
     <string name="browser_reload_without_blocking">Reload without Blocking</string>
     <string name="browser_stop">Stop</string>
     <string name="browser_clear_search">Clear search</string>
+    <string name="browser_dont_suggest">Don\'t suggest</string>
+    <string name="browser_go_to">Go to %1$s</string>
+    <string name="browser_search_for">Search for \"%1$s\"</string>
     <string name="browser_complete_suggestion">Use in address field</string>
     <string name="browser_connection_secure">Secure connection</string>
     <string name="browser_connection_insecure">Connection is not secure</string>
@@ -634,6 +637,8 @@
     <string name="history_empty">Pages you open will show up here</string>
     <string name="history_no_results">No pages found</string>
     <string name="history_delete">Delete</string>
+    <string name="history_not_suggested">Not suggested</string>
+    <string name="history_suggest_again">Suggest again</string>
     <string name="history_today">Today</string>
     <string name="history_yesterday">Yesterday</string>
 

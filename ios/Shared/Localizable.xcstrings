@@ -1374,6 +1374,17 @@
         }
       }
     },
+    "browser.dont_suggest": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Don't Suggest"
+          }
+        }
+      }
+    },
     "browser.go_to %@": {
       "extractionState": "manual",
       "localizations": {
@@ -2734,6 +2745,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ungroup"
+          }
+        }
+      }
+    },
+    "history.not_suggested": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not suggested"
+          }
+        }
+      }
+    },
+    "history.suggest_again": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suggest Again"
           }
         }
       }
