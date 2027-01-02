@@ -16,16 +16,16 @@ struct BrowserErrorPanel: View {
 
     @Environment(\.colorScheme) private var scheme
     @State private var confirmingVisit = false
+    @State private var errorTextHeight: CGFloat = 0
 
     var body: some View {
         // The panel covers the web view, so it takes the page's pull to
         // refresh over: a pull retries the failed address. The content sits
-        // in a scroll view of the panel's own height, so the pull has
+        // in a scroll view at least as tall as the panel, so the pull has
         // something to drag.
         GeometryReader { proxy in
             ScrollView {
-                errorContent
-                    .frame(width: proxy.size.width, height: proxy.size.height)
+                errorContent(viewport: proxy.size)
             }
             .refreshable {
                 onRetry()
@@ -68,20 +68,24 @@ struct BrowserErrorPanel: View {
     /// grey system type, centred near the top of the page. No glyph, no
     /// separate heading. A certificate error and a site with no HTTPS leave a
     /// quiet way past it; the page retries by itself once the network returns.
-    private var errorContent: some View {
-        GeometryReader { proxy in
-            VStack(spacing: 16) {
-                errorText
-                    .font(.title3)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 420)
-                    .padding(.horizontal, 32)
-                errorAction
-            }
-            .frame(width: proxy.size.width)
-            .position(x: proxy.size.width / 2, y: proxy.size.height * 0.2)
+    private func errorContent(viewport: CGSize) -> some View {
+        // Centre the content at 20% of the page when it fits; tall content
+        // starts at the top and makes the scroll view taller instead of moving
+        // off-screen.
+        let top = max(0, viewport.height * 0.2 - errorTextHeight / 2)
+        return VStack(spacing: 16) {
+            errorText
+                .font(.title3)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 420)
+                .padding(.horizontal, 32)
+            errorAction
         }
+        .frame(width: viewport.width)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { errorTextHeight = $0 }
+        .padding(.top, top)
+        .frame(minHeight: viewport.height, alignment: .top)
     }
 
     @ViewBuilder

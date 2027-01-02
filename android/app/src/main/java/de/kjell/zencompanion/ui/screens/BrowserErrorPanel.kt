@@ -12,11 +12,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.AlertDialog
@@ -40,6 +39,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.kjell.zencompanion.R
@@ -85,13 +85,14 @@ internal fun BrowserErrorPanel(
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val height = maxHeight
             Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                Box(Modifier.fillMaxWidth().height(height)) {
+                Box(Modifier.fillMaxWidth().heightIn(min = height)) {
                     // Every failed page is the system browser's one plain
                     // sentence. A certificate error or a site with no HTTPS
                     // leaves a quiet way past it; the page retries by itself
                     // once the network returns.
                     ErrorText(
                         text = text,
+                        viewportHeight = height,
                         onRetry = if (error == BrowserPageError.OFFLINE) onRetry else null,
                         actionLabel = actionLabel,
                         onAction = { confirmingVisit = true },
@@ -166,38 +167,45 @@ internal fun BrowserErrorPanel(
 @Composable
 private fun ErrorText(
     text: String,
+    viewportHeight: Dp,
     onRetry: (() -> Unit)? = null,
     actionLabel: String? = null,
     onAction: () -> Unit = {},
 ) {
     val zen = LocalZenColors.current
     if (onRetry != null) RetryWhenOnline(onRetry)
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        // The middle of the content sits at 20% of the page height, as on iOS.
-        val centre = maxHeight * 0.2f
-        val density = LocalDensity.current
-        var contentHeight by remember { mutableStateOf(0.dp) }
+    val density = LocalDensity.current
+    var contentHeight by remember { mutableStateOf(0.dp) }
+    // Centre the content at 20% of the page when it fits; tall content starts
+    // at the top and makes the scroll view taller instead of moving off-screen.
+    val top = maxOf(0.dp, viewportHeight * 0.2f - contentHeight / 2)
+    Box(Modifier.fillMaxWidth()) {
         Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier
-                .align(Alignment.TopCenter)
-                .offset(y = centre - contentHeight / 2)
-                .widthIn(max = 484.dp)
-                .padding(horizontal = 32.dp)
-                .onSizeChanged { contentHeight = with(density) { it.height.toDp() } },
+                .fillMaxWidth()
+                .padding(top = top),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(
-                text = text,
-                fontSize = 20.sp,
-                lineHeight = 26.sp,
-                fontWeight = FontWeight.Normal,
-                color = zen.ink60,
-                textAlign = TextAlign.Center,
-            )
-            if (actionLabel != null) {
-                TextButton(onClick = onAction, shapes = ButtonDefaults.shapes()) {
-                    Text(actionLabel)
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                modifier = Modifier
+                    .widthIn(max = 484.dp)
+                    .padding(horizontal = 32.dp)
+                    .onSizeChanged { contentHeight = with(density) { it.height.toDp() } },
+            ) {
+                Text(
+                    text = text,
+                    fontSize = 20.sp,
+                    lineHeight = 26.sp,
+                    fontWeight = FontWeight.Normal,
+                    color = zen.ink60,
+                    textAlign = TextAlign.Center,
+                )
+                if (actionLabel != null) {
+                    TextButton(onClick = onAction, shapes = ButtonDefaults.shapes()) {
+                        Text(actionLabel)
+                    }
                 }
             }
         }
