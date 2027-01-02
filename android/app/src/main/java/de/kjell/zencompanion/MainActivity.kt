@@ -1,5 +1,14 @@
 package de.kjell.zencompanion
 
+import android.annotation.SuppressLint
+import android.view.KeyEvent
+import android.view.KeyboardShortcutGroup
+import android.view.Menu
+import android.view.View
+import android.content.res.Configuration
+import de.kjell.zencompanion.ui.screens.LocalShortcutKeys
+import de.kjell.zencompanion.ui.screens.ShortcutKeys
+import de.kjell.zencompanion.ui.screens.shortcutGroup
 import de.kjell.zencompanion.data.SearchEssentialsStore
 import android.app.PictureInPictureParams
 import android.app.Activity
@@ -150,6 +159,37 @@ class MainActivity : FragmentActivity() {
     /** One instance for the activity's lifetime, shared with the composition. */
     private lateinit var appViewModel: AppViewModel
 
+    private val shortcutKeys = ShortcutKeys()
+
+    /** The browser's own shortcuts go before the page; every other key goes on to it as it came. */
+    @SuppressLint("RestrictedApi")
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+        shortcutKeys.dispatch(event) || super.dispatchKeyEvent(event)
+
+    /**
+     * With no view in focus Android spends the first arrow, Tab or Enter after
+     * a touch on finding one, and no shortcut ever sees that key. So the
+     * window's own content takes the focus whenever nothing else has it.
+     */
+    private fun keepKeysComing() {
+        if (resources.configuration.keyboard == Configuration.KEYBOARD_NOKEYS) return
+        val content = findViewById<View>(android.R.id.content) ?: return
+        if (content.findFocus() != null) return
+        content.isFocusableInTouchMode = true
+        content.defaultFocusHighlightEnabled = false
+        content.requestFocus()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) keepKeysComing()
+    }
+
+    override fun onProvideKeyboardShortcuts(data: MutableList<KeyboardShortcutGroup>, menu: Menu?, deviceId: Int) {
+        super.onProvideKeyboardShortcuts(data, menu, deviceId)
+        data += shortcutGroup(this)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         StoreScreenshots.prepare(applicationContext, intent)
@@ -172,6 +212,10 @@ class MainActivity : FragmentActivity() {
                 appViewModel.takeLink(url, fromAnotherApp = origins?.getOrNull(index) == true)
             }
         }
+        // Posted: what takes the focus next may be about to.
+        window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { _, focused ->
+            if (focused == null) window.decorView.post(::keepKeysComing)
+        }
         setContent {
             ZenTheme {
                 if (BuildConfig.DEBUG && StoreScreenshots.scene?.isPlainPage == true) {
@@ -183,7 +227,10 @@ class MainActivity : FragmentActivity() {
                 if (BuildConfig.DEBUG) LaunchedEffect(Unit) { StoreScreenshots.run(applicationContext, viewModel) }
 
                 val session by viewModel.session.collectAsState()
-                CompositionLocalProvider(LocalDesktopBrowser provides session?.browser) {
+                CompositionLocalProvider(
+                    LocalDesktopBrowser provides session?.browser,
+                    LocalShortcutKeys provides shortcutKeys,
+                ) {
                     SpacesBrowserRoot(viewModel = viewModel)
                 }
             }
@@ -380,6 +427,8 @@ private fun SpacesBrowserRoot(viewModel: AppViewModel) {
     }
     // Up from the first frame, so the home screen never flashes before it.
     var showOnboarding by rememberSaveable { mutableStateOf(pendingOnboarding != null) }
+    val shortcutKeys = LocalShortcutKeys.current
+    SideEffect { shortcutKeys?.isPaused = showOnboarding }
     var onboardingOpening by rememberSaveable { mutableStateOf(pendingOnboarding ?: OnboardingOpening.WELCOME) }
     // The saved settings it started from: it writes back only what changed.
     var onboardingStart by rememberSaveable(stateSaver = OnboardingChoicesSaver) {

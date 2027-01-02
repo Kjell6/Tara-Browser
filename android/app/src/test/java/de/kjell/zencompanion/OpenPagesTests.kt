@@ -736,4 +736,74 @@ class OpenPagesTests {
         val raw = """[{"id":"a","url":"https://a.example/","title":"A","keptAt":1,"lastUsedAt":1,"isPrivate":true}]"""
         assertEquals("private-a", OpenPagesStore.decode(raw).single().privateProfile)
     }
+
+    @Test
+    fun keyboardStepsGoFurtherBackAndComeRoundAtTheEnd() {
+        val pages = store()
+        val opened = listOf(a, b, c).map { clock += 1; pages.open(it) }
+        fun step(toRight: Boolean): String? {
+            clock += 1
+            val target = pages.holdStep(toRight) ?: return null
+            // It lies beside the page on screen, on the side the slide goes to.
+            val (left, right) = pages.neighbourTabs()
+            assertEquals(target.id, (if (toRight) right else left)?.id)
+            pages.activate(target.id)
+            return target.id
+        }
+        assertEquals(opened[1].id, step(toRight = false))
+        assertEquals(opened[0].id, step(toRight = false))
+        assertEquals(opened[2].id, step(toRight = false))
+        assertEquals(opened[0].id, step(toRight = true))
+        // Settled, the tab looked at last is the newest again.
+        pages.releaseSwitchingOrder()
+        assertEquals(opened[0].id, pages.recencyTabs().last().id)
+    }
+
+    @Test
+    fun aKeyboardStepStaysInTheGroup() {
+        val pages = store()
+        val alone = pages.open(a)
+        clock += 1
+        val first = pages.open(b)
+        val group = pages.makeGroup(pages.tab(first.id)!!)
+        assertNull(pages.holdStep(toRight = false))
+        clock += 1
+        val second = pages.open(c, groupId = group.id)
+        assertEquals(first.id, pages.holdStep(toRight = true)?.id)
+        assertEquals(alone.id, pages.deckTabs().first().id)
+        assertEquals(second.id, pages.activeId.value)
+    }
+
+    @Test
+    fun aKeyboardStepLeavesAnEmptyPageByTheChosenOrder() {
+        val pages = store()
+        pages.setSortOrder(TabSortOrder.CREATED)
+        val first = pages.open(a)
+        clock += 1
+        pages.open(b)
+        clock += 1
+        pages.open("")
+        // Right of the newest tab the oldest comes round, not the one used last.
+        assertEquals(first.id, pages.holdStep(toRight = true)?.id)
+        assertEquals(first.id, pages.neighbourTabs().second?.id)
+    }
+
+    @Test
+    fun thePageAfterClosingIsTheOneThatComesBack() {
+        val pages = store()
+        val opener = pages.open(a)
+        clock += 1
+        val other = pages.open(b)
+        clock += 1
+        val link = pages.open(c, openerId = opener.id)
+        assertEquals(opener.id, pages.pageAfterClosing(link.id)?.id)
+        // Side by side for the slide, whatever lies between them.
+        pages.holdBeside(left = opener.id, right = link.id)
+        assertEquals(opener.id, pages.neighbourTabs().first?.id)
+        pages.releaseBeside()
+        assertEquals(other.id, pages.neighbourTabs().first?.id)
+        assertEquals(opener.id, pages.close(link.id))
+        pages.close(other.id)
+        assertNull(pages.pageAfterClosing(opener.id))
+    }
 }

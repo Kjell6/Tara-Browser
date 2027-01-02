@@ -1,5 +1,13 @@
 package de.kjell.zencompanion.ui.screens
 
+import de.kjell.zencompanion.data.ClosedEntry
+import de.kjell.zencompanion.data.ClosedPage
+import de.kjell.zencompanion.data.closedEntries
+import de.kjell.zencompanion.ui.browser.BrowserCommand
+import de.kjell.zencompanion.ui.browser.KeyPress
+import de.kjell.zencompanion.ui.browser.stepsRight
+import kotlinx.coroutines.withTimeoutOrNull
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.material3.FilledTonalIconButton
 import de.kjell.zencompanion.BuildConfig
 import de.kjell.zencompanion.ui.LocalDesktopBrowser
@@ -1120,7 +1128,7 @@ fun MiniBrowserScreen(
      * fog, so the ground stays as it is and only what the overview has on it
      * fades away, while the new page's search rises.
      */
-    fun openNewPage() {
+    fun openNewPage(isPrivate: Boolean = false) {
         // The dock is still fading: a second tap belongs to the same new page.
         // A page still landing on its card waits too, or the new one would
         // take over its pose.
@@ -1128,6 +1136,7 @@ fun MiniBrowserScreen(
         pages.releaseSwitchingOrder()
         newPageFade.snap(0f)
         val arriving = pages.open(null, groupId = overviewGroupId)
+        if (isPrivate) pages.setPrivate(arriving, true)
         arriving.openedFromTabSwitcher = true
         arriving.startSearchHeld()
         // The deck stays as it was while it goes: no card joins it on the way out.
@@ -1252,6 +1261,88 @@ fun MiniBrowserScreen(
             pages.store.page(pages.open(url).id)
         }
         if (showOverview && page != null) closeOverview(page)
+    }
+
+    /** A tab out of the archive, on screen in the browser again. */
+    fun reopenClosed(closed: ClosedPage): OpenPage? {
+        val reopened = if (closed.originGroupId != null) {
+            pages.restoreTab(closed)
+        } else {
+            val group = if (showOverview) overviewGroupId else pages.active?.id?.let(pages.store::page)?.groupId
+            pages.store.page(pages.open(closed.url, title = closed.title, groupId = group).id)
+        }
+        if (reopened != null) ClosedPages.remove(closed.id)
+        return reopened
+    }
+
+    fun reopenClosedGroup(entry: ClosedEntry): OpenPage? {
+        val addresses = entry.pages.asReversed().map { it.address }
+        val reopened = pages.openGroup(entry.group?.name.orEmpty(), addresses, entry.group?.color)
+        if (reopened != null) ClosedPages.remove(entry)
+        return reopened
+    }
+
+    /** The newest row of the archive's closed tabs; null when there is none. */
+    fun reopenNewestClosed(): OpenPage? {
+        val entry = closedEntries(ClosedPages.entries.value).firstOrNull() ?: return null
+        return if (entry.group != null) reopenClosedGroup(entry) else reopenClosed(entry.pages[0])
+    }
+
+    /** Back and its keys: a new page still on its way in is given up, otherwise the page comes back. */
+    fun leaveOverview() {
+        val arriving = excludedCardId?.let { pages.session(it) }
+        if (arriving != null) {
+            returnToOverview(arriving)
+            return
+        }
+        pages.active?.let { active ->
+            pages.store.page(active.id)?.let(::closeOverview)
+        } ?: fadeOverviewOut()
+    }
+
+    val shortcutTargets = remember { ShortcutTargets() }
+    val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+    // Once an opened card fills the screen the bar over it is the page's
+    // already, while the page below may still be loading.
+    fun pageHasKeys() = !showOverview || (expandingCardId != null && cardExpansion.value >= CardFilledScreen)
+    fun overviewShortcut(command: BrowserCommand, press: KeyPress): Boolean {
+        // Typing in the new page's search, which is still on its way in.
+        if (excludedCardId != null) {
+            if (command != BrowserCommand.ESCAPE) return keepsFromPage(command, press)
+            leaveOverview()
+            return true
+        }
+        when (command) {
+            BrowserCommand.NEW_TAB -> if (overviewControls) openNewPage()
+            BrowserCommand.NEW_PRIVATE_TAB -> if (overviewControls) openNewPage(isPrivate = true)
+            BrowserCommand.REOPEN_TAB -> if (overviewControls && !committingPull) {
+                reopenNewestClosed()?.let(::closeOverview)
+            }
+            BrowserCommand.TAB_SWITCHER -> if (pages.active != null) leaveOverview()
+            BrowserCommand.HISTORY -> if (overviewControls) {
+                archiveShowsVisits = true
+                historyVisible = true
+            }
+            BrowserCommand.ESCAPE -> {
+                if (shortcutTargets.cards(command, press)) return true
+                if (pages.active == null) return false
+                leaveOverview()
+            }
+            else -> return shortcutTargets.cards(command, press)
+        }
+        return true
+    }
+    ReceiveShortcuts { command, press ->
+        when {
+            // A preview takes Back first, and Escape goes the same way.
+            command == BrowserCommand.ESCAPE && pages.peek != null && !pages.isCovered -> {
+                backDispatcher?.onBackPressed()
+                backDispatcher != null
+            }
+            drawer?.isOpen == true || pages.isCovered || pages.peek != null -> keepsFromPage(command, press)
+            pageHasKeys() -> if (pages.active != null) shortcutTargets.page(command, press) else keepsFromPage(command, press)
+            else -> overviewShortcut(command, press)
+        }
     }
 
     // Over the deck the status bar goes by the app's background, not the page's.
@@ -1424,6 +1515,9 @@ fun MiniBrowserScreen(
                     onSendToDevice = { url, title -> sendTarget = url to PageTitle.headline(title, url) },
                     onManageExtensions = onManageExtensions,
                     onLeave = ::leaveBrowser,
+                    shortcuts = shortcutTargets,
+                    hasShortcuts = ::pageHasKeys,
+                    onReopenClosed = ::reopenNewestClosed,
                 )
                 }
                 // On its way to its card the page already is the card: the site
@@ -1446,18 +1540,7 @@ fun MiniBrowserScreen(
             // close first, and with nothing behind the overview the system
             // back may take the app off the screen.
             val backLeavesOverview = drawer == null || (session != null && !drawer.isOpen)
-            BackHandler(enabled = backLeavesOverview) {
-                // A new page still on its way in is given up, as Back in its
-                // search does a moment later.
-                val arriving = excludedCardId?.let { pages.session(it) }
-                if (arriving != null) {
-                    returnToOverview(arriving)
-                    return@BackHandler
-                }
-                pages.active?.let { active ->
-                    pages.store.page(active.id)?.let(::closeOverview)
-                } ?: fadeOverviewOut()
-            }
+            BackHandler(enabled = backLeavesOverview) { leaveOverview() }
             key(deckGeneration) {
                 Box(Modifier.zIndex(1f)) {
                     OpenPagesOverview(
@@ -1535,6 +1618,7 @@ fun MiniBrowserScreen(
                             sendTarget = page.url to PageTitle.headline(page.title, page.url)
                         },
                         onMenuShown = { cardMenuShown = it },
+                        shortcuts = shortcutTargets,
                     )
                 }
             }
@@ -1629,7 +1713,7 @@ fun MiniBrowserScreen(
                     archiveShowsVisits = false
                     historyVisible = true
                 },
-                onNewPage = ::openNewPage,
+                onNewPage = { openNewPage() },
                 // Tabs kept open are closed one by one.
                 onArchiveLongPress = { if (pages.store.tabs().any { !it.staysOpen }) archiveMenuOpen = true },
                 onLeave = {
@@ -1749,20 +1833,12 @@ fun MiniBrowserScreen(
                 openPageAddress(url)
             },
             onOpenClosed = { closed ->
-                val reopened = if (closed.originGroupId != null) {
-                    pages.restoreTab(closed)
-                } else {
-                    val group = if (showOverview) overviewGroupId else pages.active?.id?.let(pages.store::page)?.groupId
-                    pages.store.page(pages.open(closed.url, title = closed.title, groupId = group).id)
-                }
-                if (reopened != null) ClosedPages.remove(closed.id)
+                val reopened = reopenClosed(closed)
                 historyVisible = false
                 if (showOverview && reopened != null) closeOverview(reopened)
             },
             onOpenClosedGroup = { entry ->
-                val addresses = entry.pages.asReversed().map { it.address }
-                val reopened = pages.openGroup(entry.group?.name.orEmpty(), addresses, entry.group?.color)
-                if (reopened != null) ClosedPages.remove(entry)
+                val reopened = reopenClosedGroup(entry)
                 historyVisible = false
                 if (showOverview && reopened != null) closeOverview(reopened)
             },
@@ -1961,6 +2037,12 @@ private class PageCardPose(
 
 private const val PullCommitPoint = 0.16f
 
+/** What the keyboard can do in the link sheet: its one page is no tab. */
+private val LinkSheetCommands = setOf(
+    BrowserCommand.RELOAD, BrowserCommand.HARD_RELOAD, BrowserCommand.BACK, BrowserCommand.FORWARD,
+    BrowserCommand.FIND, BrowserCommand.COPY_LINK, BrowserCommand.PRINT,
+)
+
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
@@ -2022,6 +2104,11 @@ private fun BrowserPageScreen(
     onManageExtensions: () -> Unit,
     /** The way out of the browser; with the spaces behind it the page closes instead. */
     onLeave: () -> Unit,
+    shortcuts: ShortcutTargets,
+    /** The shortcuts are this page's, not the tab switcher's. */
+    hasShortcuts: () -> Boolean,
+    /** Brings back the tab closed last and puts it on screen; null without one. */
+    onReopenClosed: () -> OpenPage?,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -2127,6 +2214,8 @@ private fun BrowserPageScreen(
     /** A new page sliding in from the right, and how much of the way is left, 1 to 0. */
     val arrivingId = remember { arrayOfNulls<String>(1) }
     val arrivingWay = remember { DragValue(0f) }
+    val shortcutQueue = remember { ShortcutQueue() }
+    var findRequests by remember { mutableIntStateOf(0) }
     /** The bar coming in at its new place after a swipe, 0 to 1. */
     val barArrival = remember { DragValue(1f) }
     // A swipe or a pull has the finger. The address pill must not take the
@@ -2303,6 +2392,9 @@ private fun BrowserPageScreen(
         }
     }
 
+    /** The empty new page a shortcut is leaving for another tab. */
+    val emptyPageLeaves = remember { arrayOfNulls<String>(1) }
+
     /** The field sent this page somewhere: it is no blank new page any more. */
     var addressSubmitted by remember(session.id) { mutableStateOf(false) }
 
@@ -2312,6 +2404,8 @@ private fun BrowserPageScreen(
      * switcher; a page that loaded stays as it is.
      */
     fun closeIfStillEmpty() {
+        // A shortcut is on its way to another tab and takes this one away itself.
+        if (emptyPageLeaves[0] == session.id) return
         val previous = pages.store.neighbours().first
         when (
             AddressEditExit.of(
@@ -2403,6 +2497,15 @@ private fun BrowserPageScreen(
         focusManager.clearFocus()
         keyboardController?.hide()
         viewModel.endAddressEdit()
+    }
+
+    /** The composer's Cancel, and Escape in it. */
+    fun cancelAddressEdit() {
+        if (splitUi.searchingForSplit) splitUi.searchingForSplit = false
+        AddressEditClose.run(
+            hideKeyboard = ::hideAddressKeyboard,
+            then = ::finishAddressEdit,
+        )
     }
 
     // The edit ended, however it ended: a tap on the page, Cancel, Back or the
@@ -2737,7 +2840,7 @@ private fun BrowserPageScreen(
     }
 
     /** The squeezed pane slides shut; the other grows into the whole screen. */
-    fun pullSplitPaneShut(pageId: String) {
+    fun pullSplitPaneShut(pageId: String, closes: Boolean = SplitStyle.pullShutCloses) {
         val split = activeSplit
         val squeezed = split?.sideOf(pageId)
         if (split == null || squeezed == null || splitUi.morphPane != null) {
@@ -2750,7 +2853,7 @@ private fun BrowserPageScreen(
             pages.activate(split.pageId(remaining))
         }
         startExitMorph(remaining) {
-            if (SplitStyle.pullShutCloses) {
+            if (closes) {
                 pages.closeSplitPane(pageId)
             } else {
                 pages.separateSplit(split.id)
@@ -3221,7 +3324,8 @@ private fun BrowserPageScreen(
     // The same neighbours the deck shows this page between.
     val switchingOrder by pages.store.switchingOrder.collectAsState()
     val sortOrder by pages.store.sortOrder.collectAsState()
-    val (previousPage, nextPage) = remember(openPages, switchingOrder, sortOrder, splits, session.id) { pages.store.neighbours() }
+    val besideTabs by pages.store.besideTabs.collectAsState()
+    val (previousPage, nextPage) = remember(openPages, switchingOrder, besideTabs, sortOrder, splits, session.id) { pages.store.neighbours() }
     // Past the last page there is a new one, as in Safari. Not from a page
     // that is itself still empty.
     val offersNewPage = nextPage == null && effectiveUrl.isNotEmpty()
@@ -3433,41 +3537,52 @@ private fun BrowserPageScreen(
         },
     )
 
+    /**
+     * The page slides to the tab beside it, the same as swiping the bar to it.
+     * False when a finger took the slide over: it switched tabs already.
+     */
+    suspend fun slideBeside(id: String, toRight: Boolean): Boolean {
+        val fromPicker = pages.store.isSettingUpSplit
+        pages.prepareNeighbours()
+        Haptics.perform(context, Haptics.Kind.SELECTION)
+        pageSwiping = true
+        val mine = ++swipeCount[0]
+        try {
+            val span = paneWidth + pageGapPx
+            val way = if (toRight) -span else span
+            slidingTo[0] = id to way
+            pageSwipe.animateTo(way, PageSpring)
+            if (mine != swipeCount[0]) return false
+            slidingTo[0] = null
+            colorJumps = true
+            // No frame between these, as with a swipe to a neighbour: the tab
+            // is already composed where it belongs.
+            activateSwiped(id)
+            holdSplitSwipe(id, fromPicker)
+            pageSwipe.snap(0f)
+            withFrameNanos { }
+            withFrameNanos { }
+            colorJumps = false
+            return true
+        } finally {
+            if (mine == swipeCount[0]) {
+                pageSwiping = false
+                slidingTo[0] = null
+            }
+        }
+    }
+
     // A link's preview opened in a new tab: the page slides off to the left
-    // and the tab comes in from the right, the same as swiping the bar to it,
-    // so it is plain that the link is in a tab of its own.
+    // and the tab comes in from the right, so it is plain that the link is in
+    // a tab of its own.
     val slideTarget = pages.slideTarget
     LaunchedEffect(slideTarget) {
         val id = slideTarget ?: return@LaunchedEffect
         if (pages.store.neighbours().second?.id == id && paneWidth > 0) {
-            pages.prepareNeighbours()
-            Haptics.perform(context, Haptics.Kind.SELECTION)
-            pageSwiping = true
-            val mine = ++swipeCount[0]
-            try {
-                val way = -(paneWidth + pageGapPx)
-                slidingTo[0] = id to way
-                pageSwipe.animateTo(way, PageSpring)
-                // A swipe took over and switched already; the order is its now.
-                if (mine != swipeCount[0]) {
-                    pages.slideTarget = null
-                    return@LaunchedEffect
-                }
-                slidingTo[0] = null
-                colorJumps = true
-                // No frame between these, as with a swipe to a neighbour: the tab
-                // is already composed where it belongs.
-                activateSwiped(id)
-                holdSplitSwipe(id)
-                pageSwipe.snap(0f)
-                withFrameNanos { }
-                withFrameNanos { }
-                colorJumps = false
-            } finally {
-                if (mine == swipeCount[0]) {
-                    pageSwiping = false
-                    slidingTo[0] = null
-                }
+            if (!slideBeside(id, toRight = true)) {
+                // The order is the swipe's now.
+                pages.slideTarget = null
+                return@LaunchedEffect
             }
         } else {
             pages.activate(id)
@@ -3478,35 +3593,268 @@ private fun BrowserPageScreen(
         pages.slideTarget = null
     }
 
-    // The dock's plus: the new page is there at once and its search rises, while
-    // the page before slides off to the left. An empty page needs no new one:
-    // its search opens instead.
+    /** The tab [open] puts on screen is there at once and slides in, while the page before slides off to the left. */
+    suspend fun slideIn(open: () -> PageSession?) {
+        viewModel.collapseMenu()
+        Haptics.perform(context, Haptics.Kind.SELECTION)
+        // The page on screen is the one before the new one, also right
+        // after a swipe.
+        pages.releaseSwitchingOrder()
+        if (activeSplit != null) pages.captureActiveTab()
+        colorJumps = true
+        // One page to the right from its first frame on, which leaves
+        // the old page exactly where it is (see the stack's offset).
+        // The page on screen may be an earlier arrival: no longer.
+        arrivingId[0] = null
+        arrivingWay.snap(1f)
+        val arriving = open()
+        arrivingId[0] = arriving?.id
+        try {
+            if (arriving == null) return
+            arriving.releaseSearchOnceBuilt()
+            arrivingWay.animateTo(0f, NewPageSlideSpring)
+        } finally {
+            arriving?.holdsSearch = false
+            colorJumps = false
+        }
+    }
+
+    suspend fun slideInNewPage(isPrivate: Boolean = false) = slideIn {
+        pages.open(null, groupId = groupBeside()).also {
+            if (isPrivate) pages.setPrivate(it, true)
+            it.startSearchHeld()
+        }
+    }
+
+    // The dock's plus: the new page is there at once and its search rises. An
+    // empty page needs no new one: its search opens instead.
     val openNewPageFromBar: () -> Unit = {
         if (effectiveUrl.isEmpty()) {
             viewModel.beginAddressEdit()
         } else {
-            viewModel.collapseMenu()
-            Haptics.perform(context, Haptics.Kind.SELECTION)
-            // The page on screen is the one before the new one, also right
-            // after a swipe.
-            pages.releaseSwitchingOrder()
-            if (activeSplit != null) pages.captureActiveTab()
+            scope.launch { slideInNewPage() }
+        }
+    }
+
+    fun editAddress() {
+        if (barGesture) return
+        val activity = context.fragmentActivity()
+        if (!locked) {
+            viewModel.beginAddressEdit()
+        } else if (activity != null) {
+            // A split keeps its bar while a half is locked:
+            // its address opens only with the page.
             scope.launch {
-                colorJumps = true
-                // One page to the right from its first frame on, which leaves
-                // the old page exactly where it is (see the stack's offset).
-                // The page on screen may be an earlier arrival: no longer.
-                arrivingId[0] = null
-                arrivingWay.snap(1f)
-                val arriving = pages.open(null, groupId = groupBeside())
-                arrivingId[0] = arriving.id
-                arriving.startSearchHeld()
-                try {
-                    arriving.releaseSearchOnceBuilt()
-                    arrivingWay.animateTo(0f, NewPageSlideSpring)
-                } finally {
-                    arriving.holdsSearch = false
-                    colorJumps = false
+                if (unlockFront(activity, pages, session)) viewModel.beginAddressEdit()
+            }
+        }
+    }
+
+    fun openFind() {
+        viewModel.openFind()
+        // A match can be anywhere on the page: a run that
+        // is going translates all of it now.
+        session.translation.findInPageOpened()
+    }
+
+    fun closeFindBar() {
+        pageView?.clearMatches()
+        viewModel.closeFind()
+    }
+
+    // As on iOS: a failed load and the reader have no page to print.
+    val canPrint = state.currentUrl.isNotEmpty() && state.pageError == null && state.readerArticle == null
+    val stepBack: () -> Unit = { goBackPastError(pageView, state, viewModel) }
+    val stepForward: () -> Unit = {
+        uncoverPage(pageView, state, viewModel)
+        pageView?.goForward()
+    }
+
+    // MARK: Shortcuts
+
+    /** Ends the address edit without what its end brings otherwise: the shortcut goes on from here. */
+    fun leaveAddressEdit() {
+        viewModel.collapseMenu()
+        if (session.isBlank(state)) emptyPageLeaves[0] = session.id
+        if (!viewModel.state.value.isAddressFocused) return
+        hideAddressKeyboard()
+        focusManager.clearFocus()
+        viewModel.endAddressEdit()
+    }
+
+    /** The page left behind goes: a blank one without a trace. */
+    fun endLeftPage(leaving: PageSession, wasBlank: Boolean) {
+        if (pages.store.page(leaving.id) == null) return
+        if (wasBlank) pages.discard(leaving.id) else pages.close(leaving.id)
+    }
+
+    suspend fun stepThroughTabs(toRight: Boolean) {
+        val blank = session.isBlank(state)
+        pages.beginSwitching()
+        val target = pages.store.holdStep(toRight)?.let(pages.store::representative)
+        if (target != null) {
+            leaveAddressEdit()
+            val arrived = slideBeside(target.id, toRight)
+            // A blank tab is never left behind, here neither.
+            if (blank) endLeftPage(session, wasBlank = true)
+            if (arrived) pages.store.releaseBeside()
+        }
+        pages.finishSwitching()
+    }
+
+    suspend fun closeShownTab() {
+        if (session.isBlank(state)) {
+            // Cancelled like its search, whatever that brings back.
+            if (state.isAddressFocused) cancelAddressEdit() else closeIfStillEmpty()
+            withTimeoutOrNull(1_000) { snapshotFlow { pages.active?.id }.first { it != session.id } }
+            return
+        }
+        leaveAddressEdit()
+        if (activeSplit != null) {
+            pullSplitPaneShut(session.id, closes = true)
+            return
+        }
+        val next = pages.store.pageAfterClosing(session.id)
+        val target = next?.let { pages.store.tabIdFor(it.id) }
+        if (next == null || target == null) {
+            onLeave()
+            return
+        }
+        pages.store.holdBeside(left = target, right = session.id)
+        if (slideBeside(next.id, toRight = false)) {
+            pages.close(session.id)
+            pages.releaseSwitchingOrder()
+        } else {
+            // A finger has the pages: this one goes once they rest.
+            scope.launch {
+                snapshotFlow { pageSwiping }.first { !it }
+                endLeftPage(session, wasBlank = false)
+            }
+        }
+    }
+
+    suspend fun reopenTab() {
+        if (ClosedPages.entries.value.isEmpty()) return
+        val before = session
+        val blank = session.isBlank(state)
+        val beforeTab = pages.store.tabIdFor(session.id) ?: return
+        leaveAddressEdit()
+        slideIn {
+            onReopenClosed()?.let { page ->
+                pages.store.tabIdFor(page.id)?.let { pages.store.holdBeside(left = beforeTab, right = it) }
+                pages.session(page.id)
+            }
+        }
+        if (blank) endLeftPage(before, wasBlank = true)
+        pages.store.releaseBeside()
+    }
+
+    fun openTabSwitcher() {
+        if (session.isBlank(state)) {
+            // Given up, it goes to the tab switcher instead of the page before.
+            session.openedFromTabSwitcher = true
+            if (state.isAddressFocused) cancelAddressEdit() else closeIfStillEmpty()
+        } else {
+            leaveAddressEdit()
+            onOpenOverview()
+        }
+    }
+
+    /** What the bar and the menu do to the page itself, once it is not locked. */
+    val runOnPage by rememberUpdatedState<(BrowserCommand) -> Unit> { command ->
+        // While the address is edited the bar's own buttons are away too.
+        val hasPage = effectiveUrl.isNotEmpty() && !state.isAddressFocused
+        if (command != BrowserCommand.FIND) viewModel.collapseMenu()
+        when (command) {
+            BrowserCommand.EDIT_ADDRESS -> if (!state.isAddressFocused) editAddress()
+            BrowserCommand.HISTORY -> if (!state.isAddressFocused) onOpenHistory()
+            BrowserCommand.RELOAD -> if (hasPage) reloadPage()
+            BrowserCommand.HARD_RELOAD -> if (hasPage) reloadPage(bypassCache = true)
+            BrowserCommand.BACK -> if (!state.isAddressFocused) {
+                if (state.canStepBack) {
+                    stepBack()
+                } else if (pages.canReturnToOpener(session.id)) {
+                    pages.close(session.id)
+                }
+            }
+            BrowserCommand.FORWARD -> if (hasPage && state.canGoForward) stepForward()
+            BrowserCommand.FIND -> if (hasPage) {
+                openFind()
+                findRequests++
+            }
+            BrowserCommand.PRINT -> if (hasPage && canPrint) pageView?.page?.printPageContent()
+            BrowserCommand.COPY_LINK -> if (hasPage) copyLink(context, effectiveUrl)
+            else -> Unit
+        }
+    }
+
+    val runShortcut by rememberUpdatedState<suspend (BrowserCommand) -> Boolean> { command ->
+        when (command) {
+            BrowserCommand.NEW_TAB -> if (effectiveUrl.isEmpty()) {
+                if (!state.isAddressFocused) viewModel.beginAddressEdit()
+            } else {
+                leaveAddressEdit()
+                slideInNewPage()
+            }
+            BrowserCommand.NEW_PRIVATE_TAB -> if (effectiveUrl.isEmpty()) {
+                pickingImage = false
+                if (!session.isPrivate) pages.setPrivate(session, true)
+                if (!state.isAddressFocused) viewModel.beginAddressEdit()
+            } else {
+                leaveAddressEdit()
+                slideInNewPage(isPrivate = true)
+            }
+            BrowserCommand.CLOSE_TAB -> closeShownTab()
+            BrowserCommand.REOPEN_TAB -> reopenTab()
+            BrowserCommand.NEXT_TAB, BrowserCommand.PREVIOUS_TAB -> stepThroughTabs(stepsRight(command, sortOrder))
+            BrowserCommand.TAB_SWITCHER -> openTabSwitcher()
+            else -> {
+                val activity = context.fragmentActivity()
+                if (!locked) {
+                    runOnPage(command)
+                } else if (activity != null && unlockFront(activity, pages, session)) {
+                    // The page without its cover is there a frame later.
+                    repeat(2) { withFrameNanos { } }
+                    runOnPage(command)
+                }
+            }
+        }
+        true
+    }
+
+    SideEffect {
+        shortcuts.page = page@{ command, press ->
+            when {
+                command.isCardKey || requests.isFullscreen -> keepsFromPage(command, press)
+                command == BrowserCommand.ESCAPE -> {
+                    when {
+                        state.findVisible -> closeFindBar()
+                        state.isAddressFocused -> cancelAddressEdit()
+                        state.menuExpanded -> viewModel.collapseMenu()
+                        pages.isLinkSheet -> onLeave()
+                        else -> return@page false
+                    }
+                    true
+                }
+                // The arrow is the text field's. The field has the focus when
+                // no view inside the screen does, the page's least of all.
+                press.movesCursor && (state.isAddressFocused || (state.findVisible && hostView.isFocused)) -> false
+                // The sheet's page is no tab.
+                pages.isLinkSheet && command == BrowserCommand.CLOSE_TAB -> {
+                    onLeave()
+                    true
+                }
+                pages.isLinkSheet && command !in LinkSheetCommands -> true
+                // Beside the split picker the page has no bar of its own, only the swipe.
+                startingSplitId != null && command != BrowserCommand.NEXT_TAB && command != BrowserCommand.PREVIOUS_TAB -> true
+                else -> {
+                    shortcutQueue.add(scope, command, press.repeated) { next ->
+                        // The slide before this one, the bar's included, has come to rest.
+                        snapshotFlow { !pageSwiping && splitUi.morphPane == null && shownSession.id == pages.active?.id }
+                            .first { it }
+                        hasShortcuts() && runShortcut(next)
+                    }
+                    true
                 }
             }
         }
@@ -4033,10 +4381,8 @@ private fun BrowserPageScreen(
                         onQueryChange = viewModel::setFindQuery,
                         onNext = { pageView?.findNext(true) },
                         onPrevious = { pageView?.findNext(false) },
-                        onClose = {
-                            pageView?.clearMatches()
-                            viewModel.closeFind()
-                        },
+                        onClose = ::closeFindBar,
+                        focusRequests = findRequests,
                     )
                     }
                 }
@@ -4345,29 +4691,8 @@ private fun BrowserPageScreen(
                         onAddressFocusedChange = { focused ->
                             if (focused || (!pickingImage && !pages.isCovered)) viewModel.onAddressFocusChange(focused)
                         },
-                        onBeginAddressEdit = {
-                            val activity = context.fragmentActivity()
-                            if (barGesture) {
-                                Unit
-                            } else if (!locked) {
-                                viewModel.beginAddressEdit()
-                            } else if (activity != null) {
-                                // A split keeps its bar while a half is locked:
-                                // its address opens only with the page.
-                                scope.launch {
-                                    if (unlockFront(activity, pages, session)) viewModel.beginAddressEdit()
-                                }
-                            }
-                        },
-                        onCancelAddressEdit = {
-                            if (splitUi.searchingForSplit) {
-                                splitUi.searchingForSplit = false
-                            }
-                            AddressEditClose.run(
-                                hideKeyboard = ::hideAddressKeyboard,
-                                then = ::finishAddressEdit,
-                            )
-                        },
+                        onBeginAddressEdit = ::editAddress,
+                        onCancelAddressEdit = ::cancelAddressEdit,
                         onSubmitAddress = { input ->
                             if (splitUi.searchingForSplit) {
                                 finishSplitSearch(formatBrowserInput(input))
@@ -4452,11 +4777,8 @@ private fun BrowserPageScreen(
                         // A page that failed to load has nothing worth pinning.
                         canPin = signedIn && allSpaces.isNotEmpty() && state.pageError == null,
                         pinAvailable = signedIn && allSpaces.isNotEmpty(),
-                        onBack = { goBackPastError(pageView, state, viewModel) },
-                        onForward = {
-                            uncoverPage(pageView, state, viewModel)
-                            pageView?.goForward()
-                        },
+                        onBack = stepBack,
+                        onForward = stepForward,
                         onReload = { reloadPage() },
                         onStop = { pageView?.stopLoading() },
                         onHardReload = { reloadPage(bypassCache = true) },
@@ -4479,12 +4801,7 @@ private fun BrowserPageScreen(
                             copy = { copyLink(context, effectiveUrl, haptic = false) },
                             done = viewModel::collapseMenu,
                         ),
-                        onFind = {
-                            viewModel.openFind()
-                            // A match can be anywhere on the page: a run that
-                            // is going translates all of it now.
-                            session.translation.findInPageOpened()
-                        },
+                        onFind = ::openFind,
                         onSendToDevice = { onSendToDevice(effectiveUrl, state.currentTitle) }.takeIf { canSendToDevice },
                         onShare = {
                             // A shortcut would outlive the private page, and a
@@ -4504,9 +4821,7 @@ private fun BrowserPageScreen(
                             forceDark = forceDark,
                             onForceDarkChange = onSetForceDark,
                             onOpenHistory = onOpenHistory,
-                            // As on iOS: a failed load and the reader have no page to print.
-                            canPrint = state.currentUrl.isNotEmpty() && state.pageError == null &&
-                                state.readerArticle == null,
+                            canPrint = canPrint,
                             onPrint = { pageView?.page?.printPageContent() },
                         ),
                         onManageExtensions = onManageExtensions.takeIf { runsExtensions && !pages.frontTabIsPrivate() },
@@ -4850,7 +5165,8 @@ private fun PageStack(
     val sortOrder by pages.store.sortOrder.collectAsState()
     val splitsNow by pages.store.splits.collectAsState()
     val lock by PrivateTabLock.state.collectAsState()
-    val (previous, next) = remember(openPages, switchingOrder, sortOrder, splitsNow, active.id) { pages.store.neighbours() }
+    val besideTabs by pages.store.besideTabs.collectAsState()
+    val (previous, next) = remember(openPages, switchingOrder, besideTabs, sortOrder, splitsNow, active.id) { pages.store.neighbours() }
     val previousId = previous?.id
     val nextId = next?.id
     val currentActive by rememberUpdatedState(active)
@@ -4920,7 +5236,7 @@ private fun PageStack(
         } else {
             null
         }
-        val aroundTabs = remember(openPages, switchingOrder, sortOrder, splitsNow, active.id) {
+        val aroundTabs = remember(openPages, switchingOrder, besideTabs, sortOrder, splitsNow, active.id) {
             pages.store.neighbourTabs()
         }
         val fromSplit = splitShowing
@@ -6263,13 +6579,15 @@ private fun MiniBrowserFindBar(
     onNext: () -> Unit,
     onPrevious: () -> Unit,
     onClose: () -> Unit,
+    /** Goes up each time Find is asked for again: the cursor comes back. */
+    focusRequests: Int,
 ) {
     val zen = LocalZenColors.current
     val focusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
     // The bar is composed each time Find on page opens: put the cursor in the
     // field with the keyboard up, as iOS's system find bar does.
-    LaunchedEffect(Unit) {
+    LaunchedEffect(focusRequests) {
         focusRequester.requestFocus()
         keyboardController?.show()
     }

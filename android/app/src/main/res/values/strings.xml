@@ -356,6 +356,16 @@
     <string name="browser_error_insecure_confirm_title">Visit this website?</string>
     <string name="browser_error_insecure_confirm_button">Visit Website</string>
     <string name="browser_error_crashed_text">This page stopped working. It may have used too much memory.</string>
+    <!-- The system's list of keyboard shortcuts (Meta and /). -->
+    <string name="shortcuts_title">Tara Browser</string>
+    <string name="shortcut_new_tab">New Tab</string>
+    <string name="shortcut_new_private_tab">New Private Tab</string>
+    <string name="shortcut_close_tab">Close Tab</string>
+    <string name="shortcut_reopen_tab">Reopen Closed Tab</string>
+    <string name="shortcut_next_tab">Next Tab</string>
+    <string name="shortcut_previous_tab">Previous Tab</string>
+    <string name="shortcut_tab_switcher">Tab Switcher</string>
+    <string name="shortcut_edit_address">Edit Address</string>
     <string name="browser_back">Back</string>
     <string name="browser_forward">Forward</string>
     <string name="browser_history_menu">Show page history</string>

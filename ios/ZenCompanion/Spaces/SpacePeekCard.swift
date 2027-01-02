@@ -231,6 +231,7 @@ private struct LinkPeekLayer: View {
             )
             .opacity(coverFading ? 0 : 1)
         }
+        .onChange(of: pages.peekCloseRequests) { closeRequests += 1 }
     }
 
     /// The background of the page the link was pressed in.

@@ -274,6 +274,8 @@ struct OpenPagesOverview: View {
     let saveKind: SaveKind
     /// The group whose tabs are shown; nil at the top level.
     @Binding var groupID: String?
+    /// The card the arrow keys marked, and what the keyboard asks for.
+    let selection: TabSwitcherSelection
     /// The card the page itself stands in for right now.
     var hiddenCardID: String?
     /// The card growing back into its page, and how far it has got.
@@ -425,6 +427,7 @@ struct OpenPagesOverview: View {
         spaces: [ZenSpace],
         saveKind: SaveKind,
         groupID: Binding<String?>,
+        selection: TabSwitcherSelection,
         hiddenCardID: String?,
         expandingCardID: String?,
         expansion: CGFloat,
@@ -445,6 +448,7 @@ struct OpenPagesOverview: View {
         self.spaces = spaces
         self.saveKind = saveKind
         _groupID = groupID
+        self.selection = selection
         self.hiddenCardID = hiddenCardID
         self.expandingCardID = expandingCardID
         self.expansion = expansion
@@ -519,8 +523,13 @@ struct OpenPagesOverview: View {
                     onEnd: { pinchEnded($0, velocity: $1, in: deck) }
                 )
             .onChange(of: deckDragging) { _, dragging in
-                if !dragging { deckDragCancelled() }
+                if dragging { selection.cardID = nil } else { deckDragCancelled() }
             }
+            .onChange(of: gridPan) { _, pan in
+                if pan != nil { selection.cardID = nil }
+            }
+            .onAppear { selection.cardID = nil }
+            .onChange(of: selection.request.number) { _, _ in keyboardAsked(selection.request.what) }
             // A card grows into its page: whatever layout was still on its way
             // is there at once, so the card starts from its place.
             .onChange(of: expandingCardID) { _, id in
@@ -978,6 +987,7 @@ struct OpenPagesOverview: View {
                             tab: tab,
                             store: pages,
                             isCurrent: tab.contains(pages.activeID),
+                            isMarked: tab.id == selection.cardID,
                             hidesPicture: tab.id == hiddenCardID,
                             isFrontCard: index == cards.count - 1,
                             size: deck.cardSize,
@@ -1079,6 +1089,17 @@ struct OpenPagesOverview: View {
             // Only while the fingers zoom it.
             .scrollDisabled(layout == .grid && pinchPhase == .tracking)
             .onChange(of: width, initial: true) { gridScroll.width = $1 }
+            .onChange(of: selection.cardID) { _, id in
+                guard layout == .grid, groupFlight == nil, let id else { return }
+                // A card well in view stays where it is.
+                let room = (topInset + Self.gridTopPadding - 8)...(deck.screen.height - bottomClearance)
+                if let frame = gridFrames.frames[id], frame.minY >= room.lowerBound, frame.maxY <= room.upperBound {
+                    return
+                }
+                withAnimation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0)) {
+                    proxy.scrollTo(id, anchor: .center)
+                }
+            }
             .allowsHitTesting(reveal > 0.99)
             // Like Safari's tab grid, it opens on the tab the reader came
             // from, even when that is not one of the first cells. Under a
@@ -1121,6 +1142,11 @@ struct OpenPagesOverview: View {
         let level = shownGroup?.id
         return VStack(alignment: .leading, spacing: PageGridGeometry.labelGap) {
             gridPicture(tab)
+                .overlay {
+                    MarkedCardRing(
+                        isShown: tab.id == selection.cardID && tab.id != expandingCardID, corner: Self.gridCorner
+                    )
+                }
                 // The page flies into this picture and grows back out of it, so
                 // the browser has to know where it is; the page itself stands
                 // in for it while it is on its way.
@@ -1964,6 +1990,54 @@ struct OpenPagesOverview: View {
         }
     }
 
+    // MARK: - Hardware keyboard
+
+    private func keyboardAsked(_ request: TabSwitcherSelection.Request) {
+        guard reveal > 0.99, groupFlight == nil, pinchPhase == .idle, expandingCardID == nil else { return }
+        let cards = visibleTabs
+        let marked = cards.firstIndex { $0.id == selection.cardID }
+        switch request {
+        case .key(.open):
+            guard let marked else { return }
+            let card = cards[marked]
+            selection.cardID = nil
+            if layout == .grid { openGridCard(card) } else { openCard(card, at: marked) }
+            // Inside the group the keys go on from its tab used last.
+            if card.group != nil { mark(at: restingCard, in: visibleTabs) }
+        case .key(let key):
+            // The first arrow only shows where the keys are.
+            mark(at: marked.map {
+                key.next(from: $0, count: cards.count, columns: layout == .grid ? 2 : nil)
+            } ?? restingCard, in: cards)
+        case .close:
+            guard let marked else { return }
+            closeByHand(cards[marked])
+            let left = visibleTabs
+            // The card that moves into the gap, or the one before the last.
+            mark(at: min(marked, left.count - 1), in: left)
+        case .leaveGroup:
+            let group = shownGroup?.id
+            let hadMark = selection.cardID != nil
+            closeGroup()
+            selection.cardID = hadMark ? group : nil
+        }
+    }
+
+    /// The card of the tab on screen, or the newest one.
+    private var restingCard: Int {
+        visibleTabs.firstIndex { $0.contains(pages.activeID) } ?? visibleTabs.count - 1
+    }
+
+    private func mark(at index: Int, in cards: [OpenTab]) {
+        guard cards.indices.contains(index) else {
+            selection.cardID = nil
+            return
+        }
+        selection.cardID = cards[index].id
+        guard layout == .appSwitcher, focus != CGFloat(index), groupFlight == nil else { return }
+        withAnimation(.interpolatingSpring(duration: reduceMotion ? 0 : 0.34, bounce: 0)) { focus = CGFloat(index) }
+    }
+
     // MARK: - Groups
 
     /// The group's tabs leave its card and take their places as a deck of
@@ -2680,6 +2754,8 @@ private struct OpenPageCard: View {
     let tab: OpenTab
     let store: OpenPagesStore
     let isCurrent: Bool
+    /// The arrow keys are on this card.
+    var isMarked = false
     let hidesPicture: Bool
     /// Nothing lies on top of this card, so its name has the whole width.
     let isFrontCard: Bool
@@ -2795,6 +2871,7 @@ private struct OpenPageCard: View {
                     .opacity(1 - Double(expansion))
                 }
             }
+            .overlay { MarkedCardRing(isShown: isMarked && !isExpanding, corner: PageDeckGeometry.cornerRadius) }
             .contentShape(shape)
             .modifier(StillCardMenu(menu: menu))
             .onTapGesture(perform: onOpen)
@@ -3172,6 +3249,27 @@ struct OpenPageShot: View {
                 Favicon(urlString: url.absoluteString, size: 36)
             }
         }
+    }
+}
+
+/// The outline of the card the arrow keys are on. Wider than a group's own
+/// ring and outside of it, so a marked group shows both.
+private struct MarkedCardRing: View {
+    let isShown: Bool
+    let corner: CGFloat
+
+    @Environment(\.colorScheme) private var scheme
+    private let gap: CGFloat = 6
+    private let width: CGFloat = 4
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: corner + gap, style: .continuous)
+            .stroke(scheme == .dark ? Nebelwald.light : Nebelwald.accent, lineWidth: width)
+            .padding(-gap)
+            .opacity(isShown ? 1 : 0)
+            .animation(.easeOut(duration: 0.12), value: isShown)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 
