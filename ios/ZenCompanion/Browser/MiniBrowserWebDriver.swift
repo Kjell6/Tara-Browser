@@ -235,6 +235,7 @@ final class MiniBrowserWebDriver: NSObject, WKNavigationDelegate, WKUIDelegate {
             name: FormFieldHints.handlerName
         )
         FormFieldHints.addScript(to: configuration.userContentController)
+        KeyboardViewportScroll.addScript(to: configuration.userContentController)
         // A trusted link click in the main page, with no touch needed so the
         // keyboard and VoiceOver can activate mailto:, tel: and app links.
         configuration.userContentController.add(

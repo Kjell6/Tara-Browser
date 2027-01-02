@@ -313,3 +313,53 @@ enum FormFieldHints {
         }
     }
 }
+
+/// WebKit can deliver a document scroll when only the visual viewport pans
+/// for the keyboard. A page that hides its header on scroll can then collapse
+/// a fixed dialog inside that header, even though the page is scroll-locked.
+enum KeyboardViewportScroll {
+    static func addScript(to controller: WKUserContentController) {
+        controller.addUserScript(WKUserScript(
+            source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true,
+            in: FormFieldHints.world
+        ))
+    }
+
+    static let script = #"""
+    (() => {
+      const viewport = window.visualViewport;
+      if (!viewport) return;
+      let focus;
+      const locked = () => ['hidden', 'clip'].includes(getComputedStyle(document.body).overflowY);
+      const layoutY = () => window.scrollY - viewport.offsetTop;
+
+      document.addEventListener('focusout', () => { focus = null; }, true);
+      document.addEventListener('focusin', ({target}) => {
+        focus = null;
+        if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)
+            || target.readOnly || viewport.scale !== 1 || !locked()) return;
+        for (let node = target.parentElement; node && node !== document.body; node = node.parentElement) {
+          const style = getComputedStyle(node);
+          if (style.position !== 'fixed' || !['auto', 'scroll'].includes(style.overflowY)) continue;
+          focus = {target, y: layoutY(), x: window.scrollX, offset: viewport.offsetTop};
+          break;
+        }
+      }, true);
+
+      window.addEventListener('scroll', event => {
+        if (!focus || event.target !== document) return;
+        // scrollY rounds to CSS pixels while offsetTop retains fractions.
+        // Leave genuine layout scrolling, zoom and nested scrolling alone.
+        if (viewport.scale !== 1 || window.scrollX !== focus.x ||
+            Math.abs(layoutY() - focus.y) > 1 || document.activeElement !== focus.target ||
+            !locked()) {
+          focus = null;
+          return;
+        }
+        if (viewport.offsetTop === focus.offset || viewport.height >= window.innerHeight) return;
+        focus.offset = viewport.offsetTop;
+        event.stopImmediatePropagation();
+      }, true);
+    })();
+    """#
+}

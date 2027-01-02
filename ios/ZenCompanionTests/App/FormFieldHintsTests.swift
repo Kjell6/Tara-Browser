@@ -167,7 +167,7 @@ final class FormFieldHintsTests: XCTestCase {
         let webView = MiniBrowserWebDriver.attach(to: model)
         model.prepareBlocking(for: try XCTUnwrap(URL(string: "https://example.com/")))
         let sources = webView.configuration.userContentController.userScripts.map(\.source)
-        for script in [FormFieldHints.script, BrowserLinkClicks.script, BrowserPageShow.script] {
+        for script in [FormFieldHints.script, KeyboardViewportScroll.script, BrowserLinkClicks.script, BrowserPageShow.script] {
             XCTAssertEqual(sources.filter { $0 == script }.count, 1)
         }
     }
@@ -319,5 +319,171 @@ final class FormFieldHintsTests: XCTestCase {
             XCTAssertEqual(forwarder.count, expected, inner)
             configuration.userContentController.removeAllScriptMessageHandlers()
         }
+    }
+
+    // MARK: - Viewport scrolling while the keyboard pans
+
+    @discardableResult
+    private func pageJS(_ webView: WKWebView, _ source: String) async throws -> Any? {
+        try await webView.callAsyncJavaScript(source, arguments: [:], in: nil, contentWorld: .page)
+    }
+
+    @discardableResult
+    private func viewportJS(_ webView: WKWebView, _ source: String) async throws -> Any? {
+        try await webView.callAsyncJavaScript(source, arguments: [:], in: nil, contentWorld: FormFieldHints.world)
+    }
+
+    private func viewportPage(overflowY: String = "hidden") async throws -> WKWebView {
+        let configuration = WKWebViewConfiguration()
+        KeyboardViewportScroll.addScript(to: configuration.userContentController)
+        let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 600), configuration: configuration)
+        webView.loadHTMLString("""
+        <!doctype html>
+        <style>
+          html, body { margin: 0; height: 100%; }
+          body { overflow-y: \(overflowY); }
+          #dialog { position: fixed; top: 40px; left: 0; right: 0; max-height: 200px; overflow-y: auto; }
+          #dialog input { display: block; height: 44px; }
+          #fill { height: 600px; }
+        </style>
+        <body><div id=dialog><input id=a><input id=b><div id=fill></div></div><p id=ready></p></body>
+        """, baseURL: URL(string: "https://example.com"))
+        var isThere = false
+        for _ in 0 ..< 100 where !isThere {
+            isThere = (try? await webView.evaluateJavaScript("!!document.getElementById('ready')")) as? Bool == true
+            if !isThere { try await Task.sleep(for: .milliseconds(50)) }
+        }
+        _ = try XCTUnwrap(isThere ? true : nil, "The page did not load")
+        let configured = try await viewportJS(webView, """
+        window.__vp = { offsetTop: 0, height: 300, scale: 1 };
+        const viewport = window.visualViewport;
+        if (!viewport) return false;
+        for (const key of ['offsetTop', 'height', 'scale']) {
+          Object.defineProperty(viewport, key, { configurable: true, get: () => window.__vp[key] });
+        }
+        window.__scroll = { x: 0, y: 0 };
+        Object.defineProperty(window, 'innerHeight', { configurable: true, get: () => 600 });
+        Object.defineProperty(window, 'scrollX', { configurable: true, get: () => window.__scroll.x });
+        Object.defineProperty(window, 'scrollY', { configurable: true, get: () => window.__scroll.y });
+        return true;
+        """) as? Bool
+        XCTAssertEqual(configured, true, "The synthetic viewport could not be installed")
+        try await pageJS(webView, """
+        window.heard = 0;
+        document.addEventListener('scroll', () => { window.heard += 1; }, true);
+        """)
+        return webView
+    }
+
+    private func focusField(_ webView: WKWebView, _ id: String) async throws {
+        try await viewportJS(webView, """
+        const field = document.getElementById('\(id)');
+        field.focus();
+        field.dispatchEvent(new FocusEvent('focusin', { bubbles: true, composed: true }));
+        """)
+    }
+
+    private func blurField(_ webView: WKWebView, _ id: String) async throws {
+        try await viewportJS(webView, """
+        const field = document.getElementById('\(id)');
+        field.blur();
+        field.dispatchEvent(new FocusEvent('focusout', { bubbles: true, composed: true }));
+        """)
+    }
+
+    /// Pans the synthetic visual viewport and delivers the document scroll
+    /// event WebKit would send. By default scrollY follows the pan, so the
+    /// layout position stays put.
+    private func viewportScroll(
+        _ webView: WKWebView, offsetTop: Double, scrollY: Double? = nil, scale: Double = 1, on id: String? = nil
+    ) async throws {
+        let target = id.map { "document.getElementById('\($0)')" } ?? "document"
+        try await viewportJS(webView, """
+        window.__vp.offsetTop = \(offsetTop);
+        window.__vp.scale = \(scale);
+        window.__scroll.y = \(scrollY ?? offsetTop);
+        \(target).dispatchEvent(new Event('scroll'));
+        """)
+    }
+
+    private func heardScrolls(_ webView: WKWebView) async throws -> Int {
+        let value = try await pageJS(webView, "return window.heard")
+        return try XCTUnwrap(value as? NSNumber).intValue
+    }
+
+    func testFirstFocusHidesTheKeyboardPanFromThePage() async throws {
+        let webView = try await viewportPage()
+        try await focusField(webView, "a")
+        try await viewportScroll(webView, offsetTop: 120)
+        let heard = try await heardScrolls(webView)
+        XCTAssertEqual(heard, 0)
+    }
+
+    func testSecondFieldAlreadyPannedKeepsHidingLaterPans() async throws {
+        let webView = try await viewportPage()
+        try await focusField(webView, "a")
+        try await viewportScroll(webView, offsetTop: 120)
+        var heard = try await heardScrolls(webView)
+        XCTAssertEqual(heard, 0)
+        try await focusField(webView, "b")
+        try await viewportScroll(webView, offsetTop: 180)
+        heard = try await heardScrolls(webView)
+        XCTAssertEqual(heard, 0)
+    }
+
+    func testNormalLayoutScrollingStillReachesThePage() async throws {
+        let webView = try await viewportPage()
+        try await focusField(webView, "a")
+        try await viewportScroll(webView, offsetTop: 0, scrollY: 60)
+        let heard = try await heardScrolls(webView)
+        XCTAssertEqual(heard, 1)
+    }
+
+    func testNestedScrollingStillReachesThePage() async throws {
+        let webView = try await viewportPage()
+        try await focusField(webView, "a")
+        try await viewportScroll(webView, offsetTop: 120, on: "dialog")
+        var heard = try await heardScrolls(webView)
+        XCTAssertEqual(heard, 1)
+        try await viewportScroll(webView, offsetTop: 180)
+        heard = try await heardScrolls(webView)
+        XCTAssertEqual(heard, 1, "a nested scroll must not end the viewport protection")
+    }
+
+    func testUnlockedPageKeepsItsScrollEvents() async throws {
+        let webView = try await viewportPage(overflowY: "auto")
+        try await focusField(webView, "a")
+        try await viewportScroll(webView, offsetTop: 120)
+        let heard = try await heardScrolls(webView)
+        XCTAssertEqual(heard, 1)
+    }
+
+    func testZoomedPageKeepsItsScrollEvents() async throws {
+        let webView = try await viewportPage()
+        try await viewportJS(webView, "window.__vp.scale = 1.5;")
+        try await focusField(webView, "a")
+        try await viewportScroll(webView, offsetTop: 120, scale: 1.5)
+        var heard = try await heardScrolls(webView)
+        XCTAssertEqual(heard, 1, "focus while zoomed is not tracked")
+        try await viewportJS(webView, "window.__vp.scale = 1; window.__vp.offsetTop = 0; window.__scroll.y = 0;")
+        try await focusField(webView, "b")
+        try await viewportScroll(webView, offsetTop: 180, scale: 2)
+        heard = try await heardScrolls(webView)
+        XCTAssertEqual(heard, 2, "zooming after focus lets the scroll through")
+        try await viewportScroll(webView, offsetTop: 240, scale: 1)
+        heard = try await heardScrolls(webView)
+        XCTAssertEqual(heard, 3, "returning to 1× does not resume without a new focus")
+    }
+
+    func testBlurEndsTheViewportProtection() async throws {
+        let webView = try await viewportPage()
+        try await focusField(webView, "a")
+        try await viewportScroll(webView, offsetTop: 120)
+        var heard = try await heardScrolls(webView)
+        XCTAssertEqual(heard, 0)
+        try await blurField(webView, "a")
+        try await viewportScroll(webView, offsetTop: 180)
+        heard = try await heardScrolls(webView)
+        XCTAssertEqual(heard, 1)
     }
 }
