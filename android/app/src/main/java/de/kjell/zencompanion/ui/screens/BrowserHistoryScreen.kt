@@ -15,6 +15,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -130,6 +132,7 @@ internal fun BrowserHistoryContent(
     }
     val timeFormat = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
     val deleteLabel = stringResource(R.string.history_delete)
+    val suggestAgainLabel = stringResource(R.string.history_suggest_again)
 
     Column(
         modifier = modifier
@@ -166,6 +169,14 @@ internal fun BrowserHistoryContent(
                             deleteLabel = deleteLabel,
                             onDelete = { BrowserHistory.remove(visit) },
                             modifier = Modifier.zenLazySegment(index, group.size),
+                            restoreLabel = suggestAgainLabel,
+                            onRestore = if (visit.neverSuggest) {
+                                { BrowserHistory.setSuggested(true, visit) }
+                            } else {
+                                null
+                            },
+                            keepsRowOnRestore = true,
+                            restoreIcon = Icons.Outlined.Visibility,
                         ) {
                             VisitItem(
                                 visit = visit,
@@ -408,6 +419,17 @@ private fun VisitItem(visit: BrowserVisit, time: String, onOpen: () -> Unit) {
         singleLine = true,
         onClick = onOpen,
         leadingContent = { Favicon(urlString = visit.url, size = 26.dp) },
+        trailingContent = if (visit.neverSuggest) {
+            {
+                Icon(
+                    imageVector = Icons.Outlined.VisibilityOff,
+                    contentDescription = stringResource(R.string.history_not_suggested),
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        } else {
+            null
+        },
     )
 }
 

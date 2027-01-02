@@ -30,6 +30,10 @@ data class BrowserVisit(
     val visits: Int,
     /** 0 for a page from before this was written down. */
     val firstVisited: Long = 0,
+    /** What the visits were worth at the last one, see [SuggestionRanking]. Null for a page from before this was written down. */
+    val points: Double? = null,
+    /** The reader swiped the page out of the suggestions. It stays in the history. */
+    val neverSuggest: Boolean = false,
 ) {
     val host: String
         get() = hostOf(url)
@@ -80,6 +84,8 @@ internal fun withVisit(
         lastVisited = now,
         visits = (earlier?.visits ?: 0) + 1,
         firstVisited = earlier?.firstVisited ?: now,
+        points = (earlier?.let { SuggestionRanking.points(it, now) } ?: 0.0) + 1,
+        neverSuggest = earlier?.neverSuggest ?: false,
     )
     return (listOf(visit) + visits.filter { it.url != address }).take(limit)
 }
@@ -112,6 +118,8 @@ internal fun cleanedHistory(visits: List<BrowserVisit>): List<BrowserVisit>? {
             lastVisited = newer.lastVisited,
             visits = kept.visits + visit.visits,
             firstVisited = minOf(kept.firstVisited, visit.firstVisited),
+            points = SuggestionRanking.sum(kept, visit),
+            neverSuggest = kept.neverSuggest || visit.neverSuggest,
         )
     }
     return if (cleaned == visits) null else cleaned
@@ -203,25 +211,25 @@ private fun BrowserVisit.isCloseMatch(typed: List<String>): Boolean {
 /**
  * Up to [limit] pages for the text in the address field, leaving out the page
  * that is already open. Only a real match counts: every typed word must start
- * a word of the page's title or address. A site whose name starts with the
- * text comes first, then the pages visited most.
+ * a word of the page's title or address. The best comes first, by what
+ * [SuggestionRanking] says it is worth.
  */
 internal fun visitSuggestions(
     visits: List<BrowserVisit>,
     text: String,
     current: String? = null,
-    limit: Int = 2,
-): List<BrowserVisit> {
+    limit: Int = SuggestionRanking.MAX_PAGES,
+    now: Long = System.currentTimeMillis(),
+): List<RankedVisit> {
     val typed = typedWords(text)
     if (typed.sumOf { it.length } < MINIMUM_TYPED_LETTERS) return emptyList()
     val open = historyAddress(current)
     return visits
-        .filter { it.url != open && it.isCloseMatch(typed) }
+        .filter { !it.neverSuggest && it.url != open && it.isCloseMatch(typed) }
         // Worked out once per page: this runs on every keystroke.
-        .map { it to it.host.lowercase().startsWith(typed.first()) }
-        .sortedWith(compareByDescending<Pair<BrowserVisit, Boolean>> { it.second }.thenByDescending { it.first.visits })
+        .map { RankedVisit(it, SuggestionRanking.value(it, it.host.lowercase().startsWith(typed.first()), now)) }
+        .sortedByDescending { it.value }
         .take(limit)
-        .map { it.first }
 }
 
 /**
@@ -298,6 +306,12 @@ object BrowserHistory {
         scheduleSave()
     }
 
+    /** Leaves the page out of the suggestions, or offers it again. */
+    fun setSuggested(suggested: Boolean, visit: BrowserVisit) {
+        _visits.update { visits -> visits.map { if (it.url == visit.url) it.copy(neverSuggest = !suggested) else it } }
+        scheduleSave()
+    }
+
     /** Takes out every page that was open at [since] or later. */
     fun removeSince(since: Long) {
         synchronized(loadLock) {
@@ -329,7 +343,7 @@ object BrowserHistory {
         pendingSave = scope.launch { write() }
     }
 
-    fun suggestions(text: String, current: String?): List<BrowserVisit> =
+    fun suggestions(text: String, current: String?): List<RankedVisit> =
         visitSuggestions(_visits.value, text, current)
 
     private fun scheduleSave() {
@@ -359,7 +373,10 @@ object BrowserHistory {
                     .put("title", visit.title)
                     .put("lastVisited", visit.lastVisited)
                     .put("visits", visit.visits)
-                    .put("firstVisited", visit.firstVisited),
+                    .put("firstVisited", visit.firstVisited)
+                    // Left out while null.
+                    .putOpt("points", visit.points)
+                    .putOpt("neverSuggest", true.takeIf { visit.neverSuggest }),
             )
         }
     }.toString()
@@ -374,6 +391,8 @@ object BrowserHistory {
                 lastVisited = item.getLong("lastVisited"),
                 visits = item.optInt("visits", 1),
                 firstVisited = item.optLong("firstVisited"),
+                points = item.optDouble("points").takeUnless { it.isNaN() },
+                neverSuggest = item.optBoolean("neverSuggest"),
             )
         }
     }

@@ -11,6 +11,11 @@ struct BrowserVisit: Codable, Equatable, Identifiable {
     var visits: Int
     /// Nil for a page from before this was written down, or from an import.
     var firstVisited: Date?
+    /// What the visits were worth at the last one, see `SuggestionRanking`. Nil
+    /// for a page from before this was written down, or from an import.
+    var points: Double?
+    /// The reader swiped the page out of the suggestions. It stays in the history.
+    var neverSuggest: Bool?
 
     var id: String { url }
 
@@ -140,7 +145,9 @@ final class BrowserHistoryStore {
                         title: visit.title,
                         lastVisited: visit.lastVisited,
                         visits: visit.visits,
-                        firstVisited: visit.firstVisited
+                        firstVisited: visit.firstVisited,
+                        points: visit.points,
+                        neverSuggest: visit.neverSuggest
                     )
                 )
                 continue
@@ -155,7 +162,9 @@ final class BrowserHistoryStore {
                 title: newer.title.isEmpty ? older.title : newer.title,
                 lastVisited: newer.lastVisited,
                 visits: kept.visits + visit.visits,
-                firstVisited: earliest(kept.firstVisited, visit.firstVisited)
+                firstVisited: earliest(kept.firstVisited, visit.firstVisited),
+                points: SuggestionRanking.sum(kept, visit),
+                neverSuggest: kept.neverSuggest ?? visit.neverSuggest
             )
         }
         return cleaned == visits ? nil : cleaned
@@ -207,12 +216,14 @@ final class BrowserHistoryStore {
 
     func record(_ url: URL?, title: String, at date: Date = Date()) {
         guard let address = Self.address(of: url) else { return }
-        var visit = BrowserVisit(url: address, title: title, lastVisited: date, visits: 1, firstVisited: date)
+        var visit = BrowserVisit(url: address, title: title, lastVisited: date, visits: 1, firstVisited: date, points: 1)
         var visits = self.visits
         if let index = visits.firstIndex(where: { $0.url == address }) {
             let earlier = visits.remove(at: index)
             visit.visits = earlier.visits + 1
             visit.firstVisited = earlier.firstVisited
+            visit.points = SuggestionRanking.points(of: earlier, at: date) + 1
+            visit.neverSuggest = earlier.neverSuggest
             if title.isEmpty { visit.title = earlier.title }
         }
         visits.insert(visit, at: 0)
@@ -282,6 +293,13 @@ final class BrowserHistoryStore {
         scheduleSave()
     }
 
+    /// Leaves the page out of the suggestions, or offers it again.
+    func setSuggested(_ suggested: Bool, _ visit: BrowserVisit) {
+        guard let index = visits.firstIndex(where: { $0.url == visit.url }) else { return }
+        list[index].neverSuggest = suggested ? nil : true
+        scheduleSave()
+    }
+
     /// Takes out every page that was open at `since` or later.
     func removeSince(_ since: Date) {
         list = visits.filter { $0.lastVisited < since }
@@ -315,9 +333,14 @@ final class BrowserHistoryStore {
 
     /// Up to [limit] pages for the text in the address field, leaving out the
     /// page that is already open. Only a real match counts: every typed word
-    /// must start a word of the page's title or address. A site whose name
-    /// starts with the text comes first, then the pages visited most.
-    func suggestions(for text: String, excluding current: URL? = nil, limit: Int = 2) -> [BrowserVisit] {
+    /// must start a word of the page's title or address. The best comes first,
+    /// by what `SuggestionRanking` says it is worth.
+    func suggestions(
+        for text: String,
+        excluding current: URL? = nil,
+        limit: Int = SuggestionRanking.maxPages,
+        now: Date = Date()
+    ) -> [RankedVisit] {
         let typed = Self.typedWords(text)
         guard typed.joined().count >= Self.minimumTypedLetters else { return [] }
         let open = Self.address(of: current)
@@ -328,13 +351,16 @@ final class BrowserHistoryStore {
         let found = indexedVisits()
             .enumerated()
             .filter { $0.element.url != open && $0.element.matches(needles, typed: typed) }
-            .map { (order: $0.offset, visit: visits[$0.offset], namesSite: $0.element.host.hasPrefix(siteStart)) }
+            .compactMap { entry -> (order: Int, page: RankedVisit)? in
+                let visit = visits[entry.offset]
+                guard visit.neverSuggest != true else { return nil }
+                let value = SuggestionRanking.value(of: visit, namesSite: entry.element.host.hasPrefix(siteStart), at: now)
+                return (entry.offset, RankedVisit(visit: visit, value: value))
+            }
         let ranked = found.sorted { a, b in
-            if a.namesSite != b.namesSite { return a.namesSite }
-            if a.visit.visits != b.visit.visits { return a.visit.visits > b.visit.visits }
-            return a.order < b.order
+            a.page.value != b.page.value ? a.page.value > b.page.value : a.order < b.order
         }
-        return ranked.prefix(limit).map(\.visit)
+        return ranked.prefix(limit).map(\.page)
     }
 
     /// Works out the words of all pages ahead of the first typed letter, off
@@ -447,6 +473,85 @@ final class BrowserHistoryStore {
     nonisolated static var defaultFileURL: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("browser-history.json")
+    }
+}
+
+/// A page from the history with what it is worth as a suggestion right now.
+struct RankedVisit: Equatable {
+    let visit: BrowserVisit
+    let value: Double
+}
+
+/// How the address field orders pages and the engine's phrases in one list.
+///
+/// A visit is one point and loses half of it every 30 days, so a page opened
+/// daily beats one opened once yesterday, and a page left alone for a year
+/// counts for next to nothing (Firefox's "frecency"). The engine's phrases get
+/// points on the same scale, the first the most, so the two mix (as in
+/// Chrome) instead of one block following the other.
+///
+/// Android port: `SuggestionRanking` in `data/SuggestionRanking.kt`.
+enum SuggestionRanking {
+    static let halfLifeDays = 30.0
+    /// A site whose name starts with the typed text is most likely meant.
+    static let siteNameFactor = 2.0
+    static let maxPages = 3
+    /// This many pages may stand before the engine's first phrase.
+    static let maxLeadingPages = 2
+
+    /// The engine's phrases in its own order, each worth a third of the last.
+    static func phraseValue(at index: Int) -> Double { 4 * pow(3, -Double(index)) }
+
+    static func value(of visit: BrowserVisit, namesSite: Bool, at now: Date) -> Double {
+        points(of: visit, at: now) * (namesSite ? siteNameFactor : 1)
+    }
+
+    /// What the visits are worth at [now].
+    static func points(of visit: BrowserVisit, at now: Date) -> Double {
+        let days = max(0, now.timeIntervalSince(visit.lastVisited)) / 86_400
+        return (visit.points ?? estimate(visit)) * decay(days)
+    }
+
+    /// Two records of one page put together, as of the later one. Nil while
+    /// neither counted points: the estimate then has more to go by.
+    static func sum(_ a: BrowserVisit, _ b: BrowserVisit) -> Double? {
+        guard a.points != nil || b.points != nil else { return nil }
+        let last = max(a.lastVisited, b.lastVisited)
+        return points(of: a, at: last) + points(of: b, at: last)
+    }
+
+    private static func decay(_ days: Double) -> Double { pow(2, -days / halfLifeDays) }
+
+    /// A page from before points were counted: its visits spread evenly from
+    /// the first to the last, or one a day when the first is not known.
+    private static func estimate(_ visit: BrowserVisit) -> Double {
+        let count = Double(max(1, visit.visits))
+        guard let first = visit.firstVisited else { return (1 - decay(count)) / (1 - decay(1)) }
+        let days = max(0, visit.lastVisited.timeIntervalSince(first)) / 86_400
+        guard days > 1 else { return count }
+        return max(1, count * (1 - decay(days)) / (days / halfLifeDays * log(2)))
+    }
+
+    /// One list, best first. While the engine's first answer is [awaited], only
+    /// pages that come before all of it are shown: one that belongs further
+    /// back would jump away from under the finger when the answer arrives.
+    static func mixed(pages: [RankedVisit], phrases: [String], awaited: Bool, limit: Int) -> [AddressSuggestion] {
+        var pages = pages.enumerated().map { index, page in
+            (visit: page.visit, value: index < maxLeadingPages ? page.value : min(page.value, phraseValue(at: 1)))
+        }[...]
+        if awaited, phrases.isEmpty { pages = pages.prefix { $0.value > phraseValue(at: 0) } }
+        var rows: [AddressSuggestion] = []
+        var next = 0
+        while rows.count < limit, !pages.isEmpty || next < phrases.count {
+            if let page = pages.first, next >= phrases.count || page.value > phraseValue(at: next) {
+                rows.append(.page(page.visit))
+                pages.removeFirst()
+            } else {
+                rows.append(.phrase(phrases[next]))
+                next += 1
+            }
+        }
+        return rows
     }
 }
 

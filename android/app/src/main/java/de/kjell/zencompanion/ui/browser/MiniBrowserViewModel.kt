@@ -12,7 +12,10 @@ import de.kjell.zencompanion.data.BrowserHistory
 import de.kjell.zencompanion.data.BrowserVisit
 import de.kjell.zencompanion.data.SaveKind
 import de.kjell.zencompanion.data.SearchEngines
+import de.kjell.zencompanion.data.RankedRow
+import de.kjell.zencompanion.data.RankedVisit
 import de.kjell.zencompanion.data.SearchSuggestions
+import de.kjell.zencompanion.data.SuggestionRanking
 import de.kjell.zencompanion.data.BookmarkDestination
 import de.kjell.zencompanion.data.BookmarksSource
 import de.kjell.zencompanion.sync.BookmarkNode
@@ -29,6 +32,7 @@ import de.kjell.zencompanion.ui.screens.BrowserPageError
 import de.kjell.zencompanion.ui.screens.browserErrorExit
 import de.kjell.zencompanion.ui.screens.OPEN_IN_APP_ACTION
 import de.kjell.zencompanion.ui.screens.formatBrowserInput
+import de.kjell.zencompanion.ui.screens.typedUrl
 import de.kjell.zencompanion.ui.screens.openInAppMessage
 import de.kjell.zencompanion.util.FriendlyError
 import de.kjell.zencompanion.util.PageTitle
@@ -81,7 +85,8 @@ object MiniBrowserZoom {
 }
 
 /**
- * One row of the address list: a page from the history, or a search phrase.
+ * One row of the address list: a page from the history, a search phrase, or
+ * the one row the field always has: what the typed text itself would do.
  * [id] is the row's own content, so a row that stays in the list keeps its
  * identity when the rows around it change.
  */
@@ -89,8 +94,17 @@ data class AddressSuggestion(
     val text: String,
     /** The page the row opens, or null for a search phrase. */
     val visit: BrowserVisit? = null,
+    /** What the typed text would do, for the row that acts on it; else null. */
+    val typed: TypedAction? = null,
 ) {
-    val id: String get() = visit?.let { "history:${it.url}" } ?: "search:$text"
+    enum class TypedAction { GO_TO, SEARCH }
+
+    val id: String
+        get() = when {
+            visit != null -> "history:${visit.url}"
+            typed != null -> "action:$text"
+            else -> "search:$text"
+        }
 
     companion object {
         /** A page prints its name, or its host when it has none. */
@@ -244,8 +258,10 @@ class MiniBrowserViewModel(
         val findQuery: String = "",
         val findProgress: String? = null,
         /** Suggestions for the text being typed. Empty hides the list. */
-        /** Pages from the history for the same text, above the suggestions. */
-        val historySuggestions: List<BrowserVisit> = emptyList(),
+        /** Pages from the history for the same text, the best first. */
+        val historySuggestions: List<RankedVisit> = emptyList(),
+        /** The engine was asked and has not answered yet. */
+        val awaitsSuggestions: Boolean = false,
         val suggestions: List<String> = emptyList(),
         /** What the panel draws: the history first, then the phrases. */
         val suggestionRows: List<AddressSuggestion> = emptyList(),
@@ -767,6 +783,18 @@ class MiniBrowserViewModel(
     }
 
     /**
+     * Swiped out of the list: the page is not suggested again. It stays in the
+     * history, where a swipe brings it back.
+     */
+    fun stopSuggesting(visit: BrowserVisit) {
+        BrowserHistory.setSuggested(false, visit)
+        _state.update {
+            it.copy(historySuggestions = BrowserHistory.suggestions(it.addressText.text, it.currentUrl))
+        }
+        publishSuggestionRows()
+    }
+
+    /**
      * Asks for suggestions while the field is focused and the text is a search
      * query. A URL, blank text, a custom engine, or a closed field sends nothing.
      * Errors and empty answers clear the list.
@@ -780,9 +808,14 @@ class MiniBrowserViewModel(
         }
         val raw = _state.value.addressText.text
         // Local, so it answers right away and also for a typed address.
-        _state.update { it.copy(historySuggestions = BrowserHistory.suggestions(raw, it.currentUrl)) }
-        publishSuggestionRows()
         val url = SearchSuggestions.requestUrl(raw, SearchEngines.current)
+        _state.update {
+            it.copy(
+                historySuggestions = BrowserHistory.suggestions(raw, it.currentUrl),
+                awaitsSuggestions = url != null,
+            )
+        }
+        publishSuggestionRows()
         if (url == null) {
             _state.update { it.copy(suggestions = emptyList()) }
             publishSuggestionRows()
@@ -798,34 +831,55 @@ class MiniBrowserViewModel(
                 null
             }
             if (body == null) {
-                _state.update { it.copy(suggestions = emptyList()) }
+                _state.update { it.copy(suggestions = emptyList(), awaitsSuggestions = false) }
                 publishSuggestionRows()
                 return@launch
             }
             if (_state.value.addressText.text != raw || !_state.value.isAddressFocused) return@launch
-            _state.update { it.copy(suggestions = SearchSuggestions.parse(body)) }
+            _state.update { it.copy(suggestions = SearchSuggestions.parse(body), awaitsSuggestions = false) }
             publishSuggestionRows()
         }
     }
 
     /**
-     * Rebuilds the one list the panel draws: the history first, then the
-     * engine's phrases the history does not already name. The cap counts the
-     * history rows first, so the phrases are what gets cut, never a page the
-     * reader already visited, and an answer that arrives late can only add rows.
+     * Rebuilds the one list the panel draws, best match first: pages from the
+     * history and the engine's phrases, mixed by [SuggestionRanking].
      */
     private fun publishSuggestionRows() {
         _state.update { state ->
-            val rows = state.historySuggestions.map { AddressSuggestion.page(it) }.toMutableList()
             // The history row already prints the page's name and address, so a
             // phrase that repeats either one is the same row twice.
             val named = HashSet<String>()
             state.historySuggestions.forEach {
-                named += it.title.lowercase()
-                named += it.displayAddress.lowercase()
+                named += it.visit.title.lowercase()
+                named += it.visit.displayAddress.lowercase()
             }
             val unseen = state.suggestions.filter { named.add(it.lowercase()) }
-            rows += SearchSuggestions.fitting(unseen, rows.size).map { AddressSuggestion(it) }
+            val rows = SuggestionRanking.mixed(
+                pages = state.historySuggestions,
+                phrases = unseen,
+                awaited = state.awaitsSuggestions,
+                limit = SearchSuggestions.LIMIT,
+            ).map {
+                when (it) {
+                    is RankedRow.Page -> AddressSuggestion.page(it.visit)
+                    is RankedRow.Phrase -> AddressSuggestion(it.text)
+                }
+            }.toMutableList()
+            // Only when nothing else is offered: a typed address never goes to
+            // the engine, and a fresh install has no history, so the sheet
+            // would otherwise hold no rows at all.
+            if (rows.isEmpty() && state.isAddressFocused && !suggestionsSuspended) {
+                val text = state.addressText.text.trim()
+                if (text.isNotEmpty()) {
+                    val action = if (typedUrl(text) != null) {
+                        AddressSuggestion.TypedAction.GO_TO
+                    } else {
+                        AddressSuggestion.TypedAction.SEARCH
+                    }
+                    rows += AddressSuggestion(text, typed = action)
+                }
+            }
             state.copy(suggestionRows = rows)
         }
     }

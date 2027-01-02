@@ -86,10 +86,24 @@ struct BrowserHistoryView: View {
                         .lineLimit(1)
                 }
                 Spacer(minLength: 8)
+                if visit.neverSuggest == true {
+                    Image(systemName: "eye.slash")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(Palette.ink(scheme).opacity(0.5))
+                        .accessibilityLabel(Text("history.not_suggested"))
+                }
             }
             .contentShape(Rectangle())
         }
         .accessibilityHint(Text(verbatim: visit.url))
+        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+            if visit.neverSuggest == true {
+                Button { store.setSuggested(true, visit) } label: {
+                    Label("history.suggest_again", systemImage: "eye")
+                }
+                .tint(.blue)
+            }
+        }
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             Button(role: .destructive) {
                 store.remove(visit)

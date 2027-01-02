@@ -624,11 +624,11 @@ struct MiniBrowserChrome<NavBar: View>: View {
                         .scrollDismissesKeyboard(.never)
                         .transition(.opacity)
                     } else if addressEditing, !model.suggestionRows.isEmpty {
-                        // The best match is the top row: a list that has to scroll
-                        // shows it first, and scrolling never drops the keyboard.
+                        // The best match is the row above the bar: a list that has to
+                        // scroll shows it first, and scrolling never drops the keyboard.
                         // On an iPhone held sideways the screen is shorter than the
                         // list, so it scrolls there instead of running off the top.
-                        ScrollsWhenTall(anchor: .top) {
+                        ScrollsWhenTall(anchor: .bottom) {
                             suggestionList
                                 .frame(maxWidth: .infinity)
                         }
@@ -927,17 +927,21 @@ struct MiniBrowserChrome<NavBar: View>: View {
     /// same glass as the bar and use the menu's ink and row height.
     ///
     /// One list, keyed by what each row says. The model merges the history and
-    /// the answer, so the answer arriving can only add a row: a page from the
-    /// history keeps its place at the top, and a row that stays is not rebuilt
-    /// when the rows around it change.
+    /// the answer, and a row that stays is not rebuilt when the rows around it
+    /// change.
+    ///
+    /// The model's order is best first. Drawn from the bar upwards, so the best
+    /// match is right above the field, nearest to the thumb.
     private var suggestionList: some View {
-        VStack(spacing: 0) {
-            ForEach(Array(model.suggestionRows.enumerated()), id: \.element.id) { index, row in
-                suggestionRow(row, last: index == model.suggestionRows.count - 1)
+        let rows = model.suggestionRows
+        return VStack(spacing: 0) {
+            ForEach(rows.reversed()) { row in
+                suggestionRow(row, last: row.id == rows.first?.id)
                     // Only the rows that come or go fade; the rest stay still.
                     .transition(.opacity)
             }
         }
+        .modifier(SuggestionSwipes())
         .padding(.top, 4)
         .accessibilityElement(children: .contain)
     }
@@ -975,6 +979,7 @@ struct MiniBrowserChrome<NavBar: View>: View {
         .overlay(alignment: .bottom) {
             if !last { AddressSuggestionDivider() }
         }
+        .modifier(StopSuggestingAction(action: row.visit.map { visit in { model.stopSuggesting(visit) } }))
     }
 
     /// The open pages, or the archive once the overview is up. One piece of
@@ -2286,6 +2291,40 @@ struct CardPressStyle: ButtonStyle {
             .scaleEffect(!reduceMotion && configuration.isPressed ? 0.98 : 1)
             .opacity(configuration.isPressed ? 0.6 : 1)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.08), value: configuration.isPressed)
+    }
+}
+
+/// Lets the suggestion rows take the system's swipe actions, which outside a
+/// `List` came with iOS 27.
+private struct SuggestionSwipes: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 27.0, *) {
+            content.swipeActionsContainer()
+        } else {
+            content
+        }
+    }
+}
+
+/// "Don't Suggest" on a page from the history: a swipe, and before iOS 27 a
+/// long press. Nothing on the other rows.
+private struct StopSuggestingAction: ViewModifier {
+    var action: (() -> Void)?
+
+    func body(content: Content) -> some View {
+        if let action {
+            if #available(iOS 27.0, *) {
+                content.swipeActions(edge: .trailing, allowsFullSwipe: true) { button(action).tint(.gray) }
+            } else {
+                content.contextMenu { button(action) }
+            }
+        } else {
+            content
+        }
+    }
+
+    private func button(_ action: @escaping () -> Void) -> some View {
+        Button(action: action) { Label("browser.dont_suggest", systemImage: "eye.slash") }
     }
 }
 

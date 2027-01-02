@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -175,7 +176,11 @@ internal fun ZenListSectionLabel(text: String, modifier: Modifier = Modifier, sp
  * swipe-to-dismiss with the error colour behind it. The row underneath gets
  * the segment's own opaque fill, so the red never shows through at rest, and
  * TalkBack gets the same delete as an action. With [onRestore] a swipe to the
- * end takes the row out of the list the other way, back to where it came from.
+ * end takes the row out of the list the other way, back to where it came from,
+ * or, when it [keepsRowOnRestore], lets the row settle again.
+ *
+ * A swipe that is no delete brings its own [icon] and, with [destructive] off,
+ * a calm colour. [rowColor] is the fill the row stands on.
  */
 @Composable
 internal fun ZenSwipeToDelete(
@@ -184,6 +189,11 @@ internal fun ZenSwipeToDelete(
     modifier: Modifier = Modifier,
     restoreLabel: String = "",
     onRestore: (() -> Unit)? = null,
+    keepsRowOnRestore: Boolean = false,
+    restoreIcon: ImageVector = Icons.AutoMirrored.Outlined.Undo,
+    icon: ImageVector = Icons.Outlined.Delete,
+    destructive: Boolean = true,
+    rowColor: Color = zenListSegmentColor(),
     content: @Composable () -> Unit,
 ) {
     // The state keeps the first callback it was given, and a row can change under its key.
@@ -193,7 +203,10 @@ internal fun ZenSwipeToDelete(
         confirmValueChange = { value ->
             when (value) {
                 SwipeToDismissBoxValue.EndToStart -> delete()
-                SwipeToDismissBoxValue.StartToEnd -> restore?.invoke()
+                SwipeToDismissBoxValue.StartToEnd -> {
+                    restore?.invoke()
+                    if (keepsRowOnRestore) return@rememberSwipeToDismissBoxState false
+                }
                 SwipeToDismissBoxValue.Settled -> return@rememberSwipeToDismissBoxState false
             }
             true
@@ -223,22 +236,42 @@ internal fun ZenSwipeToDelete(
             if (direction == SwipeToDismissBoxValue.Settled) return@SwipeToDismissBox
             val restores = direction == SwipeToDismissBoxValue.StartToEnd
             val colors = MaterialTheme.colorScheme
+            val (fill, tint) = when {
+                restores -> colors.primary to colors.onPrimary
+                destructive -> colors.error to colors.onError
+                else -> colors.secondary to colors.onSecondary
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(if (restores) colors.primary else colors.error),
+                    .background(fill),
                 contentAlignment = if (restores) Alignment.CenterStart else Alignment.CenterEnd,
             ) {
-                Icon(
-                    imageVector = if (restores) Icons.AutoMirrored.Outlined.Undo else Icons.Outlined.Delete,
-                    contentDescription = null,
-                    tint = if (restores) colors.onPrimary else colors.onError,
+                Row(
                     modifier = Modifier.padding(horizontal = 24.dp),
-                )
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    // A bin says it all; anything else is put in words. TalkBack
+                    // has the same words as the row's action.
+                    if (!restores && !destructive) {
+                        Text(
+                            text = deleteLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = tint,
+                            modifier = Modifier.clearAndSetSemantics {},
+                        )
+                    }
+                    Icon(
+                        imageVector = if (restores) restoreIcon else icon,
+                        contentDescription = null,
+                        tint = tint,
+                    )
+                }
             }
         },
     ) {
-        Box(Modifier.background(zenListSegmentColor())) { content() }
+        Box(Modifier.background(rowColor)) { content() }
     }
 }
 

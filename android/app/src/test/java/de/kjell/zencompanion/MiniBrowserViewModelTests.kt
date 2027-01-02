@@ -18,6 +18,7 @@ import de.kjell.zencompanion.sync.TabsToSave
 import de.kjell.zencompanion.sync.SyncError
 import de.kjell.zencompanion.sync.ZenSpaces
 import de.kjell.zencompanion.ui.BrowserRepository
+import de.kjell.zencompanion.ui.browser.AddressSuggestion
 import de.kjell.zencompanion.ui.browser.BookmarkStore
 import de.kjell.zencompanion.ui.browser.MiniBrowserViewModel
 import de.kjell.zencompanion.ui.browser.MiniBrowserZoom
@@ -875,7 +876,7 @@ class MiniBrowserViewModelTests {
     @Test
     fun theAnswerAddsToTheHistoryInsteadOfReplacingIt() = runTest(mainDispatcherRule.testDispatcher) {
         BrowserHistory.clear()
-        BrowserHistory.record("https://news.ycombinator.com", "Hacker News")
+        repeat(5) { BrowserHistory.record("https://news.ycombinator.com", "Hacker News") }
         // The engine names the page the history already has: one row, not two.
         val client = RecordingSuggestionClient("""["news",["news today","hacker news","news live"]]""")
         val vm = newViewModel(initialUrl = null, suggestionClient = client)
@@ -906,6 +907,56 @@ class MiniBrowserViewModelTests {
         assertEquals("https://news.ycombinator.com", vm.state.value.suggestionRows.first().visit?.url)
 
         BrowserHistory.clear()
+    }
+
+    @Test
+    fun aPageVisitedOnceWaitsForItsPlaceAndCanBeSwipedAway() = runTest(mainDispatcherRule.testDispatcher) {
+        BrowserHistory.clear()
+        BrowserHistory.record("https://news.example", "Some News")
+        val client = RecordingSuggestionClient("""["news",["news today","news live"]]""")
+        val vm = newViewModel(initialUrl = null, suggestionClient = client)
+        vm.onAddressFocusChange(true)
+        vm.onAddressTextChange(TextFieldValue("news"))
+        assertTrue(vm.state.value.suggestionRows.all { it.visit == null })
+
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(listOf("news today", "Some News", "news live"), vm.state.value.suggestionRows.map { it.text })
+
+        vm.stopSuggesting(vm.state.value.suggestionRows[1].visit!!)
+        assertEquals(listOf("news today", "news live"), vm.state.value.suggestionRows.map { it.text })
+        assertEquals(1, BrowserHistory.visits.value.size)
+        BrowserHistory.clear()
+    }
+
+    @Test
+    fun withNothingToOfferTheListSaysWhatTheTypedTextDoes() = runTest(mainDispatcherRule.testDispatcher) {
+        BrowserHistory.clear()
+        val client = RecordingSuggestionClient("""["tara",["tara browser"]]""")
+        val vm = newViewModel(initialUrl = null, suggestionClient = client)
+        vm.onAddressFocusChange(true)
+        assertTrue(vm.state.value.suggestionRows.isEmpty())
+
+        vm.onAddressTextChange(TextFieldValue("example.com"))
+        assertEquals(
+            listOf(AddressSuggestion("example.com", typed = AddressSuggestion.TypedAction.GO_TO)),
+            vm.state.value.suggestionRows,
+        )
+
+        vm.onAddressTextChange(TextFieldValue("tara"))
+        assertEquals(
+            listOf(AddressSuggestion("tara", typed = AddressSuggestion.TypedAction.SEARCH)),
+            vm.state.value.suggestionRows,
+        )
+
+        // The engine's answer takes its place.
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(listOf(AddressSuggestion("tara browser")), vm.state.value.suggestionRows)
+
+        // Opening it leaves no row behind while the field closes.
+        vm.submitAddress("tara")
+        assertTrue(vm.state.value.suggestionRows.isEmpty())
     }
 
     @Test
