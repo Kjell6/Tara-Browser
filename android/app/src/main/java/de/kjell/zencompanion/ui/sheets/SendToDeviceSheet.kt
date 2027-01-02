@@ -13,7 +13,6 @@ import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Laptop
 import androidx.compose.material.icons.outlined.Smartphone
 import androidx.compose.material.icons.outlined.Tablet
-import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -120,20 +119,19 @@ fun SendToDeviceSheet(
                         CircularProgressIndicator()
                     }
 
-                    SendToDeviceModel.Phase.ERROR -> SendTabStatus(
-                        title = stringResource(R.string.send_tab_error_title),
-                        detail = state.errorText
+                    SendToDeviceModel.Phase.ERROR -> {
+                        val detail = state.errorText
                             ?: state.errorRes?.let { stringResource(it) }
-                            ?: stringResource(R.string.error_generic),
-                        icon = Icons.Outlined.Warning,
-                        actionLabel = stringResource(R.string.send_tab_retry),
-                        onAction = model::retry,
-                    )
+                            ?: stringResource(R.string.error_generic)
+                        SendTabStatus(
+                            message = stringResource(R.string.send_tab_error_text, detail),
+                            actionLabel = stringResource(R.string.send_tab_retry),
+                            onAction = model::retry,
+                        )
+                    }
 
                     SendToDeviceModel.Phase.EMPTY -> SendTabStatus(
-                        title = stringResource(R.string.send_tab_empty),
-                        detail = DesktopSyncText.noSendTargets(),
-                        icon = Icons.Outlined.Devices,
+                        message = DesktopSyncText.noSendTargets(),
                     )
 
                     SendToDeviceModel.Phase.LIST,
@@ -228,9 +226,7 @@ private fun deviceIcon(type: String): ImageVector = when (deviceKind(type)) {
 
 @Composable
 private fun SendTabStatus(
-    title: String,
-    detail: String,
-    icon: ImageVector,
+    message: String,
     actionLabel: String? = null,
     onAction: () -> Unit = {},
 ) {
@@ -247,9 +243,7 @@ private fun SendTabStatus(
         null
     }
     ZenEmptyState(
-        title = title,
-        message = detail,
-        icon = icon,
+        text = message,
         action = action,
         fillHeight = false,
         modifier = Modifier.padding(vertical = 28.dp),

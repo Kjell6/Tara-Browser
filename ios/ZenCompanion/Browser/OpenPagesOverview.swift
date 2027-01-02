@@ -1743,16 +1743,8 @@ struct OpenPagesOverview: View {
     // MARK: - Empty
 
     private var emptyState: some View {
-        VStack(spacing: 8) {
-            Text("kept.empty_title")
-                .font(.system(size: 20, weight: .semibold))
-                .foregroundStyle(Color.primary)
-            Text("kept.empty_message")
-                .font(.system(size: 15))
-                .foregroundStyle(Color.secondary)
-                .multilineTextAlignment(.center)
-        }
-        .padding(.horizontal, 40)
+        EmptyStateText("kept.empty_message", scheme: scheme)
+            .padding(.horizontal, 8)
     }
 
     // MARK: - Menu

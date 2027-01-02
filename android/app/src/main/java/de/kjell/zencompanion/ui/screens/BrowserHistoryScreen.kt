@@ -14,10 +14,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -149,10 +146,9 @@ internal fun BrowserHistoryContent(
 
         if (found.isEmpty()) {
             ZenEmptyState(
-                title = stringResource(
+                text = stringResource(
                     if (query.isBlank()) R.string.history_empty else R.string.history_no_results,
                 ),
-                icon = Icons.Outlined.History,
             )
         } else {
             LazyColumn(
@@ -267,9 +263,9 @@ internal fun ClosedTabsContent(
                 item(key = EMPTY_KEY) {
                     val searching = words.isNotEmpty()
                     ZenEmptyState(
-                        title = stringResource(if (searching) R.string.archive_no_results else R.string.archive_empty_title),
-                        message = if (searching) null else stringResource(R.string.archive_empty_text),
-                        icon = if (searching) Icons.Outlined.Search else Icons.Outlined.Inventory2,
+                        text = stringResource(
+                            if (searching) R.string.archive_no_results else R.string.archive_empty_text,
+                        ),
                         fillHeight = false,
                         modifier = Modifier.padding(top = 48.dp),
                     )

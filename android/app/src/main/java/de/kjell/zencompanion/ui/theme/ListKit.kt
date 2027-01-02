@@ -279,14 +279,12 @@ internal fun ZenSearchField(
     )
 }
 
-/** What an empty list says: an optional icon, a title and an optional line under it. */
+/** What an empty list or page says: one line of quiet grey type. */
 @Composable
 internal fun ZenEmptyState(
-    title: String,
+    text: String,
     modifier: Modifier = Modifier,
-    icon: ImageVector? = null,
-    message: String? = null,
-    /** An optional way out of the state, under the message. */
+    /** An optional way out of the state, under the line. */
     action: (@Composable () -> Unit)? = null,
     /** False inside a sheet sized to its content: the state takes only its own height. */
     fillHeight: Boolean = true,
@@ -298,30 +296,14 @@ internal fun ZenEmptyState(
         Column(
             modifier = Modifier.padding(horizontal = 32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (icon != null) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(32.dp),
-                )
-            }
             Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
+                text = text,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
-            if (message != null) {
-                Text(
-                    text = message,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
-            }
             action?.invoke()
         }
     }

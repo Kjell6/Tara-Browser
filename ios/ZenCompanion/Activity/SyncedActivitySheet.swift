@@ -94,9 +94,7 @@ struct SyncedActivitySheet: View {
                 }
 
                 if model.filteredHistory.isEmpty {
-                    Text("activity.empty")
-                        .zenFont(14, design: .rounded)
-                        .foregroundStyle(Palette.ink(scheme).opacity(0.5))
+                    EmptyStateText("activity.empty", scheme: scheme)
                         .frame(maxWidth: .infinity, alignment: .center)
                         .padding(.top, 60)
                 }
@@ -146,14 +144,7 @@ struct SyncedActivitySheet: View {
     @ViewBuilder
     private func errorArea(_ message: String) -> some View {
         VStack(spacing: 16) {
-            Image(systemName: "exclamationmark.triangle")
-                .font(.system(size: 30, weight: .medium))
-                .foregroundStyle(Palette.ink(scheme).opacity(0.35))
-            Text(message)
-                .zenFont(15, design: .rounded)
-                .foregroundStyle(Palette.ink(scheme).opacity(0.7))
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 32)
+            EmptyStateText(verbatim: message, scheme: scheme)
             Button {
                 Task { await model.load() }
             } label: {

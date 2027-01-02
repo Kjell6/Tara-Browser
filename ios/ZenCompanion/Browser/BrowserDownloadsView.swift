@@ -289,10 +289,7 @@ struct BrowserDownloadsView: View {
     }
 
     private var emptyState: some View {
-        ContentUnavailableView {
-            Label("browser.downloads.empty", systemImage: "arrow.down.circle")
-        } description: {
-            Text("browser.downloads.empty_message")
-        }
+        EmptyStateText("browser.downloads.empty_message", scheme: scheme)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

@@ -15,7 +15,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -108,12 +107,6 @@ internal fun SyncedActivityContent(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Icon(
-                    Icons.Outlined.Warning,
-                    contentDescription = null,
-                    tint = colors.ink.copy(alpha = 0.35f),
-                    modifier = Modifier.size(36.dp),
-                )
                 Text(
                     stringResource(state.errorRes),
                     style = MaterialTheme.typography.bodyMedium,
@@ -144,7 +137,7 @@ private fun ActivityList(
     val colors = LocalZenColors.current
 
     if (history.isEmpty()) {
-        ZenEmptyState(title = stringResource(R.string.activity_empty))
+        ZenEmptyState(text = stringResource(R.string.activity_empty))
         return
     }
 

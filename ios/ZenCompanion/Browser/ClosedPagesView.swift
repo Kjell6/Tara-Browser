@@ -300,38 +300,20 @@ struct ClosedPagesView: View {
 
     private var noResults: some View {
         Section {
-            VStack(spacing: 10) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 30, weight: .medium))
-                    .foregroundStyle(Palette.ink(scheme).opacity(0.3))
-                Text("archive.no_results")
-                    .zenFont(15, weight: .medium, design: .rounded)
-                    .foregroundStyle(Palette.ink(scheme).opacity(0.55))
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 32)
-            .listRowBackground(Color.clear)
+            EmptyStateText("archive.no_results", scheme: scheme)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 32)
+                .listRowBackground(Color.clear)
         }
     }
 
     /// Below the lifetime row, so the choice stays in reach on an empty list.
     private var emptyState: some View {
         Section {
-            VStack(spacing: 8) {
-                Image(systemName: "archivebox")
-                    .font(.system(size: 30, weight: .medium))
-                    .foregroundStyle(Palette.ink(scheme).opacity(0.3))
-                Text("archive.empty_title")
-                    .zenFont(15, weight: .semibold, design: .rounded)
-                    .foregroundStyle(Palette.ink(scheme).opacity(0.75))
-                Text("archive.empty_text")
-                    .zenFont(13, design: .rounded)
-                    .foregroundStyle(Palette.ink(scheme).opacity(0.5))
-            }
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 32)
-            .listRowBackground(Color.clear)
+            EmptyStateText("archive.empty_text", scheme: scheme)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 32)
+                .listRowBackground(Color.clear)
         }
     }
 }

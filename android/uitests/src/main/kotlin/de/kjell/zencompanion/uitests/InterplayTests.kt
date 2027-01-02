@@ -44,7 +44,7 @@ class InterplayTests : BrowserTest() {
         launch(pages.e)
         openPageMenu()
         tap("Downloads")
-        see("No downloads")
+        see("No downloads yet. Files you download appear here.")
         device.pressBack()
         if (!showsWithin(3, "More")) device.pressBack()
 
@@ -279,6 +279,6 @@ class InterplayTests : BrowserTest() {
 
     private companion object {
         const val BLOCKING = "Block Ads and Trackers"
-        const val FAILED = "127.0.0.1 isn't responding"
+        const val FAILED = "127.0.0.1 isn't responding. The site may be down or slow right now."
     }
 }

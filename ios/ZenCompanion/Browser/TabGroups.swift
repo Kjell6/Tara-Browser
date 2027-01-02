@@ -708,15 +708,8 @@ struct AddTabsSheet: View {
     }
 
     private var emptyState: some View {
-        VStack(spacing: 8) {
-            Text("group.add_empty_title")
-                .font(.system(size: 20, weight: .semibold))
-            Text("group.add_empty_message")
-                .font(.system(size: 16))
-                .multilineTextAlignment(.center)
-        }
-        .foregroundStyle(Palette.ink(scheme))
-        .padding(.horizontal, 40)
+        EmptyStateText("group.add_empty_message", scheme: scheme)
+            .padding(.horizontal, 8)
     }
 }
 

@@ -57,32 +57,25 @@ struct BrowserImportSheet: View {
                 }
             }
         case .review(let summary) where summary.historyWasCut:
-            message(
-                "clock",
-                title: "import.nothing_new",
-                detail: "import.history_limit \(BrowserHistoryStore.maxEntries)"
-            )
+            message(title: "import.nothing_new", detail: "import.history_limit \(BrowserHistoryStore.maxEntries)")
         case .review:
-            message("checkmark.circle", title: "import.nothing_new", detail: "import.nothing_new.detail")
+            message(title: "import.nothing_new", detail: "import.nothing_new.detail")
         case .finished(let summary):
             page(summary, heading: "import.finished") {
                 PrimaryCapsuleButton(titleKey: "common.done", scheme: scheme, action: onClose)
             }
         case .readFailed:
-            message("exclamationmark.circle", title: "import.failed", detail: "import.failed.detail")
+            message(title: "import.failed", detail: "import.failed.detail")
         case .saveFailed:
-            message("exclamationmark.circle", title: "import.failed", detail: "import.save_failed.detail")
+            message(title: "import.failed", detail: "import.save_failed.detail")
         case .historyFailed:
-            message("exclamationmark.circle", title: "import.failed", detail: "import.history_failed.detail")
+            message(title: "import.failed", detail: "import.history_failed.detail")
         }
     }
 
-    private func message(_ symbol: String, title: LocalizedStringKey, detail: LocalizedStringKey) -> some View {
-        ContentUnavailableView {
-            Label(title, systemImage: symbol)
-        } description: {
-            Text(detail)
-        }
+    private func message(title: LocalizedStringKey, detail: LocalizedStringKey) -> some View {
+        EmptyStateText(Text(title) + Text(verbatim: ". ") + Text(detail), scheme: scheme)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     // MARK: - The counts

@@ -692,11 +692,8 @@ struct BookmarksPageView: View {
 
     private var emptyState: some View {
         ScrollView(.vertical) {
-            ContentUnavailableView {
-                Label("bookmarks.empty_title", systemImage: "bookmark")
-            } description: {
-                Text("bookmarks.empty_body")
-            } actions: {
+            VStack(spacing: 16) {
+                EmptyStateText("bookmarks.empty_body", scheme: scheme)
                 if #available(iOS 26.4, *), model.isLocal {
                     Button { BrowserImportTransfer.start() } label: {
                         Text("import.title")
@@ -708,6 +705,7 @@ struct BookmarksPageView: View {
                     .buttonStyle(.glass)
                 }
             }
+            .frame(maxWidth: .infinity)
             .containerRelativeFrame(.vertical)
         }
         .scrollBounceBehavior(.always, axes: .vertical)
