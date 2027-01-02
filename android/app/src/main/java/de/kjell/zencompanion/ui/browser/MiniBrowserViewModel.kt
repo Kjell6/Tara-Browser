@@ -257,13 +257,11 @@ class MiniBrowserViewModel(
         val findVisible: Boolean = false,
         val findQuery: String = "",
         val findProgress: String? = null,
-        /** Suggestions for the text being typed. Empty hides the list. */
-        /** Pages from the history for the same text, the best first. */
+        /** Pages from the history for the text being typed, the best first. */
         val historySuggestions: List<RankedVisit> = emptyList(),
-        /** The engine was asked and has not answered yet. */
-        val awaitsSuggestions: Boolean = false,
+        /** The engine's phrases for the same text. */
         val suggestions: List<String> = emptyList(),
-        /** What the panel draws: the history first, then the phrases. */
+        /** What the panel draws: pages and phrases mixed, the best first. */
         val suggestionRows: List<AddressSuggestion> = emptyList(),
         /** The page was reloaded once with nothing blocked. */
         val showingOriginal: Boolean = false,
@@ -808,14 +806,9 @@ class MiniBrowserViewModel(
         }
         val raw = _state.value.addressText.text
         // Local, so it answers right away and also for a typed address.
-        val url = SearchSuggestions.requestUrl(raw, SearchEngines.current)
-        _state.update {
-            it.copy(
-                historySuggestions = BrowserHistory.suggestions(raw, it.currentUrl),
-                awaitsSuggestions = url != null,
-            )
-        }
+        _state.update { it.copy(historySuggestions = BrowserHistory.suggestions(raw, it.currentUrl)) }
         publishSuggestionRows()
+        val url = SearchSuggestions.requestUrl(raw, SearchEngines.current)
         if (url == null) {
             _state.update { it.copy(suggestions = emptyList()) }
             publishSuggestionRows()
@@ -831,12 +824,12 @@ class MiniBrowserViewModel(
                 null
             }
             if (body == null) {
-                _state.update { it.copy(suggestions = emptyList(), awaitsSuggestions = false) }
+                _state.update { it.copy(suggestions = emptyList()) }
                 publishSuggestionRows()
                 return@launch
             }
             if (_state.value.addressText.text != raw || !_state.value.isAddressFocused) return@launch
-            _state.update { it.copy(suggestions = SearchSuggestions.parse(body), awaitsSuggestions = false) }
+            _state.update { it.copy(suggestions = SearchSuggestions.parse(body)) }
             publishSuggestionRows()
         }
     }
@@ -847,18 +840,9 @@ class MiniBrowserViewModel(
      */
     private fun publishSuggestionRows() {
         _state.update { state ->
-            // The history row already prints the page's name and address, so a
-            // phrase that repeats either one is the same row twice.
-            val named = HashSet<String>()
-            state.historySuggestions.forEach {
-                named += it.visit.title.lowercase()
-                named += it.visit.displayAddress.lowercase()
-            }
-            val unseen = state.suggestions.filter { named.add(it.lowercase()) }
             val rows = SuggestionRanking.mixed(
                 pages = state.historySuggestions,
-                phrases = unseen,
-                awaited = state.awaitsSuggestions,
+                phrases = state.suggestions,
                 limit = SearchSuggestions.LIMIT,
             ).map {
                 when (it) {

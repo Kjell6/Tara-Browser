@@ -1742,7 +1742,7 @@ final class MiniBrowserModelTests: XCTestCase {
         XCTAssertEqual(model.suggestionRows.first?.visit?.url, "https://news.ycombinator.com")
     }
 
-    func testAPageVisitedOnceWaitsForItsPlaceAndCanBeSwipedAway() async throws {
+    func testAPageVisitedOnceShowsAtOnceAndCanBeSwipedAway() async throws {
         let history = makeHistoryStore()
         history.record(URL(string: "https://news.example"), title: "Some News")
         let client = RecordingSuggestionClient()
@@ -1751,7 +1751,7 @@ final class MiniBrowserModelTests: XCTestCase {
 
         model.addressText = "news"
         model.refreshSuggestions(isEditing: true)
-        XCTAssertTrue(model.suggestionRows.allSatisfy { $0.visit == nil })
+        XCTAssertEqual(model.suggestionRows.map(\.text), ["Some News"])
         await model.waitForSuggestions()
         XCTAssertEqual(model.suggestionRows.map(\.text), ["news today", "Some News", "news live"])
 

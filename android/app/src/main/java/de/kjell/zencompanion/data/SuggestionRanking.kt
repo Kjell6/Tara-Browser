@@ -71,15 +71,28 @@ internal object SuggestionRanking {
     }
 
     /**
-     * One list, best first. While the engine's first answer is [awaited], only
-     * pages that come before all of it are shown: one that belongs further back
-     * would jump away from under the finger when the answer arrives.
+     * One list, best first. The pages are there at once; the engine's phrases
+     * take their places between them when the answer arrives.
      */
-    fun mixed(pages: List<RankedVisit>, phrases: List<String>, awaited: Boolean, limit: Int): List<RankedRow> {
-        var ranked = pages.mapIndexed { index, page ->
+    fun mixed(pages: List<RankedVisit>, phrases: List<String>, limit: Int): List<RankedRow> {
+        // A page's row already prints its name and address, so a phrase that
+        // repeats either one is the same row twice.
+        val named = HashSet<String>()
+        pages.forEach {
+            named += it.visit.title.lowercase()
+            named += it.visit.displayAddress.lowercase()
+        }
+        val unseen = phrases.filter { named.add(it.lowercase()) }
+        val rows = merged(pages, unseen, limit)
+        // A page that found no room must not take its phrase with it.
+        if (rows.count { it is RankedRow.Page } == pages.size) return rows
+        return mixed(pages.dropLast(1), phrases, limit)
+    }
+
+    private fun merged(pages: List<RankedVisit>, phrases: List<String>, limit: Int): List<RankedRow> {
+        val ranked = pages.mapIndexed { index, page ->
             if (index < MAX_LEADING_PAGES) page else page.copy(value = minOf(page.value, phraseValue(1)))
         }
-        if (awaited && phrases.isEmpty()) ranked = ranked.takeWhile { it.value > phraseValue(0) }
         val rows = mutableListOf<RankedRow>()
         var page = 0
         var phrase = 0

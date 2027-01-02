@@ -194,6 +194,7 @@ final class BrowserHistoryTests: XCTestCase {
         XCTAssertGreaterThan(weekly, yesterday)
         XCTAssertGreaterThan(yesterday, longGone)
         XCTAssertLessThan(longGone, 0.02)
+        XCTAssertGreaterThan(longGone, 0)
         // Without a first visit: one a day, so a wild count stays bounded.
         XCTAssertEqual(worth(visit("https://e.example", last: 1_000, visits: 1_000_000)), 43.8, accuracy: 0.1)
     }
@@ -209,23 +210,34 @@ final class BrowserHistoryTests: XCTestCase {
         let pages = [("daily", 40.0), ("fresh", 2.0), ("old", 0.03)].map {
             RankedVisit(visit: visit("https://\($0.0).example", last: 0), value: $0.1)
         }
-        func texts(_ phrases: [String], awaited: Bool = false) -> [String] {
-            SuggestionRanking.mixed(pages: pages, phrases: phrases, awaited: awaited, limit: 8).map(\.text)
+        func texts(_ phrases: [String]) -> [String] {
+            SuggestionRanking.mixed(pages: pages, phrases: phrases, limit: 8).map(\.text)
         }
         XCTAssertEqual(
             texts(["1", "2", "3", "4", "5", "6"]),
             ["daily.example", "1", "fresh.example", "2", "3", "4", "5", "old.example"]
         )
-        XCTAssertEqual(texts([], awaited: true), ["daily.example"], "The others wait for their place")
-        XCTAssertEqual(texts([]).count, 3, "No answer to wait for")
+        XCTAssertEqual(texts([]), ["daily.example", "fresh.example", "old.example"])
         XCTAssertEqual(texts((1...9).map(String.init)).count, 8)
     }
 
     func testAtMostTwoPagesStandBeforeTheFirstPhrase() {
         let pages = (1...3).map { RankedVisit(visit: visit("https://\($0).example", last: 0), value: 40) }
         XCTAssertEqual(
-            SuggestionRanking.mixed(pages: pages, phrases: ["a", "b", "c"], awaited: false, limit: 8).map(\.text),
+            SuggestionRanking.mixed(pages: pages, phrases: ["a", "b", "c"], limit: 8).map(\.text),
             ["1.example", "2.example", "a", "b", "3.example", "c"]
+        )
+    }
+
+    func testAPageWithoutRoomLeavesItsPhraseInTheList() {
+        let pages = [("a", 0.015), ("b", 0.014), ("c", 0.013)].map {
+            RankedVisit(visit: visit("https://\($0.0).example", last: 0), value: $0.1)
+        }
+        XCTAssertEqual(
+            SuggestionRanking.mixed(
+                pages: pages, phrases: ["c.example", "1", "2", "3", "4", "5", "6", "7"], limit: 8
+            ).map(\.text),
+            ["c.example", "1", "2", "3", "4", "5", "a.example", "b.example"]
         )
     }
 

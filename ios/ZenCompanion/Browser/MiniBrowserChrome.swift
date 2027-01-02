@@ -2314,7 +2314,11 @@ private struct StopSuggestingAction: ViewModifier {
     func body(content: Content) -> some View {
         if let action {
             if #available(iOS 27.0, *) {
-                content.swipeActions(edge: .trailing, allowsFullSwipe: true) { button(action).tint(.gray) }
+                // The eye alone: with its words the button is so wide that it
+                // covers the row's arrow and asks for a very long swipe.
+                content.swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                    button(action).labelStyle(.iconOnly).tint(.gray)
+                }
             } else {
                 content.contextMenu { button(action) }
             }

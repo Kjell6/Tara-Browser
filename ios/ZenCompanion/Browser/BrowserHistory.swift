@@ -532,14 +532,25 @@ enum SuggestionRanking {
         return max(1, count * (1 - decay(days)) / (days / halfLifeDays * log(2)))
     }
 
-    /// One list, best first. While the engine's first answer is [awaited], only
-    /// pages that come before all of it are shown: one that belongs further
-    /// back would jump away from under the finger when the answer arrives.
-    static func mixed(pages: [RankedVisit], phrases: [String], awaited: Bool, limit: Int) -> [AddressSuggestion] {
+    /// One list, best first. The pages are there at once; the engine's phrases
+    /// take their places between them when the answer arrives.
+    static func mixed(pages: [RankedVisit], phrases: [String], limit: Int) -> [AddressSuggestion] {
+        // A page's row already prints its name and address, so a phrase that
+        // repeats either one is the same row twice.
+        var named = Set(pages.flatMap { [$0.visit.title.lowercased(), $0.visit.displayAddress.lowercased()] })
+        let unseen = phrases.filter { named.insert($0.lowercased()).inserted }
+        let rows = merged(pages: pages, phrases: unseen, limit: limit)
+        // A page that found no room must not take its phrase with it.
+        guard rows.count(where: { $0.visit != nil }) < pages.count else { return rows }
+        return mixed(pages: pages.dropLast(), phrases: phrases, limit: limit)
+    }
+
+    private static func merged(
+        pages: [RankedVisit], phrases: [String], limit: Int
+    ) -> [AddressSuggestion] {
         var pages = pages.enumerated().map { index, page in
             (visit: page.visit, value: index < maxLeadingPages ? page.value : min(page.value, phraseValue(at: 1)))
         }[...]
-        if awaited, phrases.isEmpty { pages = pages.prefix { $0.value > phraseValue(at: 0) } }
         var rows: [AddressSuggestion] = []
         var next = 0
         while rows.count < limit, !pages.isEmpty || next < phrases.count {

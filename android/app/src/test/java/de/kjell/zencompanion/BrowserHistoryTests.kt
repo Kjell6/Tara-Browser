@@ -150,7 +150,7 @@ class BrowserHistoryTests {
         val yesterday = worth(999, 1, points = 1.0)
         val longGone = worth(635, 300, first = 335)
         assertTrue(daily > weekly && weekly > yesterday && yesterday > longGone)
-        assertTrue(longGone < 0.02)
+        assertTrue(longGone > 0 && longGone < 0.02)
         // Without a first visit: one a day, so a wild count stays bounded.
         assertEquals(43.8, worth(1_000, 1_000_000), 0.1)
     }
@@ -165,9 +165,8 @@ class BrowserHistoryTests {
     private fun mixed(
         pages: List<Pair<String, Double>>,
         phrases: List<String>,
-        awaited: Boolean = false,
     ) = SuggestionRanking.mixed(
-        pages.map { (url, value) -> RankedVisit(BrowserVisit(url, "", 1L, 1), value) }, phrases, awaited, SearchSuggestions.LIMIT,
+        pages.map { (url, value) -> RankedVisit(BrowserVisit(url, "", 1L, 1), value) }, phrases, SearchSuggestions.LIMIT,
     ).map {
         when (it) {
             is RankedRow.Page -> it.visit.url
@@ -182,9 +181,7 @@ class BrowserHistoryTests {
             listOf("daily", "1", "fresh", "2", "3", "4", "5", "old"),
             mixed(pages, listOf("1", "2", "3", "4", "5", "6")),
         )
-        // The others wait for their place, unless no answer comes.
-        assertEquals(listOf("daily"), mixed(pages, emptyList(), awaited = true))
-        assertEquals(3, mixed(pages, emptyList()).size)
+        assertEquals(listOf("daily", "fresh", "old"), mixed(pages, emptyList()))
         assertEquals(8, mixed(pages, (1..9).map(Int::toString)).size)
     }
 
@@ -193,6 +190,15 @@ class BrowserHistoryTests {
         assertEquals(
             listOf("x", "y", "a", "b", "z", "c"),
             mixed(listOf("x" to 40.0, "y" to 40.0, "z" to 40.0), listOf("a", "b", "c")),
+        )
+    }
+
+    @Test
+    fun aPageWithoutRoomLeavesItsPhraseInTheList() {
+        val pages = listOf("https://a.example" to 0.015, "https://b.example" to 0.014, "https://c.example" to 0.013)
+        assertEquals(
+            listOf("c.example", "1", "2", "3", "4", "5", "https://a.example", "https://b.example"),
+            mixed(pages, listOf("c.example", "1", "2", "3", "4", "5", "6", "7")),
         )
     }
 

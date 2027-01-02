@@ -728,19 +728,11 @@ final class MiniBrowserModel {
     var suggestions: [String] = []
     /// Pages from the history for the same text, the best first.
     var historySuggestions: [RankedVisit] = []
-    /// The engine was asked and has not answered yet.
-    private(set) var awaitsSuggestions = false
     /// What the panel draws, as one array, best match first: pages from the
     /// history and the engine's phrases, mixed by `SuggestionRanking`.
     var suggestionRows: [AddressSuggestion] {
-        // The history row already prints the page's name and address, so a
-        // phrase that repeats either one is the same row twice.
-        var named = Set(historySuggestions.flatMap {
-            [$0.visit.title.lowercased(), $0.visit.displayAddress.lowercased()]
-        })
-        let unseen = suggestions.filter { named.insert($0.lowercased()).inserted }
         let listed = SuggestionRanking.mixed(
-            pages: historySuggestions, phrases: unseen, awaited: awaitsSuggestions, limit: SearchSuggestions.limit
+            pages: historySuggestions, phrases: suggestions, limit: SearchSuggestions.limit
         )
         guard listed.isEmpty, let typedRow else { return listed }
         return [typedRow]
@@ -2458,10 +2450,8 @@ final class MiniBrowserModel {
         // Local, so it answers right away and also for a typed address.
         let visits = history.suggestions(for: addressText, excluding: currentURL)
         history.prepareSuggestions()
-        let url = SearchSuggestions.requestURL(for: addressText, engine: searchEngine.current)
-        awaitsSuggestions = url != nil
         if historySuggestions != visits { animateSuggestions { historySuggestions = visits } }
-        guard let url else {
+        guard let url = SearchSuggestions.requestURL(for: addressText, engine: searchEngine.current) else {
             if !suggestions.isEmpty { animateSuggestions { suggestions = [] } }
             return
         }
@@ -2477,18 +2467,12 @@ final class MiniBrowserModel {
                 let data = try await client.fetch(url)
                 guard !Task.isCancelled, generation == suggestionGeneration else { return }
                 let parsed = SearchSuggestions.parse(data)
-                animateSuggestions {
-                    suggestions = parsed
-                    awaitsSuggestions = false
-                }
+                animateSuggestions { suggestions = parsed }
             } catch is CancellationError {
                 return
             } catch {
                 guard !Task.isCancelled, generation == suggestionGeneration else { return }
-                animateSuggestions {
-                    suggestions = []
-                    awaitsSuggestions = false
-                }
+                animateSuggestions { suggestions = [] }
             }
         }
     }
@@ -2515,7 +2499,6 @@ final class MiniBrowserModel {
         suggestionTask = nil
         suggestionGeneration += 1
         if !keepingList {
-            awaitsSuggestions = false
             animateSuggestions {
                 if !suggestions.isEmpty { suggestions = [] }
                 if !historySuggestions.isEmpty { historySuggestions = [] }

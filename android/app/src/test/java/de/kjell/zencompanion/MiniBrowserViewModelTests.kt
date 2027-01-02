@@ -910,14 +910,14 @@ class MiniBrowserViewModelTests {
     }
 
     @Test
-    fun aPageVisitedOnceWaitsForItsPlaceAndCanBeSwipedAway() = runTest(mainDispatcherRule.testDispatcher) {
+    fun aPageVisitedOnceShowsAtOnceAndCanBeSwipedAway() = runTest(mainDispatcherRule.testDispatcher) {
         BrowserHistory.clear()
         BrowserHistory.record("https://news.example", "Some News")
         val client = RecordingSuggestionClient("""["news",["news today","news live"]]""")
         val vm = newViewModel(initialUrl = null, suggestionClient = client)
         vm.onAddressFocusChange(true)
         vm.onAddressTextChange(TextFieldValue("news"))
-        assertTrue(vm.state.value.suggestionRows.all { it.visit == null })
+        assertEquals(listOf("Some News"), vm.state.value.suggestionRows.map { it.text })
 
         advanceTimeBy(1_000)
         runCurrent()
