@@ -2840,6 +2840,7 @@ final class MiniBrowserModel {
         BrowserGeolocation.addScript(to: controller)
         BrowserPageShow.addScript(to: controller)
         FormFieldHints.addScript(to: controller)
+        KeyboardViewportScroll.addScript(to: controller)
         BrowserLinkClicks.addScript(to: controller)
         BackgroundPlayback.addScript(to: controller)
         NativeVideoFullscreen.install(on: controller)
