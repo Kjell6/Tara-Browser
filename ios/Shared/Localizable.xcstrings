@@ -88,22 +88,13 @@
         }
       }
     },
-    "archive.empty_text": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tabs you close, and tabs you leave unused, show up here."
-          }
-        }
-      }
-    },
-    "archive.empty_title": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No archived tabs yet"
+    "archive.empty_text" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No archived tabs yet. Tabs you close, and tabs you leave unused, show up here."
           }
         }
       }
@@ -908,22 +899,13 @@
         }
       }
     },
-    "bookmarks.empty_body": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Save a page from the browser menu or the share sheet."
-          }
-        }
-      }
-    },
-    "bookmarks.empty_title": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No Bookmarks Yet"
+    "bookmarks.empty_body" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No bookmarks yet. Save a page from the browser menu or the share sheet."
           }
         }
       }
@@ -1320,22 +1302,13 @@
         }
       }
     },
-    "browser.downloads.empty": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No Downloads"
-          }
-        }
-      }
-    },
-    "browser.downloads.empty_message": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Files you download appear here."
+    "browser.downloads.empty_message" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No downloads yet. Files you download appear here."
           }
         }
       }
@@ -1390,24 +1363,13 @@
         }
       }
     },
-    "browser.error.crashed.message": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "It may have used too much memory."
-          }
-        }
-      }
-    },
-    "browser.error.crashed.title": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This page stopped working"
+    "browser.error.crashed.text" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This page stopped working. It may have used too much memory."
           }
         }
       }
@@ -1423,46 +1385,24 @@
         }
       }
     },
-    "browser.error.host_not_found.message": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Check the address for a typo, or search for it instead."
+    "browser.error.host_not_found.text %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can't find %@. Check the address for a typo, or search for it instead."
           }
         }
       }
     },
-    "browser.error.host_not_found.title %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Can't find %@"
-          }
-        }
-      }
-    },
-    "browser.error.https_unavailable.title %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ doesn\u2019t support HTTPS"
-          }
-        }
-      }
-    },
-    "browser.error.https_unavailable.message": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "HTTPS-only mode is on. Over HTTP, others on the network could read or change what you send and receive."
+    "browser.error.https_unavailable.text %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ doesn\u2019t support HTTPS. HTTPS-only mode is on. Over HTTP, others on the network could read or change what you send and receive."
           }
         }
       }
@@ -1544,13 +1484,13 @@
         }
       }
     },
-    "browser.error.insecure.title": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This connection isn't private"
+    "browser.error.insecure.text %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This connection isn't private. The certificate for %@ isn't valid, so someone could read or change what you send."
           }
         }
       }
@@ -1566,24 +1506,13 @@
         }
       }
     },
-    "browser.error.not_responding.message": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The site may be down or slow right now."
-          }
-        }
-      }
-    },
-    "browser.error.not_responding.title %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ isn't responding"
+    "browser.error.not_responding.text %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ isn't responding. The site may be down or slow right now."
           }
         }
       }
@@ -2628,22 +2557,13 @@
         }
       }
     },
-    "group.add_empty_message": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Every open tab is already in a group."
-          }
-        }
-      }
-    },
-    "group.add_empty_title": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No tabs to add"
+    "group.add_empty_message" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No tabs to add. Every open tab is already in a group."
           }
         }
       }
@@ -3666,43 +3586,35 @@
         }
       }
     },
-    "send_tab.empty": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No other devices yet"
+    "send_tab.empty_detail" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No other devices yet. Sign in to Zen or Firefox with the same account to send pages there."
           }
         }
       }
     },
-    "send_tab.empty_detail": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sign in to Zen or Firefox with the same account to send pages there."
+    "send_tab.empty_detail.ardia" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No other devices yet. Open Ardia with sync turned on on your computer to send pages there."
           }
         }
       }
     },
-    "send_tab.empty_detail.ardia": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Open Ardia with sync turned on on your computer to send pages there."
-          }
-        }
-      }
-    },
-    "send_tab.error_title": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Couldn't find your devices"
+    "send_tab.error_text" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't find your devices. %@"
           }
         }
       }
@@ -5650,22 +5562,13 @@
         }
       }
     },
-    "kept.empty_message": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tap + to open a page."
-          }
-        }
-      }
-    },
-    "kept.empty_title": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No open pages"
+    "kept.empty_message" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No open pages. Tap + to open a page."
           }
         }
       }
@@ -6417,11 +6320,12 @@
       }
     },
     "import.history_limit %lld" : {
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "History holds up to %lld pages, so only the newest that fit are added"
+            "value" : "History holds up to %lld pages, so only the newest that fit are added."
           }
         }
       }
@@ -6457,11 +6361,12 @@
       }
     },
     "import.nothing_new" : {
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nothing New to Import"
+            "value" : "Nothing new to import"
           }
         }
       }
@@ -6477,11 +6382,12 @@
       }
     },
     "import.failed" : {
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Import Didn’t Finish"
+            "value" : "Import didn\u2019t finish"
           }
         }
       }

@@ -1,6 +1,36 @@
 import SwiftUI
 import UIKit
 
+/// What an empty list or page says: one line of quiet grey type, without a
+/// glyph, a separate heading or a second line under it.
+struct EmptyStateText: View {
+    private let text: Text
+    private let scheme: ColorScheme
+
+    init(_ key: LocalizedStringKey, scheme: ColorScheme) {
+        text = Text(key)
+        self.scheme = scheme
+    }
+
+    init(verbatim: String, scheme: ColorScheme) {
+        text = Text(verbatim: verbatim)
+        self.scheme = scheme
+    }
+
+    init(_ text: Text, scheme: ColorScheme) {
+        self.text = text
+        self.scheme = scheme
+    }
+
+    var body: some View {
+        text
+            .zenFont(15, design: .rounded)
+            .foregroundStyle(Palette.ink(scheme).opacity(0.55))
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 32)
+    }
+}
+
 /// Toolbars use icons only — never visible text. VoiceOver still gets a label.
 struct ToolbarIconButton: View {
     var systemName: String

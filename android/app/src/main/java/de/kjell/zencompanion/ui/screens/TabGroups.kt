@@ -883,14 +883,9 @@ internal fun AddTabsSheet(
                 if (tabs.isEmpty()) {
                     Column(
                         modifier = Modifier.fillMaxSize().padding(horizontal = 40.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+                        verticalArrangement = Arrangement.Center,
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Text(
-                            stringResource(R.string.group_add_empty_title),
-                            style = MaterialTheme.typography.titleLarge,
-                            color = zen.ink,
-                        )
                         Text(
                             stringResource(R.string.group_add_empty_message),
                             style = MaterialTheme.typography.bodyLarge,

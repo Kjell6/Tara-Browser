@@ -54,6 +54,14 @@ final class SendToDeviceModel {
         PageTitle.headline(title, url: url)
     }
 
+    /// The single line a failed device load shows: what failed and why.
+    var errorLine: String {
+        String(
+            format: String(localized: "send_tab.error_text"),
+            errorText ?? String(localized: "error.generic")
+        )
+    }
+
     /// Starts the first load once, however often the view asks.
     func start() async {
         guard !started else { return }
@@ -191,25 +199,14 @@ struct SendToDeviceSheet: View {
                 .scrollContentBackground(.hidden)
                 .background(Palette.groupedBackground(scheme).ignoresSafeArea())
             case .empty:
-                ContentUnavailableView {
-                    Label {
-                        Text("send_tab.empty")
-                    } icon: {
-                        Image(systemName: "laptopcomputer.and.iphone")
-                    }
-                } description: {
-                    Text(DesktopSyncText.noSendTargets)
-                }
+                SendToDeviceStatus(message: DesktopSyncText.noSendTargets, scheme: scheme)
             case .error:
-                ContentUnavailableView {
-                    Label("send_tab.error_title", systemImage: "exclamationmark.triangle")
-                } description: {
-                    Text(verbatim: model.errorText ?? String(localized: "error.generic"))
-                } actions: {
-                    Button("send_tab.retry") {
-                        Task { await model.retry() }
-                    }
-                }
+                SendToDeviceStatus(
+                    message: model.errorLine,
+                    actionLabel: "send_tab.retry",
+                    onAction: { Task { await model.retry() } },
+                    scheme: scheme
+                )
             case .list, .sending, .sent:
                 list
             }
@@ -320,15 +317,10 @@ struct SendToDeviceContent: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 56)
             case .empty:
-                SendToDeviceStatus(
-                    title: "send_tab.empty",
-                    detail: DesktopSyncText.noSendTargets,
-                    scheme: scheme
-                )
+                SendToDeviceStatus(message: DesktopSyncText.noSendTargets, scheme: scheme)
             case .error:
                 SendToDeviceStatus(
-                    title: "send_tab.error_title",
-                    detail: model.errorText ?? String(localized: "error.generic"),
+                    message: model.errorLine,
                     actionLabel: "send_tab.retry",
                     onAction: { Task { await model.retry() } },
                     scheme: scheme
@@ -466,29 +458,16 @@ private struct SendToDeviceRowStyle: ButtonStyle {
     }
 }
 
-/// Empty and error share one layout: a glyph, a title, a line, and an
-/// optional way out of it.
+/// Empty and error share one layout: one line, and an optional way out of it.
 private struct SendToDeviceStatus: View {
-    let title: LocalizedStringKey
-    let detail: String
+    let message: String
     var actionLabel: LocalizedStringKey?
     var onAction: (() -> Void)?
     let scheme: ColorScheme
 
     var body: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "laptopcomputer.and.iphone")
-                .font(.system(size: 26, weight: .semibold))
-                .foregroundStyle(Palette.ink(scheme).opacity(0.5))
-                .padding(.bottom, 2)
-            Text(title)
-                .zenFont(17, weight: .semibold, design: .rounded)
-                .foregroundStyle(Palette.ink(scheme))
-                .multilineTextAlignment(.center)
-            Text(verbatim: detail)
-                .zenFont(14, design: .rounded)
-                .foregroundStyle(Palette.ink(scheme).opacity(0.6))
-                .multilineTextAlignment(.center)
+        VStack(spacing: 16) {
+            EmptyStateText(verbatim: message, scheme: scheme)
             if let actionLabel, let onAction {
                 Button(action: onAction) {
                     Text(actionLabel)
@@ -500,11 +479,9 @@ private struct SendToDeviceStatus: View {
                         .contentShape(Capsule())
                 }
                 .buttonStyle(PressedButtonStyle())
-                .padding(.top, 8)
             }
         }
         .frame(maxWidth: .infinity)
-        .padding(.horizontal, 28)
         .padding(.top, 24)
     }
 }

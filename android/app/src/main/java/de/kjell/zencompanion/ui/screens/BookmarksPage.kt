@@ -36,7 +36,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DriveFileMove
@@ -381,9 +380,7 @@ internal fun BookmarksPage(
                         // pull-to-refresh drives itself through nested-scroll
                         // events, so the empty state must scroll too.
                         ZenEmptyState(
-                            title = stringResource(R.string.bookmarks_empty_title),
-                            message = stringResource(R.string.bookmarks_empty_detail),
-                            icon = Icons.Outlined.BookmarkBorder,
+                            text = stringResource(R.string.bookmarks_empty_detail),
                             modifier = Modifier
                                 .fillMaxSize()
                                 .verticalScroll(rememberScrollState()),

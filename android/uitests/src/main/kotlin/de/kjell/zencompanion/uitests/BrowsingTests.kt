@@ -188,10 +188,10 @@ class BrowsingTests : BrowserTest() {
 
         val gone = LocalPages().apply { stop() }
         typeAddress("Page D", gone.a)
-        see("127.0.0.1 isn't responding", seconds = 40)
+        see("127.0.0.1 isn't responding. The site may be down or slow right now.", seconds = 40)
         device.pressBack()
         see("Ask")
-        assertFalse(shows("127.0.0.1 isn't responding"))
+        assertFalse(shows("127.0.0.1 isn't responding. The site may be down or slow right now."))
     }
 
     private fun openTabSettings() {

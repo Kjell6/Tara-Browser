@@ -106,17 +106,8 @@ struct BrowserHistoryView: View {
     }
 
     private var emptyState: some View {
-        VStack(spacing: 10) {
-            Image(systemName: query.isEmpty ? "clock" : "magnifyingglass")
-                .font(.system(size: 30, weight: .medium))
-                .foregroundStyle(Palette.ink(scheme).opacity(0.3))
-            Text(query.isEmpty ? "history.empty" : "history.no_results")
-                .zenFont(15, weight: .medium, design: .rounded)
-                .foregroundStyle(Palette.ink(scheme).opacity(0.55))
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 32)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        EmptyStateText(query.isEmpty ? "history.empty" : "history.no_results", scheme: scheme)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

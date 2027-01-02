@@ -7,8 +7,10 @@ import android.net.NetworkRequest
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
@@ -17,13 +19,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.GppMaybe
-import androidx.compose.material.icons.outlined.Language
-import androidx.compose.material.icons.outlined.NoEncryption
-import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.WifiOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -49,7 +44,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.kjell.zencompanion.R
 import de.kjell.zencompanion.ui.theme.LocalZenColors
-import de.kjell.zencompanion.ui.theme.ZenEmptyState
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -72,6 +66,12 @@ internal fun BrowserErrorPanel(
 ) {
     val zen = LocalZenColors.current
     var confirmingVisit by remember { mutableStateOf(false) }
+    val text = errorText(error, host)
+    val actionLabel = when (error) {
+        BrowserPageError.INSECURE -> stringResource(R.string.browser_error_insecure_visit_anyway)
+        BrowserPageError.HTTPS_UNAVAILABLE -> stringResource(R.string.browser_error_https_unavailable_action)
+        else -> null
+    }
     // The panel covers the web view, so it takes the page's pull to refresh
     // over: a pull retries the failed address. Its content scrolls inside
     // a box of the panel's own height, so the pull has something to drag.
@@ -86,39 +86,16 @@ internal fun BrowserErrorPanel(
             val height = maxHeight
             Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                 Box(Modifier.fillMaxWidth().height(height)) {
-                    // The offline page is one plain sentence, as the system
-                    // browser draws it. It retries by itself once the network
-                    // returns.
-                    if (error == BrowserPageError.OFFLINE) {
-                        OfflineErrorText(onRetry)
-                    } else {
-                        // Any other page that can't load is an empty state:
-                        // a glyph, a title and a line. Reload is the address
-                        // bar's, or a pull. A certificate error alone leaves
-                        // the reader a quiet way past it.
-                        ZenEmptyState(
-                            title = error.title(host),
-                            message = error.message(host),
-                            icon = error.icon(),
-                            action = when (error) {
-                                BrowserPageError.INSECURE -> {
-                                    {
-                                        TextButton(onClick = { confirmingVisit = true }) {
-                                            Text(stringResource(R.string.browser_error_insecure_visit_anyway))
-                                        }
-                                    }
-                                }
-                                BrowserPageError.HTTPS_UNAVAILABLE -> {
-                                    {
-                                        TextButton(onClick = { confirmingVisit = true }) {
-                                            Text(stringResource(R.string.browser_error_https_unavailable_action))
-                                        }
-                                    }
-                                }
-                                else -> null
-                            },
-                        )
-                    }
+                    // Every failed page is the system browser's one plain
+                    // sentence. A certificate error or a site with no HTTPS
+                    // leaves a quiet way past it; the page retries by itself
+                    // once the network returns.
+                    ErrorText(
+                        text = text,
+                        onRetry = if (error == BrowserPageError.OFFLINE) onRetry else null,
+                        actionLabel = actionLabel,
+                        onAction = { confirmingVisit = true },
+                    )
                 }
             }
         }
@@ -181,64 +158,60 @@ internal fun BrowserErrorPanel(
 }
 
 /**
- * The offline page: one sentence of plain grey system type, centred a fifth
- * of the way down the page. No glyph, no button; the caller retries by
- * itself once the network returns.
+ * The error page as the system browser draws it: one sentence of plain grey
+ * system type, centred a fifth of the way down the page. No glyph, no
+ * separate heading. Offline waits for the network to come back and retries
+ * once by itself.
  */
 @Composable
-private fun OfflineErrorText(onRetry: () -> Unit) {
+private fun ErrorText(
+    text: String,
+    onRetry: (() -> Unit)? = null,
+    actionLabel: String? = null,
+    onAction: () -> Unit = {},
+) {
     val zen = LocalZenColors.current
-    RetryWhenOnline(onRetry)
+    if (onRetry != null) RetryWhenOnline(onRetry)
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        // The middle of the sentence sits at 20% of the page height, as on iOS.
+        // The middle of the content sits at 20% of the page height, as on iOS.
         val centre = maxHeight * 0.2f
         val density = LocalDensity.current
-        var textHeight by remember { mutableStateOf(0.dp) }
-        Text(
-            text = stringResource(R.string.browser_error_offline_text),
-            fontSize = 20.sp,
-            lineHeight = 26.sp,
-            fontWeight = FontWeight.Normal,
-            color = zen.ink60,
-            textAlign = TextAlign.Center,
+        var contentHeight by remember { mutableStateOf(0.dp) }
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .offset(y = centre - textHeight / 2)
+                .offset(y = centre - contentHeight / 2)
                 .widthIn(max = 484.dp)
                 .padding(horizontal = 32.dp)
-                .onSizeChanged { textHeight = with(density) { it.height.toDp() } },
-        )
+                .onSizeChanged { contentHeight = with(density) { it.height.toDp() } },
+        ) {
+            Text(
+                text = text,
+                fontSize = 20.sp,
+                lineHeight = 26.sp,
+                fontWeight = FontWeight.Normal,
+                color = zen.ink60,
+                textAlign = TextAlign.Center,
+            )
+            if (actionLabel != null) {
+                TextButton(onClick = onAction, shapes = ButtonDefaults.shapes()) {
+                    Text(actionLabel)
+                }
+            }
+        }
     }
 }
 
-private fun BrowserPageError.icon() = when (this) {
-    BrowserPageError.OFFLINE -> Icons.Outlined.WifiOff
-    BrowserPageError.HOST_NOT_FOUND -> Icons.Outlined.Language
-    BrowserPageError.NOT_RESPONDING -> Icons.Outlined.Schedule
-    BrowserPageError.INSECURE -> Icons.Outlined.GppMaybe
-    BrowserPageError.HTTPS_UNAVAILABLE -> Icons.Outlined.NoEncryption
-    BrowserPageError.CRASHED -> Icons.Outlined.ErrorOutline
-}
-
 @Composable
-private fun BrowserPageError.title(host: String) = when (this) {
-    // Offline renders [OfflineErrorText] alone; kept for an exhaustive when.
+private fun errorText(error: BrowserPageError, host: String): String = when (error) {
     BrowserPageError.OFFLINE -> stringResource(R.string.browser_error_offline_text)
-    BrowserPageError.HOST_NOT_FOUND -> stringResource(R.string.browser_error_host_not_found_title, host)
-    BrowserPageError.NOT_RESPONDING -> stringResource(R.string.browser_error_not_responding_title, host)
-    BrowserPageError.INSECURE -> stringResource(R.string.browser_error_insecure_title)
-    BrowserPageError.HTTPS_UNAVAILABLE -> stringResource(R.string.browser_error_https_unavailable_title, host)
-    BrowserPageError.CRASHED -> stringResource(R.string.browser_error_crashed_title)
-}
-
-@Composable
-private fun BrowserPageError.message(host: String) = when (this) {
-    BrowserPageError.OFFLINE -> stringResource(R.string.browser_error_offline_text)
-    BrowserPageError.HOST_NOT_FOUND -> stringResource(R.string.browser_error_host_not_found_message)
-    BrowserPageError.NOT_RESPONDING -> stringResource(R.string.browser_error_not_responding_message)
-    BrowserPageError.INSECURE -> stringResource(R.string.browser_error_insecure_message, host)
-    BrowserPageError.HTTPS_UNAVAILABLE -> stringResource(R.string.browser_error_https_unavailable_message)
-    BrowserPageError.CRASHED -> stringResource(R.string.browser_error_crashed_message)
+    BrowserPageError.HOST_NOT_FOUND -> stringResource(R.string.browser_error_host_not_found_text, host)
+    BrowserPageError.NOT_RESPONDING -> stringResource(R.string.browser_error_not_responding_text, host)
+    BrowserPageError.INSECURE -> stringResource(R.string.browser_error_insecure_text, host)
+    BrowserPageError.HTTPS_UNAVAILABLE -> stringResource(R.string.browser_error_https_unavailable_text, host)
+    BrowserPageError.CRASHED -> stringResource(R.string.browser_error_crashed_text)
 }
 
 /**

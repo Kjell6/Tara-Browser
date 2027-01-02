@@ -101,9 +101,7 @@ internal fun BrowserDownloadsScreen(
 
             if (active.isEmpty() && records.isEmpty()) {
                 ZenEmptyState(
-                    title = stringResource(R.string.downloads_empty),
-                    message = stringResource(R.string.downloads_empty_message),
-                    icon = Icons.Outlined.Download,
+                    text = stringResource(R.string.downloads_empty_message),
                     // Sized to itself near the top, so the half-open sheet
                     // shows it whole instead of centring it in the full height.
                     fillHeight = false,

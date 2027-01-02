@@ -1505,27 +1505,17 @@ private fun OpenPagesDeck(
         }
 
         if (isEmpty) {
-            Column(
+            Text(
+                stringResource(R.string.kept_empty_message),
+                style = MaterialTheme.typography.bodyLarge,
+                color = zen.ink.copy(alpha = 0.65f),
+                textAlign = TextAlign.Center,
+                lineHeight = 22.sp,
                 modifier = Modifier
                     .align(Alignment.Center)
                     .padding(horizontal = 40.dp)
                     .graphicsLayer { alpha = reveal() },
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    stringResource(R.string.kept_empty_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = zen.ink,
-                )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    stringResource(R.string.kept_empty_message),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = zen.ink.copy(alpha = 0.65f),
-                    textAlign = TextAlign.Center,
-                    lineHeight = 22.sp,
-                )
-            }
+            )
         }
 
         // One finger, one decision: sideways moves the deck, up lifts the card
@@ -2018,27 +2008,17 @@ private fun OpenPagesGrid(
             dark = zen.isDark,
         )
         if (cells.isEmpty()) {
-            Column(
+            Text(
+                stringResource(R.string.kept_empty_message),
+                style = MaterialTheme.typography.bodyLarge,
+                color = zen.ink.copy(alpha = 0.65f),
+                textAlign = TextAlign.Center,
+                lineHeight = 22.sp,
                 modifier = Modifier
                     .align(Alignment.Center)
                     .padding(horizontal = 40.dp)
                     .graphicsLayer { alpha = reveal() },
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    stringResource(R.string.kept_empty_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = zen.ink,
-                )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    stringResource(R.string.kept_empty_message),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = zen.ink.copy(alpha = 0.65f),
-                    textAlign = TextAlign.Center,
-                    lineHeight = 22.sp,
-                )
-            }
+            )
         } else {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
