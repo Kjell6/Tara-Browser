@@ -5,6 +5,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
 import android.view.RoundedCorner
+import de.kjell.zencompanion.ui.browser.BrowserCommand
+import de.kjell.zencompanion.ui.browser.movedMark
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.animateFloatAsState
@@ -592,6 +594,8 @@ internal fun OpenPagesOverview(
     onSetGroupId: (String?) -> Unit = {},
     /** A card's menu came up or went: the screen behind it is dimmed meanwhile. */
     onMenuShown: (Boolean) -> Unit = {},
+    /** Takes the cards' keys: the arrows, Enter, Escape and closing a card. */
+    shortcuts: ShortcutTargets? = null,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -927,6 +931,50 @@ internal fun OpenPagesOverview(
     )
     // The spaces close first; then back leads out of the group.
     BackHandler(enabled = level != null && expandingCardId == null && drawer?.isOpen != true) { closeGroup() }
+
+    /** The card the keyboard marks. None until an arrow is pressed. */
+    val cardKeys = remember { CardKeys() }
+    val hostView = LocalView.current
+    SideEffect {
+        shortcuts?.cards = cards@{ command, press ->
+            if (command == BrowserCommand.ESCAPE) {
+                if (level == null || expandingCardId != null) return@cards false
+                closeGroup()
+                return@cards true
+            }
+            val marked = ordered.indexOfFirst { it.id == cardKeys.marked }.takeIf { it >= 0 }
+            // Without a mark Enter is for the button the keyboard is on, but
+            // never for the page, which keeps the focus out of sight.
+            if (command == BrowserCommand.OPEN_CARD && marked == null) return@cards !hostView.isFocused
+            if (command != BrowserCommand.CLOSE_TAB && !command.isCardKey) return@cards keepsFromPage(command, press)
+            // As for a finger: only cards at rest.
+            val atRest = reveal() >= 0.99f && expandingCardId == null && hiddenCardId == null &&
+                flight == null && morph == null && !tracking
+            if (!atRest) return@cards true
+            when (command) {
+                BrowserCommand.OPEN_CARD -> marked?.let {
+                    cardKeys.marked = null
+                    cardKeys.open(ordered[it])
+                }
+                BrowserCommand.CLOSE_TAB -> marked?.let {
+                    // The one that moves up into its place, at the end the one before.
+                    val beside = ordered.getOrNull(it + 1) ?: ordered.getOrNull(it - 1)
+                    if (cardKeys.close(ordered[it])) cardKeys.marked = beside?.id
+                }
+                else -> movedMark(
+                    command = command,
+                    marked = marked,
+                    start = ordered.indexOfFirst { it.contains(activeId) }.takeIf { it >= 0 } ?: ordered.lastIndex,
+                    count = ordered.size,
+                    columns = GridColumns.takeIf { layout == TabLayout.GRID },
+                )?.let {
+                    cardKeys.marked = ordered[it].id
+                    cardKeys.show(it)
+                }
+            }
+            true
+        }
+    }
     renamedGroup?.let { group ->
         RenameGroupDialog(
             group = group,
@@ -990,6 +1038,7 @@ internal fun OpenPagesOverview(
         Box(
             Modifier
                 .fillMaxSize()
+                .touchClearsMark(cardKeys)
                 .pointerInput(screen) {
                     var start = Offset.Zero
                     detectTabLayoutPinch(
@@ -1092,6 +1141,7 @@ internal fun OpenPagesOverview(
                     },
                     groupActions = groupActions,
                     onMenuShown = onMenuShown,
+                    cardKeys = cardKeys,
                 ) }
             }
             val flyingGrid = flying?.grid
@@ -1146,6 +1196,7 @@ internal fun OpenPagesOverview(
                     onClosed = { leaveEmptiedGroup() },
                     groupActions = groupActions,
                     onMenuShown = onMenuShown,
+                    cardKeys = cardKeys,
                 ) }
             }
             morph?.let { move ->
@@ -1269,6 +1320,7 @@ private fun OpenPagesDeck(
     onClosed: () -> Unit,
     groupActions: TabGroupActions,
     onMenuShown: (Boolean) -> Unit,
+    cardKeys: CardKeys,
 ) {
     val zen = LocalZenColors.current
     val context = LocalContext.current
@@ -1406,6 +1458,36 @@ private fun OpenPagesDeck(
                     if (!closedPage) {
                         pages.closeTab(tab.id)
                         onClosed()
+                    }
+                }
+            }
+        }
+
+        /** A card's tap: the deck comes to rest on it as it grows. */
+        fun openCard(tab: OpenTab, index: Int) {
+            settleTarget = null
+            // A group opens from where its card is.
+            if (tab.group == null) scope.launch { focus.animateTo(index.toFloat(), DeckOpenSpring) }
+            onOpen(tab)
+        }
+        SideEffect {
+            cardKeys.open = { tab -> openCard(tab, cards.indexOfFirst { it.id == tab.id }) }
+            cardKeys.close = { tab ->
+                val free = throwingId == null
+                if (free) {
+                    Haptics.perform(context, Haptics.Kind.IMPACT)
+                    throwAway(tab)
+                }
+                free
+            }
+            cardKeys.show = { index ->
+                val target = index.toFloat()
+                settleTarget = target
+                scope.launch {
+                    try {
+                        focus.animateTo(target, spring(stiffness = 400f, visibilityThreshold = 0.002f))
+                    } finally {
+                        if (settleTarget == target) settleTarget = null
                     }
                 }
             }
@@ -1803,13 +1885,7 @@ private fun OpenPagesDeck(
                             menuCardId = tab.id
                         },
                         onMenuDismiss = { menuCardId = null },
-                        onOpen = {
-                            settleTarget = null
-                            if (tab.group == null) {
-                                scope.launch { focus.animateTo(index.toFloat(), DeckOpenSpring) }
-                            }
-                            onOpen(tab)
-                        },
+                        onOpen = { openCard(tab, index) },
                         spaces = spaces,
                         canPin = signedIn && spaces.isNotEmpty(),
                         pinsIntoFolders = saveKind == SaveKind.PINNED,
@@ -1823,6 +1899,7 @@ private fun OpenPagesDeck(
                         onBookmark = { menuPage?.let(onBookmark) },
                         onSendToDevice = menuPage?.let { page -> sendToDevice(page, signedIn) { onSendToDevice(page) } },
                         groupActions = deckGroupActions,
+                        marked = cardKeys.marked == tab.id,
                         modifier = Modifier
                             .zIndex(index.toFloat())
                             .graphicsLayer {
@@ -1940,6 +2017,7 @@ private fun OpenPagesGrid(
     onMenuShown: (Boolean) -> Unit,
     onCloseTab: (OpenTab) -> Unit,
     groupActions: TabGroupActions,
+    cardKeys: CardKeys,
 ) {
     val zen = LocalZenColors.current
     val density = LocalDensity.current
@@ -1961,6 +2039,18 @@ private fun OpenPagesGrid(
         initialFirstVisibleItemScrollOffset = startAt?.offset ?: 0,
     )
     SideEffect { gridFrames.state = gridState }
+    val gridScope = rememberCoroutineScope()
+    val context = LocalContext.current
+    // Waiting unseen under a pinch, the keys are still the deck's.
+    if (shown) SideEffect {
+        cardKeys.open = onOpen
+        cardKeys.close = { tab ->
+            Haptics.perform(context, Haptics.Kind.IMPACT)
+            onCloseTab(tab)
+            true
+        }
+        cardKeys.show = { index -> gridScope.launch { gridState.scrollIntoView(index) } }
+    }
     val currentDrawer by rememberUpdatedState(drawer)
     val cardReveal: () -> Float = if (shown) reveal else { { 0f } }
     val cellPadding = PageGridGeometry.Margin.dp
@@ -2021,7 +2111,7 @@ private fun OpenPagesGrid(
             )
         } else {
             LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
+                columns = GridCells.Fixed(GridColumns),
                 state = gridState,
                 modifier = Modifier
                     .fillMaxSize()
@@ -2082,6 +2172,7 @@ private fun OpenPagesGrid(
                             onCloseTab(tab)
                         },
                         groupActions = groupActions,
+                        marked = cardKeys.marked == tab.id,
                     )
                 }
             }
@@ -2103,6 +2194,8 @@ private fun OpenPagesGrid(
         }
     }
 }
+
+private const val GridColumns = 2
 
 /** From the status bar to the grid's first row. */
 private val GridTopPadding = 64.dp
@@ -2227,6 +2320,10 @@ private fun GridCardFlight(
     }
 }
 
+/** The keyboard's mark, shaped like a group's ring, but brighter and never in that group's own color. */
+private fun markRing(tab: OpenTab, isDark: Boolean): Color =
+    (if (tab.group?.palette == GroupColor.Blue) GroupColor.Orange else GroupColor.Blue).ink(isDark)
+
 /** One page in the grid: its picture and its name. A swipe to the side closes it. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -2262,6 +2359,8 @@ private fun GridPageCard(
     onSendToDevice: (() -> Unit)?,
     onClose: () -> Unit,
     groupActions: TabGroupActions,
+    /** The arrow keys are on this card. */
+    marked: Boolean = false,
 ) {
     val zen = LocalZenColors.current
     val context = LocalContext.current
@@ -2393,7 +2492,7 @@ private fun GridPageCard(
                     // The page itself stands in for the picture on its way.
                     .graphicsLayer { if (hidesPicture) this.alpha = 0f }
                     .then(if (tab.group != null) Modifier.gridHandShadow(shape) else Modifier)
-                    .groupRing(tab.group?.palette?.ring(zen.isDark), { shape })
+                    .groupRing(if (marked) markRing(tab, zen.isDark) else tab.group?.palette?.ring(zen.isDark), { shape })
                     .clip(shape)
                     .background(surface)
                     .combinedClickable(onClick = onOpen, onLongClick = onMenuOpen)
@@ -2413,7 +2512,7 @@ private fun GridPageCard(
                 GridCardPicture(face, pages, splitLayout)
                 // A group's color already rings the card; a second ring inside
                 // it would read as a double edge.
-                if (isCurrent && tab.group?.palette == null) {
+                if (isCurrent && !marked && tab.group?.palette == null) {
                     Box(Modifier.fillMaxSize().border(2.dp, zen.ink.copy(alpha = 0.7f), shape))
                 }
                 // A hairline on the card's edge, as the deck's cards carry: a
@@ -2632,6 +2731,8 @@ private fun OpenPageCard(
     groupActions: TabGroupActions,
     modifier: Modifier = Modifier,
     flightPicture: Modifier = Modifier,
+    /** The arrow keys are on this card. */
+    marked: Boolean = false,
 ) {
     val context = LocalContext.current
     val zen = LocalZenColors.current
@@ -2688,7 +2789,7 @@ private fun OpenPageCard(
                 .then(flightPicture)
                 .handWidth(tab, cornerPx / density.density)
                 .graphicsLayer { alpha = if (hidesPicture) 0f else 1f }
-                .groupRing(tab.group?.palette?.ring(zen.isDark), { shape }) {
+                .groupRing(if (marked) markRing(tab, zen.isDark) else tab.group?.palette?.ring(zen.isDark), { shape }) {
                     if (isExpanding) 1f - expansion() else 1f
                 }
                 .shadow(

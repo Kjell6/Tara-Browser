@@ -2,8 +2,7 @@ import SwiftUI
 
 @main
 struct ZenCompanionApp: App {
-    /// Lets the onboarding hold the phone in portrait while it is up.
-    @UIApplicationDelegateAdaptor(OrientationAppDelegate.self) private var appDelegate
+    @UIApplicationDelegateAdaptor(TaraAppDelegate.self) private var appDelegate
 
     /// Set when the app only hosts the unit tests. The tests build what they
     /// check themselves; the app's own start (the home screen, compiling and

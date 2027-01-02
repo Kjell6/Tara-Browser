@@ -187,6 +187,21 @@ data class OpenTab(
     fun page(id: String?): OpenPage? = pages.firstOrNull { it.id == id }
 }
 
+/**
+ * [row] with a tab beside [current] on that side. At an end the row turns by
+ * one: the tab at the far end comes round and lies next to the current one.
+ * Null when there is no other tab.
+ */
+internal fun turnedForStep(row: List<String>, current: String, toRight: Boolean): List<String>? {
+    val at = row.indexOf(current)
+    if (at < 0 || row.size < 2) return null
+    return when {
+        toRight && at == row.lastIndex -> row.drop(1) + row.first()
+        !toRight && at == 0 -> listOf(row.last()) + row.dropLast(1)
+        else -> row
+    }
+}
+
 /** What one read of `pages.json` brought back: the pages, splits both halves kept, and the groups. */
 internal data class StoredPages(
     val pages: List<OpenPage>,
@@ -335,6 +350,14 @@ class OpenPagesStore(
 
     /** Tab ids in the order the address bar swipes through, while switching. */
     val switchingOrder: StateFlow<List<String>?> = _switchingOrder
+
+    private val _besideTabs = MutableStateFlow<Pair<String, String>?>(null)
+
+    /**
+     * Two tabs the keyboard puts side by side for one slide, left and right,
+     * wherever they stand in the order: see [holdBeside].
+     */
+    val besideTabs: StateFlow<Pair<String, String>?> = _besideTabs
 
     private fun setActiveId(id: String?) {
         _activeId.value = id
@@ -508,6 +531,16 @@ class OpenPagesStore(
 
     /** The tabs either side of the active one, for the address bar swipe. */
     fun neighbourTabs(): Pair<OpenTab?, OpenTab?> {
+        val (left, right) = orderedNeighbourTabs()
+        val (heldLeft, heldRight) = _besideTabs.value ?: return left to right
+        return when (activeTab?.id) {
+            heldRight -> tab(heldLeft)?.let { held -> held to right?.takeIf { it.id != held.id } }
+            heldLeft -> tab(heldRight)?.let { held -> left?.takeIf { it.id != held.id } to held }
+            else -> null
+        } ?: (left to right)
+    }
+
+    private fun orderedNeighbourTabs(): Pair<OpenTab?, OpenTab?> {
         val active = _activeId.value ?: return null to null
         // A new page without an address stands right of the page it was opened
         // from, wherever that one is, until it loads and takes its own place.
@@ -537,6 +570,55 @@ class OpenPagesStore(
     /** The user settled on a page, or chose one in the deck: it is the current one. */
     fun releaseSwitchingOrder() {
         _switchingOrder.value = null
+        _besideTabs.value = null
+    }
+
+    /**
+     * Two tabs lie side by side until the slide from one to the other is over.
+     * A tab that closes goes to the page that comes back, and a reopened one
+     * comes in beside the page on screen; neither has to be a neighbour.
+     */
+    fun holdBeside(left: String, right: String) {
+        _besideTabs.value = left to right
+    }
+
+    fun releaseBeside() {
+        _besideTabs.value = null
+    }
+
+    /**
+     * One step through the tabs with the keyboard: the tab on that side, lying
+     * beside the one on screen in the held order. Null with nowhere to go.
+     */
+    fun holdStep(toRight: Boolean): OpenTab? {
+        val current = activeTab ?: return null
+        beginSwitching()
+        val deck = deckTabs()
+        // As the swipe: among a group's tabs, or among those in none.
+        val row = deck.filter { it.groupId == current.groupId }.map { it.id }
+        val turned = turnedForStep(row, current.id, toRight) ?: return null
+        if (turned != row) {
+            val inRow = row.toSet()
+            val next = turned.iterator()
+            _switchingOrder.value = deck.map { if (it.id in inRow) next.next() else it.id }
+        }
+        val target = turned[turned.indexOf(current.id) + if (toRight) 1 else -1]
+        if (toRight) holdBeside(current.id, target) else holdBeside(target, current.id)
+        return tab(target)
+    }
+
+    /** The page that comes on screen once the active page [id] closes, by [removePages]' rule. */
+    fun pageAfterClosing(id: String): OpenPage? {
+        val closing = page(id) ?: return null
+        return pageAfter(closing, splitContaining(id), _pages.value.filter { it.id != id })
+    }
+
+    private fun pageAfter(closing: OpenPage, split: OpenSplit?, rest: List<OpenPage>): OpenPage? {
+        fun open(id: String?) = id?.let { rest.firstOrNull { page -> page.id == it } }
+        return open(split?.otherId(closing.id))
+            ?: open(closing.openerId)
+            // However the deck is sorted, the tab used last comes back.
+            ?: rest.maxByOrNull { it.lastUsedAt }
     }
 
     /** A new page turns private or back, before anything has loaded in it. */
@@ -1029,15 +1111,7 @@ class OpenPagesStore(
         }
         if (activePage != null && _activeId.value == activePage.id) {
             setActiveId(null)
-            var next: OpenPage? = null
-            if (activeSplit != null) {
-                next = activeSplit.otherId(activePage.id)?.let(::page)
-            }
-            if (next == null) next = activePage.openerId?.let(::page)
-            if (next == null) {
-                // However the deck is sorted, the tab used last comes back.
-                next = _pages.value.maxByOrNull { it.lastUsedAt }
-            }
+            val next = pageAfter(activePage, activeSplit, _pages.value)
             if (next != null) activate(next.id)
         }
         return _activeId.value

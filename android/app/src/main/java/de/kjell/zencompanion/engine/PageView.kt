@@ -184,6 +184,8 @@ open class PageView(
     }
 
     init {
+        // With a keyboard in use Android tints the focused view: the whole page.
+        defaultFocusHighlightEnabled = false
         // A texture moves, scales and fades with the app's own layout; the
         // default surface sits behind the window and does none of it.
         setViewBackend(BACKEND_TEXTURE_VIEW)

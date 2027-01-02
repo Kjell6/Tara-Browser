@@ -140,6 +140,11 @@ struct MiniBrowserView: View {
     @State private var overviewGroupID: String?
     /// Whether the overview has been up: only then is there a level to go back to.
     @State private var overviewSeen = false
+    /// The card the arrow keys marked in the overview.
+    @State private var switcherSelection = TabSwitcherSelection()
+    /// Tabs the keyboard still wants to switch to once the slide on screen is
+    /// over: true goes on, false back.
+    @State private var waitingTabSwitches: [Bool] = []
     @State private var cardExpansion: CGFloat = 0
     /// Where the grid's cards sit, for the page to fly into and out of.
     @State private var gridFrames = GridCardFrames()
@@ -704,6 +709,7 @@ struct MiniBrowserView: View {
                 sheetBackground
             }
         }
+        .background { keyboardShortcuts }
         // Here rather than on the body: the body's modifier chain is at the
         // compiler's limit. The backdrop is always on screen.
         .onChange(of: showOverview, initial: true) { _, isShown in
@@ -1473,6 +1479,9 @@ struct MiniBrowserView: View {
                     revealingNewPage = true
                 }
             }
+            .onChange(of: pageSwipe) { _, offset in
+                if offset == 0 { switchToWaitingTab() }
+            }
             .onChange(of: pages.slideTarget) { _, id in
                 guard let id else { return }
                 slideToNewTab(id)
@@ -1661,7 +1670,7 @@ struct MiniBrowserView: View {
                     )
                 },
                 onActivate: activateSplitHalf,
-                onPullShut: pullSplitPaneShut,
+                onPullShut: { pullSplitPaneShut($0) },
                 onRatioCommit: { ratio in
                     if let split = activeSplit { pages.setSplitRatio(ratio, for: split.id) }
                 },
@@ -2164,7 +2173,7 @@ struct MiniBrowserView: View {
 
     /// A pane was pulled shut with the handle. The other one grows into the
     /// whole screen over it; the split ends once it fills it.
-    private func pullSplitPaneShut(_ page: OpenPage) {
+    private func pullSplitPaneShut(_ page: OpenPage, closes: Bool = SplitStyle.pullShutCloses) {
         guard let split = activeSplit, let squeezed = split.side(of: page.id),
               splitMorphPane == nil else {
             splitController.finishClosing()
@@ -2179,7 +2188,7 @@ struct MiniBrowserView: View {
             }
         }
         startExitMorph(remaining: remaining) {
-            if SplitStyle.pullShutCloses {
+            if closes {
                 _ = self.pages.closeSplitPane(page.id)
             } else {
                 self.pages.separateSplit(split.id)
@@ -2334,6 +2343,7 @@ struct MiniBrowserView: View {
             spaces: allSpaces,
             saveKind: allowsNormalTabs ? model.saveKind : .pinned,
             groupID: $overviewGroupID,
+            selection: switcherSelection,
             hiddenCardID: hiddenCardID,
             expandingCardID: expandingCardID,
             expansion: cardExpansion,
@@ -3259,7 +3269,7 @@ private extension MiniBrowserView {
     /// The overview's plus. The new page is there at once, behind the overview
     /// and on the same fog: what the overview has on it fades away, the ground
     /// stays as it is, and the new page's search comes up.
-    private func openNewPage() {
+    private func openNewPage(isPrivate: Bool = false) {
         // Tapped while the page was still landing.
         if pageFloats { settleFloatingPage() }
         transitionEpoch += 1
@@ -3274,7 +3284,9 @@ private extension MiniBrowserView {
         overviewContentFade = 1
         overviewHoldsCards = true
         // Inside a group the plus is the group's.
-        pages.open(url: nil, groupID: overviewGroupID).openedFromOverview = true
+        let page = pages.open(url: nil, groupID: overviewGroupID)
+        page.openedFromOverview = true
+        if isPrivate { page.model.setPrivate(true) }
         overviewControls = false
         withAnimation(.easeOut(duration: Self.overviewFade)) {
             overviewContentFade = 0
@@ -3293,12 +3305,18 @@ private extension MiniBrowserView {
     /// The dock's plus on a page: the new page is there at once and its search
     /// comes up, while the page before slides off to the left. An empty page
     /// needs no new one: its search opens instead.
-    private func openNewPageFromBar() {
+    private func openNewPageFromBar(isPrivate: Bool = false) {
         // The model's own rule, so a page whose first load failed counts as a page.
         guard !model.opensWithSearch else {
+            if isPrivate { model.setPrivate(true) }
             startNewPageSearch()
             return
         }
+        comeInFromBar { openNewPageBeside(isPrivate: isPrivate) }
+    }
+
+    /// What `open` puts on screen slides in from the right.
+    private func comeInFromBar(_ open: @escaping () -> Void) {
         model.collapseMenu()
         settleOpenedCard()
         transitionEpoch += 1
@@ -3306,12 +3324,12 @@ private extension MiniBrowserView {
         // a swipe.
         pages.releaseSwitchingOrder()
         guard !reduceMotion else {
-            openNewPageBeside()
+            open()
             return
         }
         AppServices.haptics.selectionChanged()
         guard activeSplit != nil else {
-            slideInNewPageFromBar()
+            slideInNewPageFromBar(open)
             return
         }
         // A split slides off as a picture, which has to show it as it is now.
@@ -3319,33 +3337,34 @@ private extension MiniBrowserView {
         Task {
             await pictureActivePage()
             guard epoch == transitionEpoch else { return }
-            slideInNewPageFromBar()
+            slideInNewPageFromBar(open)
         }
     }
 
-    private func slideInNewPageFromBar() {
+    private func slideInNewPageFromBar(_ open: () -> Void) {
         holdKeyboardUntilLoaded()
         // The new page starts one page to the right, which leaves the old one
         // exactly where it is.
-        slideInNewPage(from: paneWidth + PageHostView.pageGap, speed: 0)
+        slideInNewPage(from: paneWidth + PageHostView.pageGap, speed: 0, open: open)
     }
 
     /// A new page beside the one on screen: in its group, when it is in one.
-    private func openNewPageBeside() {
-        pages.open(url: nil, groupID: pages.active?.groupID)
+    private func openNewPageBeside(isPrivate: Bool = false) {
+        let page = pages.open(url: nil, groupID: pages.active?.groupID)
+        if isPrivate { page.model.setPrivate(true) }
     }
 
     /// The new page opens at once where it is seen, [offset] from its place,
     /// and slides the rest of the way while its search comes up: the sheet
     /// does not wait for the slide to end.
-    private func slideInNewPage(from offset: CGFloat, speed: CGFloat) {
+    private func slideInNewPage(from offset: CGFloat, speed: CGFloat, open: () -> Void) {
         var placed = Transaction()
         placed.disablesAnimations = true
         withTransaction(placed) {
             peeking = true
             revealingNewPage = false
             pageSwipe = offset
-            openNewPageBeside()
+            open()
         }
         let arriving = pages.activeID
         // On the next turn: placed and moved in one update, nothing would move.
@@ -3496,7 +3515,7 @@ private extension MiniBrowserView {
             transitionEpoch += 1
             holdKeyboardUntilLoaded()
             let offset = pageSwipe + span
-            slideInNewPage(from: offset, speed: offset == 0 ? 0 : end.velocity / -offset)
+            slideInNewPage(from: offset, speed: offset == 0 ? 0 : end.velocity / -offset) { openNewPageBeside() }
             AppServices.haptics.selectionChanged()
             return
         }
@@ -3833,6 +3852,234 @@ private extension MiniBrowserView {
             isAddressFocused = false
         } else {
             finishAddressEditing()
+        }
+    }
+
+    // MARK: - Hardware keyboard
+
+    private var keyboardShortcuts: some View {
+        KeyboardShortcutReceiver(
+            takesArrows: linkSheet == nil && overviewOnTop && !addressEditing,
+            offers: offers,
+            perform: perform,
+            onSwitcherKey: { switcherSelection.send(.key($0)) }
+        )
+    }
+
+    /// The tab switcher is up and not on its way out.
+    private var overviewOnTop: Bool {
+        showOverview && overviewControls && spacesDrawer?.isOpen != true
+    }
+
+    /// Whether the key has a use right now. One that has none is the page's.
+    private func offers(_ shortcut: KeyboardShortcut) -> Bool {
+        guard spacesDrawer?.isOpen != true, !leaving else { return false }
+        // A link's preview has only its way out.
+        guard pages.peek == nil else { return shortcut == .cancel }
+        let hasTabs = linkSheet == nil
+        let onPage = pages.active != nil && !showOverview
+        let onSite = onPage && !privateLocked && !model.opensWithSearch
+        switch shortcut {
+        case .newTab, .newPrivateTab, .tabSwitcher, .history: return hasTabs
+        case .reopenTab: return hasTabs && !ClosedPagesStore.shared.entries.isEmpty
+        // Never left to the system, which would close the whole window.
+        case .closeTab: return true
+        case .nextTab, .previousTab: return hasTabs && onPage
+        case .editAddress: return onPage && !isSettingUpSplit
+        case .reload, .hardReload, .find: return onSite
+        case .back: return onPage && !privateLocked && (model.canStepBack || pages.active?.openerID != nil)
+        case .forward: return onSite && model.canGoForward
+        case .print: return onSite && model.canPrint
+        case .copyLink: return onSite && model.effectiveURL != nil
+        case .cancel:
+            return addressEditing || model.menuExpanded || isSettingUpSplit
+                || overviewOnTop && (overviewGroupID != nil || pages.active != nil)
+        }
+    }
+
+    /// Every shortcut takes the way of the control it stands for.
+    private func perform(_ shortcut: KeyboardShortcut) {
+        switch shortcut {
+        case .newTab: openTabByKeyboard(isPrivate: false)
+        case .newPrivateTab: openTabByKeyboard(isPrivate: true)
+        case .reopenTab: reopenClosedTab()
+        case .closeTab: closeTabByKeyboard()
+        case .nextTab: switchTab(forward: true)
+        case .previousTab: switchTab(forward: false)
+        case .tabSwitcher: overviewOnTop ? leaveOverview() : showOverviewFromWidget()
+        case .editAddress: addressEditing ? isAddressFocused = true : beginAddressEditing()
+        case .reload: onLoadedPage { model.reload() }
+        case .hardReload: onLoadedPage { model.hardReload() }
+        case .back: onLoadedPage(stepBack)
+        case .forward: onLoadedPage { model.goForward() }
+        case .find: onLoadedPage { model.presentFindOnPage() }
+        case .print: onLoadedPage { model.presentPrint() }
+        case .history: openVisits()
+        case .copyLink:
+            guard model.copyCurrentLink() else { return }
+            AppServices.haptics.selectionChanged()
+            model.showNotice("Link Copied", symbol: "checkmark")
+        case .cancel: cancelTopmost()
+        }
+    }
+
+    /// Ends an edit of the address first: the page comes back with it.
+    private func onLoadedPage(_ action: () -> Void) {
+        if addressEditing { endAddressEditing() }
+        if model.menuExpanded { withAnimation(barMotion) { model.collapseMenu() } }
+        action()
+    }
+
+    private func cancelTopmost() {
+        if pages.peek != nil {
+            pages.peekCloseRequests += 1
+        } else if addressEditing {
+            cancelAddressEditing()
+        } else if model.menuExpanded {
+            withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) { model.collapseMenu() }
+        } else if overviewOnTop {
+            if overviewGroupID != nil { switcherSelection.send(.leaveGroup) } else { leaveOverview() }
+        } else if isSettingUpSplit {
+            closeSplitPicker()
+        }
+    }
+
+    private func leaveOverview() {
+        guard let tab = activeTab else { return }
+        closeOverview(to: tab)
+    }
+
+    private func openTabByKeyboard(isPrivate: Bool) {
+        if showOverview {
+            // Under the keys it was opened with the switcher is already leaving.
+            if overviewOnTop { openNewPage(isPrivate: isPrivate) }
+            return
+        }
+        guard !isSettingUpSplit, splitMorphPane == nil else { return }
+        // A new tab's search is open already.
+        if addressEditing, model.opensWithSearch {
+            if isPrivate { model.setPrivate(true) }
+            isAddressFocused = true
+            return
+        }
+        if addressEditing { endAddressEditing() }
+        openNewPageFromBar(isPrivate: isPrivate)
+    }
+
+    /// The archive's newest entry: a tab, or a group that closed as a whole.
+    private func reopenClosedTab() {
+        guard let entry = ClosedEntry.rows(of: ClosedPagesStore.shared.entries).first else { return }
+        let open = { entry.group == nil ? openClosedPage(entry.pages[0]) : openClosedGroup(entry) }
+        guard !showOverview else { return open() }
+        guard !isSettingUpSplit, splitMorphPane == nil, pageSwipe == 0 else { return }
+        if addressEditing {
+            guard !model.opensWithSearch else {
+                // The empty tab goes first, and takes its keyboard along.
+                cancelAddressEditing()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45, execute: reopenClosedTab)
+                return
+            }
+            endAddressEditing()
+        }
+        let left = pages.activeID
+        comeInFromBar {
+            open()
+            guard let left, let arrived = pages.activeID, arrived != left else { return }
+            // It may belong into a group or further back: for the slide the
+            // page being left still stands right before it.
+            pages.beginReturning(from: arrived, to: left)
+            pages.finishSwitching(after: .seconds(1.2))
+        }
+    }
+
+    private func closeTabByKeyboard() {
+        if showOverview {
+            if overviewOnTop { switcherSelection.send(.close) }
+            return
+        }
+        guard !isSettingUpSplit, splitMorphPane == nil, pageSwipe == 0, let page = pages.active else { return }
+        if addressEditing {
+            guard !model.opensWithSearch else { return cancelAddressEditing() }
+            endAddressEditing()
+        }
+        guard linkSheet == nil else { return leaveBrowser() }
+        model.collapseMenu()
+        guard activeSplit == nil else {
+            pullSplitPaneShut(page, closes: true)
+            return
+        }
+        guard let next = pages.successor(of: page) else { return leaveBrowser() }
+        guard !reduceMotion else {
+            pages.close(page.id)
+            return
+        }
+        // The way a swipe back to the page's opener ends it.
+        settleOpenedCard()
+        arrivedSplitSwipe = nil
+        pages.beginReturning(from: page.id, to: next.id)
+        slide(to: next, direction: 1, closing: page.id)
+    }
+
+    private func stepBack() {
+        if model.canStepBack {
+            model.goBack()
+        } else if !reduceMotion, returnSwipeOpener != nil {
+            beginReturnSwipe()
+            DispatchQueue.main.async { finishReturnSwipe(completes: true, velocity: 0) }
+        } else {
+            returnToOpener()
+        }
+    }
+
+    /// The same slide as a swipe on the address bar.
+    private func switchTab(forward: Bool) {
+        guard !isSettingUpSplit, splitMorphPane == nil else { return }
+        // One slide after the other, however fast the keys come.
+        guard pageSwipe == 0 else {
+            if waitingTabSwitches.count < 3 { waitingTabSwitches.append(forward) }
+            return
+        }
+        if addressEditing {
+            // A tab with nothing in it goes, and the one before it slides in.
+            guard !model.opensWithSearch else { return cancelAddressEditing() }
+            endAddressEditing()
+        }
+        model.collapseMenu()
+        settleOpenedCard()
+        arrivedSplitSwipe = nil
+        guard let target = pages.beginSwitching(byKeyboard: forward) else {
+            pages.finishSwitching()
+            return
+        }
+        guard !reduceMotion else {
+            activateSwiped(target.page.id)
+            pages.finishSwitching()
+            return
+        }
+        Task { await pictureActivePage() }
+        slide(to: target.page, direction: target.toLeft ? 1 : -1)
+    }
+
+    private func switchToWaitingTab() {
+        guard !waitingTabSwitches.isEmpty else { return }
+        let forward = waitingTabSwitches.removeFirst()
+        // The page that slid in is the current one only after this update.
+        DispatchQueue.main.async {
+            guard pages.active != nil, !showOverview else {
+                waitingTabSwitches = []
+                return
+            }
+            switchTab(forward: forward)
+        }
+    }
+
+    /// The neighbours take their places first, and move on the next turn.
+    private func slide(to page: OpenPage, direction: CGFloat, closing: String? = nil) {
+        pages.prepareNeighbours()
+        swipeCount += 1
+        peeking = true
+        DispatchQueue.main.async {
+            finishSwipe(PageSwipeEnd(target: .page(page.id), direction: direction, velocity: 0), closing: closing)
         }
     }
 
@@ -4387,4 +4634,3 @@ enum NewTabCloseTransition {
         slide()
     }
 }
-

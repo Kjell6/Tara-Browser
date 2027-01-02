@@ -734,10 +734,54 @@ final class OpenPagesStore: MiniBrowserPageHost {
         return (around.previous.map(representative), around.next.map(representative))
     }
 
+    /// Counts the times the keyboard asked the link preview to close, which
+    /// then goes the way a tap beside it sends it.
+    var peekCloseRequests = 0
+
     /// A swipe started: the order stays as it is until the user settles.
     func beginSwitching() {
         switchingRelease?.cancel()
         if switchingOrder == nil { switchingOrder = sortedTabs.map(\.id) }
+    }
+
+    /// The keyboard switches tabs: the order holds as for a swipe, and the tab
+    /// a slide in that direction leads to comes back. Past the last one it goes
+    /// on at the other end, which moves over there for it.
+    func beginSwitching(byKeyboard forward: Bool) -> (page: OpenPage, toLeft: Bool)? {
+        beginSwitching()
+        isReturning = false
+        // The deck has the last used tabs on the left, so there the way on is back.
+        let toLeft = (TabSortOrder.stored(in: preferences) == .lastUsed) == forward
+        if let activeID, let current = tab(containing: activeID) {
+            let level = deckTabs.filter { $0.groupID == current.groupID }.map(\.id)
+            switchingOrder = Self.wrapped(
+                deckTabs.map(\.id), level: level, around: current.id, toLeft: toLeft
+            )
+        }
+        // A new page without an address may have a neighbour on one side only.
+        if let page = toLeft ? neighbours.previous : neighbours.next { return (page, toLeft) }
+        return (toLeft ? neighbours.next : neighbours.previous).map { ($0, !toLeft) }
+    }
+
+    /// `order` with the tab from the other end of `level` beside `current`,
+    /// when nothing stands there on that side.
+    nonisolated static func wrapped(
+        _ order: [String], level: [String], around current: String, toLeft: Bool
+    ) -> [String] {
+        guard level.count > 1, let first = level.first, let last = level.last,
+              current == (toLeft ? first : last) else { return order }
+        let moved = toLeft ? last : first
+        var order = order.filter { $0 != moved }
+        guard let place = order.firstIndex(of: current) else { return order }
+        order.insert(moved, at: toLeft ? place : place + 1)
+        return order
+    }
+
+    /// The page that comes on screen once this one closes, which `removePages`
+    /// picks by the same rule: the one that opened it, or the one used last.
+    func successor(of page: OpenPage) -> OpenPage? {
+        page.openerID.flatMap(self.page)
+            ?? pages.filter { $0.id != page.id }.max { $0.lastUsedAt < $1.lastUsedAt }
     }
 
     /// A swipe back from a page to the one that opened it: that one stands
@@ -769,6 +813,7 @@ final class OpenPagesStore: MiniBrowserPageHost {
             try? await Task.sleep(for: delay)
             guard !Task.isCancelled else { return }
             self?.switchingOrder = nil
+            self?.isReturning = false
             // A swipe wakes its neighbours, two pages for each split, and one
             // that came back to its tab activates nothing that would trim them.
             self?.trimLivePages()
